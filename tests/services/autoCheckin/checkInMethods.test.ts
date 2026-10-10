@@ -1213,6 +1213,67 @@ describe("check-in methods compatibility activation", () => {
     expect(checkInRequest).not.toHaveBeenCalled()
   })
 
+  it.each([false, true])(
+    "releases prepared execution resources after the status gate (checked=%s)",
+    async (checked) => {
+      const registration = getNewApiExecutionRegistration()
+      const release = vi.fn().mockResolvedValue(undefined)
+      const prepare = vi
+        .spyOn(registration.provider, "prepareExecution")
+        .mockResolvedValue({ release })
+      const status = vi
+        .spyOn(registration.provider, "getStatus")
+        .mockResolvedValue({
+          outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+          availability: CHECK_IN_METHOD_AVAILABILITIES.Enabled,
+          today: checked ? "checked" : "not_checked",
+          evidence: { source: "probe", observedAt: Date.now() },
+        })
+      const checkIn = vi
+        .spyOn(registration.provider, "checkIn")
+        .mockResolvedValue({ status: "success" })
+      await executeSelectedCheckIn({
+        account: createNewApiExecutionAccount(),
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+      })
+      expect(prepare).toHaveBeenCalledTimes(1)
+      expect(release).toHaveBeenCalledTimes(1)
+      expect(prepare.mock.invocationCallOrder[0]).toBeLessThan(
+        status.mock.invocationCallOrder[0]!,
+      )
+      expect(status.mock.invocationCallOrder[0]).toBeLessThan(
+        release.mock.invocationCallOrder[0]!,
+      )
+      expect(checkIn).toHaveBeenCalledTimes(checked ? 0 : 1)
+    },
+  )
+
+  it("releases prepared execution resources after a provider exception", async () => {
+    const registration = getNewApiExecutionRegistration()
+    const release = vi.fn().mockResolvedValue(undefined)
+    vi.spyOn(registration.provider, "prepareExecution").mockResolvedValue({
+      release,
+    })
+    vi.spyOn(registration.provider, "getStatus").mockResolvedValue({
+      outcome: "known",
+      availability: "enabled",
+      today: "not_checked",
+      evidence: { source: "probe", observedAt: Date.now() },
+    })
+    vi.spyOn(registration.provider, "checkIn").mockRejectedValue(
+      new Error("provider_failed"),
+    )
+    await expect(
+      executeSelectedCheckIn({
+        account: createNewApiExecutionAccount(),
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+      }),
+    ).rejects.toThrow("provider_failed")
+    expect(release).toHaveBeenCalledTimes(1)
+  })
+
   it("blocks the initial New API mutation when status readback cannot connect", async () => {
     const registration = getNewApiExecutionRegistration()
     const account = createNewApiExecutionAccount()

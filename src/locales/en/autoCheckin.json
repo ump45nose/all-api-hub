@@ -151,6 +151,20 @@
       "uiOpenPretriggerEligible": "UI-open pre-trigger is eligible."
     }
   },
+  "personalGroup": {
+    "description": "Included in the daily schedule. A Cloudflare challenge opens a verification page before continuing.",
+    "lastRun": "Last run: {{time}}",
+    "notRun": "No run yet. Run now also checks these sites.",
+    "outcomes": {
+      "already_checked": "Already checked in today",
+      "authentication_required": "Sign-in required",
+      "success": "Checked in",
+      "unavailable": "Not available today",
+      "uncertain": "Unconfirmed; no automatic retry today",
+      "verification_required": "Site verification required"
+    },
+    "title": "Check-in group sites"
+  },
   "providerFallback": {
     "alreadyCheckedToday": "Already checked in today",
     "checkinFailed": "Check-in failed and the site did not say why. Try again later, or check in manually.",
@@ -159,12 +173,15 @@
     "loginProviderRequired": "This account has no check-in login method selected. Choose one in the account's Edit dialog, then retry.",
     "nativePageIdentityMismatch": "The check-in page opened for this site was signed in as a different account, not the account you are checking in. Sign in to this site with that account, then retry: {{checkInUrl}}",
     "nativePageIdentityMissing": "The extension opened this site's check-in page but could not tell which account was signed in. Sign in to this site with the account you are checking in, then retry; if this keeps happening, re-detect the account in its Edit dialog: {{checkInUrl}}",
-    "nativePageStatusUnconfirmed": "The extension clicked check-in on the page, but could not confirm that the site recorded it. Open that page to check today's status, and check in manually if needed: {{checkInUrl}}",
+    "nativePageStatusUnconfirmed": "Today’s check-in status could not be confirmed. Check this page: {{checkInUrl}}",
     "nativePageTargetNotFound": "No check-in button was found on this site's check-in page (the page may still be loading, or the site has changed). Open that page and check in manually: {{checkInUrl}}",
     "nativePageTriggerFailed": "The extension could not click the check-in button on this site's check-in page (the page may be slow, or the action was temporarily limited). Open that page and check in manually: {{checkInUrl}}",
     "sessionBusy": "Another login is already in progress. Try again later.",
+    "turnstileActionUnconfirmed": "A page action ran or its result is unknown, but the server has not confirmed today’s check-in. No repeat submission was sent. Stages: {{diagnostic}}. Page: {{checkInUrl}}",
+    "turnstileAutomationStopped": "Turnstile automation stopped; check-in is unconfirmed. Stages: {{diagnostic}}. Page: {{checkInUrl}}",
+    "turnstileBrowserRelayUnavailable": "Automatic Turnstile verification needs the local Browser Relay service, which is unavailable. This check-in is unconfirmed: {{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "Another account is already signed in to this site, so the extension needs an Incognito window to open this account's check-in page, but it is not allowed to run in Incognito. Allow the extension in Incognito from your browser's extension settings and retry, or complete the verification on the check-in page yourself: {{checkInUrl}}",
-    "turnstileManualRequired": "This site requires a human verification step (Cloudflare Turnstile) that you have to pass on the page; the extension cannot do it for you. Open the check-in page below, complete it, then retry: {{checkInUrl}}",
+    "turnstileManualRequired": "The extension attempted Cloudflare Turnstile in the signed-in page, but the site returned no valid verification result. This check-in is unconfirmed: {{checkInUrl}}",
     "unknownError": "Something went wrong. Try again later."
   },
   "providerWong": {

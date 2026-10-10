@@ -6,7 +6,12 @@ import {
   CHECK_IN_METHOD_UNKNOWN_REASON_CODES,
   CHECK_IN_PROVIDER_READINESS_REASONS,
 } from "~/constants/checkIn"
-import { TURNSTILE_DEFAULT_WAIT_TIMEOUT_MS } from "~/constants/turnstile"
+import { RuntimeActionIds } from "~/constants/runtimeActions"
+import {
+  TURNSTILE_DEFAULT_QUERY_PARAM_NAME,
+  TURNSTILE_DEFAULT_WAIT_TIMEOUT_MS,
+} from "~/constants/turnstile"
+import { readAccountBrowserIdentityFromTab } from "~/services/accountBrowserSession/identityReader"
 import { normalizeAccountIdentity } from "~/services/accounts/accountIdentity"
 import {
   resolveAccountSiteRouteUrl,
@@ -30,6 +35,12 @@ import type {
 } from "~/services/checkin/autoCheckin/providers/contracts"
 import { detectWithStatusReadback } from "~/services/checkin/autoCheckin/providers/detection"
 import {
+  pollNewApiBrowserCheckInStatus,
+  prepareNewApiBrowserPage,
+  readNewApiBrowserExecutionStatus,
+  resolveNewApiBrowserSession,
+} from "~/services/checkin/autoCheckin/providers/newApiBrowserSession"
+import {
   AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS,
   AUTO_CHECKIN_USER_CHECKIN_ENDPOINT,
   getEffectiveAuthType,
@@ -39,6 +50,10 @@ import {
   resolveProviderErrorResult,
 } from "~/services/checkin/autoCheckin/providers/shared"
 import type { AutoCheckinProviderOutcome } from "~/services/checkin/autoCheckin/providers/types"
+import {
+  clickTurnstileWithBrowserRelay,
+  type BrowserRelayTurnstileDiagnostic,
+} from "~/services/protectionBypass/browserRelayTurnstile"
 import type { ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
 import type { SiteAccount } from "~/types"
 import { AuthTypeEnum } from "~/types"
@@ -52,8 +67,20 @@ import type {
   TempWindowRequestSource,
   TempWindowTurnstileFetch,
 } from "~/types/tempWindowFetch"
-import type { TurnstilePreTrigger } from "~/types/turnstile"
-import { isAllowedIncognitoAccess } from "~/utils/browser/browserApi"
+import type {
+  TurnstilePreTrigger,
+  TurnstileTokenWaitResult,
+} from "~/types/turnstile"
+import {
+  focusTab,
+  getAllTabs,
+  getAllWindows,
+  isAllowedIncognitoAccess,
+  sendTabMessageWithRetry,
+  updateTab,
+  updateWindow,
+} from "~/utils/browser/browserApi"
+import { normalizeRequestInitForMessage } from "~/utils/browser/requestInitMessage"
 import {
   tempWindowTriggerCheckinPageAction,
   tempWindowTurnstileFetch,
@@ -61,11 +88,19 @@ import {
 import { normalizeTempWindowRequestSource } from "~/utils/browser/tempWindowRequestSource"
 import { formatLocalMonthKey } from "~/utils/core/dayKey"
 import { safeRandomUUID } from "~/utils/core/identifier"
+import { createLogger } from "~/utils/core/logger"
 import { joinUrl } from "~/utils/core/url"
 
+const logger = createLogger("NewApiCheckin")
 const NEW_API_MESSAGE_KEYS = {
+  turnstileAutomationStopped:
+    "autoCheckin:providerFallback.turnstileAutomationStopped",
+  turnstileActionUnconfirmed:
+    "autoCheckin:providerFallback.turnstileActionUnconfirmed",
   turnstileManualRequired:
     "autoCheckin:providerFallback.turnstileManualRequired",
+  turnstileBrowserRelayUnavailable:
+    "autoCheckin:providerFallback.turnstileBrowserRelayUnavailable",
   turnstileIncognitoAccessRequired:
     "autoCheckin:providerFallback.turnstileIncognitoAccessRequired",
   nativePageIdentityMissing:
@@ -264,10 +299,44 @@ function shouldAttemptNativePageCheckinFallback(params: {
 /**
  * Resolve a user-openable URL for manual Turnstile verification.
  */
-function resolveCheckInUrl(account: SiteAccount): Promise<string | null> {
-  return resolveAccountSiteRouteUrl(
+const NIANHUA_LEGACY_ORIGIN = "https://newapi.makelove.cloud"
+const NIANHUA_CURRENT_ORIGIN = "https://us-3.nianhuaapi.com"
+const SEEKAI_ORIGIN = "https://seekai.cc"
+
+async function resolveCheckInUrl(account: SiteAccount): Promise<string | null> {
+  const url = await resolveAccountSiteRouteUrl(
     { baseUrl: account.site_url, siteType: account.site_type },
     SITE_ROUTE_KINDS.CheckIn,
+  )
+  if (!url) return null
+  // Verified 2026-09-28: the old New API endpoint still serves the API, but
+  // its /profile page redirects to the new origin. Keep the browser page and
+  // its Turnstile-assisted API request on that same exact, known origin.
+  if (
+    new URL(account.site_url).origin === NIANHUA_LEGACY_ORIGIN &&
+    new URL(url).origin === NIANHUA_LEGACY_ORIGIN
+  ) {
+    return `${NIANHUA_CURRENT_ORIGIN}/profile`
+  }
+  return url
+}
+
+function getCheckInPageRequestBaseUrl(
+  account: SiteAccount,
+  checkInUrl: string,
+): string {
+  return new URL(account.site_url).origin === NIANHUA_LEGACY_ORIGIN &&
+    new URL(checkInUrl).origin === NIANHUA_CURRENT_ORIGIN
+    ? NIANHUA_CURRENT_ORIGIN
+    : account.site_url
+}
+
+function requiresAuthenticatedTurnstilePage(account: SiteAccount): boolean {
+  const origin = new URL(account.site_url).origin
+  return (
+    origin === SEEKAI_ORIGIN ||
+    origin === NIANHUA_LEGACY_ORIGIN ||
+    origin === NIANHUA_CURRENT_ORIGIN
   )
 }
 
@@ -395,9 +464,18 @@ async function pollCheckedInTodayStatus(
   account: SiteAccount,
   tempWindowRequestSource: TempWindowRequestSource,
   protectionBypassExecution: ProtectionBypassExecution,
+  checkInUrl: string,
 ): Promise<boolean | undefined> {
   const deadline = Date.now() + NATIVE_PAGE_STATUS_POLL_TIMEOUT_MS
   let lastStatus: boolean | undefined
+  const request = {
+    ...createCheckInRequest(
+      account,
+      tempWindowRequestSource,
+      protectionBypassExecution,
+    ),
+    baseUrl: getCheckInPageRequestBaseUrl(account, checkInUrl),
+  }
 
   while (Date.now() <= deadline) {
     lastStatus = (
@@ -405,6 +483,10 @@ async function pollCheckedInTodayStatus(
         account,
         tempWindowRequestSource,
         protectionBypassExecution,
+        false,
+        undefined,
+        false,
+        request,
       )
     )?.checkedInToday
     if (lastStatus === true) return true
@@ -473,10 +555,11 @@ function buildTurnstileAssistedParams(
   tempWindowRequestSource: TempWindowRequestSource,
   protectionBypassExecution: ProtectionBypassExecution,
 ) {
-  const fetchUrl = joinUrl(account.site_url, ENDPOINT)
+  const requestBaseUrl = getCheckInPageRequestBaseUrl(account, checkInUrl)
+  const fetchUrl = joinUrl(requestBaseUrl, ENDPOINT)
 
   return {
-    originUrl: account.site_url,
+    originUrl: requestBaseUrl,
     pageUrl: checkInUrl,
     fetchUrl,
     fetchOptions: getTurnstileAssistedFetchOptions(account),
@@ -484,8 +567,18 @@ function buildTurnstileAssistedParams(
     accountId: account.id,
     authType: getEffectiveAuthType(account),
     cookieAuthSessionCookie: account.cookieAuth?.sessionCookie,
-    turnstileTimeoutMs: TURNSTILE_ASSIST_TIMEOUT_MS,
+    turnstileTimeoutMs: requiresAuthenticatedTurnstilePage(account)
+      ? 30_000
+      : TURNSTILE_ASSIST_TIMEOUT_MS,
+    // Keep authenticated challenge pages renderable for automatic validation.
+    suppressMinimize: requiresAuthenticatedTurnstilePage(account),
     turnstilePreTrigger: resolveTurnstilePreTrigger(account),
+    ...(requiresAuthenticatedTurnstilePage(account)
+      ? {
+          siteType: account.site_type,
+          expectedUserId: String(account.account_info.id),
+        }
+      : {}),
     tempWindowRequestSource,
     protectionBypassExecution,
   } as const
@@ -515,7 +608,10 @@ async function maybeRetryTurnstileInIncognito(params: {
     useIncognito: true,
   })
 
-  if (!incognitoAssisted.success) {
+  if (
+    !incognitoAssisted.success ||
+    incognitoAssisted.turnstile?.status !== "token_obtained"
+  ) {
     return null
   }
 
@@ -627,7 +723,7 @@ async function resolveNativePageCheckinResult(params: {
   let action: TempWindowCheckinPageAction
   try {
     action = await tempWindowTriggerCheckinPageAction({
-      originUrl: params.account.site_url,
+      originUrl: getCheckInPageRequestBaseUrl(params.account, checkInUrl),
       pageUrl: checkInUrl,
       requestId: safeRandomUUID(`native-checkin-${params.account.id}`),
       accountId: params.account.id,
@@ -661,6 +757,7 @@ async function resolveNativePageCheckinResult(params: {
     params.account,
     params.tempWindowRequestSource,
     params.protectionBypassExecution,
+    checkInUrl,
   )
   if (checkedInToday === true) {
     return {
@@ -701,7 +798,12 @@ async function runPreferredTurnstileAssistedAttempt(params: {
   account: SiteAccount
   assistedParams: ReturnType<typeof buildTurnstileAssistedParams>
 }): Promise<TurnstileAssistedAttempt> {
-  if (getEffectiveAuthType(params.account) !== AuthTypeEnum.AccessToken) {
+  // These pages render the check-in button only in the signed-in browser
+  // session. An incognito page cannot trigger the widget that yields a token.
+  if (
+    requiresAuthenticatedTurnstilePage(params.account) ||
+    getEffectiveAuthType(params.account) !== AuthTypeEnum.AccessToken
+  ) {
     return {
       assisted: await runTurnstileAssistedAttempt({
         assistedParams: params.assistedParams,
@@ -734,6 +836,269 @@ async function runPreferredTurnstileAssistedAttempt(params: {
   }
 }
 
+/** Use the already signed-in page first, and leave it open if a human challenge
+ * still needs completion. No POST is sent without a real Turnstile token. */
+async function tryExistingAuthenticatedPageCheckin(params: {
+  account: SiteAccount
+  checkInUrl: string
+  readPageCheckInStatus: () => Promise<
+    { checkedInToday?: boolean; enabled: boolean } | undefined
+  >
+}): Promise<CheckinResult | null> {
+  if (!requiresAuthenticatedTurnstilePage(params.account)) return null
+  const pageOrigin = new URL(params.checkInUrl).origin
+  const tabs = await getAllTabs()
+  const tab = tabs.find((candidate) => {
+    if (candidate.id == null || candidate.incognito === true || !candidate.url)
+      return false
+    try {
+      const url = new URL(candidate.url)
+      return url.origin === pageOrigin && url.pathname === "/profile"
+    } catch {
+      return false
+    }
+  })
+  if (tab?.id == null) return null
+
+  const previousActiveTabId = tabs.find(
+    (candidate) =>
+      candidate.windowId === tab.windowId &&
+      candidate.active &&
+      candidate.id != null &&
+      candidate.id !== tab.id,
+  )?.id
+  const previousFocusedWindowId = (await getAllWindows().catch(() => [])).find(
+    (window) => window.focused && window.id !== tab.windowId,
+  )?.id
+  await focusTab(tab)
+  try {
+    const expectedUserId = normalizeAccountIdentity(
+      params.account.account_info?.id,
+    )
+    const browserUserId = expectedUserId
+      ? await readAccountBrowserIdentityFromTab({
+          tabId: tab.id,
+          baseUrl: params.checkInUrl,
+          siteType: params.account.site_type,
+          candidateUserIds: [expectedUserId],
+        })
+      : null
+    // A modern dashboard keeps its Bearer in memory rather than localStorage.
+    // Only explicitly refresh when passive identity is missing; an observed
+    // different user must never be overridden by a session probe.
+    const session =
+      expectedUserId && browserUserId == null
+        ? await resolveNewApiBrowserSession({
+            tabId: tab.id,
+            pageUrl: params.checkInUrl,
+            account: params.account,
+            expectedUserId,
+          })
+        : null
+    if (!expectedUserId || (browserUserId !== expectedUserId && !session)) {
+      return {
+        status: CHECKIN_RESULT_STATUS.FAILED,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
+        messageKey:
+          browserUserId != null
+            ? NEW_API_MESSAGE_KEYS.nativePageIdentityMismatch
+            : NEW_API_MESSAGE_KEYS.nativePageIdentityMissing,
+        messageParams: { checkInUrl: params.checkInUrl },
+      }
+    }
+    logger.info("Authenticated Turnstile identity confirmed", {
+      origin: pageOrigin,
+      refreshedSession: Boolean(session),
+    })
+    const readStatus = session?.readStatus ?? params.readPageCheckInStatus
+    const initialStatus = await readStatus()
+    logger.info("Authenticated Turnstile initial status", {
+      origin: pageOrigin,
+      statusKnown: Boolean(initialStatus),
+      checkedInToday: initialStatus?.checkedInToday,
+      enabled: initialStatus?.enabled,
+    })
+    if (initialStatus?.enabled === false) {
+      return {
+        status: CHECKIN_RESULT_STATUS.FAILED,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED,
+        messageKey: AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.checkinDisabled,
+      }
+    }
+    if (initialStatus?.checkedInToday === true) {
+      return {
+        status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
+        messageKey:
+          AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.alreadyCheckedToday,
+      }
+    }
+    // An authenticated status response is required before triggering a page
+    // mutation. Stale saved credentials must not cause a duplicate check-in.
+    if (!initialStatus || initialStatus.checkedInToday !== false) {
+      return {
+        status: CHECKIN_RESULT_STATUS.FAILED,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+        messageKey: NEW_API_MESSAGE_KEYS.nativePageStatusUnconfirmed,
+        messageParams: { checkInUrl: params.checkInUrl },
+      }
+    }
+    const requestId = safeRandomUUID(
+      `existing-page-turnstile-${params.account.id}`,
+    )
+    const solverController = new AbortController()
+    let relayDiagnostic: BrowserRelayTurnstileDiagnostic | undefined
+    const solverAttempt = clickTurnstileWithBrowserRelay({
+      pageUrl: params.checkInUrl,
+      signal: solverController.signal,
+      timeoutMs: 30_000,
+      onDiagnostic: (event) => {
+        relayDiagnostic = event
+      },
+    }).catch(() => "unavailable" as const)
+    let tokenResponse:
+      | (Partial<TurnstileTokenWaitResult> & { success?: boolean })
+      | null = null
+    try {
+      tokenResponse = await sendTabMessageWithRetry<
+        Partial<TurnstileTokenWaitResult> & { success?: boolean }
+      >(
+        tab.id,
+        {
+          action: RuntimeActionIds.ContentWaitForTurnstileToken,
+          requestId,
+          timeoutMs: 30_000,
+          preTrigger: resolveTurnstilePreTrigger(params.account),
+        },
+        { maxAttempts: 1, frameId: 0 },
+      )
+    } catch {
+      logger.info("Authenticated Turnstile token wait failed", {
+        origin: pageOrigin,
+        code: "content_wait_failed",
+      })
+    } finally {
+      solverController.abort()
+    }
+    const solverResult = await solverAttempt
+    const token = tokenResponse?.success && tokenResponse.token?.trim()
+    const actionMayHaveSubmitted =
+      solverResult === "clicked" ||
+      solverResult === "already_clicked" ||
+      solverResult === "click_unknown" ||
+      tokenResponse?.preTrigger?.clicked === true
+    const pageMayHaveSubmitted = actionMayHaveSubmitted || Boolean(token)
+    const diagnostic = [
+      `trigger:${tokenResponse?.preTrigger?.reason ?? "not_reported"}`,
+      `relay:${relayDiagnostic ? `${relayDiagnostic.stage}/${relayDiagnostic.code}` : solverResult}`,
+      `token:${tokenResponse?.success ? tokenResponse.status ?? (token ? "token_obtained" : "missing") : "wait_failed"}`,
+    ].join("; ")
+    logger.info("Authenticated Turnstile attempt completed", {
+      origin: pageOrigin,
+      solverResult,
+      stage: relayDiagnostic?.stage,
+      code: relayDiagnostic?.code,
+      trigger: tokenResponse?.preTrigger?.reason ?? "not_reported",
+      tokenObtained: Boolean(token),
+    })
+
+    // The site's own button may already have submitted the check-in while the
+    // widget was being solved. Confirm that before considering a second POST.
+    if (
+      pageMayHaveSubmitted
+        ? await pollNewApiBrowserCheckInStatus(readStatus)
+        : (await readStatus())?.checkedInToday === true
+    ) {
+      return {
+        status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
+        messageKey:
+          AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.alreadyCheckedToday,
+      }
+    }
+
+    // The page button may have submitted the token itself. A CDP click is a
+    // mutation trigger, so never send a second POST after an unconfirmed click.
+    if (actionMayHaveSubmitted) {
+      return {
+        status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+        messageKey: NEW_API_MESSAGE_KEYS.turnstileActionUnconfirmed,
+        messageParams: { checkInUrl: params.checkInUrl, diagnostic },
+      }
+    }
+
+    if (!token) {
+      return {
+        status: CHECKIN_RESULT_STATUS.FAILED,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+        messageKey: NEW_API_MESSAGE_KEYS.turnstileAutomationStopped,
+        messageParams: { checkInUrl: params.checkInUrl, diagnostic },
+      }
+    }
+
+    const fetchUrl = new URL(
+      joinUrl(
+        getCheckInPageRequestBaseUrl(params.account, params.checkInUrl),
+        ENDPOINT,
+      ),
+    )
+    fetchUrl.searchParams.set(TURNSTILE_DEFAULT_QUERY_PARAM_NAME, token)
+    const response = await sendTabMessageWithRetry<{
+      success?: boolean
+      data?: NewApiCheckInResponse
+      error?: string
+    }>(
+      tab.id,
+      {
+        action: RuntimeActionIds.ContentPerformTempWindowFetch,
+        requestId,
+        expectedOrigin: pageOrigin,
+        fetchUrl: fetchUrl.toString(),
+        fetchOptions: normalizeRequestInitForMessage({
+          ...getTurnstileAssistedFetchOptions(params.account),
+          ...(session
+            ? {
+                credentials: session.fetchOptions.credentials,
+                headers: {
+                  ...getTurnstileAssistedFetchOptions(params.account).headers,
+                  ...session.fetchOptions.headers,
+                },
+              }
+            : {}),
+        }),
+        responseType: "json",
+      },
+      { maxAttempts: 1, frameId: 0 },
+    )
+
+    const confirmed = await pollNewApiBrowserCheckInStatus(readStatus)
+    if (confirmed === true) {
+      return (
+        resolveStandardCheckinResult({ payload: response?.data }) ?? {
+          status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
+          messageKey:
+            AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.alreadyCheckedToday,
+        }
+      )
+    }
+    return {
+      status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+      messageKey: NEW_API_MESSAGE_KEYS.nativePageStatusUnconfirmed,
+      messageParams: { checkInUrl: params.checkInUrl },
+      rawMessage: response?.error || undefined,
+    }
+  } finally {
+    if (previousActiveTabId != null) {
+      await updateTab(previousActiveTabId, { active: true }).catch(() => {})
+    }
+    if (previousFocusedWindowId != null) {
+      await updateWindow(previousFocusedWindowId, { focused: true }).catch(
+        () => {},
+      )
+    }
+  }
+}
+
 /**
  * When the initial check-in attempt indicates Turnstile verification is required,
  */
@@ -752,12 +1117,40 @@ async function resolveTurnstileAssistedCheckinResult(params: {
       rawMessage: params.responseMessage,
     }
   }
+  // A failed direct POST proves the deployment requires Turnstile. The
+  // authenticated page action is only a pre-trigger inside this token flow;
+  // a plain page click cannot replace the widget result.
   const assistedParams = buildTurnstileAssistedParams(
     params.account,
     checkInUrl,
     params.tempWindowRequestSource,
     params.protectionBypassExecution,
   )
+  const pageRequest = {
+    ...createCheckInRequest(
+      params.account,
+      params.tempWindowRequestSource,
+      params.protectionBypassExecution,
+    ),
+    baseUrl: getCheckInPageRequestBaseUrl(params.account, checkInUrl),
+  }
+  const readPageCheckInStatus = async () =>
+    await fetchCheckedInTodayStatus(
+      params.account,
+      params.tempWindowRequestSource,
+      params.protectionBypassExecution,
+      false,
+      undefined,
+      false,
+      pageRequest,
+    )
+
+  const existingPageResult = await tryExistingAuthenticatedPageCheckin({
+    account: params.account,
+    checkInUrl,
+    readPageCheckInStatus,
+  })
+  if (existingPageResult) return existingPageResult
 
   const initialAttempt = await runPreferredTurnstileAssistedAttempt({
     account: params.account,
@@ -775,15 +1168,36 @@ async function resolveTurnstileAssistedCheckinResult(params: {
     }
   }
 
+  if (
+    assisted.turnstile?.identityStatus === "missing" ||
+    assisted.turnstile?.identityStatus === "mismatch"
+  ) {
+    return {
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
+      messageKey:
+        assisted.turnstile.identityStatus === "mismatch"
+          ? NEW_API_MESSAGE_KEYS.nativePageIdentityMismatch
+          : NEW_API_MESSAGE_KEYS.nativePageIdentityMissing,
+      messageParams: { checkInUrl },
+    }
+  }
+  if (
+    assisted.success &&
+    requiresAuthenticatedTurnstilePage(params.account) &&
+    assisted.turnstile?.identityStatus !== "verified"
+  ) {
+    return {
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
+      messageKey: NEW_API_MESSAGE_KEYS.nativePageIdentityMissing,
+      messageParams: { checkInUrl },
+    }
+  }
+
   if (!assisted.success) {
     if (assisted.turnstile?.status !== "token_obtained") {
-      const checkedInToday = (
-        await fetchCheckedInTodayStatus(
-          params.account,
-          params.tempWindowRequestSource,
-          params.protectionBypassExecution,
-        )
-      )?.checkedInToday
+      const checkedInToday = (await readPageCheckInStatus())?.checkedInToday
       if (checkedInToday === true) {
         return {
           status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
@@ -793,7 +1207,10 @@ async function resolveTurnstileAssistedCheckinResult(params: {
         }
       }
 
-      if (initialAttempt.usedIncognito) {
+      if (
+        initialAttempt.usedIncognito &&
+        !requiresAuthenticatedTurnstilePage(params.account)
+      ) {
         const normalAssisted = await runTurnstileAssistedAttempt({
           assistedParams,
           useIncognito: false,
@@ -804,10 +1221,13 @@ async function resolveTurnstileAssistedCheckinResult(params: {
             | NewApiCheckInResponse
             | undefined
           const normalMessage = normalizeCheckinMessage(normalPayload?.message)
-          const normalResult = resolveStandardCheckinResult({
-            payload: normalPayload,
-            message: normalMessage,
-          })
+          const normalResult =
+            normalAssisted.turnstile?.status === "token_obtained"
+              ? resolveStandardCheckinResult({
+                  payload: normalPayload,
+                  message: normalMessage,
+                })
+              : null
 
           if (normalResult) {
             return normalResult
@@ -834,6 +1254,7 @@ async function resolveTurnstileAssistedCheckinResult(params: {
        * without mutating normal browsing state.
        */
       if (
+        !requiresAuthenticatedTurnstilePage(params.account) &&
         !initialAttempt.usedIncognito &&
         assisted.turnstile?.status === "not_present" &&
         !assisted.turnstile?.hasTurnstile
@@ -868,6 +1289,23 @@ async function resolveTurnstileAssistedCheckinResult(params: {
       }
     }
 
+    if ((await readPageCheckInStatus())?.checkedInToday === true) {
+      return {
+        status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
+        messageKey:
+          AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.alreadyCheckedToday,
+        data: assisted,
+      }
+    }
+    if (requiresAuthenticatedTurnstilePage(params.account)) {
+      return {
+        status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+        messageKey: NEW_API_MESSAGE_KEYS.nativePageStatusUnconfirmed,
+        messageParams: { checkInUrl },
+        data: assisted,
+      }
+    }
     return {
       status: CHECKIN_RESULT_STATUS.FAILED,
       reasonCode: AUTO_CHECKIN_SKIP_REASON.UPSTREAM_ERROR,
@@ -882,25 +1320,31 @@ async function resolveTurnstileAssistedCheckinResult(params: {
   const assistedPayload = assisted.data as NewApiCheckInResponse | undefined
   const assistedMessage = normalizeCheckinMessage(assistedPayload?.message)
 
-  const assistedResult = resolveStandardCheckinResult({
-    payload: assistedPayload,
-    message: assistedMessage,
-  })
+  const assistedResult =
+    assisted.turnstile?.status === "token_obtained"
+      ? resolveStandardCheckinResult({
+          payload: assistedPayload,
+          message: assistedMessage,
+        })
+      : null
   if (assistedResult) {
+    if (requiresAuthenticatedTurnstilePage(params.account)) {
+      const confirmed = (await readPageCheckInStatus())?.checkedInToday
+      if (confirmed !== true) {
+        return {
+          status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+          reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+          messageKey: NEW_API_MESSAGE_KEYS.nativePageStatusUnconfirmed,
+          messageParams: { checkInUrl },
+          data: assistedPayload ?? undefined,
+        }
+      }
+    }
     return assistedResult
   }
 
-  if (
-    assisted.turnstile?.status &&
-    assisted.turnstile.status !== "token_obtained"
-  ) {
-    const checkedInToday = (
-      await fetchCheckedInTodayStatus(
-        params.account,
-        params.tempWindowRequestSource,
-        params.protectionBypassExecution,
-      )
-    )?.checkedInToday
+  if (assisted.turnstile?.status !== "token_obtained") {
+    const checkedInToday = (await readPageCheckInStatus())?.checkedInToday
     if (checkedInToday === true) {
       return {
         status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
@@ -920,6 +1364,23 @@ async function resolveTurnstileAssistedCheckinResult(params: {
     }
   }
 
+  if ((await readPageCheckInStatus())?.checkedInToday === true) {
+    return {
+      status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
+      messageKey:
+        AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.alreadyCheckedToday,
+      data: assistedPayload ?? undefined,
+    }
+  }
+  if (requiresAuthenticatedTurnstilePage(params.account)) {
+    return {
+      status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+      messageKey: NEW_API_MESSAGE_KEYS.nativePageStatusUnconfirmed,
+      messageParams: { checkInUrl },
+      data: assistedPayload ?? undefined,
+    }
+  }
   return {
     status: CHECKIN_RESULT_STATUS.FAILED,
     reasonCode: AUTO_CHECKIN_SKIP_REASON.UPSTREAM_ERROR,
@@ -1008,6 +1469,34 @@ async function checkinNewApi(
     context.tempWindowRequestSource,
   )
   try {
+    if (requiresAuthenticatedTurnstilePage(account)) {
+      const checkInUrl = await resolveCheckInUrl(account)
+      if (checkInUrl) {
+        const pageRequest = {
+          ...createCheckInRequest(
+            account,
+            tempWindowRequestSource,
+            context.protectionBypassExecution,
+          ),
+          baseUrl: getCheckInPageRequestBaseUrl(account, checkInUrl),
+        }
+        const pageResult = await tryExistingAuthenticatedPageCheckin({
+          account,
+          checkInUrl,
+          readPageCheckInStatus: async () =>
+            await fetchCheckedInTodayStatus(
+              account,
+              tempWindowRequestSource,
+              context.protectionBypassExecution,
+              false,
+              undefined,
+              false,
+              pageRequest,
+            ),
+        })
+        if (pageResult) return pageResult
+      }
+    }
     const checkinResponse = await performCheckin(
       account,
       tempWindowRequestSource,
@@ -1144,6 +1633,10 @@ function getReadiness(account: SiteAccount) {
     } as const
   }
 
+  // These methods can use an independently verified logged-in dashboard.
+  if (requiresAuthenticatedTurnstilePage(account))
+    return { ready: true } as const
+
   const authType = getEffectiveAuthType(account)
 
   if (authType === AuthTypeEnum.AccessToken) {
@@ -1166,16 +1659,29 @@ const getStatus: NonNullable<AutoCheckinProvider["getStatus"]> = async ({
   request,
   observedAt,
   signal,
+  forCheckInExecution,
 }) => {
-  const observation = await fetchCheckedInTodayStatus(
-    account,
-    undefined,
-    undefined,
-    true,
-    signal,
-    true,
-    request,
-  )
+  const pageUrl =
+    account &&
+    forCheckInExecution &&
+    requiresAuthenticatedTurnstilePage(account)
+      ? await resolveCheckInUrl(account)
+      : undefined
+  const browserObservation =
+    account && pageUrl
+      ? await readNewApiBrowserExecutionStatus(account, pageUrl)
+      : undefined
+  const observation =
+    browserObservation ??
+    (await fetchCheckedInTodayStatus(
+      account,
+      undefined,
+      undefined,
+      true,
+      signal,
+      true,
+      request,
+    ))
   return observation
     ? {
         outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
@@ -1219,6 +1725,11 @@ export const newApiProvider: AutoCheckinProvider = {
   requiresAuthoritativeStatusBeforeMutation: true,
   classifyStatusError,
   getReadiness,
+  prepareExecution: async (account) => {
+    if (!requiresAuthenticatedTurnstilePage(account)) return undefined
+    const pageUrl = await resolveCheckInUrl(account)
+    return pageUrl ? await prepareNewApiBrowserPage(pageUrl) : undefined
+  },
   detect: (context) =>
     detectWithStatusReadback(context, getStatus, classifyStatusError),
   getStatus,

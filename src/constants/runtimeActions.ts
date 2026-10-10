@@ -164,6 +164,8 @@ export const RuntimeActionIds = {
   // Content-side protection guard checks used by temp-window fallback readiness gating.
   ContentCheckCapGuard: "checkCapGuard",
   ContentCheckCloudflareGuard: "checkCloudflareGuard",
+  ContentRunPersonalSiteCheckin: "runPersonalSiteCheckin",
+  ContentPersonalSiteCheckinReady: "personalSiteCheckinReady",
   ContentWaitForTurnstileToken: "waitForTurnstileToken",
   ContentTriggerCheckinPageAction: "triggerCheckinPageAction",
   ContentOpenRouterManagementKeyAction: "openRouterManagementKeyAction",

@@ -1,19 +1,34 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
+import { readAccountBrowserIdentityFromTab } from "~/services/accountBrowserSession/identityReader"
 import {
   resolveAccountSiteRouteUrl,
   SITE_ROUTE_KINDS,
 } from "~/services/accounts/utils/siteRouteResolver"
 import { newApiFamilyRequests } from "~/services/apiService/newApiFamily/request"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
+import { createCompatibilityCheckInConfig } from "~/services/checkin/autoCheckin/compatibilityConfig"
+import { executeSelectedCheckIn } from "~/services/checkin/autoCheckin/methods"
 import { autoCheckinMethodRegistry } from "~/services/checkin/autoCheckin/providers"
 import { newApiProvider } from "~/services/checkin/autoCheckin/providers/newApi"
+import { clickTurnstileWithBrowserRelay } from "~/services/protectionBypass/browserRelayTurnstile"
 import { PROTECTION_BYPASS_USER_COMMANDS } from "~/services/protectionBypass/contracts"
 import { AuthTypeEnum, SiteHealthStatus } from "~/types"
 import { CHECKIN_RESULT_STATUS } from "~/types/autoCheckin"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
-import { isAllowedIncognitoAccess } from "~/utils/browser/browserApi"
+import {
+  createTab,
+  focusTab,
+  getAllTabs,
+  getAllWindows,
+  getTab,
+  isAllowedIncognitoAccess,
+  removeTab,
+  sendTabMessageWithRetry,
+  updateTab,
+  updateWindow,
+} from "~/utils/browser/browserApi"
 import {
   tempWindowTriggerCheckinPageAction,
   tempWindowTurnstileFetch,
@@ -54,8 +69,28 @@ vi.mock("~/utils/browser/tempWindowFetch", () => ({
 vi.mock("~/utils/browser/browserApi", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("~/utils/browser/browserApi")>()
-  return { ...actual, isAllowedIncognitoAccess: vi.fn() }
+  return {
+    ...actual,
+    createTab: vi.fn(),
+    getTab: vi.fn(),
+    removeTab: vi.fn(),
+    isAllowedIncognitoAccess: vi.fn(),
+    focusTab: vi.fn(),
+    getAllTabs: vi.fn(),
+    getAllWindows: vi.fn(),
+    sendTabMessageWithRetry: vi.fn(),
+    updateTab: vi.fn(),
+    updateWindow: vi.fn(),
+  }
 })
+
+vi.mock("~/services/accountBrowserSession/identityReader", () => ({
+  readAccountBrowserIdentityFromTab: vi.fn(),
+}))
+
+vi.mock("~/services/protectionBypass/browserRelayTurnstile", () => ({
+  clickTurnstileWithBrowserRelay: vi.fn(),
+}))
 
 vi.mock("~/utils/core/identifier", () => ({
   safeRandomUUID: vi.fn(),
@@ -118,8 +153,13 @@ const mockCheckInStatusSequence = (...checkedInToday: boolean[]) => {
 }
 
 describe("newApiProvider", () => {
+  afterEach(() => vi.useRealTimers())
   beforeEach(() => {
     vi.resetAllMocks()
+    vi.mocked(clickTurnstileWithBrowserRelay).mockResolvedValue("unavailable")
+    vi.mocked(getAllTabs).mockResolvedValue([])
+    vi.mocked(getAllWindows).mockResolvedValue([])
+    vi.mocked(updateWindow).mockResolvedValue(null)
     mockFetchSupportCheckIn.mockResolvedValue(undefined)
     vi.mocked(resolveAccountSiteRouteUrl).mockResolvedValue(
       "https://site.example.invalid/console/personal",
@@ -127,6 +167,23 @@ describe("newApiProvider", () => {
     vi.mocked(safeRandomUUID).mockImplementation((prefix?: string) =>
       prefix ? `${prefix}-mock-uuid` : "mock-uuid",
     )
+  })
+
+  it("keeps passive status refresh from activating tabs or refreshing a dashboard session", async () => {
+    const account = { ...mockAccount, site_url: "https://seekai.cc" }
+    vi.mocked(getAllTabs).mockResolvedValue([
+      { id: 101, url: "https://seekai.cc/profile" } as browser.tabs.Tab,
+    ])
+    vi.mocked(newApiFamilyRequests.data).mockResolvedValue({
+      enabled: true,
+      stats: { checked_in_today: false },
+    } as any)
+    await expect(
+      newApiProvider.getStatus!({ account, observedAt: Date.now() }),
+    ).resolves.toMatchObject({ today: "not_checked" })
+    expect(getAllTabs).not.toHaveBeenCalled()
+    expect(focusTab).not.toHaveBeenCalled()
+    expect(sendTabMessageWithRetry).not.toHaveBeenCalled()
   })
 
   it("registers the shared provider for ModelFlare accounts", () => {
@@ -820,7 +877,11 @@ describe("newApiProvider", () => {
       vi.mocked(tempWindowTurnstileFetch).mockResolvedValueOnce({
         success: false,
         error: "Turnstile token not available",
-        turnstile: { status: "timeout", hasTurnstile: true },
+        turnstile: {
+          status: "timeout",
+          hasTurnstile: true,
+          identityStatus: "verified",
+        },
       })
       vi.mocked(newApiFamilyRequests.data).mockResolvedValueOnce({
         stats: { checked_in_today: false },
@@ -829,6 +890,471 @@ describe("newApiProvider", () => {
       const result = await checkInForTest(mockAccount)
 
       expect(result.status).toBe("failed")
+      expect(tempWindowTurnstileFetch).toHaveBeenCalledTimes(1)
+      expect(tempWindowTriggerCheckinPageAction).not.toHaveBeenCalled()
+    })
+
+    it("uses the current Nianhua origin for Turnstile and readback", async () => {
+      const account = {
+        ...mockAccount,
+        site_url: "https://newapi.makelove.cloud",
+      }
+      vi.mocked(resolveAccountSiteRouteUrl).mockResolvedValue(
+        "https://newapi.makelove.cloud/profile",
+      )
+      vi.mocked(newApiFamilyRequests.envelope).mockResolvedValueOnce({
+        success: false,
+        message: "Turnstile token invalid",
+        data: null,
+      })
+      mockCheckInStatusSequence(false, false)
+      vi.mocked(tempWindowTurnstileFetch).mockResolvedValueOnce({
+        success: false,
+        error: "Turnstile token not available",
+        turnstile: { status: "timeout", hasTurnstile: true },
+      })
+
+      await expect(checkInForTest(account)).resolves.toMatchObject({
+        status: "failed",
+        reasonCode: "manual_verification_required",
+      })
+      expect(tempWindowTurnstileFetch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          originUrl: "https://us-3.nianhuaapi.com",
+          pageUrl: "https://us-3.nianhuaapi.com/profile",
+          fetchUrl: "https://us-3.nianhuaapi.com/api/user/checkin",
+          turnstilePreTrigger: { kind: "checkinButton" },
+          turnstileTimeoutMs: 30_000,
+          suppressMinimize: true,
+        }),
+      )
+      expect(
+        vi.mocked(tempWindowTurnstileFetch).mock.calls[0]?.[0].useIncognito,
+      ).toBeUndefined()
+      expect(
+        vi.mocked(newApiFamilyRequests.data).mock.calls[1]?.[0],
+      ).toMatchObject({
+        baseUrl: "https://us-3.nianhuaapi.com",
+      })
+      expect(tempWindowTriggerCheckinPageAction).not.toHaveBeenCalled()
+    })
+
+    it("uses an already logged-in Nianhua tab and checks its account before waiting for Turnstile", async () => {
+      const account = {
+        ...mockAccount,
+        site_url: "https://newapi.makelove.cloud",
+      }
+      mockFetchSupportCheckIn.mockResolvedValueOnce(true)
+      vi.mocked(resolveAccountSiteRouteUrl).mockResolvedValue(
+        "https://newapi.makelove.cloud/profile",
+      )
+      vi.mocked(getAllTabs).mockResolvedValue([
+        {
+          id: 99,
+          windowId: 7,
+          active: false,
+          url: "https://us-3.nianhuaapi.com/profile",
+        } as browser.tabs.Tab,
+        {
+          id: 98,
+          windowId: 7,
+          active: true,
+          url: "https://example.com/",
+        } as browser.tabs.Tab,
+      ])
+      vi.mocked(getAllWindows).mockResolvedValue([
+        { id: 8, focused: true } as browser.windows.Window,
+      ])
+      vi.mocked(readAccountBrowserIdentityFromTab).mockResolvedValue("123")
+      vi.mocked(updateTab).mockResolvedValue(undefined as any)
+      vi.mocked(sendTabMessageWithRetry).mockResolvedValue({
+        success: true,
+        token: null,
+        status: "timeout",
+      })
+      vi.mocked(newApiFamilyRequests.envelope).mockResolvedValueOnce({
+        success: false,
+        message: "Turnstile token 为空",
+        data: null,
+      })
+      mockCheckInStatusSequence(false, false)
+
+      await expect(checkInForTest(account)).resolves.toMatchObject({
+        status: "failed",
+        reasonCode: "manual_verification_required",
+        messageKey: "autoCheckin:providerFallback.turnstileAutomationStopped",
+      })
+      expect(readAccountBrowserIdentityFromTab).toHaveBeenCalledWith(
+        expect.objectContaining({
+          tabId: 99,
+          candidateUserIds: ["123"],
+        }),
+      )
+      expect(sendTabMessageWithRetry).toHaveBeenCalledWith(
+        99,
+        expect.objectContaining({ action: "waitForTurnstileToken" }),
+        { maxAttempts: 1, frameId: 0 },
+      )
+      expect(clickTurnstileWithBrowserRelay).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pageUrl: "https://us-3.nianhuaapi.com/profile",
+          signal: expect.any(AbortSignal),
+        }),
+      )
+      expect(focusTab).toHaveBeenCalledWith(expect.objectContaining({ id: 99 }))
+      expect(vi.mocked(focusTab).mock.invocationCallOrder[0]!).toBeLessThan(
+        vi.mocked(readAccountBrowserIdentityFromTab).mock
+          .invocationCallOrder[0]!,
+      )
+      expect(updateTab).toHaveBeenCalledWith(98, { active: true })
+      expect(updateWindow).toHaveBeenCalledWith(8, { focused: true })
+      expect(vi.mocked(focusTab).mock.invocationCallOrder[0]!).toBeLessThan(
+        vi.mocked(sendTabMessageWithRetry).mock.invocationCallOrder[0]!,
+      )
+      expect(newApiFamilyRequests.envelope).not.toHaveBeenCalled()
+      expect(tempWindowTurnstileFetch).not.toHaveBeenCalled()
+    })
+
+    it.each(
+      ["https://seekai.cc", "https://us-3.nianhuaapi.com"].flatMap((origin) => [
+        { origin, existing: true, alreadyChecked: false },
+        { origin, existing: false, alreadyChecked: false },
+        { origin, existing: false, alreadyChecked: true },
+      ]),
+    )(
+      "uses one verified page for $origin (existing=$existing, alreadyChecked=$alreadyChecked)",
+      async ({ origin, existing, alreadyChecked }) => {
+        const account = {
+          ...mockAccount,
+          site_url: origin,
+          checkIn: createCompatibilityCheckInConfig({
+            siteType: SITE_TYPES.NEW_API,
+            supported: true,
+            automaticExecutionEnabled: true,
+          }),
+        }
+        const before = structuredClone(account)
+        vi.mocked(resolveAccountSiteRouteUrl).mockResolvedValue(
+          `${origin}/profile`,
+        )
+        let opened = existing
+        const tab = {
+          id: 101,
+          windowId: 7,
+          active: true,
+          url: `${origin}/profile`,
+          status: "complete",
+          incognito: false,
+        } as browser.tabs.Tab
+        vi.mocked(getAllTabs).mockImplementation(async () =>
+          opened ? [tab] : [],
+        )
+        vi.mocked(getAllWindows).mockResolvedValue([
+          { id: 7, focused: true, incognito: false },
+        ] as browser.windows.Window[])
+        vi.mocked(createTab).mockImplementation(async () => {
+          opened = true
+          return tab
+        })
+        vi.mocked(getTab).mockResolvedValue(tab)
+        vi.mocked(readAccountBrowserIdentityFromTab).mockResolvedValue(null)
+        vi.mocked(clickTurnstileWithBrowserRelay).mockResolvedValue("clicked")
+        let statusReads = 0
+        vi.mocked(sendTabMessageWithRetry).mockImplementation(
+          async (_tab, request) => {
+            const message = request as any
+            if (message.action === "personalSiteCheckinReady")
+              return { ready: true }
+            if (message.action === "getUserFromLocalStorage")
+              return {
+                success: true,
+                data: {
+                  userId: "123",
+                  siteTypeHint: SITE_TYPES.NEW_API,
+                  transientAuth: {
+                    kind: "new_api_dashboard_bearer",
+                    origin,
+                    token: "temporary-bearer",
+                    expiresAt: Date.now() / 1000 + 600,
+                    sessionId: "session",
+                  },
+                },
+              }
+            if (message.action === "waitForTurnstileToken")
+              return { success: true, token: null, status: "timeout" }
+            if (new URL(message.fetchUrl).pathname === "/api/user/self")
+              return {
+                success: true,
+                data: { success: true, data: { id: 123 } },
+              }
+            statusReads++
+            return {
+              success: true,
+              data: {
+                success: true,
+                data: {
+                  enabled: true,
+                  stats: {
+                    checked_in_today: alreadyChecked || statusReads > 2,
+                  },
+                },
+              },
+            }
+          },
+        )
+        await expect(
+          executeSelectedCheckIn({
+            account,
+            globalAutomaticExecutionEnabled: true,
+            context: DEFAULT_PROVIDER_CONTEXT,
+          }),
+        ).resolves.toMatchObject(
+          alreadyChecked
+            ? { kind: "skipped", reason: "already_checked" }
+            : {
+                kind: "executed",
+                result: { status: "already_checked" },
+              },
+        )
+        expect(createTab).toHaveBeenCalledTimes(existing ? 0 : 1)
+        expect(removeTab).toHaveBeenCalledTimes(existing ? 0 : 1)
+        expect(clickTurnstileWithBrowserRelay).toHaveBeenCalledTimes(
+          alreadyChecked ? 0 : 1,
+        )
+        const fetchMessages = vi
+          .mocked(sendTabMessageWithRetry)
+          .mock.calls.map(([, message]) => message as any)
+          .filter((message) => message.fetchUrl)
+        expect(fetchMessages).toHaveLength(alreadyChecked ? 2 : 5)
+        for (const message of fetchMessages)
+          expect(message).toMatchObject({
+            expectedOrigin: origin,
+            fetchOptions: {
+              method: "GET",
+              headers: { Authorization: "Bearer temporary-bearer" },
+            },
+          })
+        expect(newApiFamilyRequests.envelope).not.toHaveBeenCalled()
+        expect(newApiFamilyRequests.data).not.toHaveBeenCalled()
+        expect(account).toEqual(before)
+      },
+    )
+
+    it("does not check in on an existing SeekAI tab with a different account", async () => {
+      const account = { ...mockAccount, site_url: "https://seekai.cc" }
+      vi.mocked(resolveAccountSiteRouteUrl).mockResolvedValue(
+        "https://seekai.cc/profile",
+      )
+      vi.mocked(getAllTabs).mockResolvedValue([
+        { id: 100, url: "https://seekai.cc/profile" } as browser.tabs.Tab,
+      ])
+      vi.mocked(readAccountBrowserIdentityFromTab).mockResolvedValue(
+        "other-user",
+      )
+
+      await expect(checkInForTest(account)).resolves.toMatchObject({
+        status: "failed",
+        reasonCode: "authentication_required",
+      })
+      expect(sendTabMessageWithRetry).not.toHaveBeenCalled()
+      expect(clickTurnstileWithBrowserRelay).not.toHaveBeenCalled()
+      expect(newApiFamilyRequests.envelope).not.toHaveBeenCalled()
+    })
+
+    it.each(["clicked", "click_unknown", "page_triggered"] as const)(
+      "does not submit a second POST after SeekAI input outcome %s",
+      async (outcome) => {
+        vi.useFakeTimers()
+        const account = { ...mockAccount, site_url: "https://seekai.cc" }
+        vi.mocked(resolveAccountSiteRouteUrl).mockResolvedValue(
+          "https://seekai.cc/profile",
+        )
+        vi.mocked(getAllTabs).mockResolvedValue([
+          {
+            id: 101,
+            windowId: 7,
+            active: true,
+            url: "https://seekai.cc/profile",
+          } as browser.tabs.Tab,
+        ])
+        vi.mocked(readAccountBrowserIdentityFromTab).mockResolvedValue("123")
+        vi.mocked(clickTurnstileWithBrowserRelay).mockResolvedValue(
+          outcome === "page_triggered" ? "click_failed" : outcome,
+        )
+        vi.mocked(sendTabMessageWithRetry).mockResolvedValue({
+          success: true,
+          token: "site-owned-token",
+          ...(outcome === "page_triggered"
+            ? {
+                preTrigger: {
+                  status: "clicked",
+                  clicked: true,
+                  reason: "clicked",
+                },
+              }
+            : {}),
+        })
+        mockCheckInStatusSequence(false, false)
+
+        const pending = expect(checkInForTest(account)).resolves.toMatchObject({
+          status: "uncertain",
+          reasonCode: "checkin_unconfirmed",
+        })
+        await vi.runAllTimersAsync()
+        await pending
+        expect(sendTabMessageWithRetry).toHaveBeenCalledTimes(1)
+        expect(newApiFamilyRequests.envelope).not.toHaveBeenCalled()
+      },
+    )
+
+    it("waits for SeekAI Turnstile token before reporting check-in success", async () => {
+      const account = { ...mockAccount, site_url: "https://seekai.cc" }
+      vi.mocked(resolveAccountSiteRouteUrl).mockResolvedValue(
+        "https://seekai.cc/profile",
+      )
+      vi.mocked(newApiFamilyRequests.envelope).mockResolvedValueOnce({
+        success: false,
+        message: "Turnstile token invalid",
+        data: null,
+      })
+      mockCheckInStatusSequence(false, true)
+      vi.mocked(tempWindowTurnstileFetch).mockResolvedValueOnce({
+        success: true,
+        status: 200,
+        headers: {},
+        data: { success: true, message: "签到成功" },
+        turnstile: {
+          status: "token_obtained",
+          hasTurnstile: true,
+          identityStatus: "verified",
+        },
+      })
+
+      await expect(checkInForTest(account)).resolves.toMatchObject({
+        status: "success",
+      })
+      expect(tempWindowTurnstileFetch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          pageUrl: "https://seekai.cc/profile",
+          fetchUrl: "https://seekai.cc/api/user/checkin",
+          turnstilePreTrigger: { kind: "checkinButton" },
+        }),
+      )
+      expect(tempWindowTriggerCheckinPageAction).not.toHaveBeenCalled()
+    })
+
+    it("keeps a token-backed SeekAI submission uncertain until status readback confirms it", async () => {
+      const account = { ...mockAccount, site_url: "https://seekai.cc" }
+      vi.mocked(resolveAccountSiteRouteUrl).mockResolvedValue(
+        "https://seekai.cc/profile",
+      )
+      vi.mocked(newApiFamilyRequests.envelope).mockResolvedValueOnce({
+        success: false,
+        message: "Turnstile token invalid",
+        data: null,
+      })
+      mockCheckInStatusSequence(false, false)
+      vi.mocked(tempWindowTurnstileFetch).mockResolvedValueOnce({
+        success: true,
+        status: 200,
+        headers: {},
+        data: { success: true, message: "签到成功" },
+        turnstile: {
+          status: "token_obtained",
+          hasTurnstile: true,
+          identityStatus: "verified",
+        },
+      })
+
+      await expect(checkInForTest(account)).resolves.toMatchObject({
+        status: "uncertain",
+        reasonCode: "checkin_unconfirmed",
+      })
+      expect(tempWindowTurnstileFetch).toHaveBeenCalledTimes(1)
+    })
+
+    it("recognizes SeekAI check-in when the page consumed the token before assisted replay", async () => {
+      const account = { ...mockAccount, site_url: "https://seekai.cc" }
+      vi.mocked(resolveAccountSiteRouteUrl).mockResolvedValue(
+        "https://seekai.cc/profile",
+      )
+      vi.mocked(newApiFamilyRequests.envelope).mockResolvedValueOnce({
+        success: false,
+        message: "Turnstile token invalid",
+        data: null,
+      })
+      mockCheckInStatusSequence(false, true)
+      vi.mocked(tempWindowTurnstileFetch).mockResolvedValueOnce({
+        success: false,
+        error: "Turnstile token already used",
+        turnstile: {
+          status: "token_obtained",
+          hasTurnstile: true,
+          identityStatus: "verified",
+        },
+      })
+
+      await expect(checkInForTest(account)).resolves.toMatchObject({
+        status: "already_checked",
+      })
+      expect(tempWindowTurnstileFetch).toHaveBeenCalledTimes(1)
+    })
+
+    it("requires a Turnstile token instead of treating a page click as proof", async () => {
+      const account = { ...mockAccount, site_url: "https://seekai.cc" }
+      vi.mocked(resolveAccountSiteRouteUrl).mockResolvedValue(
+        "https://seekai.cc/profile",
+      )
+      vi.mocked(newApiFamilyRequests.envelope).mockResolvedValueOnce({
+        success: false,
+        message: "Turnstile token invalid",
+        data: null,
+      })
+      mockCheckInStatusSequence(false, false)
+      vi.mocked(tempWindowTurnstileFetch).mockResolvedValueOnce({
+        success: true,
+        status: 200,
+        headers: {},
+        data: { success: true, message: "签到成功" },
+        turnstile: {
+          status: "timeout",
+          hasTurnstile: true,
+          identityStatus: "verified",
+        },
+      })
+
+      await expect(checkInForTest(account)).resolves.toMatchObject({
+        status: "failed",
+        reasonCode: "manual_verification_required",
+      })
+      expect(tempWindowTriggerCheckinPageAction).not.toHaveBeenCalled()
+    })
+
+    it("stops before clicking SeekAI's page when browser identity differs", async () => {
+      const account = { ...mockAccount, site_url: "https://seekai.cc" }
+      vi.mocked(resolveAccountSiteRouteUrl).mockResolvedValue(
+        "https://seekai.cc/profile",
+      )
+      vi.mocked(newApiFamilyRequests.envelope).mockResolvedValueOnce({
+        success: false,
+        message: "Turnstile token invalid",
+        data: null,
+      })
+      mockCheckInStatusSequence(false)
+      vi.mocked(tempWindowTurnstileFetch).mockResolvedValueOnce({
+        success: false,
+        turnstile: {
+          status: "error",
+          hasTurnstile: false,
+          identityStatus: "mismatch",
+        },
+      })
+
+      await expect(checkInForTest(account)).resolves.toMatchObject({
+        status: "failed",
+        reasonCode: "authentication_required",
+        messageParams: { checkInUrl: "https://seekai.cc/profile" },
+      })
       expect(tempWindowTurnstileFetch).toHaveBeenCalledTimes(1)
       expect(tempWindowTriggerCheckinPageAction).not.toHaveBeenCalled()
     })
@@ -1271,7 +1797,7 @@ describe("newApiProvider", () => {
       })
     })
 
-    it("surfaces the assisted backend failure when Turnstile replay returns a concrete rejection without widget status", async () => {
+    it("surfaces the assisted backend failure after a Turnstile token was obtained", async () => {
       vi.mocked(newApiFamilyRequests.envelope).mockResolvedValueOnce({
         success: false,
         message: "Turnstile verify failed",
@@ -1287,6 +1813,7 @@ describe("newApiProvider", () => {
           message: "daily quota exhausted",
           data: null,
         },
+        turnstile: { status: "token_obtained", hasTurnstile: true },
       } as any)
 
       const result = await checkInForTest(mockAccount)
@@ -1302,7 +1829,7 @@ describe("newApiProvider", () => {
           data: null,
         },
       })
-      expect(newApiFamilyRequests.data).toHaveBeenCalledTimes(1)
+      expect(newApiFamilyRequests.data).toHaveBeenCalledTimes(2)
     })
 
     it("falls back to the generic failure key when assisted replay returns no usable payload", async () => {
@@ -1317,6 +1844,7 @@ describe("newApiProvider", () => {
         status: 200,
         headers: {},
         data: undefined,
+        turnstile: { status: "token_obtained", hasTurnstile: true },
       } as any)
 
       const result = await checkInForTest(mockAccount)
@@ -1328,7 +1856,7 @@ describe("newApiProvider", () => {
         messageKey: "autoCheckin:providerFallback.checkinFailed",
         data: undefined,
       })
-      expect(newApiFamilyRequests.data).toHaveBeenCalledTimes(1)
+      expect(newApiFamilyRequests.data).toHaveBeenCalledTimes(2)
     })
 
     it("falls back to a generic failure when assisted Turnstile fetch fails after token capture without an explicit error", async () => {

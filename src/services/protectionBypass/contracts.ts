@@ -778,6 +778,10 @@ export function isTempContextTask(value: unknown): value is TempContextTask {
         isHttpUrl(params.pageUrl) &&
         isOptionalPositiveNumber(params.turnstileTimeoutMs) &&
         isOptionalString(params.turnstileParamName) &&
+        (params.expectedUserId === undefined && params.siteType === undefined
+          ? true
+          : isNonEmptyString(params.expectedUserId) &&
+            isAccountSiteType(params.siteType)) &&
         (params.turnstilePreTrigger === undefined ||
           isPlainObject(params.turnstilePreTrigger))
       )

@@ -56,7 +56,7 @@ describe("autoCheckinMethodRegistry", () => {
       }),
     )
 
-    expect(registrationContracts).toHaveLength(10)
+    expect(registrationContracts).toHaveLength(17)
     expect(registrationContracts).toEqual(
       expect.arrayContaining([
         {
@@ -88,6 +88,22 @@ describe("autoCheckinMethodRegistry", () => {
           id: "sub2api-pro:daily-checkin",
           candidateSiteTypes: [SITE_TYPES.SUB2API],
           provider: sub2apiProProvider,
+        },
+        {
+          id: "windhub:browser-checkin",
+          candidateSiteTypes: [SITE_TYPES.WINDHUB],
+          provider: expect.objectContaining({
+            getReadiness: expect.any(Function),
+            checkIn: expect.any(Function),
+          }),
+        },
+        {
+          id: "pipi:browser-checkin",
+          candidateSiteTypes: [SITE_TYPES.PIPI],
+          provider: expect.objectContaining({
+            getReadiness: expect.any(Function),
+            checkIn: expect.any(Function),
+          }),
         },
         {
           id: "denxio:daily-checkin",
@@ -167,6 +183,17 @@ describe("autoCheckinMethodRegistry", () => {
         .map(({ id }) => id),
     ).toEqual([AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn])
     expect(getNewAccountCompatibilityMethodIds(SITE_TYPES.UNKNOWN)).toEqual([])
+    expect(
+      autoCheckinMethodRegistry
+        .getCandidates(SITE_TYPES.VELOERA, "https://agentrouter.org")
+        .map(({ id }) => id),
+    ).toEqual([AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn])
+    expect(
+      getAutoCheckinCandidateMethodIds(
+        SITE_TYPES.VELOERA,
+        "https://agentrouter.org",
+      ),
+    ).toEqual([AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn])
   })
 
   it("distinguishes official methods from third-party protocol methods", () => {

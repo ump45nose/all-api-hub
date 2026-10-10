@@ -93,6 +93,29 @@ const SHAREDCHAT_CODEX_DASHBOARD_PATH =
 const ACCOUNT_SITE_AUTH_TYPES = {
   AccessToken: AuthTypeEnum.AccessToken,
   Cookie: AuthTypeEnum.Cookie,
+  None: AuthTypeEnum.None,
+} as const
+
+const BROWSER_CHECKIN_ROUTES = {
+  loginPath: "/",
+  usagePath: null,
+  adminCredentialsPath: null,
+  accessTokenPath: null,
+  redeemPath: null,
+  siteAnnouncementsPath: null,
+} as const
+
+const BROWSER_CHECKIN_PRODUCT_PROFILE = {
+  auth: {
+    allowedAuthTypes: [ACCOUNT_SITE_AUTH_TYPES.None],
+    defaultAuthType: ACCOUNT_SITE_AUTH_TYPES.None,
+    defaultAuthHostnames: [],
+  },
+  identity: {
+    usernameRequired: false,
+    userIdRequired: false,
+    storedUserIdentityFields: ["id", "username"],
+  },
 } as const
 
 const ACCOUNT_SCOPE = [ACCOUNT_SITE_DEFINITION_SCOPES.Account] as const
@@ -134,6 +157,13 @@ export const ACCOUNT_SITE_TYPE_ORDER = [
   SITE_TYPES.RIX_API,
   SITE_TYPES.NEO_API,
   SITE_TYPES.WONG_GONGYI,
+  SITE_TYPES.WINDHUB,
+  SITE_TYPES.WISART,
+  SITE_TYPES.PIPI,
+  SITE_TYPES.XIAOBAI_BROWSER,
+  SITE_TYPES.FENGWIND_WELFARE,
+  SITE_TYPES.LUCKYG,
+  SITE_TYPES.DDCAT,
   SITE_TYPES.SUB2API,
   SITE_TYPES.AIHUBMIX,
   SITE_TYPES.SHAREDCHAT,
@@ -877,6 +907,108 @@ const COMPATIBLE_ACCOUNT_SITE_DEFINITIONS = [
         redeemPath: "/console/topup",
         siteAnnouncementsPath: "/",
       },
+    },
+  },
+  {
+    siteType: SITE_TYPES.WINDHUB,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
+    onboarding: {
+      displayName: "Windhub",
+      detection: { hostnames: ["windhub.cc"] },
+      routes: { ...BROWSER_CHECKIN_ROUTES, checkInPath: "/console/personal" },
+    },
+    productProfile: {
+      ...BROWSER_CHECKIN_PRODUCT_PROFILE,
+      urls: { recognizedHostnames: ["windhub.cc"] },
+    },
+  },
+  {
+    siteType: SITE_TYPES.WISART,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
+    onboarding: {
+      displayName: "智画创",
+      detection: { hostnames: ["wisart.kuaileshifu.com"] },
+      routes: { ...BROWSER_CHECKIN_ROUTES, checkInPath: "/#/checkin" },
+    },
+    productProfile: {
+      ...BROWSER_CHECKIN_PRODUCT_PROFILE,
+      urls: { recognizedHostnames: ["wisart.kuaileshifu.com"] },
+    },
+  },
+  {
+    siteType: SITE_TYPES.PIPI,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
+    onboarding: {
+      displayName: "皮皮智绘",
+      detection: { hostnames: ["img.pipiwangcom.com"] },
+      routes: { ...BROWSER_CHECKIN_ROUTES, checkInPath: "/" },
+    },
+    productProfile: {
+      ...BROWSER_CHECKIN_PRODUCT_PROFILE,
+      urls: { recognizedHostnames: ["img.pipiwangcom.com"] },
+    },
+  },
+  {
+    siteType: SITE_TYPES.XIAOBAI_BROWSER,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
+    onboarding: {
+      displayName: "小白Code 浏览器签到",
+      routes: {
+        ...BROWSER_CHECKIN_ROUTES,
+        checkInPath: "/custom/checkin_bonus_user",
+      },
+    },
+    productProfile: {
+      ...BROWSER_CHECKIN_PRODUCT_PROFILE,
+      // This origin also hosts a real Sub2API account. Browser check-in must
+      // be selected explicitly instead of replacing its API account type.
+      urls: { recognizedHostnames: [] },
+    },
+  },
+  {
+    siteType: SITE_TYPES.FENGWIND_WELFARE,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
+    onboarding: {
+      displayName: "Fengwind API 福利站",
+      detection: { hostnames: ["api-welfalre.fengwind.com"] },
+      routes: { ...BROWSER_CHECKIN_ROUTES, checkInPath: "/" },
+    },
+    productProfile: {
+      ...BROWSER_CHECKIN_PRODUCT_PROFILE,
+      urls: { recognizedHostnames: ["api-welfalre.fengwind.com"] },
+    },
+  },
+  {
+    siteType: SITE_TYPES.LUCKYG,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
+    onboarding: {
+      displayName: "luckyg 免费转盘",
+      routes: { ...BROWSER_CHECKIN_ROUTES, checkInPath: "/lottery" },
+    },
+    productProfile: {
+      ...BROWSER_CHECKIN_PRODUCT_PROFILE,
+      // The same host also has a New API balance account.
+      urls: { recognizedHostnames: [] },
+    },
+  },
+  {
+    siteType: SITE_TYPES.DDCAT,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
+    onboarding: {
+      displayName: "影策（演示站）",
+      detection: { hostnames: ["ddcat.pronhubcn.com"] },
+      routes: { ...BROWSER_CHECKIN_ROUTES, checkInPath: "/" },
+    },
+    productProfile: {
+      ...BROWSER_CHECKIN_PRODUCT_PROFILE,
+      urls: { recognizedHostnames: ["ddcat.pronhubcn.com"] },
     },
   },
   {

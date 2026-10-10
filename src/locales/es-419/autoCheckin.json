@@ -155,6 +155,20 @@
       "uiOpenPretriggerEligible": "La preactivación al abrir la UI es elegible."
     }
   },
+  "personalGroup": {
+    "description": "Incluidos en la programación diaria. Si aparece un desafío de Cloudflare, se abrirá la página de verificación.",
+    "lastRun": "Última ejecución: {{time}}",
+    "notRun": "Aún no se ejecutó. «Ejecutar ahora» también revisa estos sitios.",
+    "outcomes": {
+      "already_checked": "Registro de hoy ya realizado",
+      "authentication_required": "Se requiere iniciar sesión",
+      "success": "Registro realizado",
+      "unavailable": "No disponible hoy",
+      "uncertain": "Sin confirmar; no se reintentará automáticamente hoy",
+      "verification_required": "Se requiere verificar el sitio"
+    },
+    "title": "Sitios del grupo de registro"
+  },
   "providerFallback": {
     "alreadyCheckedToday": "Ya hizo check-in hoy",
     "checkinFailed": "El check-in falló y el sitio no indicó el motivo. Inténtalo de nuevo más tarde o haz el check-in manualmente.",
@@ -163,12 +177,15 @@
     "loginProviderRequired": "Esta cuenta no tiene un método de inicio de sesión para el check-in. Elige uno en \"Editar cuenta\" y vuelve a intentarlo.",
     "nativePageIdentityMismatch": "La página de check-in abierta para este sitio tenía la sesión de otra cuenta, no la que quieres registrar. Inicia sesión en este sitio con esa cuenta y vuelve a intentarlo: {{checkInUrl}}",
     "nativePageIdentityMissing": "La extensión abrió la página de check-in de este sitio, pero no pudo saber qué cuenta tenía la sesión. Inicia sesión en este sitio con la cuenta que quieres registrar y vuelve a intentarlo; si sigue pasando, vuelve a detectar la cuenta en \"Editar cuenta\": {{checkInUrl}}",
-    "nativePageStatusUnconfirmed": "La extensión pulsó el check-in en la página, pero no pudo confirmar que el sitio lo registrara. Abre esa página para revisar el estado de hoy y haz el check-in manualmente si hace falta: {{checkInUrl}}",
+    "nativePageStatusUnconfirmed": "No se pudo confirmar el registro de hoy. Revisa esta página: {{checkInUrl}}",
     "nativePageTargetNotFound": "No se encontró el botón de check-in en la página de check-in de este sitio (puede que aún esté cargando o que el sitio haya cambiado). Abre esa página y haz el check-in manualmente: {{checkInUrl}}",
     "nativePageTriggerFailed": "La extensión no pudo pulsar el botón de check-in en la página de este sitio (quizá la página va lenta o la acción se limitó temporalmente). Abre esa página y haz el check-in manualmente: {{checkInUrl}}",
     "sessionBusy": "Ya hay otro inicio de sesión en curso. Vuelve a intentarlo más tarde.",
+    "turnstileActionUnconfirmed": "Se ejecutó una acción en la página o su resultado es desconocido, pero el servidor no ha confirmado el registro de hoy. No se repitió el envío. Etapas: {{diagnostic}}. Página: {{checkInUrl}}",
+    "turnstileAutomationStopped": "La automatización de Turnstile se detuvo; el registro no está confirmado. Etapas: {{diagnostic}}. Página: {{checkInUrl}}",
+    "turnstileBrowserRelayUnavailable": "La verificación automática de Turnstile requiere el servicio local Browser Relay, que no está disponible. Este check-in no está confirmado: {{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "Ya hay otra cuenta con sesión en este sitio, así que la extensión necesita una ventana de incógnito para abrir la página de check-in de esta cuenta, pero no tiene permiso para ejecutarse en incógnito. Permite la extensión en incógnito desde los ajustes de extensiones del navegador y vuelve a intentarlo, o completa tú la verificación en la página de check-in: {{checkInUrl}}",
-    "turnstileManualRequired": "Este sitio exige una verificación humana (Cloudflare Turnstile) que debes completar en la página; la extensión no puede hacerlo por ti. Abre la página de check-in de abajo, complétala y vuelve a intentarlo: {{checkInUrl}}",
+    "turnstileManualRequired": "La extensión intentó completar Cloudflare Turnstile en la página con sesión iniciada, pero el sitio no devolvió un resultado válido. Este check-in no está confirmado: {{checkInUrl}}",
     "unknownError": "Ocurrió un error desconocido. Vuelve a intentarlo más tarde."
   },
   "providerWong": {

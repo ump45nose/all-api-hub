@@ -155,6 +155,20 @@
       "uiOpenPretriggerEligible": "O pré-acionamento de abertura da UI é elegível."
     }
   },
+  "personalGroup": {
+    "description": "Incluídos na programação diária. Um desafio do Cloudflare abrirá a página de verificação.",
+    "lastRun": "Última execução: {{time}}",
+    "notRun": "Ainda não executado. “Executar agora” também verifica estes sites.",
+    "outcomes": {
+      "already_checked": "Check-in de hoje já feito",
+      "authentication_required": "É necessário entrar na conta",
+      "success": "Check-in realizado",
+      "unavailable": "Indisponível hoje",
+      "uncertain": "Não confirmado; sem nova tentativa automática hoje",
+      "verification_required": "Verificação do site necessária"
+    },
+    "title": "Sites do grupo de check-in"
+  },
   "providerFallback": {
     "alreadyCheckedToday": "Check-in já realizado hoje",
     "checkinFailed": "O check-in falhou e o site não informou o motivo. Tente novamente mais tarde ou faça o check-in manual.",
@@ -163,12 +177,15 @@
     "loginProviderRequired": "Esta conta não tem método de login para o check-in. Escolha um em \"Editar conta\" e tente novamente.",
     "nativePageIdentityMismatch": "A página de check-in aberta para este site estava conectada com outra conta, não a que você está registrando. Entre neste site com essa conta e tente novamente: {{checkInUrl}}",
     "nativePageIdentityMissing": "A extensão abriu a página de check-in deste site, mas não conseguiu identificar qual conta estava conectada. Entre neste site com a conta que você está registrando e tente novamente; se continuar, detecte a conta novamente em \"Editar conta\": {{checkInUrl}}",
-    "nativePageStatusUnconfirmed": "A extensão clicou no check-in da página, mas não conseguiu confirmar se o site registrou. Abra essa página para conferir o status de hoje e faça o check-in manual se precisar: {{checkInUrl}}",
+    "nativePageStatusUnconfirmed": "Não foi possível confirmar o check-in de hoje. Confira esta página: {{checkInUrl}}",
     "nativePageTargetNotFound": "O botão de check-in não foi encontrado na página de check-in deste site (a página pode estar carregando ou o site mudou). Abra essa página e faça o check-in manual: {{checkInUrl}}",
     "nativePageTriggerFailed": "A extensão não conseguiu clicar no botão de check-in da página deste site (a página pode estar lenta ou a ação foi limitada temporariamente). Abra essa página e faça o check-in manual: {{checkInUrl}}",
     "sessionBusy": "Outro login já está em andamento. Tente novamente mais tarde.",
+    "turnstileActionUnconfirmed": "Uma ação na página foi executada ou seu resultado é desconhecido, mas o servidor não confirmou o check-in de hoje. Nenhum envio foi repetido. Etapas: {{diagnostic}}. Página: {{checkInUrl}}",
+    "turnstileAutomationStopped": "A automação do Turnstile parou; o check-in não foi confirmado. Etapas: {{diagnostic}}. Página: {{checkInUrl}}",
+    "turnstileBrowserRelayUnavailable": "A verificação automática do Turnstile precisa do serviço local Browser Relay, que não está disponível. Este check-in não foi confirmado: {{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "Já há outra conta conectada a este site, então a extensão precisa de uma janela anônima para abrir a página de check-in desta conta, mas não tem permissão para rodar em modo anônimo. Permita a extensão em modo anônimo nas configurações de extensões do navegador e tente novamente, ou conclua você mesmo a verificação na página de check-in: {{checkInUrl}}",
-    "turnstileManualRequired": "Este site exige uma verificação humana (Cloudflare Turnstile) que você precisa concluir na página; a extensão não pode fazer isso por você. Abra a página de check-in abaixo, conclua e tente novamente: {{checkInUrl}}",
+    "turnstileManualRequired": "A extensão tentou o Cloudflare Turnstile na página com sessão iniciada, mas o site não retornou um resultado válido. Este check-in não foi confirmado: {{checkInUrl}}",
     "unknownError": "Ocorreu um erro desconhecido. Tente novamente mais tarde."
   },
   "providerWong": {

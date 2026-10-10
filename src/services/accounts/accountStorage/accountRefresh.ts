@@ -5,6 +5,7 @@ import { AccountUpdateUserTimestampMode } from "~/services/accounts/accountDefau
 import { normalizeAccountSiteSupplementalAuth } from "~/services/accounts/accountSiteProfile"
 import { normalizeAccountTodayStatsAvailability } from "~/services/accounts/accountTodayStats"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
+import { isBrowserCheckinSiteType } from "~/services/accountSiteDefinitions/siteTypes"
 import { withExtensionStorageWriteLock } from "~/services/core/storageWriteLock"
 import { maybeCaptureDailyBalanceSnapshot } from "~/services/history/dailyBalanceHistory/capture"
 import { userPreferences } from "~/services/preferences/userPreferences"
@@ -67,6 +68,12 @@ class AccountRefresh {
           siteName: account.site_name,
         })
         return { account, refreshed: false, skippedReason: "account_disabled" }
+      }
+
+      // Browser check-in records have no balance API or stored credential.
+      // Their daily status is owned by the check-in provider, not refresh.
+      if (isBrowserCheckinSiteType(account.site_type)) {
+        return { account, refreshed: false, skippedReason: "checkin_only" }
       }
 
       account = await this.refreshSiteMetadataIfNeeded(
