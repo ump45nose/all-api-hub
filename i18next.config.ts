@@ -22,6 +22,8 @@ export default defineConfig({
       // Skip-reason labels are resolved from the reason-code map, so the
       // extractor never sees them in a t() call.
       "autoCheckin:skipReasons.*",
+      // The personal-group outcome key is chosen from a runtime site result.
+      "autoCheckin:personalGroup.*",
       // Search breadcrumbs still use this label after removing the sidebar footer.
       "ui:navigation.settings",
       // Search-only title; the provider link uses a separate interpolated label.

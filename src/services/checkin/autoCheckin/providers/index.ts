@@ -1,8 +1,10 @@
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import { agentRouterProvider } from "~/services/checkin/autoCheckin/providers/agentrouter"
 import { newApiProvider } from "~/services/checkin/autoCheckin/providers/newApi"
+import { createPersonalBrowserProvider } from "~/services/checkin/autoCheckin/providers/personalBrowser"
 import { sub2apiProProvider } from "~/services/checkin/autoCheckin/providers/sub2apiPro"
 import { voApiV2Provider } from "~/services/checkin/autoCheckin/providers/voapiV2"
+import { PERSONAL_CHECKIN_SITES } from "~/services/checkin/personalGroup/siteActions"
 import type { CheckInMethodId } from "~/types/checkIn"
 
 import { anyrouterProvider } from "./anyrouter"
@@ -18,6 +20,8 @@ import { wongGongyiProvider } from "./wong"
 import { xiaobaiCodeProvider } from "./xiaobaiCode"
 
 const PROVIDER_BY_METHOD_ID = {
+  [AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn]:
+    createPersonalBrowserProvider(PERSONAL_CHECKIN_SITES.Windhub),
   [AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn]: agentRouterProvider,
   [AUTO_CHECKIN_METHOD_IDS.AnyrouterDailyCheckIn]: anyrouterProvider,
   [AUTO_CHECKIN_METHOD_IDS.VeloeraDailyCheckIn]: veloeraProvider,
@@ -29,6 +33,22 @@ const PROVIDER_BY_METHOD_ID = {
     geniusProgrammerProvider,
   [AUTO_CHECKIN_METHOD_IDS.DenxioDailyCheckIn]: denxioProvider,
   [AUTO_CHECKIN_METHOD_IDS.XiaobaiCodeDailyCheckIn]: xiaobaiCodeProvider,
+  [AUTO_CHECKIN_METHOD_IDS.WisArtBrowserCheckIn]: createPersonalBrowserProvider(
+    PERSONAL_CHECKIN_SITES.WisArt,
+  ),
+  [AUTO_CHECKIN_METHOD_IDS.PipiBrowserCheckIn]: createPersonalBrowserProvider(
+    PERSONAL_CHECKIN_SITES.Pipi,
+  ),
+  [AUTO_CHECKIN_METHOD_IDS.XiaobaiBrowserCheckIn]:
+    createPersonalBrowserProvider(PERSONAL_CHECKIN_SITES.XiaoBai),
+  [AUTO_CHECKIN_METHOD_IDS.FengwindBrowserCheckIn]:
+    createPersonalBrowserProvider(PERSONAL_CHECKIN_SITES.Fengwind),
+  [AUTO_CHECKIN_METHOD_IDS.LuckyGFreeDraw]: createPersonalBrowserProvider(
+    PERSONAL_CHECKIN_SITES.LuckyG,
+  ),
+  [AUTO_CHECKIN_METHOD_IDS.DdcatBrowserCheckIn]: createPersonalBrowserProvider(
+    PERSONAL_CHECKIN_SITES.Ddcat,
+  ),
 } as const satisfies Record<CheckInMethodId, AutoCheckinProvider>
 
 export const autoCheckinMethodRegistry = createAutoCheckinMethodRegistry(

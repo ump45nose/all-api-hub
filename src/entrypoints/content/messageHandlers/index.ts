@@ -17,6 +17,7 @@ import {
   handleWaitForTurnstileToken,
 } from "~/entrypoints/content/messageHandlers/handlers"
 import { onRuntimeMessage } from "~/utils/browser/browserApi"
+import { handleRunPersonalSiteCheckin } from "./handlers/personalSiteCheckin"
 
 /**
  * Registers content-script message handlers for fetching storage data,
@@ -68,6 +69,15 @@ export function setupContentMessageHandlers() {
 
     if (request.action === RuntimeActionIds.ContentCheckCloudflareGuard) {
       return handleCheckCloudflareGuard(request, sendResponse)
+    }
+
+    if (request.action === RuntimeActionIds.ContentPersonalSiteCheckinReady) {
+      sendResponse({ ready: true })
+      return true
+    }
+
+    if (request.action === RuntimeActionIds.ContentRunPersonalSiteCheckin) {
+      return handleRunPersonalSiteCheckin(request, sendResponse)
     }
 
     if (request.action === RuntimeActionIds.ContentWaitForTurnstileToken) {

@@ -1211,6 +1211,7 @@ export default function AutoCheckin(props: {
           actionBar
         )}
 
+
         {snapshots.length > 0 ? (
           <AutoCheckinDataWorkspace
             hasHistory={hasHistory}

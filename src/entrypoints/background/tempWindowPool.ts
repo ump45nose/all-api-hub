@@ -1853,6 +1853,8 @@ async function executeTempWindowTurnstileFetch(
     turnstileTimeoutMs,
     turnstileParamName,
     turnstilePreTrigger,
+    siteType,
+    expectedUserId,
   } = request
   const turnstile: TempWindowTurnstileMeta = {
     status: "error",
@@ -1933,6 +1935,25 @@ async function executeTempWindowTurnstileFetch(
       requestId: tempRequestId,
       origin: normalizeOrigin(originUrl),
     })
+
+    if (siteType && expectedUserId) {
+      const identity = await resolveTempPageAccountIdentity({
+        tabId,
+        url: pageUrl,
+        siteType,
+      })
+      if (!identity) {
+        turnstile.identityStatus = "missing"
+        sendResponse({ success: false, turnstile })
+        return
+      }
+      if (identity.userId !== normalizeAccountIdentity(expectedUserId)) {
+        turnstile.identityStatus = "mismatch"
+        sendResponse({ success: false, turnstile })
+        return
+      }
+      turnstile.identityStatus = "verified"
+    }
 
     const turnstileResponse = await sendTabMessageWithRetry(tabId, {
       action: RuntimeActionIds.ContentWaitForTurnstileToken,

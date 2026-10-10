@@ -53,6 +53,13 @@ export function handleGetUserFromLocalStorage(
 ) {
   ;(async () => {
     try {
+      if (
+        typeof request?.expectedOrigin === "string" &&
+        new URL(request.expectedOrigin).origin !== globalThis.location.origin
+      ) {
+        sendResponse({ success: false })
+        return
+      }
       const context = {
         url: typeof request?.url === "string" ? request.url : undefined,
         siteTypeHint: isAccountSiteType(request?.siteType)

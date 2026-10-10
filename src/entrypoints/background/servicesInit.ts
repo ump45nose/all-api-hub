@@ -1,5 +1,6 @@
 import { autoRefreshService } from "~/services/accounts/autoRefreshService"
 import { autoCheckinScheduler } from "~/services/checkin/autoCheckin/scheduler"
+import { seedPersonalCheckinSiteAccounts } from "~/services/checkin/personalGroup/accountMigration"
 import { dailyBalanceHistoryScheduler } from "~/services/history/dailyBalanceHistory/scheduler"
 import { usageHistoryScheduler } from "~/services/history/usageHistory/scheduler"
 import { legacyChannelConfigMigration } from "~/services/managedSites/legacyChannelConfigMigration"
@@ -69,6 +70,10 @@ export async function initializeServices() {
 
       await initBackgroundI18n().catch((error) => {
         logger.warn("Background i18n initialization failed", error)
+      })
+
+      await seedPersonalCheckinSiteAccounts().catch((error) => {
+        logger.warn("Personal check-in site account migration failed", error)
       })
 
       const alarmResults = await alarmSchedulersInit

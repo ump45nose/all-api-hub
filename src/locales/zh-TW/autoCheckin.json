@@ -147,6 +147,20 @@
       "uiOpenPretriggerEligible": "介面開啟預觸發條件滿足。"
     }
   },
+  "personalGroup": {
+    "description": "已納入每日排程；遇到 Cloudflare 驗證時會開啟驗證頁面。",
+    "lastRun": "最近執行：{{time}}",
+    "notRun": "尚未執行；點擊「立即執行」也會檢查這些站點。",
+    "outcomes": {
+      "already_checked": "今日已簽到",
+      "authentication_required": "需要重新登入",
+      "success": "簽到成功",
+      "unavailable": "目前無法簽到",
+      "uncertain": "結果尚未確認，今日不會自動重試",
+      "verification_required": "需要完成網站驗證"
+    },
+    "title": "簽到分組站點"
+  },
   "providerFallback": {
     "alreadyCheckedToday": "今日已簽到",
     "checkinFailed": "簽到失敗，站點沒有回報具體原因。可稍後重試，或手動簽到。",
@@ -155,12 +169,15 @@
     "loginProviderRequired": "這個帳號還沒有選擇「簽到登入方式」。請在「編輯帳號」中選好後重試。",
     "nativePageIdentityMismatch": "擴充套件開啟該站點的簽到頁面時，頁面上登入的是另一個帳號，不是你要簽到的這個帳號。請先用這個帳號登入該站點，再重試：{{checkInUrl}}",
     "nativePageIdentityMissing": "擴充套件開啟該站點的簽到頁面後，沒能確認頁面上登入的是哪個帳號。請先用這個帳號登入該站點再重試；如果持續出現，請在「編輯帳號」中重新識別該帳號：{{checkInUrl}}",
-    "nativePageStatusUnconfirmed": "擴充套件已在簽到頁面上點了簽到，但沒能確認站點是否記錄成功。請開啟該頁面核對簽到狀態，必要時手動簽到：{{checkInUrl}}",
+    "nativePageStatusUnconfirmed": "無法確認站點的今日簽到狀態。請核對該頁面：{{checkInUrl}}",
     "nativePageTargetNotFound": "該站點的簽到頁面上沒有找到簽到按鈕（可能頁面還沒載入完，或站點改版了）。請開啟該頁面手動簽到：{{checkInUrl}}",
     "nativePageTriggerFailed": "擴充套件沒能點到該站點簽到頁面上的簽到按鈕（可能頁面回應慢，或操作被暫時限制）。請開啟該頁面手動簽到：{{checkInUrl}}",
     "sessionBusy": "另一個登入流程正在進行中，請稍後重試。",
+    "turnstileActionUnconfirmed": "頁面動作已觸發或結果未知，但伺服器尚未確認今日簽到，未重複提交。階段：{{diagnostic}}。頁面：{{checkInUrl}}",
+    "turnstileAutomationStopped": "Turnstile 自動驗證停止，未確認簽到。階段：{{diagnostic}}。頁面：{{checkInUrl}}",
+    "turnstileBrowserRelayUnavailable": "自動驗證需要本機 Browser Relay，目前無法連線，未完成 Turnstile 驗證：{{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "該站點有其他帳號已登入，擴充套件需要用無痕視窗單獨開啟這個帳號的簽到頁面，但目前未獲准在無痕模式執行。請在瀏覽器擴充套件管理頁開啟「允許在無痕模式執行」後重試，或自行開啟簽到頁面完成驗證：{{checkInUrl}}",
-    "turnstileManualRequired": "站點要求完成人機驗證（Cloudflare Turnstile），需要你在頁面上手動通過，擴充套件無法代勞。請開啟下面的簽到頁面完成驗證後重試：{{checkInUrl}}",
+    "turnstileManualRequired": "擴充套件已在登入頁面嘗試 Cloudflare Turnstile 自動驗證，但站點未回傳有效驗證結果，本次簽到未確認：{{checkInUrl}}",
     "unknownError": "發生未知錯誤。可稍後重試。"
   },
   "providerWong": {

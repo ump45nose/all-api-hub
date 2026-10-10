@@ -358,9 +358,24 @@ export function translateAutoCheckinMessageKey(
       return t("autoCheckin:providerFallback.sessionBusy", messageParams)
     case "autoCheckin:providerFallback.unknownError":
       return t("autoCheckin:providerFallback.unknownError", messageParams)
+    case "autoCheckin:providerFallback.turnstileAutomationStopped":
+      return t(
+        "autoCheckin:providerFallback.turnstileAutomationStopped",
+        messageParams,
+      )
+    case "autoCheckin:providerFallback.turnstileActionUnconfirmed":
+      return t(
+        "autoCheckin:providerFallback.turnstileActionUnconfirmed",
+        messageParams,
+      )
     case "autoCheckin:providerFallback.turnstileManualRequired":
       return t(
         "autoCheckin:providerFallback.turnstileManualRequired",
+        messageParams,
+      )
+    case "autoCheckin:providerFallback.turnstileBrowserRelayUnavailable":
+      return t(
+        "autoCheckin:providerFallback.turnstileBrowserRelayUnavailable",
         messageParams,
       )
     case "autoCheckin:providerFallback.turnstileIncognitoAccessRequired":

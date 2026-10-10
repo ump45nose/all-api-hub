@@ -33,3 +33,19 @@ export const MANAGED_SITE_TYPES = getManagedSiteTypeValues() as readonly [
 ]
 
 export type SiteType = AccountSiteType | ManagedSiteType
+
+export const BROWSER_CHECKIN_SITE_TYPES: readonly AccountSiteType[] = [
+  SITE_TYPES.WINDHUB,
+  SITE_TYPES.WISART,
+  SITE_TYPES.PIPI,
+  SITE_TYPES.XIAOBAI_BROWSER,
+  SITE_TYPES.FENGWIND_WELFARE,
+  SITE_TYPES.LUCKYG,
+  SITE_TYPES.DDCAT,
+]
+
+export function isBrowserCheckinSiteType(
+  value: unknown,
+): value is AccountSiteType {
+  return BROWSER_CHECKIN_SITE_TYPES.includes(value as AccountSiteType)
+}

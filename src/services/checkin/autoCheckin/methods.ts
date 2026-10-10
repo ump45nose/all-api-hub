@@ -342,6 +342,7 @@ const reconcileUncertainResult = async (input: {
     const status = await input.getStatus({
       account: input.account,
       observedAt: Date.now(),
+      forCheckInExecution: true,
     })
     if (status?.outcome !== CHECK_IN_METHOD_STATUS_OUTCOMES.Known) {
       return withAutomaticRetry(
@@ -465,15 +466,23 @@ const probeSelectedMethod = async (
   | undefined
 > => {
   if (!registration.provider.detect) return undefined
+  let resource: Awaited<
+    ReturnType<NonNullable<AutoCheckinProvider["prepareExecution"]>>
+  >
   try {
+    if (!registration.provider.getReadiness(account).ready) return undefined
+    resource = await registration.provider.prepareExecution?.(account)
     return readProviderDetectResult(
       await registration.provider.detect({
         account,
         observedAt: Date.now(),
+        forCheckInExecution: true,
       }),
     )
   } catch {
     return undefined
+  } finally {
+    await resource?.release().catch(() => {})
   }
 }
 
@@ -626,184 +635,204 @@ export async function executeSelectedCheckIn(input: {
       reason: toProviderReadinessSkipReason(initialReadiness.reason),
     }
   }
-  const requiresAuthoritativeStatus =
-    input.requireStatusConfirmationBeforeMutation === true ||
-    registration.provider.requiresAuthoritativeStatusBeforeMutation === true
-  let refreshedConfig: CheckInConfig | undefined
-  let statusProof: AutoCheckinProviderContext["statusProof"]
-  if (registration.provider.getStatus) {
-    try {
-      const status = await registration.provider.getStatus({
-        account: account,
-        observedAt: Date.now(),
-      })
-      if (status) {
-        if (status.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Unknown) {
-          const reason = toUnknownStatusSkipReason(status.reason)
-          if (
-            requiresAuthoritativeStatus ||
-            reason === CHECK_IN_EXECUTION_SKIP_REASONS.AuthenticationRequired ||
-            reason === CHECK_IN_EXECUTION_SKIP_REASONS.PermissionDenied ||
-            reason === CHECK_IN_EXECUTION_SKIP_REASONS.AccountUnavailable
-          ) {
-            return statusReadFailure(reason)
-          }
-        }
-        if (status.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known) {
-          if (
-            requiresAuthoritativeStatus &&
-            status.availability !== CHECK_IN_METHOD_AVAILABILITIES.Disabled &&
-            status.today === undefined
-          ) {
-            return statusReadFailure(
-              CHECK_IN_EXECUTION_SKIP_REASONS.StatusUnavailable,
-            )
-          }
-          statusProof = status
-        }
-        refreshedConfig = replaceCheckInMethodStatus({
-          config: account.checkIn,
-          methodId: registration.id,
-          status,
+  let executionResource: Awaited<
+    ReturnType<NonNullable<AutoCheckinProvider["prepareExecution"]>>
+  >
+  try {
+    executionResource = await registration.provider.prepareExecution?.(account)
+  } catch (error) {
+    return statusReadFailure(
+      toStatusReadSkipReason(error, registration.provider.classifyStatusError),
+    )
+  }
+  try {
+    const requiresAuthoritativeStatus =
+      input.requireStatusConfirmationBeforeMutation === true ||
+      registration.provider.requiresAuthoritativeStatusBeforeMutation === true
+    let refreshedConfig: CheckInConfig | undefined
+    let statusProof: AutoCheckinProviderContext["statusProof"]
+    if (registration.provider.getStatus) {
+      try {
+        const status = await registration.provider.getStatus({
+          account: account,
+          observedAt: Date.now(),
+          forCheckInExecution: true,
         })
-      } else if (requiresAuthoritativeStatus) {
-        return statusReadFailure(
-          CHECK_IN_EXECUTION_SKIP_REASONS.StatusUnavailable,
+        if (status) {
+          if (status.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Unknown) {
+            const reason = toUnknownStatusSkipReason(status.reason)
+            if (
+              requiresAuthoritativeStatus ||
+              reason ===
+                CHECK_IN_EXECUTION_SKIP_REASONS.AuthenticationRequired ||
+              reason === CHECK_IN_EXECUTION_SKIP_REASONS.PermissionDenied ||
+              reason === CHECK_IN_EXECUTION_SKIP_REASONS.AccountUnavailable
+            ) {
+              return statusReadFailure(reason)
+            }
+          }
+          if (status.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known) {
+            if (
+              requiresAuthoritativeStatus &&
+              status.availability !== CHECK_IN_METHOD_AVAILABILITIES.Disabled &&
+              status.today === undefined
+            ) {
+              return statusReadFailure(
+                CHECK_IN_EXECUTION_SKIP_REASONS.StatusUnavailable,
+              )
+            }
+            statusProof = status
+          }
+          refreshedConfig = replaceCheckInMethodStatus({
+            config: account.checkIn,
+            methodId: registration.id,
+            status,
+          })
+        } else if (requiresAuthoritativeStatus) {
+          return statusReadFailure(
+            CHECK_IN_EXECUTION_SKIP_REASONS.StatusUnavailable,
+          )
+        }
+      } catch (error) {
+        const reason = toStatusReadSkipReason(
+          error,
+          registration.provider.classifyStatusError,
         )
-      }
-    } catch (error) {
-      const reason = toStatusReadSkipReason(
-        error,
-        registration.provider.classifyStatusError,
-      )
-      if (reason === CHECK_IN_EXECUTION_SKIP_REASONS.MethodUnsupported) {
-        if (
-          !(await persistUnsupportedMethod(
-            account,
-            registration.id,
-            input.revalidateAccount,
-          ))
-        ) {
-          return accountStateWriteFailure()
-        }
-        return { kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped, reason }
-      }
-      if (
-        requiresAuthoritativeStatus ||
-        reason === CHECK_IN_EXECUTION_SKIP_REASONS.AuthenticationRequired ||
-        reason === CHECK_IN_EXECUTION_SKIP_REASONS.PermissionDenied
-      ) {
-        return statusReadFailure(reason)
-      }
-    }
-  }
-
-  let currentAccount: SiteAccount | null = refreshedConfig
-    ? { ...account, checkIn: refreshedConfig }
-    : account
-  if (input.revalidateAccount) {
-    try {
-      currentAccount = await input.revalidateAccount(refreshedConfig)
-    } catch {
-      currentAccount = null
-    }
-  }
-  if (
-    !currentAccount ||
-    !hasSameCheckInAccountIdentity(account, currentAccount)
-  ) {
-    return {
-      kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
-      reason: CHECK_IN_EXECUTION_SKIP_REASONS.AccountUnavailable,
-    }
-  }
-  const currentState = inspectAccountCheckIn({
-    config: currentAccount.checkIn,
-    siteType: currentAccount.site_type,
-    siteUrl: currentAccount.site_url,
-    accountDisabled: currentAccount.disabled,
-    globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
-  })
-  if (!currentState.executionEligibility.eligible) {
-    return {
-      kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
-      reason: currentState.executionEligibility.skipReason,
-    }
-  }
-  if (currentState.executionEligibility.methodId !== registration.id) {
-    return {
-      kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
-      reason: CHECK_IN_EXECUTION_SKIP_REASONS.MethodNotMatched,
-    }
-  }
-  const currentReadiness = registration.provider.getReadiness(currentAccount)
-  if (!currentReadiness.ready) {
-    return {
-      kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
-      reason: toProviderReadinessSkipReason(currentReadiness.reason),
-    }
-  }
-
-  if (
-    input.isAutomaticExecutionEnabled &&
-    !(await input.isAutomaticExecutionEnabled())
-  ) {
-    return {
-      kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
-      reason: CHECK_IN_EXECUTION_SKIP_REASONS.GlobalAutomaticExecutionDisabled,
-    }
-  }
-
-  const mutationLifecycle = createMutationLifecycle()
-  const beforeRecoveredMutation = createRecoveredMutationGuard({
-    currentAccount,
-    refreshedConfig,
-    globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
-    registration,
-    revalidateAccount: input.revalidateAccount,
-    isAutomaticExecutionEnabled: input.isAutomaticExecutionEnabled,
-  })
-  const providerResult = await registration.provider.checkIn(currentAccount, {
-    ...input.context,
-    mutationLifecycle,
-    ...(statusProof ? { statusProof } : {}),
-    ...(beforeRecoveredMutation ? { beforeRecoveredMutation } : {}),
-  })
-  if (
-    providerResult.status === CHECKIN_RESULT_STATUS.FAILED &&
-    providerResult.reasonCode === AUTO_CHECKIN_SKIP_REASON.METHOD_UNSUPPORTED
-  ) {
-    if (
-      !(await persistUnsupportedMethod(
-        currentAccount,
-        registration.id,
-        input.revalidateAccount,
-      ))
-    ) {
-      return accountStateWriteFailure()
-    }
-  }
-  const result: DecidedCheckInResult =
-    providerResult.status === CHECKIN_RESULT_STATUS.UNCERTAIN
-      ? await reconcileUncertainResult({
-          account: currentAccount,
-          methodId: registration.id,
-          providerResult,
-          getStatus: registration.provider.getStatus,
-        })
-      : providerResult.status === CHECKIN_RESULT_STATUS.FAILED
-        ? {
-            ...providerResult,
-            retryable: canAutomaticallyRetryCheckinResult(
-              providerResult,
+        if (reason === CHECK_IN_EXECUTION_SKIP_REASONS.MethodUnsupported) {
+          if (
+            !(await persistUnsupportedMethod(
+              account,
               registration.id,
-            ),
+              input.revalidateAccount,
+            ))
+          ) {
+            return accountStateWriteFailure()
           }
-        : { ...providerResult, retryable: false }
-  return {
-    kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed,
-    methodId: registration.id,
-    result,
-    retryable: result.retryable,
+          return {
+            kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+            reason,
+          }
+        }
+        if (
+          requiresAuthoritativeStatus ||
+          reason === CHECK_IN_EXECUTION_SKIP_REASONS.AuthenticationRequired ||
+          reason === CHECK_IN_EXECUTION_SKIP_REASONS.PermissionDenied
+        ) {
+          return statusReadFailure(reason)
+        }
+      }
+    }
+
+    let currentAccount: SiteAccount | null = refreshedConfig
+      ? { ...account, checkIn: refreshedConfig }
+      : account
+    if (input.revalidateAccount) {
+      try {
+        currentAccount = await input.revalidateAccount(refreshedConfig)
+      } catch {
+        currentAccount = null
+      }
+    }
+    if (
+      !currentAccount ||
+      !hasSameCheckInAccountIdentity(account, currentAccount)
+    ) {
+      return {
+        kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+        reason: CHECK_IN_EXECUTION_SKIP_REASONS.AccountUnavailable,
+      }
+    }
+    const currentState = inspectAccountCheckIn({
+      config: currentAccount.checkIn,
+      siteType: currentAccount.site_type,
+      siteUrl: currentAccount.site_url,
+      accountDisabled: currentAccount.disabled,
+      globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
+    })
+    if (!currentState.executionEligibility.eligible) {
+      return {
+        kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+        reason: currentState.executionEligibility.skipReason,
+      }
+    }
+    if (currentState.executionEligibility.methodId !== registration.id) {
+      return {
+        kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+        reason: CHECK_IN_EXECUTION_SKIP_REASONS.MethodNotMatched,
+      }
+    }
+    const currentReadiness = registration.provider.getReadiness(currentAccount)
+    if (!currentReadiness.ready) {
+      return {
+        kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+        reason: toProviderReadinessSkipReason(currentReadiness.reason),
+      }
+    }
+
+    if (
+      input.isAutomaticExecutionEnabled &&
+      !(await input.isAutomaticExecutionEnabled())
+    ) {
+      return {
+        kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+        reason:
+          CHECK_IN_EXECUTION_SKIP_REASONS.GlobalAutomaticExecutionDisabled,
+      }
+    }
+
+    const mutationLifecycle = createMutationLifecycle()
+    const beforeRecoveredMutation = createRecoveredMutationGuard({
+      currentAccount,
+      refreshedConfig,
+      globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
+      registration,
+      revalidateAccount: input.revalidateAccount,
+      isAutomaticExecutionEnabled: input.isAutomaticExecutionEnabled,
+    })
+    const providerResult = await registration.provider.checkIn(currentAccount, {
+      ...input.context,
+      mutationLifecycle,
+      ...(statusProof ? { statusProof } : {}),
+      ...(beforeRecoveredMutation ? { beforeRecoveredMutation } : {}),
+    })
+    if (
+      providerResult.status === CHECKIN_RESULT_STATUS.FAILED &&
+      providerResult.reasonCode === AUTO_CHECKIN_SKIP_REASON.METHOD_UNSUPPORTED
+    ) {
+      if (
+        !(await persistUnsupportedMethod(
+          currentAccount,
+          registration.id,
+          input.revalidateAccount,
+        ))
+      ) {
+        return accountStateWriteFailure()
+      }
+    }
+    const result: DecidedCheckInResult =
+      providerResult.status === CHECKIN_RESULT_STATUS.UNCERTAIN
+        ? await reconcileUncertainResult({
+            account: currentAccount,
+            methodId: registration.id,
+            providerResult,
+            getStatus: registration.provider.getStatus,
+          })
+        : providerResult.status === CHECKIN_RESULT_STATUS.FAILED
+          ? {
+              ...providerResult,
+              retryable: canAutomaticallyRetryCheckinResult(
+                providerResult,
+                registration.id,
+              ),
+            }
+          : { ...providerResult, retryable: false }
+    return {
+      kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed,
+      methodId: registration.id,
+      result,
+      retryable: result.retryable,
+    }
+  } finally {
+    await executionResource?.release().catch(() => {})
   }
 }

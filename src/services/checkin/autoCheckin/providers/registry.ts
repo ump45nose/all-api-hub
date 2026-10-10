@@ -51,9 +51,18 @@ interface AutoCheckinMethodDefinitionBase {
   readonly supportsStatusReadback?: boolean
 }
 
-/** Methods whose same-day check-in must not be replayed. Empty until observed. */
+/** Browser actions and free draws must not be replayed after an uncertain POST. */
 export const NON_REPEAT_SAFE_CHECKIN_METHOD_IDS: ReadonlySet<CheckInMethodId> =
-  new Set()
+  new Set([
+    AUTO_CHECKIN_METHOD_IDS.WongGongyiDailyCheckIn,
+    AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn,
+    AUTO_CHECKIN_METHOD_IDS.WisArtBrowserCheckIn,
+    AUTO_CHECKIN_METHOD_IDS.PipiBrowserCheckIn,
+    AUTO_CHECKIN_METHOD_IDS.XiaobaiBrowserCheckIn,
+    AUTO_CHECKIN_METHOD_IDS.FengwindBrowserCheckIn,
+    AUTO_CHECKIN_METHOD_IDS.LuckyGFreeDraw,
+    AUTO_CHECKIN_METHOD_IDS.DdcatBrowserCheckIn,
+  ])
 
 /**
  * Candidate support and pre-registry compatibility are separate decisions.
@@ -265,6 +274,69 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     legacy: false,
     newAccountCompatibility: false,
   },
+  [AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn,
+    siteTypes: [SITE_TYPES.WINDHUB],
+    origins: ["https://windhub.cc"],
+    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
+    supportsStatusReadback: false,
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.WisArtBrowserCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.WisArtBrowserCheckIn,
+    siteTypes: [SITE_TYPES.WISART],
+    origins: ["https://wisart.kuaileshifu.com"],
+    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
+    supportsStatusReadback: false,
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.PipiBrowserCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.PipiBrowserCheckIn,
+    siteTypes: [SITE_TYPES.PIPI],
+    origins: ["https://img.pipiwangcom.com"],
+    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
+    supportsStatusReadback: false,
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.XiaobaiBrowserCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.XiaobaiBrowserCheckIn,
+    siteTypes: [SITE_TYPES.XIAOBAI_BROWSER],
+    origins: ["https://token.dialoguedui.com"],
+    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
+    supportsStatusReadback: false,
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.FengwindBrowserCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.FengwindBrowserCheckIn,
+    siteTypes: [SITE_TYPES.FENGWIND_WELFARE],
+    origins: ["https://api-welfalre.fengwind.com"],
+    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
+    supportsStatusReadback: false,
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.LuckyGFreeDraw]: {
+    id: AUTO_CHECKIN_METHOD_IDS.LuckyGFreeDraw,
+    siteTypes: [SITE_TYPES.LUCKYG],
+    origins: ["https://luckyg.131518.xyz"],
+    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
+    supportsStatusReadback: false,
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.DdcatBrowserCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.DdcatBrowserCheckIn,
+    siteTypes: [SITE_TYPES.DDCAT],
+    origins: ["https://ddcat.pronhubcn.com"],
+    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
+    supportsStatusReadback: false,
+    legacy: false,
+    newAccountCompatibility: false,
+  },
 } as const satisfies Record<CheckInMethodId, AutoCheckinMethodDefinition>
 
 /** Returns whether the selected method can verify today without posting. */
@@ -318,6 +390,11 @@ export function getAutoCheckinCandidateMethodIds(
   siteType: AccountSiteType,
   siteUrl?: string,
 ): CheckInMethodId[] {
+  // This deployment's login reward is identified by its exact verified origin,
+  // even when an older saved account has a different New API family site type.
+  if (isAgentRouterOrigin(siteUrl)) {
+    return [AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn]
+  }
   return getMethodIdsForSiteType(CHECK_IN_METHOD_SITE_TYPES, siteType).filter(
     (id) => {
       const definition: AutoCheckinMethodDefinition =
@@ -325,6 +402,17 @@ export function getAutoCheckinCandidateMethodIds(
       return matchesMethodOrigin(definition, siteUrl)
     },
   )
+}
+
+function isAgentRouterOrigin(siteUrl?: string): boolean {
+  if (!siteUrl) return false
+  try {
+    return AGENT_ROUTER_ORIGINS.some(
+      (origin) => origin === new URL(siteUrl).origin,
+    )
+  } catch {
+    return false
+  }
 }
 
 /** Deployment-specific protocols require a known matching origin. */
@@ -440,11 +528,17 @@ export function createAutoCheckinMethodRegistry(
   return {
     registrations,
     getCandidates: (siteType, siteUrl) =>
-      registrations.filter(
-        (registration) =>
-          registration.siteTypes.includes(siteType) &&
-          matchesMethodOrigin(registration, siteUrl),
-      ),
+      isAgentRouterOrigin(siteUrl)
+        ? registrations.filter(
+            (registration) =>
+              registration.id ===
+              AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn,
+          )
+        : registrations.filter(
+            (registration) =>
+              registration.siteTypes.includes(siteType) &&
+              matchesMethodOrigin(registration, siteUrl),
+          ),
     resolveById: (id) =>
       registrations.find((registration) => registration.id === id) ?? null,
   }

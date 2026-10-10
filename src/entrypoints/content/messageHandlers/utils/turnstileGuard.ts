@@ -241,63 +241,33 @@ function readTurnstileTokenFromDom(): string | null {
   return null
 }
 
-/**
- * Best-effort click simulation that works across different widget wrappers.
- */
+/** Activate a page control once. Dispatching a click event before click()
+ * runs handlers twice, which can toggle the verification modal or submit twice. */
 function simulateClick(target: HTMLElement) {
-  try {
-    target.dispatchEvent(
-      new PointerEvent("pointerdown", {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-      }),
-    )
-    target.dispatchEvent(
-      new PointerEvent("pointerup", {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-      }),
-    )
-  } catch {
-    try {
-      target.dispatchEvent(
-        new MouseEvent("mousedown", {
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-        }),
-      )
-      target.dispatchEvent(
-        new MouseEvent("mouseup", {
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-        }),
-      )
-    } catch {
-      // ignore
-    }
-  }
+  target.click()
+}
 
-  try {
-    target.dispatchEvent(
-      new MouseEvent("click", {
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-      }),
+/** Scripts and empty response fields can exist before the widget is rendered.
+ * Turnstile may keep its iframe in a closed shadow root, so also inspect the
+ * response field's widget wrapper without reading cross-origin frame content. */
+function hasRenderedTurnstileWidget(): boolean {
+  const candidates = [
+    ...document.querySelectorAll(
+      `${TURNSTILE_CONTAINER_SELECTOR}, ${TURNSTILE_IFRAME_SELECTOR}, iframe[title*="Cloudflare"]`,
+    ),
+    ...Array.from(document.querySelectorAll(TURNSTILE_RESPONSE_FIELD_SELECTOR))
+      .map((field) => field.parentElement)
+      .filter((parent) => parent != null && parent !== document.body),
+  ]
+  return candidates.some((candidate) => {
+    if (!(candidate instanceof HTMLElement)) return false
+    const style = getComputedStyle(candidate)
+    return (
+      candidate.getClientRects().length > 0 &&
+      style.display !== "none" &&
+      style.visibility !== "hidden"
     )
-  } catch {
-    // ignore
-  }
-
-  try {
-    target.click()
-  } catch {
-    // ignore
-  }
+  })
 }
 
 /**
@@ -399,6 +369,14 @@ function findClickableByText(params: {
 
   for (const node of candidates) {
     if (!(node instanceof HTMLElement)) continue
+    if (node.matches(':disabled, [aria-disabled="true"]')) continue
+    const style = getComputedStyle(node)
+    if (
+      !node.getClientRects().length ||
+      style.display === "none" ||
+      style.visibility === "hidden"
+    )
+      continue
     const text = String(node.textContent ?? "").trim()
     if (!text) continue
     if (!positive.test(text)) continue
@@ -725,27 +703,47 @@ export async function waitForTurnstileToken(params: {
   const deadline = Date.now() + timeoutMs
 
   let sawTurnstile = detection.hasTurnstile
+  let preTrigger: TurnstileTokenWaitResult["preTrigger"]
+  const finish = (
+    status: TurnstileTokenWaitResult["status"],
+    token: string | null,
+  ): TurnstileTokenWaitResult => {
+    clearTurnstileGuardState(params.requestId)
+    return { status, token, detection, ...(preTrigger ? { preTrigger } : {}) }
+  }
 
   while (Date.now() < deadline) {
     const token = readTurnstileTokenFromDom()
     if (token) {
       detection = detectTurnstileWidget()
-      clearTurnstileGuardState(params.requestId)
-      return { status: "token_obtained", token, detection }
+      return finish("token_obtained", token)
     }
 
     detection = detectTurnstileWidget()
-    if (detection.hasTurnstile) {
-      sawTurnstile = true
-      maybeAutoStartTurnstile({ requestId: params.requestId, detection })
-    } else if (preTriggerEnabled) {
+    sawTurnstile ||= detection.hasTurnstile
+    // The background verifier supplies trusted frame input. A synthetic click
+    // on an iframe/wrapper cannot activate its cross-origin checkbox.
+    if (
+      !hasRenderedTurnstileWidget() &&
+      preTriggerEnabled &&
+      !preTrigger?.clicked &&
+      preTrigger?.status !== "error"
+    ) {
       const attempt = triggerCheckinPageAction({
         requestId: params.requestId,
         trigger: params.preTrigger,
         detection,
       })
 
+      preTrigger = {
+        status: attempt.status,
+        clicked: attempt.clicked,
+        reason: attempt.reason,
+      }
       if (attempt.clicked) {
+        logger.info("Turnstile page trigger dispatched", {
+          reason: attempt.reason,
+        })
         await new Promise((resolve) =>
           setTimeout(resolve, PRETRIGGER_SETTLE_DELAY_MS),
         )
@@ -757,11 +755,5 @@ export async function waitForTurnstileToken(params: {
   }
 
   detection = detectTurnstileWidget()
-  clearTurnstileGuardState(params.requestId)
-
-  if (!sawTurnstile) {
-    return { status: "not_present", token: null, detection }
-  }
-
-  return { status: "timeout", token: null, detection }
+  return finish(sawTurnstile ? "timeout" : "not_present", null)
 }

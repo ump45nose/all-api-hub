@@ -151,6 +151,20 @@
       "uiOpenPretriggerEligible": "UI-Open-Pre-Trigger ist berechtigt."
     }
   },
+  "personalGroup": {
+    "description": "Im täglichen Zeitplan enthalten. Bei einer Cloudflare-Prüfung wird die Verifizierungsseite geöffnet.",
+    "lastRun": "Letzter Lauf: {{time}}",
+    "notRun": "Noch nicht ausgeführt. „Jetzt ausführen“ prüft auch diese Seiten.",
+    "outcomes": {
+      "already_checked": "Heute bereits angemeldet",
+      "authentication_required": "Anmeldung erforderlich",
+      "success": "Erfolgreich angemeldet",
+      "unavailable": "Heute nicht verfügbar",
+      "uncertain": "Nicht bestätigt; heute kein automatischer Wiederholungsversuch",
+      "verification_required": "Website-Verifizierung erforderlich"
+    },
+    "title": "Seiten der Anmeldegruppe"
+  },
   "providerFallback": {
     "alreadyCheckedToday": "Heute schon eingecheckt",
     "checkinFailed": "Check-in fehlgeschlagen, die Website hat keinen Grund genannt. Versuchen Sie es später erneut oder checken Sie manuell ein.",
@@ -159,12 +173,15 @@
     "loginProviderRequired": "Für dieses Konto ist keine Anmeldemethode für den Check-in gewählt. Wählen Sie eine im Dialog „Konto bearbeiten“ und versuchen Sie es erneut.",
     "nativePageIdentityMismatch": "Die geöffnete Check-in-Seite dieser Website war mit einem anderen Konto angemeldet als dem, das Sie einchecken. Melden Sie sich mit diesem Konto an der Website an und versuchen Sie es erneut: {{checkInUrl}}",
     "nativePageIdentityMissing": "Die Erweiterung hat die Check-in-Seite dieser Website geöffnet, konnte aber nicht erkennen, welches Konto angemeldet ist. Melden Sie sich mit dem Konto, das Sie einchecken, an dieser Website an und versuchen Sie es erneut; passiert das weiterhin, erkennen Sie das Konto im Dialog „Konto bearbeiten“ erneut: {{checkInUrl}}",
-    "nativePageStatusUnconfirmed": "Die Erweiterung hat auf der Seite auf Check-in geklickt, konnte aber nicht bestätigen, dass die Website ihn erfasst hat. Öffnen Sie die Seite und prüfen Sie den heutigen Status; checken Sie bei Bedarf manuell ein: {{checkInUrl}}",
+    "nativePageStatusUnconfirmed": "Der heutige Check-in-Status konnte nicht bestätigt werden. Prüfe diese Seite: {{checkInUrl}}",
     "nativePageTargetNotFound": "Auf der Check-in-Seite dieser Website wurde kein Check-in-Button gefunden (die Seite lädt vielleicht noch, oder die Website hat sich geändert). Öffnen Sie die Seite und checken Sie manuell ein: {{checkInUrl}}",
     "nativePageTriggerFailed": "Die Erweiterung konnte den Check-in-Button auf der Seite dieser Website nicht anklicken (die Seite ist vielleicht langsam, oder die Aktion wurde vorübergehend begrenzt). Öffnen Sie die Seite und checken Sie manuell ein: {{checkInUrl}}",
     "sessionBusy": "Eine andere Anmeldung läuft bereits. Bitte später erneut versuchen.",
+    "turnstileActionUnconfirmed": "Eine Seitenaktion wurde ausgeführt oder ihr Ergebnis ist unbekannt, aber der Server hat den heutigen Check-in nicht bestätigt. Es wurde keine erneute Anfrage gesendet. Schritte: {{diagnostic}}. Seite: {{checkInUrl}}",
+    "turnstileAutomationStopped": "Die Turnstile-Automatisierung wurde gestoppt; der Check-in ist unbestätigt. Schritte: {{diagnostic}}. Seite: {{checkInUrl}}",
+    "turnstileBrowserRelayUnavailable": "Die automatische Turnstile-Prüfung benötigt den lokalen Browser-Relay-Dienst. Er ist nicht erreichbar. Der Check-in ist nicht bestätigt: {{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "Auf dieser Website ist bereits ein anderes Konto angemeldet. Die Erweiterung braucht ein Inkognito-Fenster, um die Check-in-Seite dieses Kontos zu öffnen, darf aber nicht im Inkognito-Modus laufen. Erlauben Sie die Erweiterung im Inkognito-Modus in den Erweiterungseinstellungen des Browsers und versuchen Sie es erneut, oder schließen Sie die Verifizierung selbst auf der Check-in-Seite ab: {{checkInUrl}}",
-    "turnstileManualRequired": "Diese Website verlangt eine menschliche Verifizierung (Cloudflare Turnstile), die Sie auf der Seite durchführen müssen; die Erweiterung kann das nicht übernehmen. Öffnen Sie die Check-in-Seite unten, schließen Sie sie ab und versuchen Sie es erneut: {{checkInUrl}}",
+    "turnstileManualRequired": "Die Erweiterung hat Cloudflare Turnstile auf der angemeldeten Seite automatisch versucht, aber die Website lieferte kein gültiges Ergebnis. Der Check-in ist nicht bestätigt: {{checkInUrl}}",
     "unknownError": "Unbekannter Fehler. Versuchen Sie es später erneut."
   },
   "providerWong": {

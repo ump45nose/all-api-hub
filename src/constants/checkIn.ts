@@ -6,6 +6,7 @@ export const AUTO_CHECKIN_METHOD_IDS = {
   NewApiDailyCheckIn: "new-api:daily-checkin",
   VeloeraDailyCheckIn: "veloera:daily-checkin",
   WongGongyiDailyCheckIn: "wong-gongyi:daily-checkin",
+  WindhubBrowserCheckIn: "windhub:browser-checkin",
   AnyrouterDailyCheckIn: "anyrouter:daily-checkin",
   AgentRouterLoginCheckIn: "agentrouter:login-checkin",
   VoApiV2DailyCheckIn: "voapi-v2:daily-checkin",
@@ -13,6 +14,12 @@ export const AUTO_CHECKIN_METHOD_IDS = {
   GeniusProgrammerDailyCheckIn: "genius-programmer:daily-checkin",
   DenxioDailyCheckIn: "denxio:daily-checkin",
   XiaobaiCodeDailyCheckIn: "xiaobai-code:daily-checkin",
+  WisArtBrowserCheckIn: "wisart:browser-checkin",
+  PipiBrowserCheckIn: "pipi:browser-checkin",
+  XiaobaiBrowserCheckIn: "xiaobai-browser:daily-checkin",
+  FengwindBrowserCheckIn: "fengwind-welfare:daily-checkin",
+  LuckyGFreeDraw: "luckyg:free-draw",
+  DdcatBrowserCheckIn: "ddcat:browser-checkin",
 } as const
 
 export const CHECK_IN_METHOD_UNKNOWN_REASON_CODES = {

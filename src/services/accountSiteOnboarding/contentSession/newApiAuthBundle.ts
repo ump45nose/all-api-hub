@@ -47,7 +47,9 @@ async function createControlledRefreshError(
  * https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.22/docs/authentication.md
  * https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.22/controller/user.go
  */
-async function extractNewApiAuthBundle(): Promise<ContentSessionExtractionResult | null> {
+async function extractNewApiAuthBundle(
+  signal: AbortSignal,
+): Promise<ContentSessionExtractionResult | null> {
   const origin = location.origin
   let response: Response
 
@@ -55,6 +57,7 @@ async function extractNewApiAuthBundle(): Promise<ContentSessionExtractionResult
     response = await fetch(`${origin}${NEW_API_DASHBOARD_AUTH_REFRESH_PATH}`, {
       credentials: "include",
       method: "POST",
+      signal,
     })
   } catch {
     throw new Error(AUTH_REFRESH_REQUEST_ERROR)
@@ -101,11 +104,29 @@ async function extractNewApiAuthBundle(): Promise<ContentSessionExtractionResult
   }
 }
 
+/** Share the dashboard's refresh lock so rotating its HttpOnly refresh cookie
+ * cannot race the page's own refresh. Bound both lock acquisition and fetch. */
+async function extractWithRefreshLock(): Promise<ContentSessionExtractionResult | null> {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 8_000)
+  try {
+    return navigator.locks?.request
+      ? await navigator.locks.request(
+          "new-api:auth-refresh",
+          { mode: "exclusive", signal: controller.signal },
+          () => extractNewApiAuthBundle(controller.signal),
+        )
+      : await extractNewApiAuthBundle(controller.signal)
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
 export const newApiAuthBundleContentSessionExtractor: ContentSessionExtractor =
   {
     id: "new-api-auth-bundle",
     canExtract: (context) =>
       context.siteTypeHint === SITE_TYPES.NEW_API ||
       context.allowNewApiAuthProbe === true,
-    extract: extractNewApiAuthBundle,
+    extract: extractWithRefreshLock,
   }

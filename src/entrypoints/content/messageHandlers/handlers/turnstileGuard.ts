@@ -72,9 +72,10 @@ export function handleWaitForTurnstileToken(
         preTrigger: request.preTrigger,
       })
 
-      logger.debug("Turnstile token wait completed", {
+      logger.info("Turnstile token wait completed", {
         requestId: request.requestId ?? null,
         status: result.status,
+        trigger: result.preTrigger?.reason ?? "not_triggered",
         hasTurnstile: result.detection.hasTurnstile,
         score: result.detection.score,
         reasons: result.detection.reasons,
