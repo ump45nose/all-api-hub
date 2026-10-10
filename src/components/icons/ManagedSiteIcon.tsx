@@ -5,11 +5,13 @@ import { AxonHubIcon } from "~/components/icons/AxonHubIcon"
 import { ClaudeCodeHubIcon } from "~/components/icons/ClaudeCodeHubIcon"
 import { CliProxyApiIcon } from "~/components/icons/CliProxyApiIcon"
 import { DoneHubIcon } from "~/components/icons/DoneHubIcon"
+import { GptLoadIcon } from "~/components/icons/GptLoadIcon"
 import {
   ICON_SIZE_CLASSNAME,
   type IconSize,
 } from "~/components/icons/iconSizes"
 import { OctopusIcon } from "~/components/icons/OctopusIcon"
+import { OmniRouteIcon } from "~/components/icons/OmniRouteIcon"
 import { Sub2ApiIcon } from "~/components/icons/Sub2ApiIcon"
 import { VeloeraIcon } from "~/components/icons/VeloeraIcon"
 import { SITE_TYPES, type ManagedSiteType } from "~/constants/siteType"
@@ -49,6 +51,14 @@ export function ManagedSiteIcon({
 
   if (siteType === SITE_TYPES.SUB2API) {
     return <Sub2ApiIcon size={size} />
+  }
+
+  if (siteType === SITE_TYPES.OMNIROUTE) {
+    return <OmniRouteIcon size={size} />
+  }
+
+  if (siteType === SITE_TYPES.GPT_LOAD) {
+    return <GptLoadIcon size={size} />
   }
 
   if (siteType === SITE_TYPES.CLI_PROXY_API) {

@@ -11,6 +11,7 @@
 |-------------|----------|----------|
 | OpenRouter | 独立 AI 模型聚合平台，插件支持账号余额、原生密钥管理和模型目录。 | [官网](https://openrouter.ai/) / [文档](https://openrouter.ai/docs) / [使用教程](./service-guides/openrouter.md) |
 | New API | 统一的 AI 模型聚合与分发中心。 | [官网](https://www.newapi.ai/) / [GitHub](https://github.com/QuantumNous/new-api) |
+| LaoZhang API | 默认使用 Access Token，自动识别后引导到「个人资料 → System token」完成验证并填写令牌，亦可主动选择 Cookie。支持美元余额与每日收支、API Key 管理（含计费方式、备用分组、备注、激活期限、限流、重试计费策略及 MJ 设置的原生编辑）、模型定价及邀请链接，以及站点公告、Message center 消息与账号消息的已读同步。Cookie 会话失效后需重新登录并导入。四个入口共用账号，插件保留所选入口并识别跨入口的重复账号。 | [默认入口](https://api.laozhang.ai/) · [国内/备用](https://api2.laozhang.ai/) · [欧美直连](https://api-vip.laozhang.ai/) · [CF-CDN](https://api-cf.laozhang.ai/) |
 | one-api | LLM API 管理与分发系统，支持 OpenAI、Azure、Anthropic Claude、Google Gemini、DeepSeek 等主流模型，统一 API 适配，可用于 Key 管理与二次分发。 | [GitHub](https://github.com/songquanpeng/one-api) |
 | Sub2API | Sub2API-CRS2 一站式开源中转服务，让 Claude、OpenAI、Gemini、Antigravity 订阅统一接入，支持拼车共享，更高效分摊成本，原生工具无缝使用。 | [GitHub](https://github.com/Wei-Shaw/sub2api) |
 | AnyRouter | Claude Code 中转站 · 零门槛 · 免费 $50 | [文档](https://docs.anyrouter.top/) / [官网](https://anyrouter.top/register?aff=tDKX) |
@@ -21,6 +22,9 @@
 | done-hub | 本项目是基于 one-hub 二次开发而来的。 | [GitHub](https://github.com/deanxv/done-hub) |
 | AIHubMix | 独立 AI API 聚合站点，插件以独立账号类型适配余额、密钥和模型接口。 | [官网](https://aihubmix.com/?aff=W3DN) / [API 文档](https://docs.aihubmix.com/cn/api/Cli) / [使用教程](./sponsor-guides/aihubmix.md) |
 | RightCode | 商业 AI Agent 中转站，right.codes 与 rightapi.ai 为同一服务。插件支持余额与套餐、API Key 管理和模型价格。 | [官网](https://www.right.codes/) / [文档](https://docs.rightapi.ai/) |
+| Kimi 开放平台 | Kimi（Moonshot）官方开放平台，国际站与中国站是两套独立账号。插件以独立账号类型适配控制台会话识别与续期、组织余额、原生 API Key 管理与模型目录价格。 | [国际站](https://platform.kimi.ai/) / [中国站](https://platform.kimi.com/) |
+| Grsai | 商业 AI 模型聚合中转站，grsai.com 与 grsai.ai 为同一服务。插件支持余额与消耗、API Key 管理和模型价格。 | [官网](https://grsai.com/) |
+| FreeModel | 独立 Cookie 账户适配，支持储值余额、套餐窗口额度、API Key 列表与创建/删除、创建时保存一次性密钥、密钥可用模型（优先动态发现推理线路，失败时使用内置线路并提示），以及复制邀请链接（aff）。会话失效后需重新登录；不支持签到、密钥编辑和模型价格。 | [官网](https://freemodel.dev/) |
 | Super-API | Super-Api 全新 AI 模型接口管理与分发系统，仅供个人学习使用，请勿用于任何商业用途，本项目基于 NewAPI 开发。 | [官网](https://api.cngov.top/) / [GitHub](https://github.com/SuperAI-Api/Super-API) |
 | v-api | 基于 one-api 二开的功能强大的中转平台。 | 暂无 |
 | WONG公益站 | 暂无稳定公开官方描述。 | 暂无稳定公开官方链接 |
@@ -152,6 +156,8 @@
 | AxonHub | 开源 AI Gateway，可通过任意 SDK 调用 100+ LLM，内置故障切换、负载均衡、成本控制与全链路追踪。 | [官网](https://axonhub.onrender.com/) / [GitHub](https://github.com/looplj/axonhub) |
 | Claude Code Hub | 面向团队的多供应商 AI API 代理与运营平台，统一接入 Claude、OpenAI Compatible、Codex 与 Gemini，并支持弹性调度、监控与价格管理。 | [GitHub](https://github.com/ding113/claude-code-hub) |
 | Octopus | 面向个人的 LLM API 聚合服务。 | [GitHub](https://github.com/bestruirui/octopus) |
+| [OmniRoute](./omniroute-integration.md) | 自建 AI 网关，内置大量 provider，支持作用域访问令牌与连接级上游地址覆盖。 | [GitHub](https://github.com/diegosouzapw/OmniRoute) |
+| [gpt-load](./gpt-load-integration.md) | 自建 AI 网关（Go 编写），分组即渠道驱动＋密钥池，架构轻量、内置驱动丰富。 | [GitHub](https://github.com/tbphp/gpt-load) |
 | Veloera | 本项目已停止维护。 | [GitHub](https://github.com/Veloera/Veloera) |
 | DoneHub | 本项目是基于 one-hub 二次开发而来的。 | [GitHub](https://github.com/deanxv/done-hub) |
 
@@ -162,3 +168,9 @@
 - [快速导出站点配置](./quick-export.md)
 - [自建站点管理](./self-hosted-site-management.md)
 - [自建站点模型同步](./managed-site-model-sync.md)
+
+## 本地定制：绘图站每日签到
+
+Songbey 生图、流光绘境、噜皮生图作为独立站点类型接入自动签到。首次重载时，从已登录的对应网页读取账号并补充到账号列表，保留已有账号和设置。积分不计入美元余额。
+
+Songbey 和噜皮使用浏览器登录会话；流光绘境将当前账号的已有会话令牌仅保存在本机。定时执行自动准备网页，无需提前打开；登录过期时需要重新登录，对应账号身份一致后才恢复凭据。

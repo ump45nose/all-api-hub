@@ -1,11 +1,11 @@
 import { FileText, Languages, Sparkles, TriangleAlert } from "lucide-react"
 import { useCallback, useMemo, useState } from "react"
 
-import { useUpdateLogDialogContext } from "~/components/dialogs/UpdateLogDialog"
+import { useUpdateLogDialogContext } from "~/features/UpdateLog"
 import toast from "~/lib/notify"
 import { debugQueuePopupInterruptionHint } from "~/services/popupInterruptionHint"
 import { changelogOnUpdateState } from "~/services/updates/changelogOnUpdateState"
-import { getExtensionVersion } from "~/utils/browser/browserApi"
+import { getExtensionVersion } from "~/utils/browser/runtime"
 import { getErrorMessage } from "~/utils/core/error"
 import { createLogger } from "~/utils/core/logger"
 import { openPermissionsOnboardingPage } from "~/utils/navigation"

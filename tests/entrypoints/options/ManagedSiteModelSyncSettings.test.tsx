@@ -3,7 +3,7 @@ import type { InputHTMLAttributes, ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
-import ManagedSiteModelSyncSettings from "~/features/BasicSettings/components/tabs/ManagedSite/managedSiteModelSyncSettings"
+import ManagedSiteModelSyncSettings from "~/features/BasicSettings/components/tabs/ManagedSite/modelSync/managedSiteModelSyncSettings"
 import toast from "~/lib/notify"
 import { modelMetadataService } from "~/services/models/modelMetadata"
 import { sendModelSyncMessage } from "~/services/models/modelSync/messaging"
@@ -15,7 +15,7 @@ import {
   PRODUCT_ANALYTICS_SURFACE_IDS,
 } from "~/services/productAnalytics/contracts"
 import { ModelSyncMessageTypes } from "~/services/runtimeMessaging/messageTypes"
-import { pushWithinOptionsPage } from "~/utils/navigation"
+import { pushWithinOptionsPage } from "~/utils/navigation/optionsPage"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 import { fireEvent, render, screen, waitFor } from "~~/tests/test-utils/render"
 
@@ -76,13 +76,11 @@ vi.mock("~/services/productAnalytics/actions", () => ({
   startProductAnalyticsAction: mockStartProductAnalyticsAction,
 }))
 
-vi.mock("~/utils/navigation", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/utils/navigation")>()
+vi.mock("~/utils/navigation/optionsPage", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("~/utils/navigation/optionsPage")>()
 
-  return {
-    ...actual,
-    pushWithinOptionsPage: vi.fn(),
-  }
+  return { ...actual, pushWithinOptionsPage: vi.fn() }
 })
 
 vi.mock("~/utils/core/identifier", () => ({
@@ -117,7 +115,7 @@ vi.mock("~/components/SettingSection", () => ({
   ),
 }))
 
-vi.mock("~/components/ChannelFiltersEditor", () => ({
+vi.mock("~/features/ManagedSiteModelSync/filters/ChannelFiltersEditor", () => ({
   default: ({
     filters,
     viewMode,
@@ -1747,41 +1745,52 @@ describe("ManagedSiteModelSyncSettings", () => {
     expect(mockUpdateNewApiModelSync).not.toHaveBeenCalled()
   })
 
-  it("navigates to the execution page and resets the section through SettingSection", async () => {
-    render(<ManagedSiteModelSyncSettings />)
+  it.each([true, false])(
+    "navigates to execution and reports settings reset success: %s",
+    async (ok) => {
+      if (!ok)
+        mockResetNewApiModelSyncConfig.mockResolvedValueOnce({
+          ok: false,
+          error: new Error("Storage unavailable"),
+        })
+      render(<ManagedSiteModelSyncSettings />)
 
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "managedSiteModelSync:settings.viewExecutionButton",
-      }),
-    )
-    fireEvent.click(
-      screen.getByRole("button", { name: "common:actions.reset" }),
-    )
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "managedSiteModelSync:settings.viewExecutionButton",
+        }),
+      )
+      fireEvent.click(
+        screen.getByRole("button", { name: "common:actions.reset" }),
+      )
 
-    await waitFor(() => {
-      expect(mockResetNewApiModelSyncConfig).toHaveBeenCalledTimes(1)
-    })
+      await waitFor(() => {
+        expect(mockResetNewApiModelSyncConfig).toHaveBeenCalledTimes(1)
+      })
 
-    expect(mockStartProductAnalyticsAction).toHaveBeenCalledWith({
-      featureId: PRODUCT_ANALYTICS_FEATURE_IDS.ManagedSiteModelSync,
-      actionId: PRODUCT_ANALYTICS_ACTION_IDS.OpenManagedSiteChannelModelSync,
-      surfaceId:
-        PRODUCT_ANALYTICS_SURFACE_IDS.OptionsManagedSiteModelSyncActionBar,
-      entrypoint: PRODUCT_ANALYTICS_ENTRYPOINTS.Options,
-    })
-    expect(mockStartProductAnalyticsAction).toHaveBeenCalledWith({
-      featureId: PRODUCT_ANALYTICS_FEATURE_IDS.ManagedSiteModelSync,
-      actionId: PRODUCT_ANALYTICS_ACTION_IDS.UpdateManagedSiteModelSyncSettings,
-      surfaceId:
-        PRODUCT_ANALYTICS_SURFACE_IDS.OptionsManagedSiteModelSyncActionBar,
-      entrypoint: PRODUCT_ANALYTICS_ENTRYPOINTS.Options,
-    })
-    expect(mockCompleteProductAnalyticsAction).toHaveBeenCalledWith(
-      PRODUCT_ANALYTICS_RESULTS.Success,
-    )
-    expect(mockedPushWithinOptionsPage).toHaveBeenCalledWith(
-      `#${MENU_ITEM_IDS.MANAGED_SITE_MODEL_SYNC}`,
-    )
-  })
+      expect(mockStartProductAnalyticsAction).toHaveBeenCalledWith({
+        featureId: PRODUCT_ANALYTICS_FEATURE_IDS.ManagedSiteModelSync,
+        actionId: PRODUCT_ANALYTICS_ACTION_IDS.OpenManagedSiteChannelModelSync,
+        surfaceId:
+          PRODUCT_ANALYTICS_SURFACE_IDS.OptionsManagedSiteModelSyncActionBar,
+        entrypoint: PRODUCT_ANALYTICS_ENTRYPOINTS.Options,
+      })
+      expect(mockStartProductAnalyticsAction).toHaveBeenCalledWith({
+        featureId: PRODUCT_ANALYTICS_FEATURE_IDS.ManagedSiteModelSync,
+        actionId:
+          PRODUCT_ANALYTICS_ACTION_IDS.UpdateManagedSiteModelSyncSettings,
+        surfaceId:
+          PRODUCT_ANALYTICS_SURFACE_IDS.OptionsManagedSiteModelSyncActionBar,
+        entrypoint: PRODUCT_ANALYTICS_ENTRYPOINTS.Options,
+      })
+      expect(mockCompleteProductAnalyticsAction).toHaveBeenCalledWith(
+        ok
+          ? PRODUCT_ANALYTICS_RESULTS.Success
+          : PRODUCT_ANALYTICS_RESULTS.Failure,
+      )
+      expect(mockedPushWithinOptionsPage).toHaveBeenCalledWith(
+        `#${MENU_ITEM_IDS.MANAGED_SITE_MODEL_SYNC}`,
+      )
+    },
+  )
 })

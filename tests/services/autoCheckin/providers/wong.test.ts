@@ -18,7 +18,8 @@ vi.mock("~/services/apiService/newApiFamily/request", () => ({
 vi.mock("~/services/checkin/personalGroup/runner", () => ({
   runOneSite: vi.fn(),
 }))
-vi.mock("~/utils/browser/browserApi", () => ({
+vi.mock("~/utils/browser/tabs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/utils/browser/tabs")>()),
   getAllTabs: vi.fn(),
 }))
 
@@ -73,7 +74,7 @@ describe("wongGongyiProvider", () => {
   })
 
   it("uses the verified signed-in page for WONG without sending an API POST", async () => {
-    const { getAllTabs } = await import("~/utils/browser/browserApi")
+    const { getAllTabs } = await import("~/utils/browser/tabs")
     const { newApiFamilyRequests } = await import(
       "~/services/apiService/newApiFamily/request"
     )
@@ -307,6 +308,45 @@ describe("wongGongyiProvider", () => {
       expect(result.messageKey).toBe(
         "autoCheckin:providerFallback.checkinSuccessful",
       )
+    })
+
+    it("reports the awarded quota as the check-in reward", async () => {
+      const { newApiFamilyRequests } = await import(
+        "~/services/apiService/newApiFamily/request"
+      )
+      const mockedEnvelope = vi.mocked(newApiFamilyRequests.envelope)
+
+      // Deployments in this family report amounts as numbers or decimal strings.
+      for (const quota of [500000, "500000"]) {
+        mockedEnvelope.mockResolvedValueOnce({
+          success: true,
+          message: "",
+          data: { enabled: true, checked_in: false, quota },
+        })
+
+        const result = await checkInForTest(mockAccount)
+        expect(result.status).toBe("success")
+        expect(result.reward).toEqual({ quota: 500000 })
+      }
+    })
+
+    it("omits the reward when the response carries no usable amount", async () => {
+      const { newApiFamilyRequests } = await import(
+        "~/services/apiService/newApiFamily/request"
+      )
+      const mockedEnvelope = vi.mocked(newApiFamilyRequests.envelope)
+
+      for (const quota of [undefined, 0, -1, "abc", "", Number.NaN]) {
+        mockedEnvelope.mockResolvedValueOnce({
+          success: true,
+          message: "",
+          data: { enabled: true, checked_in: false, quota },
+        })
+
+        const result = await checkInForTest(mockAccount)
+        expect(result.status).toBe("success")
+        expect(result.reward).toBeUndefined()
+      }
     })
 
     it("does not let ambiguous copy override an explicit unchecked status", async () => {

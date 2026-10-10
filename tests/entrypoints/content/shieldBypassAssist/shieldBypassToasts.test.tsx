@@ -36,17 +36,14 @@ vi.mock("~/entrypoints/content/shared/uiRoot", () => ({
   ensureRedemptionToastUi: ensureRedemptionToastUiMock,
 }))
 
-vi.mock("~/services/productAnalytics/shieldBypassSummary", () => ({
+vi.mock("~/services/productAnalytics/facts/shieldBypassSummary", () => ({
   recordShieldBypassPromptShown: recordPromptShownMock,
 }))
 
-vi.mock("~/utils/browser/browserApi", async (importOriginal) => {
+vi.mock("~/utils/browser/runtimeMessages", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("~/utils/browser/browserApi")>()
-  return {
-    ...actual,
-    sendRuntimeMessage: sendRuntimeMessageMock,
-  }
+    await importOriginal<typeof import("~/utils/browser/runtimeMessages")>()
+  return { ...actual, sendRuntimeMessage: sendRuntimeMessageMock }
 })
 
 vi.mock("~/utils/core/logger", () => ({

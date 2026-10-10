@@ -43,6 +43,16 @@ export const RuntimeMessageTypes = {
  * Values are part of the on-the-wire contract between extension contexts and MUST remain stable.
  */
 export const RuntimeActionIds = {
+  ContentImageRewardReady: "content:image-reward-ready",
+  ContentInspectImageReward: "content:inspect-image-reward",
+  ContentClaimImageReward: "content:claim-image-reward",
+  ContentImportImageRewardSession: "content:import-image-reward-session",
+  ContentPrepareNewApiOAuth: "prepareNewApiOAuth",
+  ContentCompleteNewApiOAuth: "completeNewApiOAuth",
+  ContentClearNewApiOAuthEvidence: "clearNewApiOAuthEvidence",
+  ContentPrepareSub2ApiOAuth: "prepareSub2ApiOAuth",
+  ContentCompleteSub2ApiOAuth: "completeSub2ApiOAuth",
+  ContentClearSub2ApiOAuthEvidence: "clearSub2ApiOAuthEvidence",
   AccountBrowserIdentityGetCooldown: composeRuntimeAction(
     RuntimeActionPrefixes.AccountBrowserIdentity,
     "getCooldown",
@@ -76,6 +86,7 @@ export const RuntimeActionIds = {
     "check",
   ),
   CloudflareGuardLog: "cloudflareGuardLog",
+  LogHistoryClear: "logHistory:clear",
 
   CloseTempWindow: "closeTempWindow",
   GetInternalTabIds: "getInternalTabIds",
@@ -154,6 +165,8 @@ export const RuntimeActionIds = {
     RuntimeActionPrefixes.TempContextDebug,
     "reclaimNow",
   ),
+
+  DevExecuteBrowserApi: "dev:executeBrowserApi",
 
   ContentGetLocalStorage: "getLocalStorage",
   ContentCompleteAgentRouterOAuth: "completeAgentRouterOAuth",

@@ -11,17 +11,31 @@ import { useTranslation } from "react-i18next"
 import { Alert } from "~/components/ui"
 import { Modal } from "~/components/ui/Dialog/Modal"
 import { DIALOG_MODES, type DialogMode } from "~/constants/dialogModes"
-import { useAccountDataContext } from "~/features/AccountManagement/hooks/AccountDataContext"
-import { useDialogStateContext } from "~/features/AccountManagement/hooks/DialogStateContext"
+import AutoDetectErrorAlert from "~/features/AccountManagement/components/AccountDialog/detection/AutoDetectErrorAlert"
+import AutoDetectSlowHintAlert from "~/features/AccountManagement/components/AccountDialog/detection/AutoDetectSlowHintAlert"
+import { useLoginProviderEvidence } from "~/features/AccountManagement/components/AccountDialog/detection/useLoginProviderEvidence"
+import AccountForm, {
+  type AccountFormHandle,
+} from "~/features/AccountManagement/components/AccountDialog/form/AccountForm"
+import SiteInfoInput from "~/features/AccountManagement/components/AccountDialog/form/SiteInfoInput"
+import { getAccountDialogSitePolicy } from "~/features/AccountManagement/components/AccountDialog/form/sitePolicy"
+import { AihubmixDefaultKeyPromptDialog } from "~/features/AccountManagement/components/AccountDialog/postSave/AihubmixDefaultKeyPromptDialog"
+import { ManagedSiteConfigPromptDialog } from "~/features/AccountManagement/components/AccountDialog/postSave/ManagedSiteConfigPromptDialog"
+import { useAccountDialogRecoveryHandoff } from "~/features/AccountManagement/components/AccountDialog/recovery/useAccountDialogRecoveryHandoff"
+import { DuplicateAccountWarningDialog } from "~/features/AccountManagement/components/AccountDialog/saving/DuplicateAccountWarningDialog"
+import { useAccountDialog } from "~/features/AccountManagement/components/AccountDialog/workspace/useAccountDialog"
+import { useAccountDataContext } from "~/features/AccountManagement/data/AccountDataContext"
+import { useDialogStateContext } from "~/features/AccountManagement/dialogs/useDialogStateContext"
 import { SPONSOR_RECOMMENDATION_SURFACES } from "~/features/AccountManagement/sponsors/constants"
 import { normalizeSponsorAddAccountPrefill } from "~/features/AccountManagement/sponsors/pendingAddAccountIntent"
 import { SponsorRecommendationsSection } from "~/features/AccountManagement/sponsors/SponsorRecommendationsSection"
 import type { AddAccountPrefill } from "~/features/AccountManagement/sponsors/types"
 import { useSponsorRecommendations } from "~/features/AccountManagement/sponsors/useSponsorRecommendations"
 import { ACCOUNT_MANAGEMENT_TEST_IDS } from "~/features/AccountManagement/testIds"
-import AddTokenDialog from "~/features/TokenProvisioning/components/AddTokenDialog"
-import { OneTimeSecretDialog } from "~/features/TokenProvisioning/components/OneTimeSecretDialog"
-import { buildOneTimeApiKeyProfileSaveAction } from "~/features/TokenProvisioning/utils/apiCredentialProfileSaveAction"
+import { AccountKeyProvisioningDialog } from "~/features/TokenProvisioning/creation/AccountKeyProvisioningDialog"
+import AddTokenDialog from "~/features/TokenProvisioning/creation/AddTokenDialog"
+import { buildOneTimeApiKeyProfileSaveAction } from "~/features/TokenProvisioning/secretDelivery/apiCredentialProfileSaveAction"
+import { OneTimeSecretDialog } from "~/features/TokenProvisioning/secretDelivery/OneTimeSecretDialog"
 import { resolveLoginProviderClaims } from "~/services/accountLogin/providerClaims"
 import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions"
 import { isCanonicalOpenRouterUrl } from "~/services/accountSiteDefinitions/identifiers"
@@ -33,24 +47,13 @@ import {
   openFullBookmarkManagerPage,
 } from "~/utils/navigation"
 
-import AccountForm, { type AccountFormHandle } from "./AccountForm"
 import ActionButtons from "./ActionButtons"
-import { AihubmixDefaultKeyPromptDialog } from "./AihubmixDefaultKeyPromptDialog"
-import AutoDetectErrorAlert from "./AutoDetectErrorAlert"
-import AutoDetectSlowHintAlert from "./AutoDetectSlowHintAlert"
 import DialogHeader from "./DialogHeader"
-import { DuplicateAccountWarningDialog } from "./DuplicateAccountWarningDialog"
-import { useAccountDialog } from "./hooks/useAccountDialog"
-import { useAccountDialogRecoveryHandoff } from "./hooks/useAccountDialogRecoveryHandoff"
-import { useLoginProviderEvidence } from "./hooks/useLoginProviderEvidence"
 import InfoPanel from "./InfoPanel"
-import { ManagedSiteConfigPromptDialog } from "./ManagedSiteConfigPromptDialog"
 import {
   ACCOUNT_DIALOG_PHASES,
   type AccountDialogRecoveryState,
 } from "./models"
-import SiteInfoInput from "./SiteInfoInput"
-import { getAccountDialogSitePolicy } from "./sitePolicy"
 
 const logger = createLogger("AccountDialog")
 
@@ -237,16 +240,14 @@ export default function AccountDialog({
           ...addModeSiteInfoProps,
         }
 
-  const postSaveSub2ApiDialogSessionId =
-    typeof state.postSaveSub2ApiDialogSessionId === "number"
-      ? state.postSaveSub2ApiDialogSessionId
+  const postSaveKeyInputSessionId =
+    typeof state.postSaveKeyInputSessionId === "number"
+      ? state.postSaveKeyInputSessionId
       : null
-  const postSaveSub2ApiDialogHandlers =
-    postSaveSub2ApiDialogSessionId !== null &&
-    typeof handlers.getPostSaveSub2ApiDialogHandlers === "function"
-      ? handlers.getPostSaveSub2ApiDialogHandlers(
-          postSaveSub2ApiDialogSessionId,
-        )
+  const postSaveKeyInputDialogHandlers =
+    postSaveKeyInputSessionId !== null &&
+    typeof handlers.getPostSaveKeyInputDialogHandlers === "function"
+      ? handlers.getPostSaveKeyInputDialogHandlers(postSaveKeyInputSessionId)
       : null
 
   const postSaveOneTimeKeySaveAction = state.postSaveOneTimeSecret
@@ -545,19 +546,26 @@ export default function AccountDialog({
         onConfirm={handlers.handleAihubmixPostSaveKeyPromptConfirm}
       />
 
-      {state.postSaveSub2ApiAccount ? (
+      {state.postSaveKeyProvisioning ? (
+        <AccountKeyProvisioningDialog
+          account={state.postSaveKeyProvisioning.account}
+          mode={state.postSaveKeyProvisioning.mode}
+          onClose={handlers.handlePostSaveKeyProvisioningClose}
+        />
+      ) : null}
+
+      {state.postSaveKeyInputAccount ? (
         <AddTokenDialog
           isOpen={true}
           onClose={
-            postSaveSub2ApiDialogHandlers?.onClose ??
-            handlers.handlePostSaveSub2ApiTokenDialogClose
+            postSaveKeyInputDialogHandlers?.onClose ??
+            handlers.handlePostSaveKeyInputTokenDialogClose
           }
-          availableAccounts={[state.postSaveSub2ApiAccount]}
-          preSelectedAccountId={state.postSaveSub2ApiAccount.id}
-          prefillNotice={t("tokenProvisioning.createRequiresGroupSelection")}
+          availableAccounts={[state.postSaveKeyInputAccount]}
+          preSelectedAccountId={state.postSaveKeyInputAccount.id}
           onSuccess={
-            postSaveSub2ApiDialogHandlers?.onSuccess ??
-            handlers.handlePostSaveSub2ApiTokenCreated
+            postSaveKeyInputDialogHandlers?.onSuccess ??
+            handlers.handlePostSaveKeyInputTokenCreated
           }
           showOneTimeKeyDialog={false}
         />

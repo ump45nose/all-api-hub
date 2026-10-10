@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import { SITE_TYPES } from "~/constants/siteType"
+import { accountConfigStore } from "~/services/accounts/accountStorage/accountConfigStore"
 import {
   createDefaultAccountStorageConfig,
   normalizeSiteAccount,
-} from "~/services/accounts/accountDefaults"
-import { accountConfigStore } from "~/services/accounts/accountStorage/accountConfigStore"
+} from "~/services/accounts/editing/accountDefaults"
 import { seedPersonalCheckinSiteAccounts } from "~/services/checkin/personalGroup/accountMigration"
 import type { SiteAccount } from "~/types"
 import { AuthTypeEnum } from "~/types"

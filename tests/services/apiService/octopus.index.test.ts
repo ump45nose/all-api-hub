@@ -4,28 +4,31 @@ import { octopusManagedSiteCapabilities } from "~/services/apiAdapters/managedSi
 import {
   octopusChannelEffect,
   runOctopusMutation,
-} from "~/services/apiAdapters/managedSites/octopusMutation"
-import {
-  createChannel,
-  deleteChannel,
-  fetchAvailableModels,
-  fetchGroups,
-  fetchRemoteModels,
-  getChannel,
-  getChannelKeyManagement,
-  listChannels,
-  OctopusMutationApiError,
-  searchChannels,
-  updateChannel,
-  usesChannelProtocolPaths,
-  validateOctopusConfig,
-} from "~/services/apiService/octopus"
+} from "~/services/apiAdapters/managedSites/octopus/octopusMutation"
 import {
   OCTOPUS_AUTH_MODES,
   OCTOPUS_COOKIE_API_VERSIONS,
 } from "~/services/apiService/octopus/auth"
-import { getManagedSiteChannelExactMatch } from "~/services/managedSites/channelMatch"
-import { resolveManagedSiteChannelMatch } from "~/services/managedSites/channelMatchResolver"
+import {
+  createChannel,
+  deleteChannel,
+  getChannel,
+  getChannelKeyManagement,
+  listChannels,
+  searchChannels,
+  updateChannel,
+  usesChannelProtocolPaths,
+  validateOctopusConfig,
+} from "~/services/apiService/octopus/channels"
+import {
+  fetchAvailableModels,
+  fetchGroups,
+  fetchRemoteModels,
+} from "~/services/apiService/octopus/models"
+import { createOctopusRequestHeaders } from "~/services/apiService/octopus/requestContext"
+import { OctopusMutationApiError } from "~/services/apiService/octopus/responseProtocol"
+import { getManagedSiteChannelExactMatch } from "~/services/managedSites/matching/channelMatch"
+import { resolveManagedSiteChannelMatch } from "~/services/managedSites/matching/channelMatchResolver"
 import {
   createAutomaticProtectionBypassExecution,
   PROTECTION_BYPASS_AUTOMATIC_TRIGGERS,
@@ -3071,6 +3074,35 @@ describe("Octopus API service", () => {
     })
     const authSignal = atIndex(mockGetValidSession.mock.calls, 0)[1]?.signal
     expect(authSignal).toBe(fetchSignal)
+  })
+
+  it("applies explicit request headers over generated authentication headers", () => {
+    const headers = createOctopusRequestHeaders(
+      {
+        mode: OCTOPUS_AUTH_MODES.Bearer,
+        token: "session-token",
+        expireAt: 1_700_000_900_000,
+      },
+      { Authorization: "Bearer caller-token", "X-Request-ID": "request-7" },
+    )
+    expect(headers.get("Authorization")).toBe("Bearer caller-token")
+    expect(headers.get("X-Request-ID")).toBe("request-7")
+  })
+
+  it("surfaces plain text HTTP failures from the upstream", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValueOnce(
+        new Response("proxy unavailable", {
+          status: 503,
+          statusText: "Service Unavailable",
+          headers: { "Content-Type": "text/plain" },
+        }),
+      ),
+    )
+    await expect(listChannels(config)).rejects.toThrow(
+      "HTTP 503 Service Unavailable: proxy unavailable",
+    )
   })
 
   it("surfaces raw JSON bodies when an error response cannot be parsed", async () => {

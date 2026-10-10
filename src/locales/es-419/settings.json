@@ -135,7 +135,7 @@
   "autoProvisionKeyOnAccountAdd": {
     "description": "Prepara claves API al agregar una cuenta: una clave predeterminada o claves para todos los grupos disponibles.",
     "manualHint": "Para cuentas guardadas, usa Administración de claves → {{actionLabel}} para completar las claves faltantes de todos los grupos disponibles.",
-    "modeDescription": "El modo predeterminado crea una clave solo si la cuenta no tiene ninguna. Todos los grupos crea una clave para cada grupo sin una clave utilizable. Se indican los grupos que requieren configuración manual.",
+    "modeDescription": "El modo predeterminado prepara una clave si no hay ninguna activa. Todas las agrupaciones completa los grupos faltantes; los sitios sin grupos preparan una clave predeterminada. Ambos modos pueden abrir un diálogo para ingresar datos o guardar claves que solo se muestran una vez.",
     "modeLabel": "Alcance de la creación automática",
     "modes": {
       "allGroups": "Todos los grupos disponibles",
@@ -289,10 +289,63 @@
     "toggleDesc": "Pide confirmación cuando el mismo ID de usuario ya está guardado para este sitio. En OpenRouter, comprueba si la Management Key es idéntica.",
     "toggleLabel": "Advertir antes de agregar duplicados"
   },
+  "gptLoad": {
+    "description": "Manage a self-hosted gpt-load instance: a lightweight Go AI gateway that load balances requests across provider channels.",
+    "fields": {
+      "baseUrlDesc": "The base URL of your gpt-load dashboard (for example https://gateway.example.com).",
+      "baseUrlLabel": "Gateway address",
+      "baseUrlPlaceholder": "https://gateway.example.com",
+      "hideManagementKey": "Hide management key",
+      "managementKeyDesc": "The gateway's root AUTH_KEY, presented to the management API as a bearer token. It holds the same power as every workspace channel key.",
+      "managementKeyLabel": "Management key",
+      "managementKeyPlaceholder": "The AUTH_KEY from your gateway config",
+      "showManagementKey": "Show management key"
+    },
+    "title": "gpt-load",
+    "validation": {
+      "description": "Send one request with the key above to verify the gateway is reachable and the key is accepted.",
+      "failed": "Could not reach the gateway: {{error}}",
+      "insufficientPrivilege": "The management key lacks permission: {{error}}",
+      "invalidCredential": "The management key was rejected: {{error}}",
+      "missingFields": "Enter the gateway address and management key first",
+      "success": "Connection verified",
+      "title": "Check connection",
+      "validate": "Check connection",
+      "validating": "Checking…"
+    }
+  },
   "logging": {
-    "consoleEnabled": "Habilitar registro en consola",
-    "consoleEnabledDesc": "Cuando está deshabilitado, All API Hub no emitirá ninguna salida de consola en ningún nivel (incluidos errores).",
-    "description": "Controla el registro en consola para diagnóstico y solución de problemas.",
+    "consoleEnabled": "Activar registros",
+    "consoleEnabledDesc": "Al desactivar, se detienen la salida de consola y los nuevos registros locales.",
+    "description": "Configura la salida de registros y el historial de diagnóstico local.",
+    "history": {
+      "allContexts": "Todos los orígenes",
+      "allLevels": "Todos los niveles",
+      "allTime": "Todos los registros guardados",
+      "clearDescription": "Eliminar todos los registros guardados en este dispositivo.",
+      "clearError": "No se pudieron borrar los registros",
+      "clearTitle": "Borrar registros locales",
+      "context": "Origen",
+      "copied": "Registros copiados",
+      "copy": "Copiar registros filtrados",
+      "copyError": "No se pudieron copiar los registros",
+      "description": "Muestra hasta {{limit}} entradas locales de las últimas {{hours}} horas. La limpieza de entradas vencidas se ejecuta al registrar o ver los registros. Activa los registros para guardar eventos; establece el nivel mínimo en Depuración para obtener más detalles.",
+      "details": "Detalles",
+      "empty": "No hay registros coincidentes. Activa el registro, reproduce el problema y vuelve aquí.",
+      "entryDescription": "Sigue los registros de todas las páginas de la extensión en vivo o consulta el historial reciente.",
+      "lastHour": "Última hora",
+      "lastMinutes": "Últimos 5 minutos",
+      "level": "Nivel de registro",
+      "loadError": "No se pudieron leer los registros. Se conservan los registros mostrados. Intenta de nuevo.",
+      "more": "Cargar registros anteriores",
+      "open": "Ver registros",
+      "pause": "Pausar actualizaciones",
+      "period": "Período",
+      "resume": "Reanudar actualizaciones en vivo",
+      "search": "Buscar mensaje, módulo o ID de solicitud",
+      "showing": "Mostrando {{visible}} / {{total}}",
+      "title": "Registros recientes"
+    },
     "levels": {
       "debug": "Debug",
       "error": "Error",
@@ -300,7 +353,7 @@
       "warn": "Warn"
     },
     "minLevel": "Nivel mínimo de registro",
-    "minLevelDesc": "Cuando el registro en consola está habilitado, los logs por debajo de este nivel se suprimen.",
+    "minLevelDesc": "Los registros por debajo del nivel seleccionado no se muestran ni se guardan.",
     "title": "Registro"
   },
   "managedSite": {
@@ -326,8 +379,10 @@
         "title": "Configura el AI gateway autohospedado"
       }
     },
+    "gptLoad": "gpt-load",
     "newApi": "New API",
     "octopus": "Octopus",
+    "omniroute": "OmniRoute",
     "popularityHint": "Ordenados según una captura del número de estrellas de GitHub.",
     "siteTypeDesc": "Elige la plataforma usada para gestión de canales y sincronización de modelos",
     "siteTypeLabel": "Tipo de gateway",
@@ -414,6 +469,38 @@
       "success": "Conexión exitosa",
       "title": "Verificar conexión",
       "validate": "Verificar conexión",
+      "validating": "Verificando…"
+    }
+  },
+  "omniroute": {
+    "accessTokens": {
+      "description": "Gestiona los tokens de acceso en el panel del gateway y revoca cuando quieras el que usa esta extensión.",
+      "missingBaseUrl": "Primero ingresa la dirección de despliegue para abrir la página de tokens del gateway.",
+      "open": "Abrir la página de tokens",
+      "title": "Gestionar los tokens del gateway"
+    },
+    "description": "Configura la conexión con tu gateway OmniRoute autoalojado.",
+    "fields": {
+      "baseUrlDesc": "La dirección con la que abres el panel de OmniRoute en el navegador.",
+      "baseUrlLabel": "Dirección de despliegue",
+      "baseUrlPlaceholder": "http://localhost:20128",
+      "credentialDesc": "Genera un token de acceso con alcance admin en Settings → Access Tokens de la puerta de enlace y pégalo aquí.",
+      "credentialLabel": "Token de acceso",
+      "credentialPlaceholder": "oma_…",
+      "hideCredential": "Ocultar token de acceso",
+      "showCredential": "Mostrar token de acceso"
+    },
+    "title": "Ajustes de integración de OmniRoute",
+    "validation": {
+      "description": "Comprueba si la configuración actual puede conectar y administrar el sitio.",
+      "failed": "Falló la verificación de la configuración de OmniRoute: {{error}}",
+      "insufficientScope": "El alcance del token no basta: tiene {{have}} y se necesita {{need}}. Crea un token nuevo con alcance admin en Settings → Access Tokens del gateway.",
+      "invalidCredential": "El token de acceso es inválido o ha expirado: {{error}}",
+      "missingFields": "Ingresa la URL de la implementación y el token de acceso",
+      "success": "Conexión correcta",
+      "title": "Verificar la conexión",
+      "unknownScope": "desconocido",
+      "validate": "Verificar la conexión",
       "validating": "Verificando…"
     }
   },

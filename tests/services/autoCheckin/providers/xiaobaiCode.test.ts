@@ -6,13 +6,14 @@ import {
   CHECK_IN_METHOD_STATUS_OUTCOMES,
   CHECK_IN_METHOD_TODAY_STATUSES,
 } from "~/constants/checkIn"
+import { QUOTA_PER_USD } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
 import {
   performXiaobaiCodeDailyCheckIn,
   probeXiaobaiCodeCheckInStatus,
   XIAOBAI_CODE_DAILY_CHECK_IN_RESULT_KINDS,
   XIAOBAI_CODE_STATUS_OUTCOMES,
-} from "~/services/apiService/sub2api/xiaobaiCodeCheckIn"
+} from "~/services/apiService/sub2api/checkin/xiaobaiCodeCheckIn"
 import { ApiError } from "~/services/apiTransport/errors"
 import { executeSelectedCheckIn } from "~/services/checkin/autoCheckin/methods"
 import { autoCheckinMethodRegistry } from "~/services/checkin/autoCheckin/providers"
@@ -26,11 +27,11 @@ import { createAutoCheckinMutationLifecycle } from "~~/tests/test-utils/autoChec
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
 
 vi.mock(
-  "~/services/apiService/sub2api/xiaobaiCodeCheckIn",
+  "~/services/apiService/sub2api/checkin/xiaobaiCodeCheckIn",
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import("~/services/apiService/sub2api/xiaobaiCodeCheckIn")
+        typeof import("~/services/apiService/sub2api/checkin/xiaobaiCodeCheckIn")
       >()
     return {
       ...actual,
@@ -272,6 +273,23 @@ describe("小白Code check-in integration", () => {
         kind === XIAOBAI_CODE_DAILY_CHECK_IN_RESULT_KINDS.Applied
           ? CHECKIN_RESULT_STATUS.SUCCESS
           : CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
+    })
+  })
+
+  it("reports the awarded decimal amount as a quota reward", async () => {
+    vi.mocked(performXiaobaiCodeDailyCheckIn).mockResolvedValue({
+      kind: XIAOBAI_CODE_DAILY_CHECK_IN_RESULT_KINDS.Applied,
+      data: { rewardAmount: 0.25 },
+    })
+
+    await expect(
+      xiaobaiCodeProvider.checkIn(createAccount(), {
+        ...executionContext(),
+        statusProof: notCheckedStatus,
+      }),
+    ).resolves.toMatchObject({
+      status: CHECKIN_RESULT_STATUS.SUCCESS,
+      reward: { quota: 0.25 * QUOTA_PER_USD },
     })
   })
 

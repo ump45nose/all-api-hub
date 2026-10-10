@@ -6,20 +6,22 @@ import {
   CHECK_IN_METHOD_STATUS_OUTCOMES,
   CHECK_IN_METHOD_TODAY_STATUSES,
 } from "~/constants/checkIn"
+import { QUOTA_PER_USD } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
+import { SUB2API_AUTH_PERSISTENCE_STATUSES } from "~/services/apiService/sub2api/auth/authSession"
+import { fetchDenxioDailyCheckInStatus } from "~/services/apiService/sub2api/checkin/denxioCheckIn"
+import { fetchGeniusProgrammerDailyCheckInStatus } from "~/services/apiService/sub2api/checkin/geniusProgrammerCheckIn"
 import {
   fetchSub2ApiProDailyCheckInStatus,
   performSub2ApiProDailyCheckIn,
-} from "~/services/apiService/sub2api"
-import { SUB2API_AUTH_PERSISTENCE_STATUSES } from "~/services/apiService/sub2api/authSession"
-import { fetchDenxioDailyCheckInStatus } from "~/services/apiService/sub2api/denxioCheckIn"
-import { fetchGeniusProgrammerDailyCheckInStatus } from "~/services/apiService/sub2api/geniusProgrammerCheckIn"
+} from "~/services/apiService/sub2api/checkin/proCheckInExecution"
+import { fetchToolcodeDailyCheckInStatus } from "~/services/apiService/sub2api/checkin/toolcodeCheckIn"
 import {
   probeXiaobaiCodeCheckInStatus,
   XIAOBAI_CODE_STATUS_OUTCOMES,
-} from "~/services/apiService/sub2api/xiaobaiCodeCheckIn"
+} from "~/services/apiService/sub2api/checkin/xiaobaiCodeCheckIn"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
-import { discoverCheckInMethods } from "~/services/checkin/autoCheckin/discovery"
+import { discoverCheckInMethods } from "~/services/checkin/autoCheckin/discovery/discovery"
 import { executeSelectedCheckIn } from "~/services/checkin/autoCheckin/methods"
 import { autoCheckinMethodRegistry } from "~/services/checkin/autoCheckin/providers"
 import { sub2apiProProvider } from "~/services/checkin/autoCheckin/providers/sub2apiPro"
@@ -35,31 +37,36 @@ import { userCommandExecution } from "~~/tests/services/protectionBypass/fixture
 import { createAutoCheckinMutationLifecycle } from "~~/tests/test-utils/autoCheckin"
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
 
-vi.mock("~/services/apiService/sub2api", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("~/services/apiService/sub2api")>()
-  return {
-    ...actual,
-    fetchSub2ApiProDailyCheckInStatus: vi.fn(),
-    performSub2ApiProDailyCheckIn: vi.fn(),
-  }
-})
+vi.mock(
+  "~/services/apiService/sub2api/checkin/proCheckInExecution",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("~/services/apiService/sub2api/checkin/proCheckInExecution")
+      >()
+    return {
+      ...actual,
+      fetchSub2ApiProDailyCheckInStatus: vi.fn(),
+      performSub2ApiProDailyCheckIn: vi.fn(),
+    }
+  },
+)
 
 vi.mock(
-  "~/services/apiService/sub2api/xiaobaiCodeCheckIn",
+  "~/services/apiService/sub2api/checkin/xiaobaiCodeCheckIn",
   async (importOriginal) => ({
     ...(await importOriginal<
-      typeof import("~/services/apiService/sub2api/xiaobaiCodeCheckIn")
+      typeof import("~/services/apiService/sub2api/checkin/xiaobaiCodeCheckIn")
     >()),
     probeXiaobaiCodeCheckInStatus: vi.fn(),
   }),
 )
 vi.mock(
-  "~/services/apiService/sub2api/denxioCheckIn",
+  "~/services/apiService/sub2api/checkin/denxioCheckIn",
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import("~/services/apiService/sub2api/denxioCheckIn")
+        typeof import("~/services/apiService/sub2api/checkin/denxioCheckIn")
       >()
     return {
       ...actual,
@@ -69,16 +76,26 @@ vi.mock(
 )
 
 vi.mock(
-  "~/services/apiService/sub2api/geniusProgrammerCheckIn",
+  "~/services/apiService/sub2api/checkin/geniusProgrammerCheckIn",
   async (importOriginal) => ({
     ...(await importOriginal<
-      typeof import("~/services/apiService/sub2api/geniusProgrammerCheckIn")
+      typeof import("~/services/apiService/sub2api/checkin/geniusProgrammerCheckIn")
     >()),
     fetchGeniusProgrammerDailyCheckInStatus: vi.fn(),
   }),
 )
 
 const METHOD_ID = AUTO_CHECKIN_METHOD_IDS.Sub2ApiProDailyCheckIn
+
+vi.mock(
+  "~/services/apiService/sub2api/checkin/toolcodeCheckIn",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/checkin/toolcodeCheckIn")
+    >()),
+    fetchToolcodeDailyCheckInStatus: vi.fn(),
+  }),
+)
 
 const createAccount = (automaticExecutionEnabled = true) =>
   buildSiteAccount({
@@ -130,6 +147,9 @@ const notCheckedStatus = {
 describe("Sub2API Pro daily check-in method Adapter", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(fetchToolcodeDailyCheckInStatus).mockRejectedValue(
+      new ApiError("unsupported", 404),
+    )
     // A host that does not serve the app answers its SPA shell, not the app.
     vi.mocked(probeXiaobaiCodeCheckInStatus).mockResolvedValue({
       outcome: XIAOBAI_CODE_STATUS_OUTCOMES.Absent,
@@ -828,6 +848,44 @@ describe("Sub2API Pro daily check-in method Adapter", () => {
         statusProof: notCheckedStatus,
       }),
     ).resolves.toMatchObject({ status: expectedStatus })
+  })
+
+  it("omits an overflowing reward without failing the check-in", async () => {
+    vi.mocked(performSub2ApiProDailyCheckIn).mockResolvedValue({
+      kind: "applied",
+      data: {
+        rewardAmount: Number.MAX_VALUE,
+        newBalance: 10,
+        checkedInAt: "2026-09-28T00:00:00Z",
+      },
+    })
+    const result = await sub2apiProProvider.checkIn(createAccount(), {
+      ...executionContext(),
+      statusProof: notCheckedStatus,
+    })
+    expect(result.status).toBe(CHECKIN_RESULT_STATUS.SUCCESS)
+    expect(result.reward).toBeUndefined()
+  })
+
+  it("reports the awarded USD amount as a quota reward", async () => {
+    vi.mocked(performSub2ApiProDailyCheckIn).mockResolvedValue({
+      kind: "applied",
+      data: {
+        rewardAmount: 1.5,
+        newBalance: 10,
+        checkedInAt: "2026-09-28T00:00:00Z",
+      },
+    })
+
+    await expect(
+      sub2apiProProvider.checkIn(createAccount(), {
+        ...executionContext(),
+        statusProof: notCheckedStatus,
+      }),
+    ).resolves.toMatchObject({
+      status: CHECKIN_RESULT_STATUS.SUCCESS,
+      reward: { quota: 1.5 * QUOTA_PER_USD },
+    })
   })
 
   it.each([

@@ -241,15 +241,19 @@ function readTurnstileTokenFromDom(): string | null {
   return null
 }
 
-/** Activate a page control once. Dispatching a click event before click()
- * runs handlers twice, which can toggle the verification modal or submit twice. */
+/**
+ * Activate a page control once. Dispatching a click event before click()
+ * runs handlers twice, which can toggle the verification modal or submit twice.
+ */
 function simulateClick(target: HTMLElement) {
   target.click()
 }
 
-/** Scripts and empty response fields can exist before the widget is rendered.
+/**
+ * Scripts and empty response fields can exist before the widget is rendered.
  * Turnstile may keep its iframe in a closed shadow root, so also inspect the
- * response field's widget wrapper without reading cross-origin frame content. */
+ * response field's widget wrapper without reading cross-origin frame content.
+ */
 function hasRenderedTurnstileWidget(): boolean {
   const candidates = [
     ...document.querySelectorAll(

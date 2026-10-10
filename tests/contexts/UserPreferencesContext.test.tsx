@@ -26,12 +26,10 @@ import {
   DEFAULT_REDEMPTION_ASSIST_PREFERENCES,
   DEFAULT_WEB_AI_API_CHECK_PREFERENCES,
 } from "~/services/preferences/contentScriptFeatureDefaults"
-import {
-  DEFAULT_PREFERENCES,
-  userPreferences,
-  type PreferenceWriteResult,
-  type UserPreferences,
-} from "~/services/preferences/userPreferences"
+import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
+import { type UserPreferences } from "~/services/preferences/preferencesSchema"
+import { type PreferenceWriteResult } from "~/services/preferences/preferencesStore"
+import { userPreferences } from "~/services/preferences/userPreferences"
 import { DEFAULT_SORTING_PRIORITY_CONFIG } from "~/services/preferences/utils/sortingPriority"
 import { DEFAULT_AXON_HUB_CONFIG } from "~/types/axonHubConfig"
 import { DEFAULT_BALANCE_HISTORY_PREFERENCES } from "~/types/dailyBalanceHistory"
@@ -80,17 +78,14 @@ vi.mock("~/utils/core/logger", () => ({
   createLogger: () => loggerMocks,
 }))
 
-vi.mock("~/utils/browser/browserApi", async (importOriginal) => {
+vi.mock("~/utils/browser/runtimeMessages", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("~/utils/browser/browserApi")>()
+    await importOriginal<typeof import("~/utils/browser/runtimeMessages")>()
 
-  return {
-    ...actual,
-    sendRuntimeMessage: sendRuntimeMessageMock,
-  }
+  return { ...actual, sendRuntimeMessage: sendRuntimeMessageMock }
 })
 
-vi.mock("~/services/accounts/autoRefreshMessaging", () => ({
+vi.mock("~/services/accounts/refresh/autoRefreshMessaging", () => ({
   AutoRefreshMessageTypes: {
     UpdateSettings: "autoRefresh:updateSettings",
   },
@@ -130,11 +125,11 @@ vi.mock("~/services/siteAnnouncements/messaging", () => ({
     typedMessageMocks.sendSiteAnnouncementsMessageMock,
 }))
 
-vi.mock("~/services/webdav/webdavAutoSyncMessaging", () => ({
+vi.mock("~/services/webdav/autoSync/webdavAutoSyncMessaging", () => ({
   sendWebdavAutoSyncMessage: typedMessageMocks.sendWebdavAutoSyncMessageMock,
 }))
 
-vi.mock("~/services/productAnalytics/settings", () => ({
+vi.mock("~/services/productAnalytics/configuration/settings", () => ({
   trackSettingsSnapshotEvents: (...args: unknown[]) =>
     trackSettingsSnapshotEventsMock(...args),
 }))
@@ -173,6 +168,8 @@ vi.mock("~/services/preferences/userPreferences", async (importOriginal) => {
       resetAxonHubConfig: vi.fn(),
       resetClaudeCodeHubConfig: vi.fn(),
       resetSub2ApiManagedSiteConfig: vi.fn(),
+      resetOmniRouteConfig: vi.fn(),
+      resetGptLoadConfig: vi.fn(),
       resetNewApiModelSyncConfig: vi.fn(),
       resetCliProxyApiConfig: vi.fn(),
       resetClaudeCodeRouterConfig: vi.fn(),
@@ -269,6 +266,74 @@ const renderProvider = async (
 }
 
 describe("UserPreferencesContext", () => {
+  it("persists gpt-load fields and reloads reset state only after a successful write", async () => {
+    const context = await renderProvider()
+    await act(async () => {
+      expect(
+        (await context.updateGptLoadBaseUrl("http://lan.invalid")).ok,
+      ).toBe(true)
+      expect((await context.updateGptLoadManagementKey("fake-key")).ok).toBe(
+        true,
+      )
+    })
+    expect(preferencePersistence.getPersistedPreferences().gptLoad).toEqual({
+      baseUrl: "http://lan.invalid",
+      managementKey: "fake-key",
+    })
+    mockedUserPreferences.resetGptLoadConfig.mockImplementation(async () => {
+      const preferences = deepOverride(
+        preferencePersistence.getPersistedPreferences(),
+        { gptLoad: DEFAULT_PREFERENCES.gptLoad },
+      )
+      preferencePersistence.setPersistedPreferences(preferences)
+      return { ok: true, preferences }
+    })
+    await act(async () => {
+      expect((await context.resetGptLoadConfig()).ok).toBe(true)
+    })
+    expect(latestContext?.gptLoadManagementKey).toBe("")
+    await act(async () => {
+      expect(
+        (await context.updateGptLoadBaseUrl("http://retained.lan")).ok,
+      ).toBe(true)
+    })
+    mockedUserPreferences.resetGptLoadConfig.mockResolvedValue(
+      preferenceWriteFailure,
+    )
+    await act(async () => {
+      expectFailedWrite(await context.resetGptLoadConfig())
+    })
+    expect(latestContext?.gptLoadBaseUrl).toBe("http://retained.lan")
+  })
+  it("persists an OmniRoute token and reloads the reset configuration only after successful writes", async () => {
+    const context = await renderProvider()
+    await act(async () => {
+      expect((await context.updateOmniRouteToken("oma_test")).ok).toBe(true)
+    })
+    expect(
+      preferencePersistence.getPersistedPreferences().omniroute?.token,
+    ).toBe("oma_test")
+    mockedUserPreferences.resetOmniRouteConfig.mockImplementation(async () => {
+      const preferences = deepOverride(
+        preferencePersistence.getPersistedPreferences(),
+        { omniroute: DEFAULT_PREFERENCES.omniroute },
+      )
+      preferencePersistence.setPersistedPreferences(preferences)
+      return { ok: true, preferences }
+    })
+    await act(async () => {
+      expect((await context.resetOmniRouteConfig()).ok).toBe(true)
+    })
+    expect(latestContext?.omniRouteToken).toBe("")
+    mockedUserPreferences.resetOmniRouteConfig.mockResolvedValue({
+      ok: false,
+      reason: { type: "storage-error", error: new Error("offline") },
+    })
+    await act(async () => {
+      expect((await context.resetOmniRouteConfig()).ok).toBe(false)
+    })
+    expect(latestContext?.omniRouteToken).toBe("")
+  })
   beforeEach(() => {
     latestContext = null
     vi.clearAllMocks()

@@ -4,9 +4,9 @@ import { SITE_TYPES } from "~/constants/siteType"
 import {
   ACCOUNT_RUNTIME_KEY_SOURCES,
   buildServiceCredentialRuntimeKey,
-} from "~/services/accounts/accountRuntimeKeys"
+} from "~/services/accounts/keys/accountRuntimeKeys"
 import { MODEL_PRICING_RUNTIME_KEY_FALLBACKS } from "~/services/apiAdapters/contracts/modelPricing"
-import { sub2ApiModelCatalog } from "~/services/apiAdapters/sub2api/modelCatalog"
+import { sub2ApiModelCatalog } from "~/services/apiAdapters/sub2api/models/modelCatalog"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
 import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
 import {
@@ -68,13 +68,31 @@ vi.mock(
   },
 )
 
-vi.mock("~/services/apiService/sub2api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/services/apiService/sub2api")>()),
-  fetchSub2ApiAvailableGroups: fetchSub2ApiAvailableGroupsMock,
-  fetchSub2ApiGroupRates: fetchSub2ApiGroupRatesMock,
+vi.mock(
+  "~/services/apiService/sub2api/account/groups",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/account/groups")
+    >()),
+    fetchSub2ApiAvailableGroups: fetchSub2ApiAvailableGroupsMock,
+    fetchSub2ApiGroupRates: fetchSub2ApiGroupRatesMock,
+  }),
+)
+vi.mock("~/services/apiService/sub2api/keys", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("~/services/apiService/sub2api/keys")
+  >()),
   fetchSub2ApiKeys: fetchSub2ApiKeysMock,
-  fetchSub2ApiPricingCatalogs: fetchSub2ApiPricingCatalogsMock,
 }))
+vi.mock(
+  "~/services/apiService/sub2api/models/pricingCatalog",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/models/pricingCatalog")
+    >()),
+    fetchSub2ApiPricingCatalogs: fetchSub2ApiPricingCatalogsMock,
+  }),
+)
 
 vi.mock("~/services/apiAdapters/registry", () => ({
   getSiteTypeCapabilities: getSiteTypeCapabilitiesMock,
@@ -149,7 +167,7 @@ const createSub2ApiModelCatalogAdapter = (
 })
 
 const createModelCatalogAdapter = (
-  siteType: typeof SITE_TYPES.SHAREDCHAT,
+  siteType: typeof SITE_TYPES.SHAREDCHAT | typeof SITE_TYPES.FREEMODEL,
   fetchModels = fetchSub2ApiRuntimeModelsMock,
 ) => ({
   siteType,
@@ -196,6 +214,25 @@ describe("loadAccountRuntimeKeyFallbackPricingResponseFromToken", () => {
     loadModelPriceTableMock.mockResolvedValue({
       source: "synthetic-test",
       models: {},
+    })
+  })
+
+  it("preserves the local inference route fallback notice in the model snapshot", async () => {
+    getSiteTypeCapabilitiesMock.mockReturnValueOnce(
+      createModelCatalogAdapter(SITE_TYPES.FREEMODEL),
+    )
+    fetchSub2ApiRuntimeModelsMock.mockResolvedValueOnce({
+      models: [{ id: "gpt-live" }],
+      inferenceRouteFallback: true,
+    })
+    const result = await loadAccountRuntimeKeyFallbackPricingResponseFromToken({
+      account: { ...ACCOUNT, siteType: SITE_TYPES.FREEMODEL },
+      token: TOKEN,
+    })
+    expect(result.data.map((model) => model.model_name)).toEqual(["gpt-live"])
+    expect(result.model_list_source).toMatchObject({
+      inferenceRouteFallback: true,
+      supportsPricing: false,
     })
   })
 
@@ -503,6 +540,16 @@ describe("loadAccountRuntimeKeyFallbackPricingResponseFromToken", () => {
           apiKey: "sk-real-sub2api-secret",
         },
       }),
+      {
+        accountRequest: expect.objectContaining({
+          baseUrl: "https://sub2api.example.invalid",
+          auth: expect.objectContaining({
+            authType: AuthTypeEnum.AccessToken,
+            accessToken: ACCOUNT.token,
+            userId: ACCOUNT.userId,
+          }),
+        }),
+      },
     )
     expect(fetchOpenAICompatibleModelIdsMock).not.toHaveBeenCalled()
     expect(fetchSub2ApiAvailableGroupsMock).toHaveBeenCalledWith(
@@ -570,6 +617,16 @@ describe("loadAccountRuntimeKeyFallbackPricingResponseFromToken", () => {
           apiKey: "sk-sharedchat-codex",
         },
       }),
+      {
+        accountRequest: expect.objectContaining({
+          baseUrl: "https://new.sharedchat.cc",
+          auth: expect.objectContaining({
+            authType: AuthTypeEnum.AccessToken,
+            accessToken: ACCOUNT.token,
+            userId: ACCOUNT.userId,
+          }),
+        }),
+      },
     )
     expect(fetchSub2ApiAvailableGroupsMock).not.toHaveBeenCalled()
     expect(loadModelPriceTableMock).not.toHaveBeenCalled()
@@ -665,6 +722,16 @@ describe("loadAccountRuntimeKeyFallbackPricingResponseFromToken", () => {
           apiKey: "service-secret",
         },
       }),
+      {
+        accountRequest: expect.objectContaining({
+          baseUrl: "https://example.com",
+          auth: expect.objectContaining({
+            authType: AuthTypeEnum.AccessToken,
+            accessToken: ACCOUNT.token,
+            userId: ACCOUNT.userId,
+          }),
+        }),
+      },
     )
     expect(result.data.map((model) => model.model_name)).toEqual([
       "claude-sonnet-4",
@@ -735,6 +802,17 @@ describe("loadAccountRuntimeKeyFallbackPricingResponseFromToken", () => {
     )
     expect(fetchSub2ApiRuntimeModelsMock).toHaveBeenCalledWith(
       expect.objectContaining({ abortSignal: abortController.signal }),
+      {
+        accountRequest: expect.objectContaining({
+          baseUrl: "https://sub2api.example.invalid",
+          auth: expect.objectContaining({
+            authType: AuthTypeEnum.AccessToken,
+            accessToken: ACCOUNT.token,
+            userId: ACCOUNT.userId,
+          }),
+          abortSignal: abortController.signal,
+        }),
+      },
     )
     expect(fetchSub2ApiAvailableGroupsMock).toHaveBeenCalledWith(
       expect.objectContaining({ abortSignal: abortController.signal }),

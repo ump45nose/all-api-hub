@@ -4,12 +4,16 @@ import type {
   AccountSiteDetectionMetadata,
   AccountSiteRouteConfig,
 } from "~/services/accountSiteDefinitions/contracts"
+import type { KimiOpenPlatformAuthConfig } from "~/types"
+
+import type { AccountDetectionDiagnostics } from "./diagnostics"
 
 export type ContentSessionExtractionContext = {
   url?: string
   siteTypeHint?: AccountSiteType
   /** Allows an explicit current-tab auto-detect to probe the modern New API session. */
   allowNewApiAuthProbe?: boolean
+  diagnostics?: AccountDetectionDiagnostics
 }
 
 export const NEW_API_DASHBOARD_TRANSIENT_AUTH_KIND = "new_api_dashboard_bearer"
@@ -38,6 +42,7 @@ export type ContentSessionExtractionResult = {
     refreshToken: string
     tokenExpiresAt?: number
   }
+  kimiOpenPlatformAuth?: KimiOpenPlatformAuthConfig
 }
 
 /** Untrusted session payload context; probe permission never implies permission to persist auth. */

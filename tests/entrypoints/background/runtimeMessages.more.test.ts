@@ -5,7 +5,7 @@ import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { WEB_AI_API_CHECK_TARGET_IDS } from "~/features/BasicSettings/components/tabs/WebAiApiCheck/searchTargets"
 import { NEW_API_OWNED_SESSION_ACTIONS } from "~/services/managedSites/newApiOwnedSession/contracts"
-import { ProductAnalyticsMessageTypes } from "~/services/productAnalytics/messaging"
+import { ProductAnalyticsMessageTypes } from "~/services/productAnalytics/runtime/messaging"
 import { RedemptionAssistMessageTypes } from "~/services/redemption/redemptionAssistMessaging"
 
 type RuntimeMessageListener = (
@@ -71,7 +71,7 @@ const mocks = vi.hoisted(() => ({
   trackStarPromotionAction: vi.fn(),
 }))
 
-vi.mock("~/entrypoints/background/checkinFeedbackScan", () => ({
+vi.mock("~/services/browsingContext/tempPage/checkinFeedbackScan", () => ({
   cancelTempCheckinFeedbackScan: mocks.cancelTempCheckinFeedbackScan,
 }))
 
@@ -87,12 +87,14 @@ vi.mock("~/services/managedSites/newApiOwnedSession/background", () => ({
   },
 }))
 
-vi.mock("~/utils/browser/browserApi", () => ({
+vi.mock("~/utils/browser/permissions", () => ({
   containsPermissions: mocks.containsPermissions,
+}))
+vi.mock("~/utils/browser/runtimeMessages", () => ({
   onRuntimeMessage: mocks.onRuntimeMessage,
 }))
 
-vi.mock("~/entrypoints/background/actionClickBehavior", () => ({
+vi.mock("~/services/preferences/runtime/actionClickBehavior", () => ({
   applyActionClickBehavior: mocks.applyActionClickBehavior,
 }))
 
@@ -101,7 +103,7 @@ vi.mock("~/utils/browser/cookieHelper", () => ({
   hasCookieReadPermissionForUrl: mocks.hasCookieReadPermissionForUrl,
 }))
 
-vi.mock("~/entrypoints/background/contextMenus", () => ({
+vi.mock("~/services/preferences/runtime/contextMenus", () => ({
   setupContextMenus: mocks.setupContextMenus,
 }))
 
@@ -109,24 +111,31 @@ vi.mock("~/entrypoints/background/cookieInterceptor", () => ({
   trackCookieInterceptorUrl: mocks.trackCookieInterceptorUrl,
 }))
 
-vi.mock("~/utils/navigation", () => ({
+vi.mock("~/utils/navigation/optionsPage", () => ({
   openOrFocusOptionsMenuItem: mocks.openOrFocusOptionsMenuItem,
+}))
+vi.mock("~/utils/navigation", () => ({
   openProtectionBypassHistory: mocks.openProtectionBypassHistory,
+}))
+vi.mock("~/utils/navigation/feedbackPages", () => ({
   openBugReportPage: mocks.openBugReportPage,
 }))
 
-vi.mock("~/entrypoints/background/tempWindowPool", () => ({
+vi.mock("~/services/browsingContext/tempPage/runtime", () => ({
   handleCloseTempWindow: mocks.handleCloseTempWindow,
 }))
 
-vi.mock("~/entrypoints/background/openrouter/managementKeyAction", () => ({
-  handleTempWindowOpenRouterManagementKeyAction:
-    mocks.handleTempWindowOpenRouterManagementKeyAction,
-  cancelTempWindowOpenRouterManagementKeyAction:
-    mocks.cancelTempWindowOpenRouterManagementKeyAction,
-  markTempWindowOpenRouterManagementKeyDispatched:
-    mocks.markTempWindowOpenRouterManagementKeyDispatched,
-}))
+vi.mock(
+  "~/services/browsingContext/tempPage/openrouterManagementKeyAction",
+  () => ({
+    handleTempWindowOpenRouterManagementKeyAction:
+      mocks.handleTempWindowOpenRouterManagementKeyAction,
+    cancelTempWindowOpenRouterManagementKeyAction:
+      mocks.cancelTempWindowOpenRouterManagementKeyAction,
+    markTempWindowOpenRouterManagementKeyDispatched:
+      mocks.markTempWindowOpenRouterManagementKeyDispatched,
+  }),
+)
 
 vi.mock("~/services/models/modelSync", () => ({
   setupManagedSiteModelSyncMessagingListeners:
@@ -138,15 +147,15 @@ vi.mock("~/services/updates/releaseUpdateService", () => ({
     mocks.setupReleaseUpdateMessagingListeners,
 }))
 
-vi.mock("~/services/checkin/autoCheckin/scheduler", () => ({
+vi.mock("~/services/checkin/autoCheckin/scheduling/schedulerMessaging", () => ({
   setupAutoCheckinMessagingListeners: mocks.setupAutoCheckinMessagingListeners,
 }))
 
-vi.mock("~/services/accounts/autoRefreshService", () => ({
+vi.mock("~/services/accounts/refresh/autoRefreshService", () => ({
   setupAutoRefreshMessagingListeners: mocks.setupAutoRefreshMessagingListeners,
 }))
 
-vi.mock("~/services/managedSites/channelConfigStorage", () => ({
+vi.mock("~/services/managedSites/configuration/channelConfigHandlers", () => ({
   setupChannelConfigMessagingListeners:
     mocks.setupChannelConfigMessagingListeners,
 }))
@@ -172,7 +181,7 @@ vi.mock("~/services/history/dailyBalanceHistory/scheduler", () => ({
     mocks.setupDailyBalanceHistoryMessagingListeners,
 }))
 
-vi.mock("~/services/webdav/webdavAutoSyncService", () => ({
+vi.mock("~/services/webdav/autoSync/webdavAutoSyncMessageHandlers", () => ({
   setupWebdavAutoSyncMessagingListeners:
     mocks.setupWebdavAutoSyncMessagingListeners,
 }))
@@ -182,7 +191,7 @@ vi.mock("~/services/notifications/taskNotificationService", () => ({
     mocks.setupTaskNotificationMessagingListeners,
 }))
 
-vi.mock("~/services/siteAnnouncements/scheduler", () => ({
+vi.mock("~/services/siteAnnouncements/runtimeMessages", () => ({
   setupSiteAnnouncementsMessagingListeners:
     mocks.setupSiteAnnouncementsMessagingListeners,
 }))
@@ -192,7 +201,7 @@ vi.mock("~/services/productAnnouncements/service", () => ({
     mocks.setupProductAnnouncementMessagingListeners,
 }))
 
-vi.mock("~/services/preferences/runtimePreferencesService", () => ({
+vi.mock("~/services/preferences/runtime/runtimePreferencesService", () => ({
   setupPreferencesMessagingListeners: mocks.setupPreferencesMessagingListeners,
 }))
 
@@ -211,7 +220,7 @@ vi.mock("~/services/accounts/accountKeyAutoProvisioning", () => ({
     mocks.setupAccountKeyRepairMessagingListeners,
 }))
 
-vi.mock("~/services/productAnalytics/runtime", () => ({
+vi.mock("~/services/productAnalytics/runtime/runtime", () => ({
   setupProductAnalyticsMessagingListeners:
     mocks.setupProductAnalyticsMessagingListeners,
 }))
@@ -222,7 +231,7 @@ vi.mock("~/services/starPromotion/state", () => ({
   },
 }))
 
-vi.mock("~/services/productAnalytics/starPromotion", () => ({
+vi.mock("~/services/productAnalytics/facts/starPromotion", () => ({
   trackStarPromotionAction: mocks.trackStarPromotionAction,
 }))
 

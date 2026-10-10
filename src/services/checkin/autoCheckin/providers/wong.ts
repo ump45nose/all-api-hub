@@ -13,7 +13,7 @@ import {
   CHECK_IN_METHOD_TODAY_STATUSES,
   CHECK_IN_PROVIDER_READINESS_REASONS,
 } from "~/constants/checkIn"
-import { normalizeAccountIdentity } from "~/services/accounts/accountIdentity"
+import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
 import { newApiFamilyRequests } from "~/services/apiService/newApiFamily/request"
 import type {
   WongCheckinApiResponse,
@@ -31,6 +31,7 @@ import {
   getEffectiveAuthType,
   isAlreadyCheckedMessage,
   normalizeCheckinMessage,
+  readQuotaReward,
   resolveProviderErrorResult,
 } from "~/services/checkin/autoCheckin/providers/shared"
 import type { AutoCheckinProviderOutcome } from "~/services/checkin/autoCheckin/providers/types"
@@ -43,7 +44,7 @@ import {
   CHECKIN_RESULT_STATUS,
 } from "~/types/autoCheckin"
 import type { TempWindowRequestSource } from "~/types/tempWindowFetch"
-import { getAllTabs } from "~/utils/browser/browserApi"
+import { getAllTabs } from "~/utils/browser/tabs"
 import { normalizeTempWindowRequestSource } from "~/utils/browser/tempWindowRequestSource"
 
 /**
@@ -55,6 +56,7 @@ import { normalizeTempWindowRequestSource } from "~/utils/browser/tempWindowRequ
 const ENDPOINT = AUTO_CHECKIN_USER_CHECKIN_ENDPOINT
 const WONG_ORIGIN = "https://wzw.pp.ua"
 
+/** Is wong origin. */
 function isWongOrigin(url: string): boolean {
   try {
     return new URL(url).origin === WONG_ORIGIN
@@ -213,6 +215,9 @@ async function checkinWongGongyi(
         messageKey: responseMessage
           ? undefined
           : AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.checkinSuccessful,
+        // The deployment answers with the day's awarded quota; its own console
+        // renders it as "恭喜获得额度：{quota}".
+        reward: readQuotaReward(checkinResponse.data?.quota),
         data: checkinResponse.data,
       }
     }

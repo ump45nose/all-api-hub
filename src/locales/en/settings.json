@@ -135,7 +135,7 @@
   "autoProvisionKeyOnAccountAdd": {
     "description": "Prepare API keys after adding an account: a default key or keys for all available groups.",
     "manualHint": "For saved accounts, use Key Management → {{actionLabel}} to fill missing keys across all available groups.",
-    "modeDescription": "Default creates one key only when the account has none. All groups creates a key for each group without a usable key. Groups that need manual setup are reported.",
+    "modeDescription": "Default prepares one key when no active key exists. All groups fills each missing group; sites without group requirements prepare one default key. Both modes may open a dialog for required input or one-time key handling.",
     "modeLabel": "Automatic creation scope",
     "modes": {
       "allGroups": "All available groups",
@@ -289,10 +289,63 @@
     "toggleDesc": "Ask for confirmation when the same user ID is already saved for this site. OpenRouter checks for an identical Management Key.",
     "toggleLabel": "Warn before adding duplicates"
   },
+  "gptLoad": {
+    "description": "Manage a self-hosted gpt-load instance: a lightweight Go AI gateway that load balances requests across provider channels.",
+    "fields": {
+      "baseUrlDesc": "The base URL of your gpt-load dashboard (for example https://gateway.example.com).",
+      "baseUrlLabel": "Gateway address",
+      "baseUrlPlaceholder": "https://gateway.example.com",
+      "hideManagementKey": "Hide management key",
+      "managementKeyDesc": "The gateway's root AUTH_KEY, presented to the management API as a bearer token. It holds the same power as every workspace channel key.",
+      "managementKeyLabel": "Management key",
+      "managementKeyPlaceholder": "The AUTH_KEY from your gateway config",
+      "showManagementKey": "Show management key"
+    },
+    "title": "gpt-load",
+    "validation": {
+      "description": "Send one request with the key above to verify the gateway is reachable and the key is accepted.",
+      "failed": "Could not reach the gateway: {{error}}",
+      "insufficientPrivilege": "The management key lacks permission: {{error}}",
+      "invalidCredential": "The management key was rejected: {{error}}",
+      "missingFields": "Enter the gateway address and management key first",
+      "success": "Connection verified",
+      "title": "Check connection",
+      "validate": "Check connection",
+      "validating": "Checking…"
+    }
+  },
   "logging": {
-    "consoleEnabled": "Enable console logging",
-    "consoleEnabledDesc": "When disabled, All API Hub will not emit any console output at any level (including errors).",
-    "description": "Control console logging for troubleshooting and diagnostics.",
+    "consoleEnabled": "Enable logging",
+    "consoleEnabledDesc": "When disabled, console output and new local log recording stop.",
+    "description": "Configure log output and local diagnostic history.",
+    "history": {
+      "allContexts": "All sources",
+      "allLevels": "All levels",
+      "allTime": "All retained logs",
+      "clearDescription": "Delete all log entries retained on this device.",
+      "clearError": "Failed to clear logs",
+      "clearTitle": "Clear local logs",
+      "context": "Source",
+      "copied": "Logs copied",
+      "copy": "Copy filtered logs",
+      "copyError": "Failed to copy logs",
+      "description": "Shows up to {{limit}} local entries from the last {{hours}} hours. Cleanup of expired entries runs when recording or viewing logs. Enable logging to record events; set Minimum log level to Debug for more detail.",
+      "details": "Details",
+      "empty": "No matching logs. Enable logging, reproduce the issue, then return here.",
+      "entryDescription": "Follow logs from all extension pages live or review recent history.",
+      "lastHour": "Last hour",
+      "lastMinutes": "Last 5 minutes",
+      "level": "Log level",
+      "loadError": "Failed to read logs. Previously displayed entries are retained. Please retry.",
+      "more": "Load older logs",
+      "open": "View logs",
+      "pause": "Pause updates",
+      "period": "Time range",
+      "resume": "Resume live updates",
+      "search": "Search message, scope or request ID",
+      "showing": "Showing {{visible}} / {{total}}",
+      "title": "Recent logs"
+    },
     "levels": {
       "debug": "Debug",
       "error": "Error",
@@ -300,7 +353,7 @@
       "warn": "Warn"
     },
     "minLevel": "Minimum log level",
-    "minLevelDesc": "When console logging is enabled, logs below this level are suppressed.",
+    "minLevelDesc": "Logs below the selected level are neither emitted nor saved.",
     "title": "Logging"
   },
   "managedSite": {
@@ -326,8 +379,10 @@
         "title": "Configure your self-hosted AI gateway"
       }
     },
+    "gptLoad": "gpt-load",
     "newApi": "New API",
     "octopus": "Octopus",
+    "omniroute": "OmniRoute",
     "popularityHint": "Ordered by a snapshot of GitHub star counts.",
     "siteTypeDesc": "Choose the platform used for channel management and model sync",
     "siteTypeLabel": "Gateway type",
@@ -413,6 +468,38 @@
       "missingFields": "Please fill in all required fields",
       "success": "Connection successful",
       "title": "Verify connection",
+      "validate": "Verify connection",
+      "validating": "Verifying…"
+    }
+  },
+  "omniroute": {
+    "accessTokens": {
+      "description": "Manage access tokens on the gateway dashboard and revoke the one this extension uses at any time.",
+      "missingBaseUrl": "Enter the deployment address first to open the gateway's access-token page.",
+      "open": "Open access-token page",
+      "title": "Manage gateway access tokens"
+    },
+    "description": "Configure the connection to your self-hosted OmniRoute gateway.",
+    "fields": {
+      "baseUrlDesc": "The address you use to open the OmniRoute dashboard in your browser.",
+      "baseUrlLabel": "Deployment address",
+      "baseUrlPlaceholder": "http://localhost:20128",
+      "credentialDesc": "Generate an admin-scoped access token in the gateway's Settings → Access Tokens and paste it here.",
+      "credentialLabel": "Access token",
+      "credentialPlaceholder": "oma_…",
+      "hideCredential": "Hide access token",
+      "showCredential": "Show access token"
+    },
+    "title": "OmniRoute Integration Settings",
+    "validation": {
+      "description": "Check whether the current configuration can connect to and manage the site.",
+      "failed": "OmniRoute configuration check failed: {{error}}",
+      "insufficientScope": "The token scope is insufficient: it has {{have}} but needs {{need}}. Create a new token with the admin scope under the gateway's Settings → Access Tokens.",
+      "invalidCredential": "The access token is invalid or expired: {{error}}",
+      "missingFields": "Enter the deployment URL and access token",
+      "success": "Connected",
+      "title": "Verify connection",
+      "unknownScope": "unknown",
       "validate": "Verify connection",
       "validating": "Verifying…"
     }

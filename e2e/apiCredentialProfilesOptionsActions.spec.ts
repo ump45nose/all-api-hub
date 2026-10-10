@@ -1,10 +1,10 @@
 import fs from "node:fs/promises"
 import type { BrowserContext, Page } from "@playwright/test"
 
-import { KILO_CODE_EXPORT_TEST_IDS } from "~/components/kiloCodeExportTestIds"
 import { OPTIONS_PAGE_PATH } from "~/constants/extensionPages"
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { API_CREDENTIAL_PROFILES_TEST_IDS } from "~/features/ApiCredentialProfiles/testIds"
+import { KILO_CODE_EXPORT_TEST_IDS } from "~/features/KiloCodeExport/kiloCodeExportTestIds"
 import {
   getManagedSiteChannelRowDeleteActionTestId,
   getManagedSiteChannelRowEditActionTestId,
@@ -292,7 +292,7 @@ test("filters options-page profiles and copies reusable credentials", async ({
   await expect(addToEndpointDialog).toHaveCount(0)
 
   const searchInput = page.getByPlaceholder(
-    "Search by name, base URL, tag, or notes",
+    "Search by name, base URL, tag, source page, or notes",
   )
   await searchInput.fill("daily driver")
 

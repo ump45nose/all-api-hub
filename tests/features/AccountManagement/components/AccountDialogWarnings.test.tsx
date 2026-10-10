@@ -3,11 +3,13 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
-import AutoDetectErrorAlert from "~/features/AccountManagement/components/AccountDialog/AutoDetectErrorAlert"
-import { DuplicateAccountWarningDialog } from "~/features/AccountManagement/components/AccountDialog/DuplicateAccountWarningDialog"
-import { ManagedSiteConfigPromptDialog } from "~/features/AccountManagement/components/AccountDialog/ManagedSiteConfigPromptDialog"
+import AutoDetectErrorAlert from "~/features/AccountManagement/components/AccountDialog/detection/AutoDetectErrorAlert"
+import { AccessTokenVerificationGuide } from "~/features/AccountManagement/components/AccountDialog/form/AccessTokenVerificationGuide"
+import { ManagedSiteConfigPromptDialog } from "~/features/AccountManagement/components/AccountDialog/postSave/ManagedSiteConfigPromptDialog"
+import { DuplicateAccountWarningDialog } from "~/features/AccountManagement/components/AccountDialog/saving/DuplicateAccountWarningDialog"
 import { AutoDetectErrorType } from "~/services/accounts/utils/autoDetectUtils"
 import { ACCOUNT_SITE_MANUAL_ADD_GUIDE_ANCHORS } from "~/services/accountSiteDefinitions"
+import * as accountSiteDefinitions from "~/services/accountSiteDefinitions"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_ENTRYPOINTS,
@@ -58,17 +60,20 @@ vi.mock("react-i18next", async (importOriginal) => {
   }
 })
 
-vi.mock("~/services/productAnalytics/dispatch", async (importOriginal) => {
-  const actual =
-    await importOriginal<
-      typeof import("~/services/productAnalytics/dispatch")
-    >()
+vi.mock(
+  "~/services/productAnalytics/runtime/dispatch",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("~/services/productAnalytics/runtime/dispatch")
+      >()
 
-  return {
-    ...actual,
-    trackProductAnalyticsEvent: trackProductAnalyticsEventMock,
-  }
-})
+    return {
+      ...actual,
+      trackProductAnalyticsEvent: trackProductAnalyticsEventMock,
+    }
+  },
+)
 
 vi.mock("~/utils/navigation", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/utils/navigation")>()
@@ -76,11 +81,145 @@ vi.mock("~/utils/navigation", async (importOriginal) => {
   return {
     ...actual,
     openApiCredentialProfilesPage: openApiCredentialProfilesPageMock,
+  }
+})
+vi.mock("~/utils/navigation/feedbackPages", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("~/utils/navigation/feedbackPages")>()
+
+  return {
+    ...actual,
     openSiteSupportRequestPage: openSiteSupportRequestPageMock,
   }
 })
 
 describe("AccountDialog warnings", () => {
+  it("renders the registered verification guide instead of inferring it from the site type", () => {
+    const definition = accountSiteDefinitions.getAccountSiteDefinition(
+      SITE_TYPES.MODELFLARE,
+    )!
+    definition.onboarding!.accessTokenVerificationGuide = {
+      copy: "laozhang",
+      showRotationWarning: true,
+    }
+    const lookup = vi
+      .spyOn(accountSiteDefinitions, "getAccountSiteDefinition")
+      .mockReturnValue(definition)
+    try {
+      render(
+        <AccessTokenVerificationGuide
+          message="Enter a credential"
+          siteType={SITE_TYPES.MODELFLARE}
+          siteUrl="https://site.example.com"
+        />,
+      )
+
+      expect(
+        screen.getByText("accessTokenVerification.laozhang.generateStep"),
+      ).toBeVisible()
+      expect(
+        screen.getByRole("button", {
+          name: "accessTokenVerification.laozhang.openProfile",
+        }),
+      ).toBeVisible()
+      expect(
+        screen.getByText("accessTokenVerification.rotationWarning"),
+      ).toBeVisible()
+    } finally {
+      lookup.mockRestore()
+    }
+  })
+
+  it.each([SITE_TYPES.RIX_API, SITE_TYPES.MODELFLARE])(
+    "preserves generic security guidance without a rotation warning for %s",
+    (siteType) => {
+      render(
+        <AccessTokenVerificationGuide
+          message="Enter a credential"
+          siteType={siteType}
+          siteUrl="https://site.example.com"
+        />,
+      )
+      expect(
+        screen.getByText("accessTokenVerification.generateStep"),
+      ).toBeVisible()
+      expect(
+        screen.getByRole("button", {
+          name: "accessTokenVerification.openSecurity",
+        }),
+      ).toBeVisible()
+      expect(
+        screen.queryByText("accessTokenVerification.rotationWarning"),
+      ).not.toBeInTheDocument()
+    },
+  )
+
+  it.each([
+    "https://api.laozhang.ai",
+    "https://api2.laozhang.ai",
+    "https://api-vip.laozhang.ai",
+    "https://api-cf.laozhang.ai",
+  ])(
+    "guides LaoZhang System token setup on the selected origin %s",
+    async (siteUrl) => {
+      const user = userEvent.setup()
+      const onPrepareAccessTokenInput = vi.fn()
+      render(
+        <AutoDetectErrorAlert
+          error={{
+            type: AutoDetectErrorType.ACCESS_TOKEN_VERIFICATION_REQUIRED,
+            message: "Enter a System token",
+          }}
+          siteUrl={siteUrl}
+          siteType={SITE_TYPES.LAOZHANG}
+          onPrepareAccessTokenInput={onPrepareAccessTokenInput}
+        />,
+      )
+      expect(
+        screen.getByText("accessTokenVerification.laozhang.generateStep"),
+      ).toBeVisible()
+      expect(
+        screen.queryByText("accessTokenVerification.generateStep"),
+      ).not.toBeInTheDocument()
+      await user.click(
+        screen.getByRole("button", {
+          name: "accessTokenVerification.laozhang.openProfile",
+        }),
+      )
+      expect(onPrepareAccessTokenInput).toHaveBeenCalledOnce()
+      expect(browser.tabs.create).toHaveBeenCalledWith({
+        url: `${siteUrl}/account/profile`,
+        active: true,
+      })
+    },
+  )
+
+  it("keeps LaoZhang manual profile instructions when opening its profile fails", async () => {
+    const user = userEvent.setup()
+    vi.mocked(browser.tabs.create).mockRejectedValueOnce(
+      new Error("Tab unavailable"),
+    )
+    render(
+      <AutoDetectErrorAlert
+        error={{
+          type: AutoDetectErrorType.ACCESS_TOKEN_VERIFICATION_REQUIRED,
+          message: "Enter a System token",
+        }}
+        siteUrl="https://api2.laozhang.ai"
+        siteType={SITE_TYPES.LAOZHANG}
+      />,
+    )
+    await user.click(
+      screen.getByRole("button", {
+        name: "accessTokenVerification.laozhang.openProfile",
+      }),
+    )
+    expect(
+      await screen.findByText(
+        "accessTokenVerification.laozhang.openProfileFailed",
+      ),
+    ).toHaveAttribute("role", "alert")
+  })
   it.each([
     [AutoDetectErrorType.NETWORK_ERROR, "bg-destructive-soft"],
     [AutoDetectErrorType.TIMEOUT, "bg-destructive-soft"],

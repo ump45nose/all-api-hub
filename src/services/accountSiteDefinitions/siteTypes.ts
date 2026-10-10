@@ -42,8 +42,12 @@ export const BROWSER_CHECKIN_SITE_TYPES: readonly AccountSiteType[] = [
   SITE_TYPES.FENGWIND_WELFARE,
   SITE_TYPES.LUCKYG,
   SITE_TYPES.DDCAT,
+  SITE_TYPES.SONGBEY,
+  SITE_TYPES.FLOWREALM,
+  SITE_TYPES.LUPI,
 ]
 
+/** Is browser checkin site type. */
 export function isBrowserCheckinSiteType(
   value: unknown,
 ): value is AccountSiteType {

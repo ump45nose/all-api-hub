@@ -18,7 +18,7 @@ import toast from "~/lib/notify"
 import enAccountDialog from "~/locales/en/accountDialog.json"
 import { ACCOUNT_POST_SAVE_WORKFLOW_STEPS } from "~/services/accounts/accountPostSaveWorkflow"
 import { AutoDetectErrorType } from "~/services/accounts/utils/autoDetectUtils"
-import { API_CREDENTIAL_PROFILE_CAPTURE_STATUSES } from "~/services/apiCredentialProfiles/apiCredentialProfileLinkContracts"
+import { API_CREDENTIAL_PROFILE_CAPTURE_STATUSES } from "~/services/apiCredentialProfiles/links/contracts"
 import { autoCheckinStorage } from "~/services/checkin/autoCheckin/storage"
 import { AuthTypeEnum } from "~/types"
 import { buildDisplaySiteData } from "~~/tests/test-utils/factories"
@@ -151,8 +151,8 @@ const {
       isCreating: false,
     },
     postSaveOneTimeSecret: null,
-    postSaveSub2ApiAccount: null,
-    postSaveSub2ApiDialogSessionId: null,
+    postSaveKeyInputAccount: null,
+    postSaveKeyInputSessionId: null,
   } as any,
   mockSetters: {
     setSiteName: vi.fn(),
@@ -192,9 +192,10 @@ const {
     handleAihubmixPostSaveKeyPromptConfirm: vi.fn(),
     shouldDeferAccountSaveSuccess: vi.fn(),
     handlePostSaveOneTimeSecretClose: vi.fn(),
-    handlePostSaveSub2ApiTokenDialogClose: vi.fn(),
-    handlePostSaveSub2ApiTokenCreated: vi.fn(),
-    getPostSaveSub2ApiDialogHandlers: vi.fn(),
+    handlePostSaveKeyProvisioningClose: vi.fn(),
+    handlePostSaveKeyInputTokenDialogClose: vi.fn(),
+    handlePostSaveKeyInputTokenCreated: vi.fn(),
+    getPostSaveKeyInputDialogHandlers: vi.fn(),
   },
   mockCreateTag: vi.fn(),
   mockRenameTag: vi.fn(),
@@ -261,12 +262,32 @@ function resetMockState() {
     },
     accountPostSaveWorkflowStep: ACCOUNT_POST_SAVE_WORKFLOW_STEPS.Idle,
     postSaveOneTimeSecret: null,
-    postSaveSub2ApiAccount: null,
-    postSaveSub2ApiDialogSessionId: null,
+    postSaveKeyInputAccount: null,
+    postSaveKeyInputSessionId: null,
   })
+  mockState.postSaveKeyProvisioning = null
 }
 
-vi.mock("~/features/TokenProvisioning/components/AddTokenDialog", () => ({
+vi.mock(
+  "~/features/TokenProvisioning/creation/AccountKeyProvisioningDialog",
+  () => ({
+    AccountKeyProvisioningDialog: ({
+      account,
+      mode,
+      onClose,
+    }: {
+      account: { name: string }
+      mode: string
+      onClose: () => void
+    }) => (
+      <button onClick={onClose}>
+        Finish {account.name} {mode}
+      </button>
+    ),
+  }),
+)
+
+vi.mock("~/features/TokenProvisioning/creation/AddTokenDialog", () => ({
   default: (props: {
     isOpen: boolean
     preSelectedAccountId?: string
@@ -290,29 +311,26 @@ vi.mock("~/features/TokenProvisioning/components/AddTokenDialog", () => ({
   ),
 }))
 
-vi.mock(
-  "~/services/apiCredentialProfiles/apiCredentialProfileLinks",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("~/services/apiCredentialProfiles/apiCredentialProfileLinks")
-      >()
+vi.mock("~/services/apiCredentialProfiles/links", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("~/services/apiCredentialProfiles/links")
+    >()
 
-    return {
-      ...actual,
-      apiCredentialProfileLinks: {
-        ...actual.apiCredentialProfileLinks,
-        capture: async (input: { profile: unknown }) => {
-          mockCaptureApiCredentialProfile(input)
-          return {
-            status: API_CREDENTIAL_PROFILE_CAPTURE_STATUSES.Captured,
-            profile: await mockCreateApiCredentialProfile(input.profile),
-          }
-        },
+  return {
+    ...actual,
+    apiCredentialProfileLinks: {
+      ...actual.apiCredentialProfileLinks,
+      capture: async (input: { profile: unknown }) => {
+        mockCaptureApiCredentialProfile(input)
+        return {
+          status: API_CREDENTIAL_PROFILE_CAPTURE_STATUSES.Captured,
+          profile: await mockCreateApiCredentialProfile(input.profile),
+        }
       },
-    }
-  },
-)
+    },
+  }
+})
 
 vi.mock("~/lib/notify", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/lib/notify")>()
@@ -336,7 +354,7 @@ vi.mock("~/utils/core/logger", () => ({
   }),
 }))
 
-vi.mock("~/features/AccountManagement/hooks/AccountDataContext", () => ({
+vi.mock("~/features/AccountManagement/data/AccountDataContext", () => ({
   useAccountDataContext: () => ({
     accounts: [],
     displayData: [],
@@ -350,7 +368,7 @@ vi.mock("~/features/AccountManagement/hooks/AccountDataContext", () => ({
   }),
 }))
 
-vi.mock("~/features/AccountManagement/hooks/DialogStateContext", () => ({
+vi.mock("~/features/AccountManagement/dialogs/useDialogStateContext", () => ({
   useDialogStateContext: () => ({
     openEditAccount: mockOpenEditAccount,
   }),
@@ -381,7 +399,7 @@ vi.mock(
 )
 
 vi.mock(
-  "~/features/AccountManagement/components/AccountDialog/hooks/useAccountDialog",
+  "~/features/AccountManagement/components/AccountDialog/workspace/useAccountDialog",
   () => ({
     useAccountDialog: () => ({
       state: mockState,
@@ -394,10 +412,35 @@ vi.mock(
 vi.mock("~/utils/navigation", () => ({
   openFullBookmarkManagerPage: mockOpenFullBookmarkManagerPage,
   openApiCredentialProfilesPage: mockOpenApiCredentialProfilesPage,
+}))
+vi.mock("~/utils/navigation/feedbackPages", () => ({
   openSiteSupportRequestPage: mockOpenSiteSupportRequestPage,
 }))
 
 describe("AccountDialog", () => {
+  it("lets the saved account provisioning dialog complete its owning workflow", async () => {
+    mockState.postSaveKeyProvisioning = {
+      account: buildDisplaySiteData({ name: "Saved account" }),
+      mode: "all-groups",
+    }
+    render(
+      <AccountDialog
+        isOpen
+        mode={DIALOG_MODES.ADD}
+        onClose={vi.fn()}
+        onSuccess={vi.fn()}
+        onError={vi.fn()}
+      />,
+    )
+    await userEvent
+      .setup()
+      .click(
+        screen.getByRole("button", { name: "Finish Saved account all-groups" }),
+      )
+    expect(
+      mockHandlers.handlePostSaveKeyProvisioningClose,
+    ).toHaveBeenCalledTimes(1)
+  })
   beforeEach(() => {
     vi.resetAllMocks()
     Object.defineProperty(navigator, "clipboard", {
@@ -1159,46 +1202,50 @@ describe("AccountDialog", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("delegates post-save Sub2API creation defaults to the native editor", async () => {
-    mockState.postSaveSub2ApiAccount = {
-      id: "sub2-account-id",
-      name: "Sub2API",
-    }
-    mockState.postSaveSub2ApiDialogSessionId = 42
-    mockHandlers.getPostSaveSub2ApiDialogHandlers.mockReturnValue({
-      onClose: vi.fn(),
-      onSuccess: vi.fn(),
-    })
+  it.each([SITE_TYPES.SUB2API, SITE_TYPES.NEW_API])(
+    "delegates post-save %s input requirements to the native editor",
+    async (siteType) => {
+      mockState.postSaveKeyInputAccount = {
+        id: "sub2-account-id",
+        name: "Sub2API",
+        siteType,
+      }
+      mockState.postSaveKeyInputSessionId = 42
+      mockHandlers.getPostSaveKeyInputDialogHandlers.mockReturnValue({
+        onClose: vi.fn(),
+        onSuccess: vi.fn(),
+      })
 
-    render(
-      <AccountDialog
-        isOpen={true}
-        onClose={vi.fn()}
-        mode={DIALOG_MODES.ADD}
-        onSuccess={vi.fn()}
-        onError={vi.fn()}
-      />,
-    )
+      render(
+        <AccountDialog
+          isOpen={true}
+          onClose={vi.fn()}
+          mode={DIALOG_MODES.ADD}
+          onSuccess={vi.fn()}
+          onError={vi.fn()}
+        />,
+      )
 
-    expect(
-      await screen.findByTestId("post-save-add-token-dialog"),
-    ).toBeInTheDocument()
-    expect(screen.getByTestId("post-save-add-token-account")).toHaveTextContent(
-      "sub2-account-id",
-    )
-    expect(
-      screen.getByTestId("post-save-add-token-prefill"),
-    ).toBeEmptyDOMElement()
-    expect(screen.getByTestId("post-save-add-token-notice")).toHaveTextContent(
-      "messages:tokenProvisioning.createRequiresGroupSelection",
-    )
-    expect(
-      screen.getByTestId("post-save-add-token-one-time"),
-    ).toHaveTextContent("false")
-    expect(mockHandlers.getPostSaveSub2ApiDialogHandlers).toHaveBeenCalledWith(
-      42,
-    )
-  })
+      expect(
+        await screen.findByTestId("post-save-add-token-dialog"),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByTestId("post-save-add-token-account"),
+      ).toHaveTextContent("sub2-account-id")
+      expect(
+        screen.getByTestId("post-save-add-token-prefill"),
+      ).toBeEmptyDOMElement()
+      expect(
+        screen.getByTestId("post-save-add-token-notice"),
+      ).toBeEmptyDOMElement()
+      expect(
+        screen.getByTestId("post-save-add-token-one-time"),
+      ).toHaveTextContent("false")
+      expect(
+        mockHandlers.getPostSaveKeyInputDialogHandlers,
+      ).toHaveBeenCalledWith(42)
+    },
+  )
 
   it("renders the post-save one-time key dialog only when a created secret is pending", async () => {
     mockState.postSaveOneTimeSecret = {

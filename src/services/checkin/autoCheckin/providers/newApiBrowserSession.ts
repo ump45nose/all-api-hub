@@ -1,24 +1,25 @@
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { readAccountBrowserIdentityFromTab } from "~/services/accountBrowserSession/identityReader"
-import { normalizeAccountIdentity } from "~/services/accounts/accountIdentity"
+import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
 import type { ContentSessionExtractionResult } from "~/services/accountSiteOnboarding/contracts"
 import { normalizeContentSessionTransientAuth } from "~/services/accountSiteOnboarding/transientAuth"
 import type { NewApiCheckInStatus } from "~/services/apiService/newApiFamily/checkInDto"
 import type { SiteAccount } from "~/types"
+import { normalizeRequestInitForMessage } from "~/utils/browser/requestInitMessage"
+import {
+  isMessageReceiverUnavailableError,
+  sendTabMessageWithRetry,
+} from "~/utils/browser/runtimeMessages"
 import {
   createTab,
   focusTab,
   getAllTabs,
-  getAllWindows,
   getTab,
-  isMessageReceiverUnavailableError,
   reloadTab,
   removeTab,
-  sendTabMessageWithRetry,
   updateTab,
-  updateWindow,
-} from "~/utils/browser/browserApi"
-import { normalizeRequestInitForMessage } from "~/utils/browser/requestInitMessage"
+} from "~/utils/browser/tabs"
+import { getAllWindows, updateWindow } from "~/utils/browser/windows"
 import { formatLocalMonthKey } from "~/utils/core/dayKey"
 import { createLogger } from "~/utils/core/logger"
 
@@ -36,8 +37,10 @@ function trace(pageUrl: string, stage: string, code: string) {
   }
 }
 
-/** Prepare a regular-profile page for the entire scheduled execution. Existing
- * tabs belong to the user; only an unchanged tab we created may be closed. */
+/**
+ * Prepare a regular-profile page for the entire scheduled execution. Existing
+ * tabs belong to the user; only an unchanged tab we created may be closed.
+ */
 export async function prepareNewApiBrowserPage(pageUrl: string) {
   const expected = new URL(pageUrl)
   if (expected.protocol !== "https:") throw new Error("invalid_checkin_page")
@@ -116,8 +119,10 @@ export async function prepareNewApiBrowserPage(pageUrl: string) {
   }
 }
 
-/** Recover an extension reload before any page action. Only a missing content
- * receiver permits navigation; authentication errors do not reload the page. */
+/**
+ * Recover an extension reload before any page action. Only a missing content
+ * receiver permits navigation; authentication errors do not reload the page.
+ */
 async function extractSession(params: {
   tabId: number
   pageUrl: string
@@ -157,8 +162,10 @@ async function extractSession(params: {
   }
 }
 
-/** Explicit check-in session access. Dashboard Bearers remain invocation-local;
- * account access_token continues to contain only the user's saved credential. */
+/**
+ * Explicit check-in session access. Dashboard Bearers remain invocation-local;
+ * account access_token continues to contain only the user's saved credential.
+ */
 export async function resolveNewApiBrowserSession(params: {
   tabId: number
   pageUrl: string
@@ -255,8 +262,10 @@ export async function resolveNewApiBrowserSession(params: {
   }
 }
 
-/** Obtain authoritative status during an actual execution, before the module's
- * mutation gate. The same verified browser session is used by the provider. */
+/**
+ * Obtain authoritative status during an actual execution, before the module's
+ * mutation gate. The same verified browser session is used by the provider.
+ */
 export async function readNewApiBrowserExecutionStatus(
   account: SiteAccount,
   pageUrl: string,

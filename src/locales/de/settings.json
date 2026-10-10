@@ -135,7 +135,7 @@
   "autoProvisionKeyOnAccountAdd": {
     "description": "Nach dem Hinzufügen eines Kontos API-Schlüssel vorbereiten: einen Standardschlüssel oder Schlüssel für alle verfügbaren Gruppen.",
     "manualHint": "Für gespeicherte Konten können fehlende Schlüssel aller verfügbaren Gruppen unter Schlüsselverwaltung → {{actionLabel}} ergänzt werden.",
-    "modeDescription": "Standard erstellt nur dann einen Schlüssel, wenn das Konto noch keinen hat. Alle Gruppen erstellt einen Schlüssel für jede Gruppe ohne nutzbaren Schlüssel. Gruppen mit manuellem Handlungsbedarf werden gemeldet.",
+    "modeDescription": "Standard bereitet einen Schlüssel vor, wenn kein aktiver vorhanden ist. Alle Gruppen ergänzt fehlende Gruppen; Seiten ohne Gruppenanforderungen erhalten einen Standardschlüssel. Beide Modi können einen Dialog für erforderliche Eingaben oder einmalig sichtbare Schlüssel öffnen.",
     "modeLabel": "Umfang der automatischen Erstellung",
     "modes": {
       "allGroups": "Alle verfügbaren Gruppen",
@@ -289,10 +289,63 @@
     "toggleDesc": "Bestätigung anfordern, wenn dieselbe Benutzer-ID für diese Website bereits gespeichert ist. Bei OpenRouter wird nach einem identischen Management Key gesucht.",
     "toggleLabel": "Warnung vor dem Hinzufügen von Duplikaten"
   },
+  "gptLoad": {
+    "description": "Manage a self-hosted gpt-load instance: a lightweight Go AI gateway that load balances requests across provider channels.",
+    "fields": {
+      "baseUrlDesc": "The base URL of your gpt-load dashboard (for example https://gateway.example.com).",
+      "baseUrlLabel": "Gateway address",
+      "baseUrlPlaceholder": "https://gateway.example.com",
+      "hideManagementKey": "Hide management key",
+      "managementKeyDesc": "The gateway's root AUTH_KEY, presented to the management API as a bearer token. It holds the same power as every workspace channel key.",
+      "managementKeyLabel": "Management key",
+      "managementKeyPlaceholder": "The AUTH_KEY from your gateway config",
+      "showManagementKey": "Show management key"
+    },
+    "title": "gpt-load",
+    "validation": {
+      "description": "Send one request with the key above to verify the gateway is reachable and the key is accepted.",
+      "failed": "Could not reach the gateway: {{error}}",
+      "insufficientPrivilege": "The management key lacks permission: {{error}}",
+      "invalidCredential": "The management key was rejected: {{error}}",
+      "missingFields": "Enter the gateway address and management key first",
+      "success": "Connection verified",
+      "title": "Check connection",
+      "validate": "Check connection",
+      "validating": "Checking…"
+    }
+  },
   "logging": {
-    "consoleEnabled": "Konsolenprotokollierung aktivieren",
-    "consoleEnabledDesc": "Wenn deaktiviert, gibt All API Hub auf keiner Ebene eine Konsolenausgabe aus (einschließlich Fehlern).",
-    "description": "Protokollierung der Steuerkonsole zur Fehlerbehebung und Diagnose.",
+    "consoleEnabled": "Protokollierung aktivieren",
+    "consoleEnabledDesc": "Bei Deaktivierung werden Konsolenausgabe und neue lokale Protokolle gestoppt.",
+    "description": "Protokollausgabe und lokalen Diagnoseverlauf konfigurieren.",
+    "history": {
+      "allContexts": "Alle Quellen",
+      "allLevels": "Alle Stufen",
+      "allTime": "Alle gespeicherten Protokolle",
+      "clearDescription": "Alle auf diesem Gerät gespeicherten Protokolle löschen.",
+      "clearError": "Protokolle konnten nicht gelöscht werden",
+      "clearTitle": "Lokale Protokolle löschen",
+      "context": "Quelle",
+      "copied": "Protokolle kopiert",
+      "copy": "Gefilterte Protokolle kopieren",
+      "copyError": "Protokolle konnten nicht kopiert werden",
+      "description": "Zeigt bis zu {{limit}} lokale Einträge der letzten {{hours}} Stunden. Veraltete Einträge werden beim Aufzeichnen oder Anzeigen von Protokollen bereinigt. Aktiviere die Protokollierung, um Ereignisse aufzuzeichnen; stelle die Mindestprotokollstufe für mehr Details auf Debug.",
+      "details": "Details",
+      "empty": "Keine passenden Protokolle. Protokollierung aktivieren, das Problem reproduzieren und hierher zurückkehren.",
+      "entryDescription": "Protokolle aller Erweiterungsseiten live verfolgen oder den Verlauf ansehen.",
+      "lastHour": "Letzte Stunde",
+      "lastMinutes": "Letzte 5 Minuten",
+      "level": "Protokollstufe",
+      "loadError": "Protokolle konnten nicht gelesen werden. Bereits angezeigte Einträge bleiben erhalten. Bitte erneut versuchen.",
+      "more": "Ältere Protokolle laden",
+      "open": "Protokolle anzeigen",
+      "pause": "Aktualisierung pausieren",
+      "period": "Zeitraum",
+      "resume": "Live-Aktualisierung fortsetzen",
+      "search": "Nach Meldung, Modul oder Anfrage-ID suchen",
+      "showing": "Anzeige {{visible}} / {{total}}",
+      "title": "Letzte Protokolle"
+    },
     "levels": {
       "debug": "Debug",
       "error": "Fehler",
@@ -300,7 +353,7 @@
       "warn": "Warnung"
     },
     "minLevel": "Mindestprotokollstufe",
-    "minLevelDesc": "Wenn die Konsolenprotokollierung aktiviert ist, werden Protokolle unterhalb dieser Ebene unterdrückt.",
+    "minLevelDesc": "Protokolle unter der gewählten Stufe werden weder ausgegeben noch gespeichert.",
     "title": "Protokollierung"
   },
   "managedSite": {
@@ -326,8 +379,10 @@
         "title": "Konfigurieren Sie Ihr selbst gehostetes KI-Gateway"
       }
     },
+    "gptLoad": "gpt-load",
     "newApi": "New API",
     "octopus": "Octopus",
+    "omniroute": "OmniRoute",
     "popularityHint": "Nach einer Momentaufnahme der GitHub-Sterne sortiert.",
     "siteTypeDesc": "Wählen Sie die Plattform aus, die für die Kanalverwaltung und Modellsynchronisierung verwendet wird",
     "siteTypeLabel": "Gateway-Typ",
@@ -413,6 +468,38 @@
       "missingFields": "Bitte füllen Sie alle erforderlichen Felder aus",
       "success": "Verbindung erfolgreich",
       "title": "Verbindung prüfen",
+      "validate": "Verbindung prüfen",
+      "validating": "Wird geprüft…"
+    }
+  },
+  "omniroute": {
+    "accessTokens": {
+      "description": "Verwalte die Zugriffstoken im Dashboard des Gateways und widerrufe jederzeit das, welches diese Erweiterung nutzt.",
+      "missingBaseUrl": "Trage zuerst die Deployment-Adresse ein, um die Token-Seite des Gateways zu öffnen.",
+      "open": "Token-Seite öffnen",
+      "title": "Zugriffstoken des Gateways verwalten"
+    },
+    "description": "Konfiguriere die Verbindung zu deinem selbst gehosteten OmniRoute-Gateway.",
+    "fields": {
+      "baseUrlDesc": "Die Adresse, unter der du das OmniRoute-Dashboard im Browser öffnest.",
+      "baseUrlLabel": "Deployment-Adresse",
+      "baseUrlPlaceholder": "http://localhost:20128",
+      "credentialDesc": "Erstellen Sie in Settings → Access Tokens des Gateways ein Zugriffstoken mit admin-Berechtigung und fügen Sie es hier ein.",
+      "credentialLabel": "Zugriffstoken",
+      "credentialPlaceholder": "oma_…",
+      "hideCredential": "Zugriffstoken ausblenden",
+      "showCredential": "Zugriffstoken anzeigen"
+    },
+    "title": "OmniRoute-Integrationseinstellungen",
+    "validation": {
+      "description": "Prüft, ob die aktuelle Konfiguration die Verbindung und Verwaltung der Site erlaubt.",
+      "failed": "Prüfung der OmniRoute-Konfiguration fehlgeschlagen: {{error}}",
+      "insufficientScope": "Der Scope des Tokens reicht nicht: vorhanden ist {{have}}, benötigt wird {{need}}. Lege unter Settings → Access Tokens des Gateways ein neues Token mit dem Scope admin an.",
+      "invalidCredential": "Das Zugriffstoken ist ungültig oder abgelaufen: {{error}}",
+      "missingFields": "Geben Sie die Bereitstellungs-URL und das Zugriffstoken ein",
+      "success": "Verbindung erfolgreich",
+      "title": "Verbindung prüfen",
+      "unknownScope": "unbekannt",
       "validate": "Verbindung prüfen",
       "validating": "Wird geprüft…"
     }

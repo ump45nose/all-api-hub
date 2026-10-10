@@ -83,11 +83,24 @@ describe("optional check-in clue scan", () => {
     expect(clues.status).toBe("partial")
   })
 
+  it("includes ToolCode's read-only growth-center status in Sub2API feedback", () => {
+    expect(
+      getCheckInFeedbackStatusRoutes(
+        SITE_TYPES.SUB2API,
+        "https://toolcode.top",
+      ),
+    ).toContainEqual({
+      path: `/api/v1/engagement/checkin/status?timezone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`,
+    })
+  })
+
   it("uses Wong's read-only route and excludes AnyRouter's mutation-only flow", () => {
-    expect(getCheckInFeedbackStatusRoutes(SITE_TYPES.WONG_GONGYI)).toEqual([
-      { path: "/api/user/checkin" },
-    ])
-    expect(getCheckInFeedbackStatusRoutes(SITE_TYPES.ANYROUTER)).toEqual([])
+    expect(
+      getCheckInFeedbackStatusRoutes(SITE_TYPES.WONG_GONGYI, baseUrl),
+    ).toEqual([{ path: "/api/user/checkin" }])
+    expect(
+      getCheckInFeedbackStatusRoutes(SITE_TYPES.ANYROUTER, baseUrl),
+    ).toEqual([])
   })
   it("reports route limits and invalid resource responses while retaining useful clues", async () => {
     vi.stubGlobal(

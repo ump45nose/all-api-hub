@@ -1,7 +1,7 @@
 import { http, HttpResponse, type HttpHandler } from "msw"
 import { beforeEach, describe, expect, it } from "vitest"
 
-import { QUOTA_PER_USD } from "~/constants/money"
+import { DEFAULT_USD_TO_CNY_RATE, QUOTA_PER_USD } from "~/constants/money"
 import {
   ACCOUNT_SITE_ADAPTER_FAMILIES,
   ACCOUNT_SITE_TYPES,
@@ -9,7 +9,8 @@ import {
   type AccountSiteType,
 } from "~/constants/siteType"
 import type { AccountData } from "~/services/accounts/accountDataModel"
-import { normalizeAccountTodayStatsAvailability } from "~/services/accounts/accountTodayStats"
+import { normalizeAccountTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStats"
+import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions"
 import type { SiteBackendFamily } from "~/services/apiAdapters/contracts/siteTypeCapabilities"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import { LogType } from "~/services/history/usageHistory/usageLogModel"
@@ -17,9 +18,11 @@ import {
   ACCOUNT_TODAY_METRIC_REASONS,
   ACCOUNT_TODAY_METRIC_STATUSES,
   AuthTypeEnum,
+  SiteHealthStatus,
 } from "~/types"
 import type { AccountTodayStatsAvailability } from "~/types/accountTodayStats"
 import { server } from "~~/tests/msw/server"
+import { accountStorageTestSurface } from "~~/tests/test-utils/accountStorageTestSurface"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
 
 const complete = { status: ACCOUNT_TODAY_METRIC_STATUSES.Complete } as const
@@ -41,6 +44,9 @@ const collectedRequests = {
   rightCodeAccount: 0,
   rightCodeTodayStats: 0,
   rightCodeOverall: 0,
+  kimiAccount: 0,
+  grsaiAccount: 0,
+  freeModelAccount: 0,
 }
 
 const expectClassifiedAvailability = (data: AccountData) => {
@@ -61,7 +67,8 @@ const expectClassifiedAvailability = (data: AccountData) => {
 
 type ProducerFamily = Exclude<
   SiteBackendFamily,
-  typeof ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported
+  | typeof ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported
+  | typeof ACCOUNT_SITE_ADAPTER_FAMILIES.ImageRewards
 >
 
 type ProducerFixture = {
@@ -72,7 +79,48 @@ type ProducerFixture = {
   expectRequests: (snapshotCount: number) => void
 }
 
+/**
+ * Kimi is one producer family with two consoles, and each site type answers
+ * only on its own account domain, so the family fixture cannot serve both.
+ */
+const kimiConsoleOriginBySiteType: Partial<Record<AccountSiteType, string>> = {
+  [SITE_TYPES.KIMI]: "https://platform.kimi.com",
+  [SITE_TYPES.KIMI_GLOBAL]: "https://platform.kimi.ai",
+}
+
 const producerFixturesByFamily = {
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.FreeModel]: {
+    baseUrl: "https://freemodel.dev",
+    authType: AuthTypeEnum.Cookie,
+    expectedAvailability: {
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get("https://freemodel.dev/api/auth/me", () =>
+        HttpResponse.json({ user: { id: 7, name: "Example" } }),
+      ),
+      http.get("https://freemodel.dev/api/billing", () => {
+        collectedRequests.freeModelAccount += 1
+        return HttpResponse.json({
+          creditCents: 125,
+          signupCreditCents: 0,
+          subscription: { planId: "free", status: "canceled" },
+        })
+      }),
+      http.get("https://freemodel.dev/api/usage", () =>
+        HttpResponse.json({
+          window5h: { usedCents: 0, limitCents: 0 },
+          windowWeek: { usedCents: 0, limitCents: 0 },
+        }),
+      ),
+    ],
+    expectRequests: (snapshotCount: number) => {
+      expect(collectedRequests.freeModelAccount).toBe(snapshotCount)
+    },
+  },
   [ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily]: {
     baseUrl: "https://new-api-family.example.invalid",
     authType: AuthTypeEnum.AccessToken,
@@ -331,29 +379,187 @@ const producerFixturesByFamily = {
       expect(collectedRequests.rightCodeOverall).toBe(snapshotCount)
     },
   },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.KimiOpenPlatform]: {
+    baseUrl: "https://platform.kimi.ai",
+    authType: AuthTypeEnum.AccessToken,
+    expectedAvailability: {
+      consumption: complete,
+      requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get(/^https:\/\/platform\.kimi\.(?:com|ai)\/api$/, ({ request }) => {
+        collectedRequests.kimiAccount += 1
+        const endpoint = new URL(request.url).searchParams.get("endpoint")
+        if (endpoint !== "organizationAccountInfo") {
+          return HttpResponse.json(
+            { code: 404, message: "unexpected" },
+            { status: 404 },
+          )
+        }
+        return HttpResponse.json({
+          code: 0,
+          data: {
+            cur: 1,
+            voucher_cur: 0,
+            acc: 0,
+            voucher_acc: 0,
+            voucher_expired: 0,
+            recharge_bonus_percent: 0,
+            use: 0,
+            today_consume: 0.25,
+          },
+        })
+      }),
+    ],
+    expectRequests: (snapshotCount: number) => {
+      expect(collectedRequests.kimiAccount).toBe(snapshotCount)
+    },
+  },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Grsai]: {
+    // The console serves its frontend and its data API from different hosts, so
+    // the account's own origin is not where the adapter reads from.
+    baseUrl: "https://grsai.com",
+    authType: AuthTypeEnum.AccessToken,
+    expectedAvailability: {
+      consumption: complete,
+      // The deployment reports no request, token or income series at all.
+      requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.post("https://eb.grsaiapi.com/client/common/getConfig", () =>
+        HttpResponse.json({
+          code: 0,
+          msg: "success",
+          data: {
+            token: "grsai-session-token",
+            kis: "kis-blob",
+            ra1: "ra1",
+            ra2: "ra2",
+            random: "1234567890",
+            isAuth: true,
+          },
+        }),
+      ),
+      http.post("https://eb.grsaiapi.com/client/grsai/getUserInfo", () =>
+        HttpResponse.json({
+          code: 0,
+          msg: "success",
+          data: {
+            id: "user-1",
+            mail: "example@example.invalid",
+            credits: 5000,
+          },
+        }),
+      ),
+      http.post("https://eb.grsaiapi.com/client/grsai/getDashboardData", () => {
+        collectedRequests.grsaiAccount += 1
+        return HttpResponse.json({
+          code: 0,
+          msg: "success",
+          data: { credits: 5000, todayConsumed: 1000, totalConsumed: 250000 },
+        })
+      }),
+    ],
+    expectRequests: (snapshotCount: number) => {
+      expect(collectedRequests.grsaiAccount).toBe(snapshotCount)
+    },
+  },
 } satisfies Record<ProducerFamily, ProducerFixture>
 
 const getProducerFixture = (siteType: AccountSiteType): ProducerFixture => {
   const family = getSiteTypeCapabilities(siteType).family
-  if (!family || family === ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported) {
+  if (
+    !family ||
+    family === ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported ||
+    family === ACCOUNT_SITE_ADAPTER_FAMILIES.ImageRewards
+  ) {
     throw new Error(`Missing producer family metadata for ${siteType}`)
   }
   return producerFixturesByFamily[family]
 }
 
+const resolveConformanceBaseUrl = (siteType: AccountSiteType): string =>
+  kimiConsoleOriginBySiteType[siteType] ?? getProducerFixture(siteType).baseUrl
+
 const createRequest = (siteType: AccountSiteType) => {
   const fixture = getProducerFixture(siteType)
   return {
-    baseUrl: fixture.baseUrl,
+    baseUrl: resolveConformanceBaseUrl(siteType),
     accountId: `account-${siteType}`,
     auth: {
       authType: fixture.authType,
-      userId: "user-1",
+      userId: siteType === SITE_TYPES.FREEMODEL ? "7" : "user-1",
       accessToken: "account-token",
     },
     checkIn: buildCheckInConfig(),
     includeTodayCashflow: true,
+    ...(getSiteTypeCapabilities(siteType).family ===
+    ACCOUNT_SITE_ADAPTER_FAMILIES.KimiOpenPlatform
+      ? {
+          kimiOpenPlatformAuth: {
+            accessToken: "account-token",
+            refreshToken: "refresh-token",
+            organizationId: "org-1",
+          },
+        }
+      : {}),
   }
+}
+
+/**
+ * Kimi reloads its saved console session by account id and rejects the request
+ * when that account's site type, origin, identity, or session has moved on, so
+ * that path needs the stored account its production callers always have.
+ */
+const createStoredKimiAccount = async (
+  siteType: AccountSiteType,
+  baseUrl: string,
+) =>
+  accountStorageTestSurface.addAccount({
+    site_name: `Conformance ${siteType}`,
+    site_url: baseUrl,
+    site_type: siteType,
+    health: { status: SiteHealthStatus.Healthy },
+    authType: AuthTypeEnum.AccessToken,
+    disabled: false,
+    excludeFromTotalBalance: false,
+    excludeFromTodayIncome: false,
+    exchange_rate: DEFAULT_USD_TO_CNY_RATE,
+    notes: "",
+    tagIds: [],
+    checkIn: buildCheckInConfig(),
+    last_sync_time: 0,
+    account_info: {
+      id: "user-1",
+      access_token: "account-token",
+      username: "user-1",
+      quota: 0,
+      today_prompt_tokens: 0,
+      today_completion_tokens: 0,
+      today_quota_consumption: 0,
+      today_requests_count: 0,
+      today_income: 0,
+    },
+    kimiOpenPlatformAuth: {
+      refreshToken: "refresh-token",
+      organizationId: "org-1",
+    },
+  })
+
+const createAccountScopedRequest = async (siteType: AccountSiteType) => {
+  const request = createRequest(siteType)
+  if (
+    getSiteTypeCapabilities(siteType).family !==
+    ACCOUNT_SITE_ADAPTER_FAMILIES.KimiOpenPlatform
+  ) {
+    return request
+  }
+  const accountId = await createStoredKimiAccount(siteType, request.baseUrl)
+  return { ...request, accountId }
 }
 
 describe("AccountData availability producer conformance", () => {
@@ -370,6 +576,9 @@ describe("AccountData availability producer conformance", () => {
       rightCodeAccount: 0,
       rightCodeTodayStats: 0,
       rightCodeOverall: 0,
+      kimiAccount: 0,
+      grsaiAccount: 0,
+      freeModelAccount: 0,
     })
     server.use(
       ...Object.values(producerFixturesByFamily).flatMap(
@@ -532,32 +741,41 @@ describe("AccountData availability producer conformance", () => {
     )
   })
 
-  it.each(ACCOUNT_SITE_TYPES)(
-    "classifies both registered producer paths for %s",
-    async (siteType) => {
-      const capabilities = getSiteTypeCapabilities(siteType)
-      const fixture = getProducerFixture(siteType)
-      const request = createRequest(siteType)
-      const fetchData = capabilities.account?.data?.fetchData
-      const refreshAccount = capabilities.account?.refresh?.refreshAccount
+  it.each(
+    ACCOUNT_SITE_TYPES.filter(
+      (site) =>
+        ![
+          ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
+          ACCOUNT_SITE_ADAPTER_FAMILIES.ImageRewards,
+        ].includes(
+          getAccountSiteDefinition(site)!.adapterFamily as
+            | "unsupported"
+            | "imageRewards",
+        ),
+    ),
+  )("classifies both registered producer paths for %s", async (siteType) => {
+    const capabilities = getSiteTypeCapabilities(siteType)
+    const fixture = getProducerFixture(siteType)
+    const request = await createAccountScopedRequest(siteType)
+    const fetchData = capabilities.account?.data?.fetchData
+    const refreshAccount = capabilities.account?.refresh?.refreshAccount
 
-      expect(fetchData).toBeTypeOf("function")
-      expect(refreshAccount).toBeTypeOf("function")
+    expect(fetchData).toBeTypeOf("function")
+    expect(refreshAccount).toBeTypeOf("function")
 
-      const data = await fetchData!(request)
-      expectClassifiedAvailability(data)
-      expect(data.todayStatsAvailability).toEqual(fixture.expectedAvailability)
-      fixture.expectRequests(1)
+    const data = await fetchData!(request)
+    expectClassifiedAvailability(data)
+    expect(data.todayStatsAvailability).toEqual(fixture.expectedAvailability)
+    fixture.expectRequests(1)
 
-      const refreshResult = await refreshAccount!(request)
-      expect(refreshResult.success).toBe(true)
-      if (refreshResult.success) {
-        expectClassifiedAvailability(refreshResult.data)
-        expect(refreshResult.data.todayStatsAvailability).toEqual(
-          fixture.expectedAvailability,
-        )
-        fixture.expectRequests(2)
-      }
-    },
-  )
+    const refreshResult = await refreshAccount!(request)
+    expect(refreshResult.success).toBe(true)
+    if (refreshResult.success) {
+      expectClassifiedAvailability(refreshResult.data)
+      expect(refreshResult.data.todayStatsAvailability).toEqual(
+        fixture.expectedAvailability,
+      )
+      fixture.expectRequests(2)
+    }
+  })
 })

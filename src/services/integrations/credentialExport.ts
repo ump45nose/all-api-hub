@@ -3,6 +3,8 @@ export interface CredentialExportData {
   providerId: string
   providerName: string
   baseUrl: string
+  /** Target-specific Anthropic SDK address when it differs from `baseUrl`. */
+  anthropicBaseUrl?: string
   apiKey: string
 }
 
@@ -11,6 +13,8 @@ export interface CredentialExportData {
  * needs it. Resource inventories and account authentication stay with its owner.
  */
 export interface CredentialExportSource {
+  /** Headers for model discovery inside the extension, not external configuration. */
+  requestHeaders?: Record<string, string>
   /** Stable credential selection identity, including native scope when present. */
   id: string
   /** Provider identity used by account/profile-based desktop integrations. */
@@ -18,6 +22,8 @@ export interface CredentialExportSource {
   providerName: string
   credentialName: string
   baseUrl: string
+  /** Target-specific Anthropic SDK address when available. */
+  anthropicBaseUrl?: string
   notes?: string
   /** Changes when endpoint or credential-resolution inputs change. */
   cacheKey: string

@@ -18,37 +18,40 @@ import { OptionsPageSettingsTitleAction } from "~/components/OptionsPageSettings
 import { PageActions } from "~/components/PageActions"
 import { PageHeader } from "~/components/PageHeader"
 import { Button } from "~/components/ui"
+import { BASIC_SETTINGS_TAB_IDS } from "~/constants/basicSettingsTabs"
 import { useFeatureGuidanceContext } from "~/contexts/FeatureGuidanceContext"
 import { ProductAnalyticsScope } from "~/contexts/ProductAnalyticsScopeContext"
 import { useUserPreferencesContext } from "~/contexts/UserPreferencesContext"
+import { useAccountActionsContext } from "~/features/AccountManagement/actions/AccountActionsContext"
+import BookmarkAccountImportDevPreview from "~/features/AccountManagement/bookmarkImport/BookmarkAccountImportDevPreview"
 import AccountList from "~/features/AccountManagement/components/AccountList"
 import BookmarkAccountImportDialog from "~/features/AccountManagement/components/BookmarkAccountImportDialog"
 import DedupeAccountsDialog from "~/features/AccountManagement/components/DedupeAccountsDialog"
 import DelAccountDialog from "~/features/AccountManagement/components/DelAccountDialog"
-import { useAccountActionsContext } from "~/features/AccountManagement/hooks/AccountActionsContext"
-import { useAccountDataContext } from "~/features/AccountManagement/hooks/AccountDataContext"
-import { AccountManagementProvider } from "~/features/AccountManagement/hooks/AccountManagementProvider"
-import { useDialogStateContext } from "~/features/AccountManagement/hooks/DialogStateContext"
+import { useAccountDataContext } from "~/features/AccountManagement/data/AccountDataContext"
+import { useDialogStateContext } from "~/features/AccountManagement/dialogs/useDialogStateContext"
 import {
   ACCOUNT_MANAGEMENT_ROUTE_ACTIONS,
   ACCOUNT_MANAGEMENT_ROUTE_PARAMS,
 } from "~/features/AccountManagement/routeParams"
 import { ACCOUNT_MANAGEMENT_TEST_IDS } from "~/features/AccountManagement/testIds"
-import { useApiCredentialProfiles } from "~/features/ApiCredentialProfiles/hooks/useApiCredentialProfiles"
+import { AccountManagementProvider } from "~/features/AccountManagement/workspace/AccountManagementProvider"
+import { useApiCredentialProfiles } from "~/features/ApiCredentialProfiles/workspace/useApiCredentialProfiles"
+import {
+  GatewayGuidanceDismissDialog,
+  UnifiedApiGuidanceCard,
+} from "~/features/UnifiedApiGuidance"
+import { UNIFIED_API_GUIDANCE_SURFACES } from "~/features/UnifiedApiGuidance/i18n"
 import {
   buildUnifiedApiGuidanceModel,
-  GatewayGuidanceDismissDialog,
-  getGatewayGuidanceImportableAccounts,
   UNIFIED_API_GUIDANCE_ACTION_KINDS,
-  UNIFIED_API_GUIDANCE_SURFACES,
-  UnifiedApiGuidanceCard,
-  useGatewayGuidanceDismissal,
-  withGuidedAccountKeyImportTarget,
   type UnifiedApiGuidanceAction,
-} from "~/features/UnifiedApiGuidance"
+} from "~/features/UnifiedApiGuidance/model"
+import { withGuidedAccountKeyImportTarget } from "~/features/UnifiedApiGuidance/navigation"
+import { getGatewayGuidanceImportableAccounts } from "~/features/UnifiedApiGuidance/sourceAccounts"
+import { useGatewayGuidanceDismissal } from "~/features/UnifiedApiGuidance/useGatewayGuidanceDismissal"
 import toast from "~/lib/notify"
 import { GATEWAY_GUIDANCE_SURFACES } from "~/services/featureGuidance/featureGuidanceState"
-import { buildAccountRefreshDiagnostics } from "~/services/productAnalytics/accountRefresh"
 import { startProductAnalyticsAction } from "~/services/productAnalytics/actions"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
@@ -63,11 +66,12 @@ import {
   PRODUCT_ANALYTICS_SURFACE_IDS,
   PRODUCT_ANALYTICS_TARGET_KINDS,
 } from "~/services/productAnalytics/contracts"
-import { trackProductAnalyticsEvent } from "~/services/productAnalytics/dispatch"
+import { buildAccountRefreshDiagnostics } from "~/services/productAnalytics/facts/accountRefresh"
+import { trackProductAnalyticsEvent } from "~/services/productAnalytics/runtime/dispatch"
 import type { DisplaySiteData } from "~/types"
 import { createLogger } from "~/utils/core/logger"
 import { getExternalCheckInOpenOptions } from "~/utils/core/shortcutKeys"
-import { pushWithinOptionsPage } from "~/utils/navigation"
+import { pushWithinOptionsPage } from "~/utils/navigation/optionsPage"
 
 const logger = createLogger("AccountManagementPage")
 const optionsEntrypoint = PRODUCT_ANALYTICS_ENTRYPOINTS.Options
@@ -373,7 +377,7 @@ function AccountManagementContent({
         title={t("account:title")}
         titleActions={
           <OptionsPageSettingsTitleAction
-            tabId="accountManagement"
+            tabId={BASIC_SETTINGS_TAB_IDS.AccountManagement}
             anchor="account-management"
           />
         }
@@ -536,6 +540,7 @@ function AccountManagementContent({
       {isBookmarkImportDialogOpen && (
         <BookmarkAccountImportDialog isOpen onClose={onCloseBookmarkImport} />
       )}
+      <BookmarkAccountImportDevPreview />
     </div>
   )
 }

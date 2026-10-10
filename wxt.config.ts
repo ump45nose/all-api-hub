@@ -64,8 +64,22 @@ export default defineConfig({
   publicDir: "src/public",
   // Locale changes restart dev so the local module can regenerate runtime assets.
   modulesDir: "src/locales",
+  // Node resolves "localhost" to ::1, so the dev server would bind IPv6
+  // loopback only while the browser resolves the same name to 127.0.0.1 and
+  // gets ERR_CONNECTION_REFUSED for every dev-server URL (blank extension
+  // pages). Pin both the bind address and the URLs baked into the build.
+  dev: {
+    server: {
+      host: "127.0.0.1",
+      origin: "http://127.0.0.1",
+    },
+  },
   outDirTemplate: getOutDirTemplate(),
   modules: ["@wxt-dev/auto-icons", "@wxt-dev/module-react"],
+  webExt: {
+    // Keep WXT's default startup; opt out via dev:no-browser or the CDP runner.
+    disabled: process.env.WXT_OPEN_BROWSER === "0",
+  },
   manifest: (env) => {
     const projectPath = getProjectRootPath()
     const isDevServe = env.command === "serve"
@@ -117,6 +131,15 @@ export default defineConfig({
         _execute_browser_action: {
           description: "__MSG_manifest_commands_browser_action__",
         },
+      },
+      sandbox: {
+        pages: ["sandbox.html"],
+      },
+      content_security_policy: {
+        extension_pages:
+          "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';",
+        sandbox:
+          "sandbox allow-scripts; script-src 'self' 'unsafe-inline' 'unsafe-eval';",
       },
     }
   },

@@ -19,6 +19,7 @@ import {
   AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RESULT_STATUS,
 } from "~/types/autoCheckin"
+import { getLocalStorageValues, setLocalStorage } from "~/utils/browser/storage"
 import { formatLocalDayKey } from "~/utils/core/dayKey"
 
 import type { AutoCheckinProvider } from "./contracts"
@@ -37,6 +38,7 @@ const PERSONAL_BROWSER_SITE_TYPES: Record<
   [PERSONAL_CHECKIN_SITES.Ddcat]: SITE_TYPES.DDCAT,
 }
 
+/** Matches configured site. */
 function matchesConfiguredSite(
   account: SiteAccount,
   site: PersonalCheckinSite,
@@ -57,20 +59,22 @@ type FreeDrawAttempt = {
   outcome: PersonalCheckinResult["outcome"] | "started"
 }
 
+/** Get free draw attempt. */
 async function getFreeDrawAttempt(
   accountId: string,
 ): Promise<FreeDrawAttempt | null> {
   const key = `personalFreeDrawAttemptV1:${accountId}`
-  const stored = await browser.storage.local.get(key)
+  const stored = await getLocalStorageValues(key)
   const value = stored[key]
   return value && typeof value === "object" ? (value as FreeDrawAttempt) : null
 }
 
+/** Save free draw attempt. */
 async function saveFreeDrawAttempt(
   accountId: string,
   attempt: FreeDrawAttempt,
 ): Promise<void> {
-  await browser.storage.local.set({
+  await setLocalStorage({
     [`personalFreeDrawAttemptV1:${accountId}`]: attempt,
   })
 }

@@ -2,8 +2,8 @@ import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { useUpdateLogDialogContext } from "~/components/dialogs/UpdateLogDialog"
 import HeaderSection from "~/entrypoints/popup/components/HeaderSection"
+import { useUpdateLogDialogContext } from "~/features/UpdateLog"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_ENTRYPOINTS,
@@ -19,14 +19,14 @@ import {
   type ProductAnalyticsFeatureId,
 } from "~/services/productAnalytics/contracts"
 import { isExtensionSidePanel } from "~/utils/browser"
-import { getSidePanelSupport } from "~/utils/browser/browserApi"
+import { getSidePanelSupport } from "~/utils/browser/sidePanel"
 import {
   openApiCredentialProfilesPage,
   openFullAccountManagerPage,
   openFullBookmarkManagerPage,
   openSettingsPage,
-  openSidePanelPage,
 } from "~/utils/navigation"
+import { openSidePanelPage } from "~/utils/navigation/sidepanel"
 import { fireEvent, render, screen, waitFor } from "~~/tests/test-utils/render"
 
 const createDeferred = <T,>() => {
@@ -58,11 +58,8 @@ vi.mock("~/assets/icon.png", () => ({
   default: "icon.png",
 }))
 
-vi.mock("~/components/dialogs/UpdateLogDialog", async (importOriginal) => {
-  const actual =
-    await importOriginal<
-      typeof import("~/components/dialogs/UpdateLogDialog")
-    >()
+vi.mock("~/features/UpdateLog", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/features/UpdateLog")>()
 
   return {
     ...actual,
@@ -78,13 +75,10 @@ vi.mock("~/utils/browser", async (importOriginal) => {
   }
 })
 
-vi.mock("~/utils/browser/browserApi", async (importOriginal) => {
+vi.mock("~/utils/browser/sidePanel", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("~/utils/browser/browserApi")>()
-  return {
-    ...actual,
-    getSidePanelSupport: vi.fn(),
-  }
+    await importOriginal<typeof import("~/utils/browser/sidePanel")>()
+  return { ...actual, getSidePanelSupport: vi.fn() }
 })
 
 vi.mock("~/contexts/ReleaseUpdateStatusContext", () => ({
@@ -104,8 +98,8 @@ vi.mock("~/utils/navigation", () => ({
   openFullBookmarkManagerPage: vi.fn(),
   openPermissionsOnboardingPage: vi.fn(),
   openSettingsPage: vi.fn(),
-  openSidePanelPage: vi.fn(),
 }))
+vi.mock("~/utils/navigation/sidepanel", () => ({ openSidePanelPage: vi.fn() }))
 
 const {
   accountDataScenario,
@@ -121,7 +115,7 @@ const {
   trackProductAnalyticsActionStartedMock: vi.fn(),
 }))
 
-vi.mock("~/features/AccountManagement/hooks/AccountDataContext", () => ({
+vi.mock("~/features/AccountManagement/data/AccountDataContext", () => ({
   useAccountDataContext: () => ({
     isRefreshing: accountDataScenario.isRefreshing,
     handleRefresh: handleRefreshMock,

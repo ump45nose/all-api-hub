@@ -1,12 +1,10 @@
 import { fetchAnthropicModelIds } from "~/services/aiApi/anthropic"
 import { fetchGoogleModelIds } from "~/services/aiApi/google"
 import { fetchOpenAICompatibleModelIds } from "~/services/aiApi/openaiCompatible"
-import { apiCredentialProfilesStorage } from "~/services/apiCredentialProfiles/apiCredentialProfilesStorage"
-import {
-  DEFAULT_PREFERENCES,
-  userPreferences,
-  type UserPreferences,
-} from "~/services/preferences/userPreferences"
+import { apiCredentialProfilesStorage } from "~/services/apiCredentialProfiles/storage/profiles"
+import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
+import { type UserPreferences } from "~/services/preferences/preferencesSchema"
+import { userPreferences } from "~/services/preferences/userPreferences"
 import { resolveProductAnalyticsErrorCategoryFromError } from "~/services/productAnalytics/actions"
 import { PRODUCT_ANALYTICS_ERROR_CATEGORIES } from "~/services/productAnalytics/contracts"
 import { tagStorage } from "~/services/tags/tagStorage"
@@ -32,7 +30,9 @@ import {
   normalizeGoogleFamilyBaseUrl,
   normalizeOpenAiFamilyBaseUrl,
 } from "~/services/verification/webAiApiCheck/credentialExtraction/baseUrlCandidates"
+import { createApiCheckProbeRunRegistry } from "~/services/verification/webAiApiCheck/probeRunRegistry"
 import { createLogger } from "~/utils/core/logger"
+import { isHttpUrl } from "~/utils/core/urlParsing"
 import { isUrlAllowedByRegexList } from "~/utils/core/urlWhitelist"
 
 import { onWebAiApiCheckMessage, WebAiApiCheckMessageTypes } from "./messaging"
@@ -66,7 +66,7 @@ import type {
  */
 const logger = createLogger("WebAiApiCheck")
 
-const activeProbeAbortControllers = new Map<string, AbortController>()
+const probeRuns = createApiCheckProbeRunRegistry()
 
 /**
  * Read Web AI API Check preferences with safe defaults.
@@ -449,20 +449,17 @@ export async function resolveWebAiApiCheckRunProbeMessage(
     }
 
     try {
-      const abortController = runId ? new AbortController() : undefined
-      if (runId && abortController) {
-        activeProbeAbortControllers.set(runId, abortController)
-      }
-
-      const result = await runApiVerificationProbe({
-        baseUrl: normalizedBaseUrl,
-        apiKey,
-        apiType,
-        modelId: modelId?.trim() || undefined,
-        probeId: probeId as ApiVerificationProbeId,
-        mode,
-        abortSignal: abortController?.signal,
-      })
+      const result = await probeRuns.run(runId, (signal) =>
+        runApiVerificationProbe({
+          baseUrl: normalizedBaseUrl,
+          apiKey,
+          apiType,
+          modelId: modelId?.trim() || undefined,
+          probeId: probeId as ApiVerificationProbeId,
+          mode,
+          abortSignal: signal,
+        }),
+      )
 
       return { success: true, result }
     } catch (error) {
@@ -491,10 +488,6 @@ export async function resolveWebAiApiCheckRunProbeMessage(
       }
 
       return { success: true, result }
-    } finally {
-      if (runId) {
-        activeProbeAbortControllers.delete(runId)
-      }
     }
   } catch (error) {
     logger.error("ApiCheck message handling failed", {
@@ -516,14 +509,7 @@ export async function resolveWebAiApiCheckCancelRunProbeMessage(
       return { success: true, cancelled: false }
     }
 
-    const abortController = activeProbeAbortControllers.get(runId)
-    if (!abortController) {
-      return { success: true, cancelled: false }
-    }
-
-    abortController.abort()
-    activeProbeAbortControllers.delete(runId)
-    return { success: true, cancelled: true }
+    return { success: true, cancelled: probeRuns.cancel(runId) }
   } catch (error) {
     logger.error("ApiCheck cancel message handling failed", {
       message: toSanitizedErrorSummary(error, []),
@@ -562,12 +548,18 @@ export async function resolveWebAiApiCheckSaveProfileMessage(
     const profileName =
       providedName || buildDefaultProfileName({ normalizedBaseUrl, pageUrl })
 
+    const sourceUrl =
+      typeof request.sourceUrl === "string" && isHttpUrl(request.sourceUrl)
+        ? request.sourceUrl.trim()
+        : undefined
+
     try {
       const profile = await apiCredentialProfilesStorage.createProfile({
         name: profileName,
         apiType,
         baseUrl: normalizedBaseUrl,
         apiKey,
+        ...(sourceUrl !== undefined ? { sourceUrl } : {}),
         ...(request.tagIds !== undefined ? { tagIds: request.tagIds } : {}),
         ...(request.notes !== undefined ? { notes: request.notes } : {}),
         ...(request.expiresAt !== undefined

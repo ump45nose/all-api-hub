@@ -6,9 +6,9 @@ import {
 } from "~/constants/openRouterBootstrap"
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { TEMP_CONTEXT_MODES } from "~/constants/tempContextMode"
-import { executeTempCheckinFeedbackScan } from "~/entrypoints/background/checkinFeedbackScan"
 import { NEW_API_DASHBOARD_TRANSIENT_AUTH_KIND } from "~/services/accountSiteOnboarding/contracts"
 import { API_ERROR_CODES } from "~/services/apiTransport/errors"
+import { executeTempCheckinFeedbackScan } from "~/services/browsingContext/tempPage/checkinFeedbackScan"
 import {
   PRODUCT_ANALYTICS_ERROR_CATEGORIES,
   PRODUCT_ANALYTICS_RESULTS,
@@ -22,7 +22,7 @@ import {
 } from "~/utils/browser/cookieHelper"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 
-vi.mock("~/entrypoints/background/checkinFeedbackScan", () => ({
+vi.mock("~/services/browsingContext/tempPage/checkinFeedbackScan", () => ({
   executeTempCheckinFeedbackScan: vi.fn(),
 }))
 
@@ -51,7 +51,7 @@ vi.mock("~/services/productAnalytics/actions", () => ({
     trackProductAnalyticsActionCompletedMock,
 }))
 
-vi.mock("~/services/productAnalytics/shieldBypassSummary", () => ({
+vi.mock("~/services/productAnalytics/facts/shieldBypassSummary", () => ({
   recordShieldBypassTempWindowFetchResult: recordTempWindowFetchResultMock,
   recordShieldBypassTempWindowTurnstileFetchResult:
     recordTempWindowTurnstileFetchResultMock,
@@ -237,20 +237,36 @@ describe("tempWindowPool window fallback", () => {
       },
     }
 
-    vi.doMock("~/utils/browser/browserApi", async (importOriginal) => {
+    vi.doMock("~/utils/browser/tabs", async (importOriginal) => {
       const actual =
-        await importOriginal<typeof import("~/utils/browser/browserApi")>()
+        await importOriginal<typeof import("~/utils/browser/tabs")>()
 
       return {
         ...actual,
         createTab: createTabMock,
+        onTabRemoved: onTabRemovedMock,
+        removeTab: removeTabMock,
+      }
+    })
+    vi.doMock("~/utils/browser/windows", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("~/utils/browser/windows")>()
+
+      return {
+        ...actual,
         createWindow: createWindowMock,
         hasWindowsAPI: hasWindowsApiMock,
-        isAllowedIncognitoAccess: isAllowedIncognitoAccessMock,
-        onTabRemoved: onTabRemovedMock,
         onWindowRemoved: onWindowRemovedMock,
-        removeTab: removeTabMock,
         removeWindow: removeWindowMock,
+      }
+    })
+    vi.doMock("~/utils/browser/runtime", async (importOriginal) => {
+      const actual =
+        await importOriginal<typeof import("~/utils/browser/runtime")>()
+
+      return {
+        ...actual,
+        isAllowedIncognitoAccess: isAllowedIncognitoAccessMock,
       }
     })
     vi.doMock("~/utils/browser/browserFocus", async (importOriginal) => {
@@ -312,7 +328,7 @@ describe("tempWindowPool window fallback", () => {
       },
     )
     vi.doMock(
-      "~/entrypoints/background/openrouter/managementKeyAction",
+      "~/services/browsingContext/tempPage/openrouterManagementKeyAction",
       () => ({
         handleTempWindowOpenRouterManagementKeyAction:
           handleTempWindowOpenRouterManagementKeyActionMock,
@@ -332,11 +348,26 @@ describe("tempWindowPool window fallback", () => {
     vi.doUnmock("~/utils/browser/dnrCookieInjector")
     vi.doUnmock("~/utils/browser/firefoxTempWindowDownloadBlocker")
     vi.doUnmock("~/utils/browser/protectionBypass")
-    vi.doUnmock("~/utils/browser/browserApi")
+    vi.doUnmock("~/utils/browser/extensionStorage")
+    vi.doUnmock("~/utils/browser/tabs")
+    vi.doUnmock("~/utils/browser/windows")
+    vi.doUnmock("~/utils/browser/runtimeMessages")
+    vi.doUnmock("~/utils/browser/runtime")
+    vi.doUnmock("~/utils/browser/bookmarks")
+    vi.doUnmock("~/utils/browser/storage")
+    vi.doUnmock("~/utils/browser/sidePanel")
+    vi.doUnmock("~/utils/browser/alarms")
+    vi.doUnmock("~/utils/browser/notifications")
+    vi.doUnmock("~/utils/browser/contextMenus")
+    vi.doUnmock("~/utils/browser/cookies")
+    vi.doUnmock("~/utils/browser/action")
+    vi.doUnmock("~/utils/browser/permissions")
     vi.doUnmock("~/utils/browser/browserFocus")
     vi.doUnmock("~/services/siteDetection/detectSiteType")
     vi.doUnmock("~/services/preferences/userPreferences")
-    vi.doUnmock("~/entrypoints/background/openrouter/managementKeyAction")
+    vi.doUnmock(
+      "~/services/browsingContext/tempPage/openrouterManagementKeyAction",
+    )
     vi.doUnmock("~/utils/i18n/core")
     vi.resetModules()
     vi.restoreAllMocks()
@@ -1898,7 +1929,7 @@ describe("tempWindowPool window fallback", () => {
     createTabMock.mockResolvedValueOnce({ id: 605 })
 
     const { handleCloseTempWindow, tempWindowBackgroundRuntime } = await import(
-      "~/entrypoints/background/tempWindowPool"
+      "~/services/browsingContext/tempPage/runtime"
     )
     const contextPending = tempWindowBackgroundRuntime.acquire(
       "https://example.invalid/settings/management-keys",
@@ -2632,6 +2663,7 @@ describe("tempWindowPool window fallback", () => {
       {
         url: "https://example.com/account",
         requestId: "req-auto-detect-success",
+        diagnosticId: "detect-parent",
         siteType: "new-api",
       },
       sendResponse,
@@ -2647,6 +2679,7 @@ describe("tempWindowPool window fallback", () => {
         action: RuntimeActionIds.ContentGetUserFromLocalStorage,
         url: "https://example.com/account",
         siteType: "new-api",
+        diagnosticId: "detect-parent",
       }),
     )
     expect(sendResponse).toHaveBeenCalledWith({
@@ -2723,6 +2756,80 @@ describe("tempWindowPool window fallback", () => {
           expiresAt: 2_000_000_000,
           sessionId: "placeholder-background-session",
           origin: "https://dashboard.example.invalid",
+        },
+      },
+    })
+  })
+
+  it("preserves Kimi console refresh credentials from the temp context", async () => {
+    tempContextMode = "tab"
+    createTabMock.mockResolvedValueOnce({ id: 509 })
+    const defaultSendMessage = sendMessageMock.getMockImplementation() as
+      | ((tabId: number, message: { action: string }) => unknown)
+      | undefined
+    sendMessageMock.mockImplementation(async (tabId, message) => {
+      if (message.action === RuntimeActionIds.ContentGetUserFromLocalStorage) {
+        return {
+          success: true,
+          data: {
+            userId: "user-2",
+            user: "example-user",
+            kimiOpenPlatformAuth: {
+              refreshToken: "refresh",
+              organizationId: "org",
+              tokenExpiresAt: 123,
+            },
+            transientAuth: {
+              kind: NEW_API_DASHBOARD_TRANSIENT_AUTH_KIND,
+              token: "placeholder-background-token",
+              expiresAt: 2_000_000_000,
+              sessionId: "placeholder-background-session",
+              origin: "https://platform.kimi.ai",
+            },
+          },
+        }
+      }
+
+      return defaultSendMessage?.(tabId, message)
+    })
+
+    const { handleAutoDetectSite } = await import(
+      "~~/tests/entrypoints/background/tempWindowPoolTestAdapter"
+    )
+
+    const sendResponse = vi.fn()
+    const request = handleAutoDetectSite(
+      {
+        url: "https://platform.kimi.ai/account",
+        requestId: "req-auto-detect-kimi-auth",
+        siteType: "kimi-global",
+      },
+      sendResponse,
+    )
+
+    await vi.advanceTimersByTimeAsync(500)
+    await request
+
+    expect(sendResponse).toHaveBeenCalledWith({
+      success: true,
+      data: {
+        siteType: "kimi-global",
+        userId: "user-2",
+        user: "example-user",
+        kimiOpenPlatformAuth: {
+          refreshToken: "refresh",
+          organizationId: "org",
+          tokenExpiresAt: 123,
+        },
+        accessToken: undefined,
+        sub2apiAuth: undefined,
+        siteTypeHint: undefined,
+        transientAuth: {
+          kind: NEW_API_DASHBOARD_TRANSIENT_AUTH_KIND,
+          token: "placeholder-background-token",
+          expiresAt: 2_000_000_000,
+          sessionId: "placeholder-background-session",
+          origin: "https://platform.kimi.ai",
         },
       },
     })
@@ -3631,7 +3738,7 @@ describe("tempWindowPool window fallback", () => {
 
   it("dispatches an authorized feedback task with its acquisition policy and reply", async () => {
     const { executeAuthorizedTempContextTask } = await import(
-      "~/entrypoints/background/tempWindowPool"
+      "~/services/browsingContext/tempPage/taskDispatch"
     )
     const params = {
       originUrl: "https://example.com",
@@ -3664,7 +3771,7 @@ describe("tempWindowPool window fallback", () => {
       return { id: 509 }
     })
     const { tempWindowBackgroundRuntime } = await import(
-      "~/entrypoints/background/tempWindowPool"
+      "~/services/browsingContext/tempPage/runtime"
     )
     await expect(
       tempWindowBackgroundRuntime.acquire(
@@ -3682,7 +3789,7 @@ describe("tempWindowPool window fallback", () => {
     createTabMock.mockResolvedValueOnce({ id: 508 })
     tabsGetMock.mockResolvedValue({ status: "loading" })
     const { tempWindowBackgroundRuntime } = await import(
-      "~/entrypoints/background/tempWindowPool"
+      "~/services/browsingContext/tempPage/runtime"
     )
     const controller = new AbortController()
     const pending = tempWindowBackgroundRuntime.acquire(

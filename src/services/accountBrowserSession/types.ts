@@ -1,8 +1,9 @@
 import type { AccountSiteType } from "~/constants/siteType"
 import type { ContentSessionTransientAuth } from "~/services/accountSiteOnboarding/contracts"
+import type { AccountDetectionDiagnostics } from "~/services/accountSiteOnboarding/diagnostics"
 import type { ApiServiceFetchContext } from "~/services/apiTransport/type"
 import type { ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
-import type { Sub2ApiAuthConfig } from "~/types"
+import type { KimiOpenPlatformAuthConfig, Sub2ApiAuthConfig } from "~/types"
 import type { TempWindowRequestSource } from "~/types/tempWindowFetch"
 
 export const ACCOUNT_BROWSER_SESSION_SOURCES = {
@@ -25,6 +26,7 @@ export type AccountBrowserSession = {
   accessToken?: string
   transientAuth?: ContentSessionTransientAuth
   sub2apiAuth?: Sub2ApiAuthConfig
+  kimiOpenPlatformAuth?: KimiOpenPlatformAuthConfig
   fetchContext?: AccountBrowserSessionFetchContext
 }
 
@@ -42,6 +44,7 @@ export type AccountBrowserSessionErrorHandler = (
 ) => void
 
 export type ReadAccountBrowserSessionFromTabOptions = {
+  diagnostics?: AccountDetectionDiagnostics
   tabId: number
   baseUrl: string
   siteType: AccountSiteType
@@ -59,18 +62,22 @@ export type ReadAccountBrowserSessionFromTabOptions = {
 }
 
 export type ReadAccountBrowserSessionFromExistingTabsOptions = {
+  diagnostics?: AccountDetectionDiagnostics
   baseUrl: string
   siteType: AccountSiteType
   browserContext?: {
     incognito?: boolean
     cookieStoreId?: string
   }
+  /** Reuse a tab query snapshot; origin and browser context are still checked. */
+  candidateTabs?: readonly browser.tabs.Tab[]
   isUsableSession?: AccountBrowserSessionPredicate
   protectionBypassExecution?: ProtectionBypassExecution
   onError?: AccountBrowserSessionErrorHandler
 }
 
 export type ResolveAccountBrowserSessionOptions = {
+  diagnostics?: AccountDetectionDiagnostics
   baseUrl: string
   siteType: AccountSiteType
   currentTab?: {

@@ -56,7 +56,7 @@ function MockAccountDialog({
   ) : null
 }
 
-vi.mock("~/features/AccountManagement/hooks/DialogStateContext", () => ({
+vi.mock("~/features/AccountManagement/dialogs/useDialogStateContext", () => ({
   useDialogStateContext: () => {
     const context = useContext(DialogStateTestContext)
     if (!context) {
@@ -66,38 +66,41 @@ vi.mock("~/features/AccountManagement/hooks/DialogStateContext", () => ({
   },
 }))
 
-vi.mock("~/features/AccountManagement/hooks/AccountManagementProvider", () => ({
-  AccountManagementProvider: ({
-    children,
-    onOpenBookmarkImport,
-  }: {
-    children: ReactNode
-    onOpenBookmarkImport?: () => void
-  }) => {
-    const [isAccountDialogOpen, setIsAccountDialogOpen] = useState(false)
-    return (
-      <DialogStateTestContext.Provider
-        value={{
-          openAddAccount: () => {
-            setIsAccountDialogOpen(true)
-            openAddAccountMock()
-          },
-        }}
-      >
-        {children}
-        <MockAccountDialog
-          isOpen={isAccountDialogOpen}
-          onOpenBookmarkImport={() => {
-            setIsAccountDialogOpen(false)
-            onOpenBookmarkImport?.()
+vi.mock(
+  "~/features/AccountManagement/workspace/AccountManagementProvider",
+  () => ({
+    AccountManagementProvider: ({
+      children,
+      onOpenBookmarkImport,
+    }: {
+      children: ReactNode
+      onOpenBookmarkImport?: () => void
+    }) => {
+      const [isAccountDialogOpen, setIsAccountDialogOpen] = useState(false)
+      return (
+        <DialogStateTestContext.Provider
+          value={{
+            openAddAccount: () => {
+              setIsAccountDialogOpen(true)
+              openAddAccountMock()
+            },
           }}
-        />
-      </DialogStateTestContext.Provider>
-    )
-  },
-}))
+        >
+          {children}
+          <MockAccountDialog
+            isOpen={isAccountDialogOpen}
+            onOpenBookmarkImport={() => {
+              setIsAccountDialogOpen(false)
+              onOpenBookmarkImport?.()
+            }}
+          />
+        </DialogStateTestContext.Provider>
+      )
+    },
+  }),
+)
 
-vi.mock("~/features/AccountManagement/hooks/AccountDataContext", () => ({
+vi.mock("~/features/AccountManagement/data/AccountDataContext", () => ({
   useAccountDataContext: () => ({
     ...accountDataContextState.current,
     handleRefresh: handleRefreshMock,
@@ -105,7 +108,7 @@ vi.mock("~/features/AccountManagement/hooks/AccountDataContext", () => ({
   }),
 }))
 
-vi.mock("~/features/AccountManagement/hooks/AccountActionsContext", () => ({
+vi.mock("~/features/AccountManagement/actions/AccountActionsContext", () => ({
   useAccountActionsContext: () => ({
     handleOpenExternalCheckIns: handleOpenExternalCheckInsMock,
   }),

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
-import { buildAccountKeyResourceRuntimeKey } from "~/services/accounts/accountRuntimeKeys"
-import { accountSub2ApiAuthSession } from "~/services/accounts/sub2apiAuthSession"
+import { accountSub2ApiAuthSession } from "~/services/accounts/accountSiteProfile/sub2apiAuthSession"
+import { buildAccountKeyResourceRuntimeKey } from "~/services/accounts/keys/accountRuntimeKeys"
 import {
   ACCOUNT_RUNTIME_KEY_SECRET_SOURCES,
   canFetchDisplayAccountInviteLink,
@@ -17,7 +17,7 @@ import {
 import { ACCOUNT_KEY_RUNTIME_KEY_RESOLUTION_KINDS } from "~/services/apiAdapters/contracts/accountKeyResource"
 import { INVENTORY_SECRET_AVAILABILITIES } from "~/services/apiAdapters/contracts/inventorySecret"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
-import { resolveAssociatedProfileSecret } from "~/services/apiCredentialProfiles/accountRuntimeKeyRecovery"
+import { resolveAssociatedProfileSecret } from "~/services/apiCredentialProfiles/accountImport/accountRuntimeKeyRecovery"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
 import { INVITE_LINK_FAILURE_REASONS } from "~/services/inviteLinks/errors"
 import { AuthTypeEnum } from "~/types"
@@ -28,11 +28,11 @@ vi.mock("~/services/apiAdapters/registry", () => ({
 }))
 
 vi.mock(
-  "~/services/apiCredentialProfiles/accountRuntimeKeyRecovery",
+  "~/services/apiCredentialProfiles/accountImport/accountRuntimeKeyRecovery",
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import("~/services/apiCredentialProfiles/accountRuntimeKeyRecovery")
+        typeof import("~/services/apiCredentialProfiles/accountImport/accountRuntimeKeyRecovery")
       >()
 
     return {
@@ -42,7 +42,7 @@ vi.mock(
   },
 )
 
-vi.mock("~/services/accounts/sub2apiAuthSession", () => ({
+vi.mock("~/services/accounts/accountSiteProfile/sub2apiAuthSession", () => ({
   accountSub2ApiAuthSession: {
     getLatestAuth: vi.fn(),
     persistAuthUpdate: vi.fn(),
@@ -496,6 +496,18 @@ describe("display account API context and native runtime keys", () => {
           cookie: undefined,
         },
       }),
+    })
+  })
+
+  it("keeps the browser address while naming the split management API address", () => {
+    const account = buildStoredAccount({
+      site_type: SITE_TYPES.SUB2API,
+      site_url: "https://ai-router.dev",
+    })
+    const context = createAccountApiRequestFromStoredAccount(account)
+    expect(context.request).toMatchObject({
+      baseUrl: "https://ai-router.dev",
+      managementApiBaseUrl: "https://api.ai-router.dev",
     })
   })
 

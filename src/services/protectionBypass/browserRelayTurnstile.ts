@@ -1,9 +1,11 @@
 import { safeRandomUUID } from "~/utils/core/identifier"
 import { createLogger } from "~/utils/core/logger"
 
-/** Browser Relay protocol 2 async actions expose completed input, partial
+/**
+ * Browser Relay protocol 2 async actions expose completed input, partial
  * failures and interrupted input separately. Never replay a dispatched click.
- * https://github.com/reliefeai/browser-relay */
+ * https://github.com/reliefeai/browser-relay
+ */
 const RELAY_ORIGIN = "http://127.0.0.1:18795"
 const CLOUDFLARE_CHALLENGE_ORIGIN = "https://challenges.cloudflare.com"
 const POLL_INTERVAL_MS = 400
@@ -43,8 +45,10 @@ export type BrowserRelayTurnstileResult =
   | "not_found"
   | "ambiguous"
 
-/** Only safe protocol metadata is admitted; never snapshots, URLs with
- * queries, arbitrary error messages, account IDs or authentication payloads. */
+/**
+ * Only safe protocol metadata is admitted; never snapshots, URLs with
+ * queries, arbitrary error messages, account IDs or authentication payloads.
+ */
 export type BrowserRelayTurnstileDiagnostic = {
   stage:
     | "list_tabs"
@@ -61,11 +65,13 @@ export type BrowserRelayTurnstileDiagnostic = {
   taskId?: string
 }
 
+/** Safe code. */
 function safeCode(value: unknown, fallback: string): string {
   return typeof value === "string" && /^[a-zA-Z0-9_-]{1,80}$/.test(value)
     ? value
     : fallback
 }
+/** Same page. */
 function samePage(url: string, expected: URL): boolean {
   try {
     const candidate = new URL(url)
@@ -77,6 +83,7 @@ function samePage(url: string, expected: URL): boolean {
     return false
   }
 }
+/** Cloudflare frames. */
 function cloudflareFrames(observation: RelayObservation): Set<string> {
   return new Set(
     (observation.frames ?? [])
@@ -90,6 +97,7 @@ function cloudflareFrames(observation: RelayObservation): Set<string> {
       .map((frame) => frame.id),
   )
 }
+/** Checkbox refs. */
 function checkboxRefs(observation: RelayObservation): string[] {
   const frames = cloudflareFrames(observation)
   return (observation.snapshot ?? "").split("\n").flatMap((line) => {
@@ -100,6 +108,7 @@ function checkboxRefs(observation: RelayObservation): string[] {
     return [match[1]]
   })
 }
+/** Has checked cloudflare checkbox. */
 function hasCheckedCloudflareCheckbox(observation: RelayObservation): boolean {
   const frames = cloudflareFrames(observation)
   return (observation.snapshot ?? "").split("\n").some((line) => {
@@ -110,6 +119,7 @@ function hasCheckedCloudflareCheckbox(observation: RelayObservation): boolean {
   })
 }
 
+/** Relay request. */
 async function relayRequest<T>(
   path: string,
   signal: AbortSignal,
@@ -166,6 +176,7 @@ const BEFORE_INPUT_ERRORS = new Set([
   "session_owned",
   "tab_not_found",
 ])
+/** Classify action. */
 function classifyAction(
   reply: RelayActionReply | null,
 ): BrowserRelayTurnstileResult | null {
@@ -188,6 +199,7 @@ function classifyAction(
   return null
 }
 
+/** Click turnstile with browser relay. */
 export async function clickTurnstileWithBrowserRelay(params: {
   pageUrl: string
   signal: AbortSignal

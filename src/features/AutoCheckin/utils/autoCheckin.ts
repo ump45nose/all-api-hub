@@ -1,6 +1,10 @@
 import type { TFunction } from "i18next"
 
 import {
+  AUTO_CHECKIN_SKIP_CATEGORIES,
+  isAutoCheckinSkipReasonActionable,
+} from "~/features/AutoCheckin/results/skipCategories"
+import {
   AUTO_CHECKIN_SKIP_CATEGORY,
   getCheckinSkipReasonCategory,
   type AutoCheckinSkipCategory,
@@ -14,11 +18,6 @@ import {
   type CheckinAccountResult,
   type CheckinResultStatus,
 } from "~/types/autoCheckin"
-
-import {
-  AUTO_CHECKIN_SKIP_CATEGORIES,
-  isAutoCheckinSkipReasonActionable,
-} from "./skipCategories"
 
 /**
  * Statuses whose results can carry a persisted reason code and therefore take
@@ -427,6 +426,8 @@ export function translateAutoCheckinMessageKey(
       return t("autoCheckin:skipReasons.method_unsupported", messageParams)
     case "autoCheckin:skipReasons.network_error":
       return t("autoCheckin:skipReasons.network_error", messageParams)
+    case "autoCheckin:skipReasons.no_available_method":
+      return t("autoCheckin:skipReasons.no_available_method", messageParams)
     case "autoCheckin:skipReasons.no_selected_method":
       return t("autoCheckin:skipReasons.no_selected_method", messageParams)
     case "autoCheckin:skipReasons.permission_denied":

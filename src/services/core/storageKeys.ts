@@ -21,6 +21,8 @@ export const INTERNAL_TAB_BROWSER_SESSION_STORAGE_KEY =
   "internalBrowsingBrowserSession_v1"
 
 export const STORAGE_LOCKS = {
+  /** Serializes local diagnostic log history writes and clears. */
+  LOG_HISTORY: "all-api-hub:log-history",
   /** Serializes the shared cooldown for passive browser identity requests. */
   ACCOUNT_BROWSER_IDENTITY_RATE_LIMIT:
     "all-api-hub:account-browser-identity-rate-limit",
@@ -107,6 +109,8 @@ export const STORAGE_LOCKS = {
    * recommendation catalog cache.
    */
   SPONSOR_CATALOG: "all-api-hub:sponsor-catalog",
+  /** Serializes acceptance of community catalog and image responses in Cache Storage. */
+  COMMUNITY_RESOURCES: "all-api-hub:community-resources",
   /**
    * Exclusive lock used for read-modify-write sequences touching the GitHub
    * star promotion state store.
@@ -114,6 +118,10 @@ export const STORAGE_LOCKS = {
   STAR_PROMOTION: "all-api-hub:star-promotion",
   /** Exclusive claim of a popup account draft by its destination view. */
   ACCOUNT_DIALOG_RECOVERY: "all-api-hub:account-dialog-recovery",
+  /** Serializes interruption records without overwriting another popup's flow. */
+  POPUP_INTERRUPTION_HINT: "all-api-hub:popup-interruption-hint",
+  /** Per-flow liveness leases, released by the browser when a popup is destroyed. */
+  POPUP_CRITICAL_FLOW_PREFIX: "all-api-hub:popup-critical-flow:",
   /**
    * Exclusive lock used for read-modify-write sequences touching the
    * development-only fixture account id registry.
@@ -268,6 +276,8 @@ export const ACCOUNT_DIALOG_RECOVERY_STORAGE_KEYS = {
  * specific storage module so discovery and auditing remain straightforward.
  */
 export const STORAGE_KEYS = {
+  /** Local logs are bounded and excluded from account backup/sync. */
+  LOG_HISTORY: "logHistory_v1",
   PROTECTION_BYPASS_HISTORY: "protectionBypass_history_v1",
   /**
    * Development-only registry of account ids created by the dev panel fixture

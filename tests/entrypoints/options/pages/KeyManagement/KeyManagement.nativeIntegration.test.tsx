@@ -8,25 +8,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SITE_TYPES } from "~/constants/siteType"
 import KeyManagement from "~/entrypoints/options/pages/KeyManagement"
 import { KEY_MANAGEMENT_ALL_ACCOUNTS_VALUE } from "~/features/KeyManagement/constants"
-import type { AccountKeyResourceRouteTransition } from "~/features/KeyManagement/controllers/useAccountKeyResourceController"
+import type { AccountKeyResourceRouteTransition } from "~/features/KeyManagement/resources/workflows/useAccountKeyResourceController"
 import { KEY_MANAGEMENT_TEST_IDS } from "~/features/KeyManagement/testIds"
 import { TOKEN_PROVISIONING_TEST_IDS } from "~/features/TokenProvisioning/testIds"
 import enKeyManagement from "~/locales/en/keyManagement.json"
 import zhKeyManagement from "~/locales/zh-CN/keyManagement.json"
-import { buildServiceCredentialRuntimeKey } from "~/services/accounts/accountRuntimeKeys"
+import { buildServiceCredentialRuntimeKey } from "~/services/accounts/keys/accountRuntimeKeys"
 import {
   ACCOUNT_KEY_RESOURCE_FAILURE_CODES,
   AccountKeyResourceError,
   type AccountKeyResourceFacts,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
-import { createNewApiKeyEditor } from "~/services/apiAdapters/newApi/keyResourceEditor"
+import { createNewApiKeyEditor } from "~/services/apiAdapters/newApi/keys/keyResourceEditor"
+import { resolveNewApiKeyVariant } from "~/services/apiAdapters/newApi/keys/keyVariant"
 import {
   OPENROUTER_KEY_FIELD_IDS,
   OPENROUTER_KEY_LIMIT_MODES,
   OPENROUTER_KEY_LIMIT_RESETS,
-} from "~/services/apiAdapters/openrouter/keyResourceFields"
+} from "~/services/apiAdapters/openrouter/keys/keyResourceFields"
 import * as capabilityRegistry from "~/services/apiAdapters/registry"
-import { DEFAULT_PREFERENCES } from "~/services/preferences/userPreferences"
+import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_ENTRYPOINTS,
@@ -65,8 +66,10 @@ const {
   legacyAddTokenSpy,
   refreshServiceCredentialsSpy,
   legacyRetryFailedAccountsSpy,
+  toastSuccessMock,
 } = vi.hoisted(() => ({
   accountKeyResourceControllerOptionsSpy: vi.fn(),
+  toastSuccessMock: vi.fn(),
   accountKeyResourceControllerReplaceRouteSpy: vi.fn(),
   accountKeyResourceEditorDialogPropsSpy: vi.fn(),
   accountSelectorPanelPropsSpy: vi.fn(),
@@ -87,12 +90,16 @@ const {
   legacyRetryFailedAccountsSpy: vi.fn(),
 }))
 
+vi.mock("~/lib/notify", () => ({
+  default: { success: toastSuccessMock, error: vi.fn() },
+}))
+
 vi.mock(
-  "~/services/apiCredentialProfiles/accountTokenImport",
+  "~/services/apiCredentialProfiles/accountImport/accountTokenImport",
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import("~/services/apiCredentialProfiles/accountTokenImport")
+        typeof import("~/services/apiCredentialProfiles/accountImport/accountTokenImport")
       >()
 
     return {
@@ -104,11 +111,11 @@ vi.mock(
 )
 
 vi.mock(
-  "~/features/KeyManagement/controllers/useAccountKeyResourceController",
+  "~/features/KeyManagement/resources/workflows/useAccountKeyResourceController",
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import("~/features/KeyManagement/controllers/useAccountKeyResourceController")
+        typeof import("~/features/KeyManagement/resources/workflows/useAccountKeyResourceController")
       >()
 
     return {
@@ -131,11 +138,11 @@ vi.mock(
 )
 
 vi.mock(
-  "~/features/KeyManagement/components/AccountSummaryBar",
+  "~/features/KeyManagement/inventory/AccountSummaryBar",
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import("~/features/KeyManagement/components/AccountSummaryBar")
+        typeof import("~/features/KeyManagement/inventory/AccountSummaryBar")
       >()
     const React = await import("react")
     return {
@@ -149,11 +156,11 @@ vi.mock(
 )
 
 vi.mock(
-  "~/features/KeyManagement/components/AccountSelectorPanel",
+  "~/features/KeyManagement/inventory/AccountSelectorPanel",
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import("~/features/KeyManagement/components/AccountSelectorPanel")
+        typeof import("~/features/KeyManagement/inventory/AccountSelectorPanel")
       >()
     const React = await import("react")
     return {
@@ -167,11 +174,11 @@ vi.mock(
 )
 
 vi.mock(
-  "~/features/TokenProvisioning/components/AddTokenDialog",
+  "~/features/TokenProvisioning/creation/AddTokenDialog",
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import("~/features/TokenProvisioning/components/AddTokenDialog")
+        typeof import("~/features/TokenProvisioning/creation/AddTokenDialog")
       >()
     const React = await import("react")
     return {
@@ -185,11 +192,11 @@ vi.mock(
 )
 
 vi.mock(
-  "~/features/KeyManagement/components/AccountKeyResource/AccountKeyResourceEditorDialog",
+  "~/features/KeyManagement/resources/AccountKeyResourceEditorDialog",
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import("~/features/KeyManagement/components/AccountKeyResource/AccountKeyResourceEditorDialog")
+        typeof import("~/features/KeyManagement/resources/AccountKeyResourceEditorDialog")
       >()
     const React = await import("react")
 
@@ -207,11 +214,11 @@ vi.mock(
 )
 
 vi.mock(
-  "~/features/TokenProvisioning/components/OneTimeSecretDialog",
+  "~/features/TokenProvisioning/secretDelivery/OneTimeSecretDialog",
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import("~/features/TokenProvisioning/components/OneTimeSecretDialog")
+        typeof import("~/features/TokenProvisioning/secretDelivery/OneTimeSecretDialog")
       >()
     const React = await import("react")
 
@@ -252,38 +259,45 @@ vi.mock("~/services/productAnalytics/actions", () => ({
     startProductAnalyticsActionMock(...args),
 }))
 
-vi.mock("~/features/KeyManagement/hooks/useKeyManagement", () => ({
+vi.mock("~/features/KeyManagement/inventory/useKeyManagement", () => ({
   useKeyManagement: (...args: unknown[]) => useKeyManagementMock(...args),
 }))
 
-vi.mock("~/features/KeyManagement/hooks/useManagedSiteKeyStatuses", () => ({
-  useManagedSiteKeyStatuses: () => {
-    const fixture = useKeyManagementMock.mock.results.at(-1)?.value
-    return {
-      states: fixture.managedSiteTokenStatuses ?? {},
-      supported: fixture.isManagedSiteChannelStatusSupported ?? true,
-      refreshing: fixture.isManagedSiteStatusRefreshing ?? false,
-      refresh: fixture.refreshManagedSiteTokenStatuses,
-      refreshKey: fixture.refreshManagedSiteTokenStatusForToken,
-      confirm: fixture.confirmManagedSiteTokenStatusWithChannelKey,
-    }
-  },
-}))
+vi.mock(
+  "~/features/KeyManagement/managedSite/useManagedSiteKeyStatuses",
+  () => ({
+    useManagedSiteKeyStatuses: () => {
+      const fixture = useKeyManagementMock.mock.results.at(-1)?.value
+      return {
+        states: fixture.managedSiteTokenStatuses ?? {},
+        supported: fixture.isManagedSiteChannelStatusSupported ?? true,
+        refreshing: fixture.isManagedSiteStatusRefreshing ?? false,
+        refresh: fixture.refreshManagedSiteTokenStatuses,
+        refreshKey: fixture.refreshManagedSiteTokenStatusForToken,
+        confirm: fixture.confirmManagedSiteTokenStatusWithChannelKey,
+      }
+    },
+  }),
+)
 
-vi.mock("~/utils/browser/browserApi", async (importOriginal) => {
+vi.mock("~/utils/browser/runtimeMessages", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("~/utils/browser/browserApi")>()
+    await importOriginal<typeof import("~/utils/browser/runtimeMessages")>()
   return { ...actual, sendRuntimeActionMessage: sendRuntimeActionMessageMock }
 })
 
-vi.mock("~/utils/navigation", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/utils/navigation")>()
+vi.mock("~/utils/navigation/optionsPage", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("~/utils/navigation/optionsPage")>()
   return {
     ...actual,
     replaceWithinOptionsPage: replaceWithinOptionsPageMock,
     pushWithinOptionsPage: vi.fn(),
-    openModelsPage: vi.fn(),
   }
+})
+vi.mock("~/utils/navigation", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/utils/navigation")>()
+  return { ...actual, openModelsPage: vi.fn() }
 })
 
 vi.mock("~/contexts/UserPreferencesContext", async (importOriginal) => {
@@ -1442,12 +1456,14 @@ describe("KeyManagement native page integration", () => {
       })
       if (siteType === SITE_TYPES.NEW_API) {
         const nativeEditor = createNewApiKeyEditor(
-          siteType,
-          {} as never,
           {
-            fetchUserGroups: vi.fn().mockResolvedValue({}),
-            fetchAccountAvailableModels: vi.fn().mockResolvedValue([]),
-          } as never,
+            ...resolveNewApiKeyVariant(siteType),
+            transport: {
+              fetchUserGroups: vi.fn().mockResolvedValue({}),
+              fetchAccountAvailableModels: vi.fn().mockResolvedValue([]),
+            } as never,
+          },
+          {} as never,
         )
         Object.assign(createEditor, nativeEditor)
       }
@@ -1618,12 +1634,14 @@ describe("KeyManagement native page integration", () => {
     })
     const scope = createScope("account", "account", "Account", true)
     const createEditor = createNewApiKeyEditor(
-      SITE_TYPES.NEW_API,
-      {} as never,
       {
-        fetchUserGroups: vi.fn().mockResolvedValue({}),
-        fetchAccountAvailableModels: vi.fn().mockResolvedValue([]),
-      } as never,
+        ...resolveNewApiKeyVariant(SITE_TYPES.NEW_API),
+        transport: {
+          fetchUserGroups: vi.fn().mockResolvedValue({}),
+          fetchAccountAvailableModels: vi.fn().mockResolvedValue([]),
+        } as never,
+      },
+      {} as never,
     )
     const { session } = createNativeSession({
       scopes: [scope],
@@ -2469,6 +2487,59 @@ describe("KeyManagement native page integration", () => {
       ).toBeEnabled(),
     )
   })
+
+  it.each(["Visible key", ""])(
+    "announces deletion of '%s' before the inventory refresh completes",
+    async (name) => {
+      toastSuccessMock.mockClear()
+      const user = userEvent.setup()
+      const account = createAccount({
+        id: "native-account",
+        siteType: SITE_TYPES.OPENROUTER,
+      })
+      const scope = createScope("workspace", "default", "Default", true)
+      const facts = createFacts(account.id, scope.scopeKey, "key", name)
+      const reload = deferred<{ items: AccountKeyResourceFacts[] }>()
+      const { session, collection } = createNativeSession({
+        scopes: [scope],
+        rows: [facts],
+        deleteResource: vi.fn().mockResolvedValue(undefined),
+      })
+      collection.list
+        .mockResolvedValueOnce({ items: [facts] })
+        .mockImplementationOnce(() => reload.promise)
+      createDisplayAccountApiContextMock.mockReturnValue({
+        accountKeyResources: { open: vi.fn().mockResolvedValue(session) },
+        request: {},
+      })
+      legacyHarnessConfig = {
+        accounts: [account],
+        initialSelectedAccount: account.id,
+      }
+      render(
+        <KeyManagement
+          routeParams={{ accountId: account.id, workspace: scope.routeKey }}
+        />,
+      )
+      await user.click(
+        await screen.findByRole("button", {
+          name: "keyManagement:native.actions.delete",
+        }),
+      )
+      await user.click(
+        screen.getByTestId(KEY_MANAGEMENT_TEST_IDS.nativeDeleteConfirmButton),
+      )
+      await waitFor(() =>
+        expect(toastSuccessMock).toHaveBeenCalledWith(
+          name
+            ? "keyManagement:messages.keyDeleted"
+            : "keyManagement:messages.keyDeletedSimple",
+        ),
+      )
+      expect(screen.queryByRole("dialog")).toBeNull()
+      await act(async () => reload.resolve({ items: [] }))
+    },
+  )
 
   it("shows safe native delete detail and permits a deliberate retry without exposing the resource id", async () => {
     const user = userEvent.setup()

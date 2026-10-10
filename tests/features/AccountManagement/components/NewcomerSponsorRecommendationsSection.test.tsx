@@ -32,7 +32,7 @@ const {
   })),
 }))
 
-vi.mock("~/features/AccountManagement/hooks/DialogStateContext", () => ({
+vi.mock("~/features/AccountManagement/dialogs/useDialogStateContext", () => ({
   useDialogStateContext: () => ({
     openAddAccount: mockOpenAddAccount,
   }),
@@ -52,6 +52,14 @@ vi.mock("~/utils/navigation", async (importOriginal) => {
     ...actual,
     openApiCredentialProfilesPage: mockOpenApiCredentialProfilesPage,
     openFullBookmarkManagerPage: mockOpenFullBookmarkManagerPage,
+  }
+})
+vi.mock("~/utils/navigation/feedbackPages", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("~/utils/navigation/feedbackPages")>()
+
+  return {
+    ...actual,
     openSiteSupportRequestPage: mockOpenSiteSupportRequestPage,
   }
 })

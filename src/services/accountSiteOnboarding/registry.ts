@@ -3,21 +3,27 @@ import {
   getAccountSiteDomainRuleMetadata,
   getAccountSiteTitleRuleMetadata,
 } from "~/services/accountSiteOnboarding/metadata"
-import { aihubmixBrowserIdentity } from "~/services/apiAdapters/aihubmix/browserIdentity"
+import { aihubmixBrowserIdentity } from "~/services/apiAdapters/aihubmix/account/browserIdentity"
 import type {
   AccountBrowserIdentityCapability,
   AccountBrowserIdentityContext,
 } from "~/services/apiAdapters/contracts/accountBrowserIdentity"
-import { newApiBrowserIdentity } from "~/services/apiAdapters/newApi/browserIdentity"
-import { openRouterAccountDetectionPrivacy } from "~/services/apiAdapters/openrouter/accountDetection"
-import { openRouterBrowserIdentity } from "~/services/apiAdapters/openrouter/browserIdentity"
-import { rightCodeBrowserIdentity } from "~/services/apiAdapters/rightcode/browserIdentity"
+import { freeModelBrowserIdentity } from "~/services/apiAdapters/freemodel/browserIdentity"
+import { kimiOpenPlatformBrowserIdentity } from "~/services/apiAdapters/kimiOpenPlatform/browserIdentity"
+import { newApiBrowserIdentity } from "~/services/apiAdapters/newApi/account/browserIdentity"
+import { openRouterAccountDetectionPrivacy } from "~/services/apiAdapters/openrouter/account/accountDetection"
+import { openRouterBrowserIdentity } from "~/services/apiAdapters/openrouter/account/browserIdentity"
+import { rightCodeBrowserIdentity } from "~/services/apiAdapters/rightcode/account/browserIdentity"
 import { sharedChatBrowserIdentity } from "~/services/apiAdapters/sharedchat/browserIdentity"
-import { sub2ApiBrowserIdentity } from "~/services/apiAdapters/sub2api/browserIdentity"
+import { sub2ApiBrowserIdentity } from "~/services/apiAdapters/sub2api/auth/browserIdentity"
 import { voApiV2BrowserIdentity } from "~/services/apiAdapters/voapiV2/browserIdentity"
 
 import { apiyiContentSessionExtractor } from "./contentSession/apiyi"
 import { compatibleUserContentSessionExtractor } from "./contentSession/compatibleUser"
+import { freeModelContentSessionExtractor } from "./contentSession/freemodel"
+import { grsaiContentSessionExtractor } from "./contentSession/grsai"
+import { imageRewardContentSessionExtractor } from "./contentSession/imageRewards"
+import { kimiOpenPlatformContentSessionExtractor } from "./contentSession/kimiOpenPlatform"
 import { newApiAuthBundleContentSessionExtractor } from "./contentSession/newApiAuthBundle"
 import { rightCodeContentSessionExtractor } from "./contentSession/rightcode"
 import { sharedChatContentSessionExtractor } from "./contentSession/sharedchat"
@@ -37,6 +43,10 @@ const siteBrowserAdapters: readonly {
   detectionPrivacy?: AccountDetectionPrivacyPolicy
 }[] = [
   {
+    sessionExtractor: freeModelContentSessionExtractor,
+    identity: freeModelBrowserIdentity,
+  },
+  {
     sessionExtractor: sub2ApiContentSessionExtractor,
     identity: sub2ApiBrowserIdentity,
   },
@@ -49,9 +59,15 @@ const siteBrowserAdapters: readonly {
     identity: voApiV2BrowserIdentity,
   },
   {
+    sessionExtractor: kimiOpenPlatformContentSessionExtractor,
+    identity: kimiOpenPlatformBrowserIdentity,
+  },
+  {
     sessionExtractor: rightCodeContentSessionExtractor,
     identity: rightCodeBrowserIdentity,
   },
+  { sessionExtractor: imageRewardContentSessionExtractor },
+  { sessionExtractor: grsaiContentSessionExtractor },
   { sessionExtractor: vApiContentSessionExtractor },
   { sessionExtractor: apiyiContentSessionExtractor },
   { sessionExtractor: newApiAuthBundleContentSessionExtractor },

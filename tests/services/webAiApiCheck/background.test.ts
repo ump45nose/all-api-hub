@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest"
 
-import { DEFAULT_PREFERENCES } from "~/services/preferences/userPreferences"
+import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
 import { PRODUCT_ANALYTICS_ERROR_CATEGORIES } from "~/services/productAnalytics/contracts"
 import type { ApiVerificationProbeResult } from "~/services/verification/aiApiVerification"
 import { WEB_AI_API_CHECK_BASE_URL_HISTORY_SUGGESTION_LIMIT } from "~/services/verification/webAiApiCheck/constants"
@@ -63,14 +63,11 @@ vi.mock("~/services/aiApi/anthropic", () => ({
   fetchAnthropicModelIds: vi.fn(),
 }))
 
-vi.mock(
-  "~/services/apiCredentialProfiles/apiCredentialProfilesStorage",
-  () => ({
-    apiCredentialProfilesStorage: {
-      createProfile: vi.fn(),
-    },
-  }),
-)
+vi.mock("~/services/apiCredentialProfiles/storage/profiles", () => ({
+  apiCredentialProfilesStorage: {
+    createProfile: vi.fn(),
+  },
+}))
 
 vi.mock("~/services/tags/tagStorage", () => ({
   tagStorage: {
@@ -631,6 +628,57 @@ describe("webAiApiCheck background handlers", () => {
     expect(secondCancelResponse).toEqual({ success: true, cancelled: false })
   })
 
+  it("keeps a replacement run cancellable after an older run with the same id finishes", async () => {
+    vi.resetModules()
+    const first = createDeferred<ApiVerificationProbeResult>()
+    const second = createDeferred<ApiVerificationProbeResult>()
+    const signals: (AbortSignal | undefined)[] = []
+    const { runApiVerificationProbe } = await import(
+      "~/services/verification/aiApiVerification"
+    )
+    vi.mocked(runApiVerificationProbe)
+      .mockImplementationOnce(async ({ abortSignal }) => {
+        signals.push(abortSignal)
+        return first.promise
+      })
+      .mockImplementationOnce(async ({ abortSignal }) => {
+        signals.push(abortSignal)
+        return second.promise
+      })
+    const background = await import(
+      "~/services/verification/webAiApiCheck/background"
+    )
+    const request = {
+      runId: "replacement-probe",
+      apiType: "openai-compatible" as const,
+      baseUrl: "https://proxy.example.com",
+      apiKey: "sk-test-secret-fixture",
+      probeId: "text-generation" as const,
+    }
+    const firstRun = background.resolveWebAiApiCheckRunProbeMessage(request)
+    const secondRun = background.resolveWebAiApiCheckRunProbeMessage(request)
+    await vi.waitFor(() => expect(signals).toHaveLength(2))
+    const result: ApiVerificationProbeResult = {
+      id: "text-generation",
+      status: "pass",
+      latencyMs: 0,
+      summary: "ok",
+      input: { apiType: request.apiType, baseUrl: request.baseUrl },
+    }
+    first.resolve(result)
+    await firstRun
+    const cancellation =
+      await background.resolveWebAiApiCheckCancelRunProbeMessage({
+        runId: request.runId,
+      })
+    // Settle both requests even if the assertion fails, avoiding a hanging mock.
+    second.resolve(result)
+    await secondRun
+    expect(cancellation).toEqual({ success: true, cancelled: true })
+    expect(signals[0]?.aborted).toBe(false)
+    expect(signals[1]?.aborted).toBe(true)
+  })
+
   it("cancelRunProbe rejects malformed run ids without throwing", async () => {
     vi.resetModules()
 
@@ -843,7 +891,7 @@ describe("webAiApiCheck background handlers", () => {
     vi.resetModules()
 
     const { apiCredentialProfilesStorage } = await import(
-      "~/services/apiCredentialProfiles/apiCredentialProfilesStorage"
+      "~/services/apiCredentialProfiles/storage/profiles"
     )
 
     vi.mocked(apiCredentialProfilesStorage.createProfile).mockResolvedValue({
@@ -891,6 +939,58 @@ describe("webAiApiCheck background handlers", () => {
     expect(responsePayload?.apiKey).toBeUndefined()
   })
 
+  it("saveProfile passes a trimmed HTTP(S) source URL through and drops invalid ones", async () => {
+    vi.resetModules()
+
+    const { apiCredentialProfilesStorage } = await import(
+      "~/services/apiCredentialProfiles/storage/profiles"
+    )
+
+    vi.mocked(apiCredentialProfilesStorage.createProfile).mockResolvedValue({
+      id: "p-source",
+      name: "proxy.example.com",
+      apiType: "openai-compatible",
+      baseUrl: "https://proxy.example.com/api",
+      apiKey: "sk-test-secret-fixture",
+      tagIds: [],
+      notes: "",
+      createdAt: 1,
+      updatedAt: 1,
+    } as any)
+
+    const background = await import(
+      "~/services/verification/webAiApiCheck/background"
+    )
+
+    await background.resolveWebAiApiCheckSaveProfileMessage({
+      apiType: "openai-compatible",
+      baseUrl: "https://proxy.example.com/api/v1",
+      apiKey: "sk-test-secret-fixture",
+      sourceUrl: "  https://forum.example.com/t/7?p=2  ",
+    })
+
+    expect(apiCredentialProfilesStorage.createProfile).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceUrl: "https://forum.example.com/t/7?p=2",
+      }),
+    )
+
+    vi.mocked(apiCredentialProfilesStorage.createProfile).mockClear()
+
+    await background.resolveWebAiApiCheckSaveProfileMessage({
+      apiType: "openai-compatible",
+      baseUrl: "https://proxy.example.com/api/v1",
+      apiKey: "sk-test-secret-fixture",
+      sourceUrl: "javascript:alert(1)",
+    })
+
+    expect(apiCredentialProfilesStorage.createProfile).toHaveBeenCalledWith(
+      expect.not.objectContaining({
+        sourceUrl: expect.anything(),
+      }),
+    )
+  })
+
   it("saveProfile rejects missing required fields", async () => {
     vi.resetModules()
 
@@ -935,7 +1035,7 @@ describe("webAiApiCheck background handlers", () => {
     vi.resetModules()
 
     const { apiCredentialProfilesStorage } = await import(
-      "~/services/apiCredentialProfiles/apiCredentialProfilesStorage"
+      "~/services/apiCredentialProfiles/storage/profiles"
     )
 
     vi.mocked(apiCredentialProfilesStorage.createProfile).mockRejectedValue(

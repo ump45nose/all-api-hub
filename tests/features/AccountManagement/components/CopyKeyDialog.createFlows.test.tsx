@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import CopyKeyDialog from "~/features/AccountManagement/components/CopyKeyDialog"
 import { useCopyKeyDialog } from "~/features/AccountManagement/components/CopyKeyDialog/hooks/useCopyKeyDialog"
-import type { AccountKeyCreationResult } from "~/services/accounts/accountKeyCreation"
-import { createUnattributedAccountCreatedRuntimeSecret } from "~/services/accounts/createdRuntimeSecret"
+import type { AccountKeyCreationResult } from "~/services/accounts/keys/accountKeyCreation"
+import { createUnattributedAccountCreatedRuntimeSecret } from "~/services/accounts/keys/createdRuntimeSecret"
 import { AccountKeyResourceError } from "~/services/apiAdapters/contracts/accountKeyResource"
 import { buildNewApiKeyCreationResult } from "~~/tests/test-utils/accountKeyFixtures"
 import {
@@ -35,7 +35,7 @@ const { manualResult, manualProps } = vi.hoisted(() => ({
   manualResult: { current: null as AccountKeyCreationResult | null },
   manualProps: vi.fn(),
 }))
-vi.mock("~/features/TokenProvisioning/components/AddTokenDialog", () => ({
+vi.mock("~/features/TokenProvisioning/creation/AddTokenDialog", () => ({
   default: (props: any) => {
     manualProps(props)
     return props.isOpen ? (
@@ -220,6 +220,30 @@ describe("CopyKeyDialog native creation handoff", () => {
     expect(manualProps).toHaveBeenCalledWith(
       expect.objectContaining({ showOneTimeKeyDialog: false }),
     )
+  })
+
+  it("shows progress in the key list until the native editor is ready", async () => {
+    fetchAccountTokensMock.mockResolvedValue([])
+    prepareAccountKeyCreationSpy.mockResolvedValue({ kind: "input-required" })
+    await start()
+
+    expect(
+      await screen.findByRole("status", {
+        name: "keyManagement:native.editor.opening.loading",
+      }),
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "ui:dialog.copyKey.createKey" }),
+    ).toBeDisabled()
+
+    await act(async () => {
+      manualProps.mock.lastCall?.[0].onEditorReady()
+    })
+    expect(
+      screen.queryByRole("status", {
+        name: "keyManagement:native.editor.opening.loading",
+      }),
+    ).toBeNull()
   })
 
   it("drops a late creation handoff when credentials change", async () => {

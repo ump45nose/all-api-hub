@@ -5,12 +5,12 @@ import { useTranslation } from "react-i18next"
 import { PageHeader } from "~/components/PageHeader"
 import { Button } from "~/components/ui"
 import { ProductAnalyticsScope } from "~/contexts/ProductAnalyticsScopeContext"
-import { AccountDataProvider } from "~/features/AccountManagement/hooks/AccountDataContext"
-import BookmarksList from "~/features/SiteBookmarks/components/BookmarksList"
+import { AccountDataProvider } from "~/features/AccountManagement/data/AccountDataContext"
 import {
   BookmarkDialogStateProvider,
   useBookmarkDialogContext,
-} from "~/features/SiteBookmarks/hooks/BookmarkDialogStateContext"
+} from "~/features/SiteBookmarks/editor/BookmarkDialogStateContext"
+import BookmarksList from "~/features/SiteBookmarks/list/BookmarksList"
 import { SITE_BOOKMARKS_TEST_IDS } from "~/features/SiteBookmarks/testIds"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,

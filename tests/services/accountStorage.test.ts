@@ -4,9 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { QUOTA_PER_USD } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
 import { ACCOUNT_BROWSER_SESSION_SOURCES } from "~/services/accountBrowserSession"
-import { AccountUpdateUserTimestampMode } from "~/services/accounts/accountDefaults"
-import { accountCheckInState } from "~/services/accounts/accountStorage/accountCheckInState"
-import { refreshAccountData as refreshVoApiV2AccountData } from "~/services/apiService/voapiV2"
+import { accountMutations } from "~/services/accounts/accountStorage/accountMutations"
+import { AccountUpdateUserTimestampMode } from "~/services/accounts/editing/accountDefaults"
+import { refreshAccountData as refreshVoApiV2AccountData } from "~/services/apiService/voapiV2/accountData"
+import * as postSaveDiscovery from "~/services/checkin/autoCheckin/discovery/postSaveDiscovery"
 import { AccountWriteRejectedError } from "~/services/core/accountWriteGuard"
 import {
   ACCOUNT_STORAGE_KEYS,
@@ -14,10 +15,8 @@ import {
   USER_PREFERENCES_STORAGE_KEYS,
 } from "~/services/core/storageKeys"
 import * as dailyBalanceCapture from "~/services/history/dailyBalanceHistory/capture"
-import {
-  DEFAULT_PREFERENCES,
-  userPreferences,
-} from "~/services/preferences/userPreferences"
+import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
+import { userPreferences } from "~/services/preferences/userPreferences"
 import { PROTECTION_BYPASS_USER_COMMANDS } from "~/services/protectionBypass/contracts"
 import { API_TYPES } from "~/services/verification/aiApiVerification"
 import {
@@ -49,7 +48,6 @@ import {
 import { createDeferred } from "~~/tests/test-utils/deferred"
 import { requireHistoryTarget } from "~~/tests/test-utils/history"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
-
 
 const storageData = new Map<string, any>()
 
@@ -206,6 +204,7 @@ const createAccount = (overrides: Partial<SiteAccount> = {}): SiteAccount => {
     manualBalanceUsd: overrides.manualBalanceUsd,
     cookieAuth: overrides.cookieAuth,
     sub2apiAuth: overrides.sub2apiAuth,
+    kimiOpenPlatformAuth: overrides.kimiOpenPlatformAuth,
     tagIds: overrides.tagIds ?? [],
     tags: overrides.tags,
     authType: overrides.authType ?? AuthTypeEnum.AccessToken,
@@ -231,6 +230,71 @@ const availabilityReplacementCases =
   buildTodayStatsAvailabilityReplacementCases()
 
 describe("accountStorage core behaviors", () => {
+  it.each(
+    [false, true].flatMap((replace) =>
+      ["access", "refresh", "organization"].map((change) => ({
+        replace,
+        change,
+      })),
+    ),
+  )(
+    "preserves a changed Kimi session while saving an unchanged draft ($change, replacement=$replace)",
+    async ({ replace, change }) => {
+      const account = createAccount({
+        site_type: SITE_TYPES.KIMI_GLOBAL,
+        site_url: "https://platform.kimi.ai",
+        account_info: {
+          ...createAccount().account_info,
+          id: "user",
+          access_token:
+            change === "access" ? "rotated-access" : "loaded-access",
+          username: "user",
+        },
+        kimiOpenPlatformAuth: {
+          refreshToken:
+            change === "refresh" ? "rotated-refresh" : "loaded-refresh",
+          organizationId: change === "organization" ? "new-org" : "org",
+        },
+      })
+      seedStorage([account])
+      const saved = await accountMutations.updateAccountWithCheckInDraft(
+        account.id,
+        {
+          notes: "edited note",
+          account_info: {
+            access_token: replace ? "replacement-access" : "loaded-access",
+          },
+          kimiOpenPlatformAuth: {
+            refreshToken: replace ? "replacement-refresh" : "loaded-refresh",
+            organizationId: "org",
+          },
+        },
+        account.checkIn,
+        {
+          loadedKimiAuth: {
+            accessToken: "loaded-access",
+            refreshToken: "loaded-refresh",
+            organizationId: "org",
+          },
+          userTimestampMode: AccountUpdateUserTimestampMode.Touch,
+        },
+      )
+      expect(saved).toBe(true)
+      const latest = await accountStorage.getAccountById(account.id)
+      expect(latest?.notes).toBe("edited note")
+      expect(latest?.account_info.access_token).toBe(
+        replace ? "replacement-access" : account.account_info.access_token,
+      )
+      expect(latest?.kimiOpenPlatformAuth?.refreshToken).toBe(
+        replace
+          ? "replacement-refresh"
+          : account.kimiOpenPlatformAuth?.refreshToken,
+      )
+      expect(latest?.kimiOpenPlatformAuth?.organizationId).toBe(
+        replace ? "org" : account.kimiOpenPlatformAuth?.organizationId,
+      )
+    },
+  )
   beforeEach(() => {
     storageData.clear()
     storageHooks.beforeGet = async () => {}
@@ -287,6 +351,42 @@ describe("accountStorage core behaviors", () => {
       expectedOrigin: "https://auth.example.invalid/dashboard",
       expectedUserId: "user-1",
     }
+
+    it.each(["access", "refresh"])(
+      "preserves a Sub2API session edited during rotation (%s)",
+      async (changed) => {
+        const account = createAccount({
+          id: "sub2-account",
+          site_type: SITE_TYPES.SUB2API,
+          site_url: "https://auth.example.invalid",
+          account_info: {
+            id: "user-1",
+            access_token: changed === "access" ? "newer-access" : "old-access",
+          } as SiteAccount["account_info"],
+          sub2apiAuth: {
+            refreshToken:
+              changed === "refresh" ? "newer-refresh" : "old-refresh",
+          },
+        })
+        seedStorage([account])
+        await expect(
+          accountStorage.updateSub2ApiAuth(account.id, {
+            ...authUpdate,
+            expectedAuth: {
+              accessToken: "old-access",
+              refreshToken: "old-refresh",
+            },
+          }),
+        ).resolves.toEqual({ status: "identity_mismatch" })
+        const saved = await accountStorage.getAccountById(account.id)
+        expect(saved?.account_info.access_token).toBe(
+          account.account_info.access_token,
+        )
+        expect(saved?.sub2apiAuth?.refreshToken).toBe(
+          account.sub2apiAuth?.refreshToken,
+        )
+      },
+    )
 
     it("persists a complete rotation only when the locked account identity still matches", async () => {
       seedStorage([
@@ -1224,7 +1324,7 @@ describe("accountStorage core behaviors", () => {
     seedStorage([createAccount({ id: "guarded", site_name: "Before" })])
     const observed: Array<{ id: string; siteName: string }> = []
 
-    const updated = await accountCheckInState.updateAccountWithCheckInDraft(
+    const updated = await accountMutations.updateAccountWithCheckInDraft(
       "guarded",
       { site_name: "After" },
       createCanonicalCheckIn(),
@@ -1250,7 +1350,7 @@ describe("accountStorage core behaviors", () => {
     seedStorage([createAccount({ id: "guarded", site_name: "Before" })])
 
     await expect(
-      accountCheckInState.updateAccountWithCheckInDraft(
+      accountMutations.updateAccountWithCheckInDraft(
         "guarded",
         { site_name: "After" },
         createCanonicalCheckIn(),
@@ -3801,6 +3901,48 @@ describe("accountStorage core behaviors", () => {
     )
   })
 
+  it.each([
+    { account_info: { access_token: "replacement-token" } },
+    { account_info: { id: "another-user" } },
+    { site_url: "https://another.example" },
+    { site_type: SITE_TYPES.VELOERA },
+    {
+      authType: AuthTypeEnum.Cookie,
+      cookieAuth: { sessionCookie: "replacement-session" },
+    },
+  ])(
+    "invalidates discovery completion when saved check-in credentials change (%j)",
+    async (updates) => {
+      const account = createAccount({
+        site_type: SITE_TYPES.NEW_API,
+        checkIn: {
+          automaticExecutionEnabled: true,
+          selection: { mode: "manual", methodId: "new-api:daily-checkin" },
+          methodKnowledge: {
+            methods: {},
+            lastFullDiscoveryAt: 100,
+            lastAutomaticDiscoveryAttemptAt: 100,
+          },
+        },
+      })
+      seedStorage([account])
+      await accountMutations.updateAccountWithCheckInDraft(
+        account.id,
+        updates,
+        account.checkIn,
+        { userTimestampMode: AccountUpdateUserTimestampMode.Touch },
+      )
+      const updated = await accountStorage.getAccountById(account.id)
+      expect(
+        updated?.checkIn.methodKnowledge.lastFullDiscoveryAt,
+      ).toBeUndefined()
+      expect(
+        updated?.checkIn.methodKnowledge.lastAutomaticDiscoveryAttemptAt,
+      ).toBeUndefined()
+      expect(updated?.checkIn.selection).toEqual(account.checkIn.selection)
+    },
+  )
+
   it("refreshAccount merges status into a newer dialog save inside the storage lock", async () => {
     const account = createAccount({
       id: "refresh-dialog-race",
@@ -3925,6 +4067,68 @@ describe("accountStorage core behaviors", () => {
     expect(updatedAccount?.health?.status).toBe(SiteHealthStatus.Healthy)
   })
 
+  it.each([SITE_TYPES.NEW_API, SITE_TYPES.SUB2API, SITE_TYPES.KIMI_GLOBAL])(
+    "refresh preserves newer credentials for %s",
+    async (siteType) => {
+      const account = createAccount({ site_type: siteType })
+      seedStorage([account])
+      const deferred = createDeferred<any>()
+      mockRefreshAccountData.mockReturnValueOnce(deferred.promise)
+      const pending = accountStorage.refreshAccount(account.id, true)
+      await vi.waitFor(() => expect(mockRefreshAccountData).toHaveBeenCalled())
+      expect(
+        await accountStorage.updateAccount(
+          account.id,
+          {
+            account_info: {
+              access_token: "newer-token",
+              username: "edited-name",
+            },
+          },
+          { userTimestampMode: AccountUpdateUserTimestampMode.Touch },
+        ),
+      ).toBe(true)
+      deferred.resolve({
+        success: true,
+        data: { quota: 123 },
+        healthStatus: { status: SiteHealthStatus.Healthy, message: "ok" },
+        authUpdate: {
+          accessToken: "obsolete-token",
+          username: "obsolete-name",
+        },
+      })
+      await pending
+      const updated = await accountStorage.getAccountById(account.id)
+      expect(updated?.account_info.access_token).toBe("newer-token")
+      expect(updated?.account_info.username).toBe("edited-name")
+      expect(updated?.account_info.quota).toBe(123)
+    },
+  )
+
+  it("refresh preserves a username edited without changing credentials", async () => {
+    const account = createAccount()
+    seedStorage([account])
+    const deferred = createDeferred<any>()
+    mockRefreshAccountData.mockReturnValueOnce(deferred.promise)
+    const pending = accountStorage.refreshAccount(account.id, true)
+    await vi.waitFor(() => expect(mockRefreshAccountData).toHaveBeenCalled())
+    await accountStorage.updateAccount(
+      account.id,
+      { account_info: { username: "edited-name" } },
+      { userTimestampMode: AccountUpdateUserTimestampMode.Touch },
+    )
+    deferred.resolve({
+      success: true,
+      data: { quota: 123 },
+      healthStatus: { status: SiteHealthStatus.Healthy, message: "ok" },
+      authUpdate: { accessToken: "rotated-token", username: "old-name" },
+    })
+    await pending
+    const updated = await accountStorage.getAccountById(account.id)
+    expect(updated?.account_info.username).toBe("edited-name")
+    expect(updated?.account_info.access_token).toBe("rotated-token")
+  })
+
   it("refreshAccount should route adapter refreshes with normalized base URLs", async () => {
     const account = createAccount({
       id: "pathful-refresh-url",
@@ -3966,6 +4170,116 @@ describe("accountStorage core behaviors", () => {
       }),
     )
   })
+
+  it.each(["null", "throw"])(
+    "preserves a successful refresh when post-save discovery returns %s",
+    async (failure) => {
+      const account = createAccount({ site_type: SITE_TYPES.NEW_API })
+      seedStorage([account])
+      const discover = vi.spyOn(
+        postSaveDiscovery,
+        "discoverSavedAccountCheckIn",
+      )
+      if (failure === "null") discover.mockResolvedValueOnce(null)
+      else
+        discover.mockRejectedValueOnce(new Error("optional discovery failed"))
+      try {
+        const result = await accountStorage.refreshAccount(account.id, true, {
+          discoverCheckInAfterSave: true,
+        })
+        expect(result?.refreshed).toBe(true)
+        expect(result?.account?.id).toBe(account.id)
+        expect(result?.account?.health.status).toBe(SiteHealthStatus.Healthy)
+        expect(
+          (await accountStorage.getAccountById(account.id))?.health.status,
+        ).toBe(SiteHealthStatus.Healthy)
+      } finally {
+        discover.mockRestore()
+      }
+    },
+  )
+
+  it("allows a second Sub2API refresh while post-save discovery is still pending", async () => {
+    const account = createAccount({
+      site_type: SITE_TYPES.SUB2API,
+      sub2apiAuth: { refreshToken: "refresh-token", tokenExpiresAt: 123 },
+    })
+    seedStorage([account])
+    const entered = createDeferred<void>()
+    const discovery = createDeferred<SiteAccount | null>()
+    const discover = vi
+      .spyOn(postSaveDiscovery, "discoverSavedAccountCheckIn")
+      .mockImplementation(() => {
+        entered.resolve()
+        return discovery.promise
+      })
+    const first = accountStorage.refreshAccount(account.id, true, {
+      discoverCheckInAfterSave: true,
+    })
+    await entered.promise
+    const second = accountStorage.refreshAccount(account.id, true)
+    try {
+      await vi.waitFor(() =>
+        expect(mockRefreshAccountData).toHaveBeenCalledTimes(2),
+      )
+      expect((await second)?.refreshed).toBe(true)
+    } finally {
+      discovery.resolve(null)
+      await Promise.allSettled([first, second])
+      discover.mockRestore()
+    }
+  })
+
+  it.each([
+    { enabled: true, success: true, probes: true },
+    { enabled: false, success: true, probes: false },
+    { enabled: true, success: false, probes: false },
+  ])(
+    "runs post-save discovery only for an opted-in successful refresh ($enabled, $success)",
+    async ({ enabled, success, probes }) => {
+      const account = createAccount({ site_type: SITE_TYPES.NEW_API })
+      seedStorage([account])
+      const discover = vi
+        .spyOn(postSaveDiscovery, "discoverSavedAccountCheckIn")
+        .mockImplementation(async (snapshot) => snapshot)
+      const originalRefresh = mockRefreshAccountData.getMockImplementation()!
+      mockRefreshAccountData.mockImplementation(async (request) => ({
+        ...(await originalRefresh(request)),
+        success,
+        authUpdate: { accessToken: "final-refreshed-token" },
+      }))
+      const execution = userCommandExecution(
+        PROTECTION_BYPASS_USER_COMMANDS.AddAccount,
+        TEMP_WINDOW_REQUEST_SOURCES.Popup,
+      )
+      try {
+        const result = await accountStorage.refreshAccount(account.id, true, {
+          discoverCheckInAfterSave: enabled,
+          tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Popup,
+          protectionBypassExecution: execution,
+        })
+        expect(result?.refreshed).toBe(true)
+        if (probes) {
+          expect(discover).toHaveBeenCalledWith(
+            expect.objectContaining({
+              account_info: expect.objectContaining({
+                access_token: "final-refreshed-token",
+              }),
+              health: expect.objectContaining({
+                status: SiteHealthStatus.Healthy,
+              }),
+            }),
+            {
+              tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Popup,
+              protectionBypassExecution: execution,
+            },
+          )
+        } else expect(discover).not.toHaveBeenCalled()
+      } finally {
+        discover.mockRestore()
+      }
+    },
+  )
 
   it("refreshAccount preserves the temp window source for data refresh", async () => {
     const account = createAccount({
@@ -4135,6 +4449,43 @@ describe("accountStorage core behaviors", () => {
       ).toEqual(expected)
     },
   )
+
+  it("refreshAccount persists the complete rotated Kimi session", async () => {
+    const account = createAccount({
+      id: "kimi-refresh",
+      site_url: "https://platform.kimi.ai",
+      site_type: SITE_TYPES.KIMI_GLOBAL,
+      kimiOpenPlatformAuth: {
+        refreshToken: "old-refresh",
+        organizationId: "org",
+        tokenExpiresAt: 123,
+      },
+    })
+    seedStorage([account])
+    const auth = {
+      refreshToken: "new-refresh",
+      organizationId: "org",
+      tokenExpiresAt: 456,
+    }
+    mockRefreshAccountData.mockResolvedValueOnce({
+      success: true,
+      data: {
+        quota: 42,
+        today_prompt_tokens: 0,
+        today_completion_tokens: 0,
+        today_quota_consumption: 0,
+        today_requests_count: 0,
+        today_income: 0,
+        checkIn: createCanonicalCheckIn(),
+      },
+      healthStatus: { status: SiteHealthStatus.Healthy, message: "" },
+      authUpdate: { accessToken: "new-access", kimiOpenPlatformAuth: auth },
+    })
+    await accountStorage.refreshAccount("kimi-refresh", true)
+    const latest = await accountStorage.getAccountById("kimi-refresh")
+    expect(latest?.account_info.access_token).toBe("new-access")
+    expect(latest?.kimiOpenPlatformAuth).toEqual(auth)
+  })
 
   it("refreshAccount should persist Sub2API refresh-token auth updates", async () => {
     const account = createAccount({

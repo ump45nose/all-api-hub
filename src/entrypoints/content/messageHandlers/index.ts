@@ -16,7 +16,19 @@ import {
   handleWaitAndGetUserInfo,
   handleWaitForTurnstileToken,
 } from "~/entrypoints/content/messageHandlers/handlers"
-import { onRuntimeMessage } from "~/utils/browser/browserApi"
+import {
+  handleClearNewApiOAuthEvidence,
+  handleCompleteNewApiOAuth,
+  handlePrepareNewApiOAuth,
+} from "~/services/apiService/newApiFamily/oauth/newApiContent"
+import {
+  handleClearSub2ApiOAuthEvidence,
+  handleCompleteSub2ApiOAuth,
+  handlePrepareSub2ApiOAuth,
+} from "~/services/apiService/sub2api/oauth/content"
+import { onRuntimeMessage } from "~/utils/browser/runtimeMessages"
+
+import { handleImageReward } from "./handlers/imageRewards"
 import { handleRunPersonalSiteCheckin } from "./handlers/personalSiteCheckin"
 
 /**
@@ -26,6 +38,27 @@ import { handleRunPersonalSiteCheckin } from "./handlers/personalSiteCheckin"
  */
 export function setupContentMessageHandlers() {
   return onRuntimeMessage((request, _sender, sendResponse) => {
+    if (
+      [
+        RuntimeActionIds.ContentImageRewardReady,
+        RuntimeActionIds.ContentInspectImageReward,
+        RuntimeActionIds.ContentClaimImageReward,
+        RuntimeActionIds.ContentImportImageRewardSession,
+      ].includes(request.action)
+    )
+      return handleImageReward(request, sendResponse)
+    if (request.action === RuntimeActionIds.ContentPrepareSub2ApiOAuth)
+      return handlePrepareSub2ApiOAuth(request, sendResponse)
+    if (request.action === RuntimeActionIds.ContentCompleteSub2ApiOAuth)
+      return handleCompleteSub2ApiOAuth(request, sendResponse)
+    if (request.action === RuntimeActionIds.ContentClearSub2ApiOAuthEvidence)
+      return handleClearSub2ApiOAuthEvidence(request, sendResponse)
+    if (request.action === RuntimeActionIds.ContentPrepareNewApiOAuth)
+      return handlePrepareNewApiOAuth(request, sendResponse)
+    if (request.action === RuntimeActionIds.ContentCompleteNewApiOAuth)
+      return handleCompleteNewApiOAuth(request, sendResponse)
+    if (request.action === RuntimeActionIds.ContentClearNewApiOAuthEvidence)
+      return handleClearNewApiOAuthEvidence(request, sendResponse)
     if (request.action === RuntimeActionIds.ContentPrepareAgentRouterOAuth) {
       return handlePrepareAgentRouterOAuth(request, sendResponse)
     }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { cliProxyApiRef } from "~/services/apiAdapters/managedResources/cliProxyApi"
+import { cliProxyApiRef } from "~/services/apiAdapters/managedResources/cliProxyApi/nativeRuntime"
 import { cliProxyApiCapabilities } from "~/services/apiAdapters/managedSites/cliProxyApi"
 import type { CliProxyApiResource } from "~/services/apiService/cliProxyApi"
 import { API_TYPES } from "~/services/verification/aiApiVerification"
@@ -18,14 +18,14 @@ vi.mock("~/services/apiService/cliProxyApi", async (importOriginal) => ({
   >()),
   listAllCliProxyApiProviders: mocks.list,
 }))
-vi.mock("~/services/managedSites/runtimeConfig", () => ({
+vi.mock("~/services/managedSites/configuration/runtimeConfig", () => ({
   getManagedSiteRuntimeConfigForType: mocks.runtime,
 }))
 vi.mock(
-  "~/services/apiAdapters/managedResources/cliProxyApi",
+  "~/services/apiAdapters/managedResources/cliProxyApi/nativeRuntime",
   async (importOriginal) => ({
     ...(await importOriginal<
-      typeof import("~/services/apiAdapters/managedResources/cliProxyApi")
+      typeof import("~/services/apiAdapters/managedResources/cliProxyApi/nativeRuntime")
     >()),
     getCliProxyApiResource: mocks.resource,
   }),

@@ -8,7 +8,7 @@ import type {
 } from "~/services/accountSiteDefinitions/contracts"
 import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions/registry"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
-import type { UserPreferences } from "~/services/preferences/userPreferences"
+import type { UserPreferences } from "~/services/preferences/preferencesSchema"
 
 /**
  * Returns the i18n key for the managed site label shown in UI.
@@ -128,6 +128,10 @@ export function getManagedSiteConfigMissingMessage(
       return t("messages:claudecodehub.configMissing")
     case "sub2api":
       return t("messages:sub2api.configMissing")
+    case "omniroute":
+      return t("messages:omniroute.configMissing")
+    case "gptLoad":
+      return t("messages:gptLoad.configMissing")
     case "newapi":
     default:
       return t("messages:newapi.configMissing")
@@ -152,6 +156,10 @@ export function getManagedSiteNoChannelsToSyncMessage(
       return t("messages:axonhub.noChannelsToSync")
     case "claudecodehub":
       return t("messages:claudecodehub.noChannelsToSync")
+    case "omniroute":
+      return t("messages:omniroute.noChannelsToSync")
+    case "gptLoad":
+      return t("messages:gptLoad.noChannelsToSync")
     case "newapi":
     default:
       return t("messages:newapi.noChannelsToSync")

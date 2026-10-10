@@ -1,15 +1,21 @@
 import type { TFunction } from "i18next"
 
-import { ACCOUNT_SITE_ADAPTER_FAMILIES, SITE_TYPES } from "~/constants/siteType"
+import {
+  ACCOUNT_KEY_RESOURCE_EDITOR_MODES as editorModes,
+  type AccountKeyResourceEditorMode,
+} from "~/features/KeyManagement/constants"
 import {
   defineResourceEditorFieldPolicy,
   type ResourceFieldPresentation,
-} from "~/features/ResourceEditor/resourceFieldPolicy"
-import { getDefaultAccountKeyName } from "~/services/accounts/accountKeyNames"
-import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions/registry"
+} from "~/features/ResourceEditor/model/resourceFieldPolicy"
+import { getDefaultAccountKeyName } from "~/services/accounts/keys/accountKeyNames"
+import type { ResourceFieldDescriptor } from "~/services/apiAdapters/contracts/resourceNative"
 
 import type { AccountKeyResourceEditorPresentation as EditorPresentation } from "./accountKeyResourceEditorPresentation"
+import { getKeyResourcePresentationPolicy } from "./keyResourcePresentationPolicy"
+import { laozhangDeploymentFields } from "./laozhangKeyResourceFieldPolicy"
 import { getOpenRouterKeyResourceEditorPresentation } from "./openRouterKeyResourceFieldPolicy"
+import { rixApiDeploymentFields } from "./rixApiKeyResourceFieldPolicy"
 
 const issues = {
   required: (t: TFunction) => t("keyManagement:native.editor.issues.required"),
@@ -68,10 +74,15 @@ const group = (
           : {}),
       }
 }
-const quota = (
+/**
+ * Quota pair shared by every native editor. Label resolution is passed in so
+ * each call site keeps its translation keys as literals the extractor can see.
+ */
+const quotaField = (
   fieldId: string,
   unlimitedId: string,
-  total = false,
+  resolveLabel: (t: TFunction) => string,
+  resolveHelp?: (t: TFunction) => string,
 ): ResourceFieldPresentation[] => [
   {
     fieldId: unlimitedId,
@@ -86,15 +97,23 @@ const quota = (
     section: "spending",
     order: 10,
     renderer: "number",
-    resolveLabel: (t) =>
-      total
-        ? t("keyManagement:native.editor.totalQuotaUsd")
-        : t("keyManagement:native.editor.quotaUsd"),
+    resolveLabel,
     resolvePlaceholder: (t) => t("keyManagement:dialog.quotaPlaceholder"),
+    ...(resolveHelp ? { resolveHelp } : {}),
     visibleWhen: (values) => values[unlimitedId] !== true,
     issueLabelResolvers: issues,
   },
 ]
+const quota = (
+  fieldId: string,
+  unlimitedId: string,
+  total = false,
+): ResourceFieldPresentation[] =>
+  quotaField(fieldId, unlimitedId, (t) =>
+    total
+      ? t("keyManagement:native.editor.totalQuotaUsd")
+      : t("keyManagement:native.editor.quotaUsd"),
+  )
 const models = (fieldId: string): ResourceFieldPresentation => ({
   fieldId,
   section: "advanced",
@@ -146,123 +165,220 @@ const groupAutomaticName =
       : getDefaultAccountKeyName(groupName)
   }
 
+const buildSub2ApiFields = (
+  mode: AccountKeyResourceEditorMode,
+): {
+  fields: ResourceFieldPresentation[]
+  getAutomaticName: EditorPresentation["getAutomaticName"]
+} => ({
+  getAutomaticName: groupAutomaticName("group_id", true),
+  fields: [
+    name,
+    group("group_id"),
+    ...quota("quota", "unlimited", true),
+    mode === editorModes.Edit
+      ? expiry
+      : {
+          fieldId: "expires_in_days",
+          section: "lifecycle",
+          order: 0,
+          renderer: "number",
+          resolveLabel: (t) => t("keyManagement:native.editor.expiryDays"),
+          resolveHelp: (t) => t("keyManagement:dialog.expirationPlaceholder"),
+          issueLabelResolvers: issues,
+        },
+    ...(mode === editorModes.Edit ? [enabled("enabled")] : []),
+    ips("ip_whitelist"),
+  ],
+})
+
+const buildVoApiV2Fields = (): {
+  fields: ResourceFieldPresentation[]
+  getAutomaticName: EditorPresentation["getAutomaticName"]
+} => ({
+  getAutomaticName: groupAutomaticName("groups", true),
+  fields: [
+    name,
+    group("groups", true),
+    ...quota("amount", "boundlessAmount"),
+    expiry,
+    enabled("enable"),
+    {
+      fieldId: "note",
+      section: "advanced",
+      order: 30,
+      renderer: "textarea",
+      resolveLabel: (t) => t("keyManagement:keyDetails.note"),
+      issueLabelResolvers: issues,
+    },
+  ],
+})
+
+const buildRightCodeFields = (
+  mode: AccountKeyResourceEditorMode,
+): {
+  fields: ResourceFieldPresentation[]
+  getAutomaticName: EditorPresentation["getAutomaticName"]
+} => ({
+  getAutomaticName: groupAutomaticName("channel", true),
+  fields: [
+    name,
+    {
+      fieldId: "channel",
+      section: "basic",
+      order: 10,
+      renderer: "select",
+      resolveLabel: (t) => t("keyManagement:native.editor.channel"),
+      issueLabelResolvers: issues,
+    },
+    ...quota("quotaUsd", "unlimited_quota"),
+    expiry,
+    ...(mode === editorModes.Edit ? [enabled("is_active")] : []),
+    models("models"),
+    {
+      fieldId: "allow_wallet",
+      section: "spending",
+      order: 20,
+      renderer: "boolean",
+      resolveLabel: (t) => t("keyManagement:native.editor.allowWallet"),
+      resolveHelp: (t) => t("keyManagement:native.editor.allowWalletHelp"),
+      issueLabelResolvers: issues,
+    },
+  ],
+})
+
+/**
+ * Grsai keys are a name, a remaining credit budget and an optional expiry; the
+ * console prices everything in its own credits rather than in currency.
+ */
+const buildGrsaiFields = (): {
+  fields: ResourceFieldPresentation[]
+  getAutomaticName?: EditorPresentation["getAutomaticName"]
+} => ({
+  fields: [
+    name,
+    ...quotaField(
+      "credits",
+      "unlimited_credits",
+      (t) => t("keyManagement:native.editor.quotaCredits"),
+      (t) => t("keyManagement:native.editor.quotaCreditsHelp"),
+    ),
+    expiry,
+  ],
+})
+
+const buildAiHubMixFields = (): {
+  fields: ResourceFieldPresentation[]
+  getAutomaticName?: EditorPresentation["getAutomaticName"]
+} => ({
+  fields: [
+    name,
+    ...quota("quotaUsd", "unlimited_quota"),
+    expiry,
+    models("models"),
+    {
+      fieldId: "subnet",
+      section: "advanced",
+      order: 20,
+      renderer: "textarea",
+      resolveLabel: (t) => t("keyManagement:dialog.subnetLimits"),
+      resolvePlaceholder: (t) => t("keyManagement:dialog.subnetPlaceholder"),
+      issueLabelResolvers: issues,
+    },
+  ],
+})
+
+const buildNewApiFamilyFields = (
+  descriptors: readonly ResourceFieldDescriptor[],
+): {
+  fields: ResourceFieldPresentation[]
+  getAutomaticName: EditorPresentation["getAutomaticName"]
+} => {
+  const descriptorsById = new Map(
+    descriptors.map((descriptor) => [descriptor.fieldId, descriptor]),
+  )
+
+  const candidateFields: ResourceFieldPresentation[] = [
+    name,
+    group("group", false, true),
+    ...quota("quotaUsd", "unlimited_quota"),
+    expiry,
+    {
+      fieldId: "model_limits_enabled",
+      section: "advanced",
+      order: 0,
+      renderer: "boolean",
+      resolveLabel: (t) => t("keyManagement:dialog.modelLimits"),
+      issueLabelResolvers: issues,
+    },
+    {
+      ...models("model_limits"),
+      visibleWhen: (values) => values.model_limits_enabled === true,
+    },
+    ips("allow_ips"),
+    ...rixApiDeploymentFields(issues),
+    ...laozhangDeploymentFields(issues),
+  ]
+
+  const fields = candidateFields
+    .filter((field) => descriptorsById.has(field.fieldId))
+    .map((field) =>
+      field.renderer === "select"
+        ? {
+            ...field,
+            resolveNullableOptionLabel: descriptorsById.get(field.fieldId)
+              ?.nullable
+              ? field.resolveNullableOptionLabel
+              : undefined,
+          }
+        : field,
+    )
+
+  return {
+    getAutomaticName: groupAutomaticName("group"),
+    fields,
+  }
+}
+
+const resolveSiteFields = (
+  siteType: string | undefined,
+  mode: AccountKeyResourceEditorMode,
+  descriptors?: readonly ResourceFieldDescriptor[],
+): {
+  fields: ResourceFieldPresentation[]
+  getAutomaticName?: EditorPresentation["getAutomaticName"]
+} => {
+  const builders = {
+    sub2api: () => buildSub2ApiFields(mode),
+    "voapi-v2": buildVoApiV2Fields,
+    rightcode: () => buildRightCodeFields(mode),
+    "name-only": () => ({ fields: [name] }),
+    grsai: buildGrsaiFields,
+    aihubmix: buildAiHubMixFields,
+    "new-api": () => buildNewApiFamilyFields(descriptors ?? []),
+    empty: () => ({ fields: [] }),
+    // The full workspace editor is handled before selecting native fields.
+    openrouter: () => ({ fields: [] }),
+  }
+  return builders[getKeyResourcePresentationPolicy(siteType).editor]()
+}
+
 /** Frontend-owned field policies are selected by provider, never by upstream labels. */
 export function getNativeKeyResourceEditorPresentation(
   siteType: string | undefined,
-  mode: "create" | "edit",
+  mode: AccountKeyResourceEditorMode,
+  options?: { readonly fields?: readonly ResourceFieldDescriptor[] },
 ): EditorPresentation {
-  if (siteType === SITE_TYPES.OPENROUTER)
+  if (getKeyResourcePresentationPolicy(siteType).editor === "openrouter") {
     return getOpenRouterKeyResourceEditorPresentation(mode)
-  let fields: ResourceFieldPresentation[]
-  let getAutomaticName: EditorPresentation["getAutomaticName"]
-  if (siteType === SITE_TYPES.SUB2API) {
-    getAutomaticName = groupAutomaticName("group_id", true)
-    fields = [
-      name,
-      group("group_id"),
-      ...quota("quota", "unlimited", true),
-      mode === "edit"
-        ? expiry
-        : {
-            fieldId: "expires_in_days",
-            section: "lifecycle",
-            order: 0,
-            renderer: "number",
-            resolveLabel: (t) => t("keyManagement:native.editor.expiryDays"),
-            resolveHelp: (t) => t("keyManagement:dialog.expirationPlaceholder"),
-            issueLabelResolvers: issues,
-          },
-      ...(mode === "edit" ? [enabled("enabled")] : []),
-      ips("ip_whitelist"),
-    ]
-  } else if (siteType === SITE_TYPES.VO_API_V2) {
-    getAutomaticName = groupAutomaticName("groups", true)
-    fields = [
-      name,
-      group("groups", true),
-      ...quota("amount", "boundlessAmount"),
-      expiry,
-      enabled("enable"),
-      {
-        fieldId: "note",
-        section: "advanced",
-        order: 30,
-        renderer: "textarea",
-        resolveLabel: (t) => t("keyManagement:keyDetails.note"),
-        issueLabelResolvers: issues,
-      },
-    ]
-  } else if (siteType === SITE_TYPES.RIGHT_CODE) {
-    getAutomaticName = groupAutomaticName("channel", true)
-    fields = [
-      name,
-      {
-        fieldId: "channel",
-        section: "basic",
-        order: 10,
-        renderer: "select",
-        resolveLabel: (t) => t("keyManagement:native.editor.channel"),
-        issueLabelResolvers: issues,
-      },
-      ...quota("quotaUsd", "unlimited_quota"),
-      expiry,
-      ...(mode === "edit" ? [enabled("is_active")] : []),
-      models("models"),
-      {
-        fieldId: "allow_wallet",
-        section: "spending",
-        order: 20,
-        renderer: "boolean",
-        resolveLabel: (t) => t("keyManagement:native.editor.allowWallet"),
-        resolveHelp: (t) => t("keyManagement:native.editor.allowWalletHelp"),
-        issueLabelResolvers: issues,
-      },
-    ]
-  } else if (siteType === SITE_TYPES.AIHUBMIX) {
-    fields = [
-      name,
-      ...quota("quotaUsd", "unlimited_quota"),
-      expiry,
-      models("models"),
-      {
-        fieldId: "subnet",
-        section: "advanced",
-        order: 20,
-        renderer: "textarea",
-        resolveLabel: (t) => t("keyManagement:dialog.subnetLimits"),
-        resolvePlaceholder: (t) => t("keyManagement:dialog.subnetPlaceholder"),
-        issueLabelResolvers: issues,
-      },
-    ]
-  } else if (
-    getAccountSiteDefinition(siteType ?? "")?.adapterFamily ===
-    ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily
-  ) {
-    getAutomaticName = groupAutomaticName("group")
-    fields = [
-      name,
-      ...(siteType === SITE_TYPES.ONE_API
-        ? []
-        : [group("group", false, true, siteType !== SITE_TYPES.MODELFLARE)]),
-      ...quota("quotaUsd", "unlimited_quota"),
-      expiry,
-      {
-        fieldId: "model_limits_enabled",
-        section: "advanced",
-        order: 0,
-        renderer: "boolean",
-        resolveLabel: (t) => t("keyManagement:dialog.modelLimits"),
-        issueLabelResolvers: issues,
-      },
-      {
-        ...models("model_limits"),
-        visibleWhen: (values) => values.model_limits_enabled === true,
-      },
-      ips("allow_ips"),
-    ]
-  } else {
-    fields = []
   }
+
+  const { fields, getAutomaticName } = resolveSiteFields(
+    siteType,
+    mode,
+    options?.fields,
+  )
+
   return {
     getAutomaticName,
     policy: defineResourceEditorFieldPolicy({ fields, hiddenFields: [] }),

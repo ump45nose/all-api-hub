@@ -3,16 +3,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { DIALOG_MODES } from "~/constants/dialogModes"
 import { SITE_TYPES } from "~/constants/siteType"
-import {
-  DialogStateProvider,
-  useDialogStateContext,
-} from "~/features/AccountManagement/hooks/DialogStateContext"
+import { DialogStateProvider } from "~/features/AccountManagement/dialogs/DialogStateProvider"
+import { useDialogStateContext } from "~/features/AccountManagement/dialogs/useDialogStateContext"
 import { BOOKMARK_IMPORT_ADD_ACCOUNT_PREFILL_SOURCE } from "~/features/AccountManagement/sponsors/types"
 import { render, screen } from "~~/tests/test-utils/render"
 
 const accountDialogProps = vi.hoisted(() => ({
   current: null as any,
   renderCount: 0,
+  inOptions: false,
 }))
 
 const loadAccountDataMock = vi.hoisted(() => vi.fn())
@@ -45,7 +44,7 @@ const {
   watchPendingSponsorAddAccountPrefillMock: vi.fn(),
 }))
 
-vi.mock("~/features/AccountManagement/hooks/AccountDataContext", () => ({
+vi.mock("~/features/AccountManagement/data/AccountDataContext", () => ({
   useAccountDataContext: () => ({
     loadAccountData: loadAccountDataMock,
   }),
@@ -89,6 +88,7 @@ vi.mock("~/utils/browser", async (importOriginal) => {
   return {
     ...actual,
     isExtensionSidePanel: isExtensionSidePanelMock,
+    isExtensionOptions: () => accountDialogProps.inOptions,
   }
 })
 
@@ -122,6 +122,8 @@ describe("DialogStateContext sponsor prefill", () => {
     accountDialogProps.current = null
     accountDialogProps.renderCount = 0
     vi.clearAllMocks()
+    accountDialogProps.inOptions = false
+    window.history.replaceState(null, "", "/")
     isExtensionSidePanelMock.mockReturnValue(false)
     isAddAccountPrefillMock.mockImplementation((value: unknown) => {
       return (
@@ -140,6 +142,33 @@ describe("DialogStateContext sponsor prefill", () => {
     getAndClearPendingSponsorAddAccountPrefillMock.mockResolvedValue(null)
     watchPendingSponsorAddAccountPrefillMock.mockReturnValue(
       stopWatchingPendingSponsorAddAccountPrefillMock,
+    )
+  })
+
+  it("restores pending sponsor intent in the Options add-account fallback", async () => {
+    accountDialogProps.inOptions = true
+    window.history.replaceState(null, "", "/?action=add#account")
+    getAndClearPendingSponsorAddAccountPrefillMock.mockResolvedValueOnce({
+      source: "sponsor",
+      sponsorId: "aihubmix",
+      siteType: SITE_TYPES.AIHUBMIX,
+      siteUrl: "https://aihubmix.com",
+    })
+    render(
+      <DialogStateProvider>
+        <Harness />
+      </DialogStateProvider>,
+      {
+        withUserPreferencesProvider: false,
+        withThemeProvider: false,
+        withReleaseUpdateStatusProvider: false,
+      },
+    )
+    expect(await screen.findByTestId("account-dialog")).toHaveTextContent(
+      "aihubmix",
+    )
+    expect(accountDialogProps.current.prefill.siteUrl).toBe(
+      "https://aihubmix.com",
     )
   })
 

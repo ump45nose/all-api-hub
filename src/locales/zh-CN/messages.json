@@ -113,6 +113,14 @@
       "userIdNumeric": "用户 ID 必须是数字"
     }
   },
+  "gptLoad": {
+    "configMissing": "请先在设置中配置 gpt-load 部署地址与管理密钥",
+    "noChannelsToSync": "没有可同步的渠道"
+  },
+  "grsai": {
+    "openApiTokenRejected": "这是 Grsai 用户信息页展示的 Token，它是给平台开放接口用的，控制台并不接受它。请用「自动识别」读取已登录的控制台会话，或改为粘贴控制台会话 token。",
+    "sessionExpired": "保存的 Grsai 控制台会话已过期（一次会话约 30 天）。请先在 Grsai 控制台重新登录，再用「自动识别」重新添加账号。"
+  },
   "kelivo": {
     "copied": "已复制 Kelivo 移动端导入码，请在 Kelivo 移动端的提供商导入中粘贴。",
     "copyFailed": "无法复制 Kelivo 导入码，请检查剪贴板权限后重试。",
@@ -131,6 +139,10 @@
   "octopus": {
     "configMissing": "请先在设置中配置 Octopus 地址、用户名和密码",
     "corsError": "这可能是 CORS 配置问题。请在 Octopus 设置中检查 CORS 白名单配置。",
+    "noChannelsToSync": "没有可同步的渠道"
+  },
+  "omniroute": {
+    "configMissing": "请先在设置中配置 OmniRoute 部署地址和访问令牌",
     "noChannelsToSync": "没有可同步的渠道"
   },
   "openrouter": {
@@ -241,10 +253,10 @@
     "encryptFailedNoPassword": "已开启加密，但未设置密码",
     "fileNotFound": "远程备份文件不存在",
     "invalidBackupJson": "云端备份文件不完整，无法用于同步。为避免合并损坏的数据，本次同步已停止。如果当前设备的数据是完整的，请使用“上传到 WebDAV”重新创建云端备份；如果当前设备数据不完整，请先在另一台数据完整的设备上上传，或导入一份完整备份文件。",
-    "safeCommitFailed": "云盘未能完成安全保存，原有云端备份已保留。请稍后重试，或改用支持移动/重命名文件的 WebDAV 服务。",
+    "safeCommitFailed": "无法确认云端备份已保存。请检查连接和读写权限后重试。",
     "syncDataSelectionRequired": "请至少选择一个要同步的数据类型",
     "uploadFailed": "上传失败，状态码: {{status}}",
-    "uploadStillProcessing": "云盘仍在处理刚上传的备份，暂时无法完成校验。原有云端备份未被替换，请稍后重试。",
-    "uploadVerificationFailed": "备份上传后校验未通过，云盘可能未完整保存文件。原有云端备份已保留。"
+    "uploadStillProcessing": "云盘仍在处理刚上传的备份，暂时无法完成校验。请稍后重试。",
+    "uploadVerificationFailed": "备份上传后校验未通过，云端文件可能不完整。请重试同步，必要时使用本地备份恢复。"
   }
 }

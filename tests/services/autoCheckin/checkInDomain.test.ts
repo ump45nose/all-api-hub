@@ -4,7 +4,7 @@ import {
   AUTO_CHECKIN_METHOD_IDS,
   AUTOMATIC_CHECK_IN_DISCOVERY_COOLDOWN_MS,
 } from "~/constants/checkIn"
-import { normalizeCheckInConfigV7 } from "~/services/checkin/autoCheckin/configCodec"
+import { normalizeCheckInConfigV7 } from "~/services/checkin/autoCheckin/configuration/configCodec"
 import {
   inspectCheckInMethods,
   mergeCheckInDiscoveryResults,
@@ -37,6 +37,34 @@ function createConfig(
     selection: { mode: "automatic" as const },
   }
 }
+
+describe("inconclusive selected-method detection", () => {
+  it("reports timeout as waiting and allows a later automatic rediscovery", () => {
+    const config = createConfig({
+      [NEW_API_METHOD_ID]: {
+        outcome: "unknown",
+        reason: "timeout",
+        attemptedAt: 100,
+      },
+    })
+    config.selection = { mode: "automatic", methodId: NEW_API_METHOD_ID }
+    const state = inspectCheckInMethods({
+      config,
+      candidateMethodIds: [NEW_API_METHOD_ID],
+    })
+    expect(state.executionEligibility).toEqual({
+      eligible: false,
+      skipReason: "timeout",
+    })
+    expect(
+      shouldAutomaticallyDiscoverCheckIn({
+        config,
+        candidateMethodIds: [NEW_API_METHOD_ID],
+        now: AUTOMATIC_CHECK_IN_DISCOVERY_COOLDOWN_MS + 100,
+      }),
+    ).toBe(true)
+  })
+})
 
 const matched: CheckInMethodDetection = {
   outcome: "matched",
@@ -84,7 +112,7 @@ describe("automatic check-in discovery policy", () => {
       name: "a selected method with unknown support",
       selection: NEW_API_METHOD_ID,
       detection: unknown,
-      expected: false,
+      expected: true,
     },
     {
       name: "a selected method without detection evidence",
@@ -189,19 +217,30 @@ describe("inspectCheckInMethods", () => {
     {
       name: "the site type has no registered candidates",
       candidateMethodIds: [],
+      detections: {},
       expected: "no_provider",
     },
     {
       name: "the site type has a candidate awaiting selection",
       candidateMethodIds: [NEW_API_METHOD_ID],
+      detections: {},
       expected: "no_selected_method",
+    },
+    {
+      name: "all candidates are confirmed unsupported",
+      candidateMethodIds: [NEW_API_METHOD_ID, VELOERA_METHOD_ID],
+      detections: {
+        [NEW_API_METHOD_ID]: unsupported,
+        [VELOERA_METHOD_ID]: unsupported,
+      },
+      expected: "no_available_method",
     },
   ])(
     "distinguishes missing provider support when $name",
-    ({ candidateMethodIds, expected }) => {
+    ({ candidateMethodIds, detections, expected }) => {
       expect(
         inspectCheckInMethods({
-          config: createConfig({}),
+          config: createConfig(detections),
           candidateMethodIds,
         }).executionEligibility,
       ).toEqual({ eligible: false, skipReason: expected })

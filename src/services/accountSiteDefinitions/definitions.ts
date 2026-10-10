@@ -10,10 +10,15 @@ import {
   CLI_PROXY_API_DETAIL_FIELDS,
   CLI_PROXY_API_TABLE_FIELDS,
 } from "~/constants/cliProxyApi"
+import { AI_ROUTER_HOSTNAMES } from "~/constants/deploymentApiOrigins"
 import {
   DONE_HUB_MANAGED_RESOURCE_DETAIL_FIELD_IDS,
   DONE_HUB_MANAGED_RESOURCE_TABLE_FIELD_IDS,
 } from "~/constants/doneHub"
+import {
+  GPT_LOAD_MANAGED_RESOURCE_DETAIL_FIELD_IDS,
+  GPT_LOAD_MANAGED_RESOURCE_TABLE_FIELD_IDS,
+} from "~/constants/gptLoad"
 import {
   NEW_API_MANAGED_RESOURCE_DETAIL_FIELD_IDS,
   NEW_API_MANAGED_RESOURCE_TABLE_FIELD_IDS,
@@ -22,6 +27,10 @@ import {
   OCTOPUS_MANAGED_RESOURCE_DETAIL_FIELD_IDS,
   OCTOPUS_MANAGED_RESOURCE_TABLE_FIELD_IDS,
 } from "~/constants/octopus"
+import {
+  OMNIROUTE_MANAGED_RESOURCE_DETAIL_FIELD_IDS,
+  OMNIROUTE_MANAGED_RESOURCE_TABLE_FIELD_IDS,
+} from "~/constants/omniroute"
 import { SETTINGS_ANCHORS } from "~/constants/settingsAnchors"
 import {
   SUB2API_MANAGED_RESOURCE_DETAIL_FIELD_IDS,
@@ -39,7 +48,7 @@ import {
   ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS,
   ACCOUNT_SITE_TOKEN_FORM_NETWORK_LIMIT_POLICIES,
 } from "~/services/accounts/accountSiteProfile/contracts"
-import { createUnsupportedTodayStatsAvailability } from "~/services/accounts/accountTodayStats"
+import { createUnsupportedTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStats"
 import {
   ACCOUNT_TODAY_METRIC_REASONS,
   ACCOUNT_TODAY_METRIC_STATUSES,
@@ -51,7 +60,9 @@ import {
   ACCOUNT_SITE_DEFINITION_SCOPES,
   ACCOUNT_SITE_MANUAL_ADD_GUIDE_ANCHORS,
   MANAGED_RESOURCE_KINDS,
+  type AccountSiteBackendFamily,
   type AccountSiteDefinition,
+  type AccountSiteLoginConfig,
   type ManagedResourceProductPolicy,
   type RegisteredAccountSiteDefinition,
 } from "./contracts"
@@ -61,8 +72,26 @@ import {
   AIHUBMIX_LOGIN_PATH,
   AIHUBMIX_WEB_ORIGIN,
   APIYI_HOSTNAME,
+  FREEMODEL_ANTHROPIC_BASE_URL,
+  FREEMODEL_HOSTNAMES,
+  FREEMODEL_OPENAI_BASE_URL,
+  FREEMODEL_WEB_ORIGIN,
+  GRSAI_ACCOUNT_PATH,
+  GRSAI_API_BASE_URL,
+  GRSAI_DISPLAY_NAME,
+  GRSAI_HOSTNAMES,
+  KIMI_API_BASE_URL,
+  KIMI_CONSOLE_ORIGIN,
+  KIMI_DISPLAY_NAME,
+  KIMI_GLOBAL_API_BASE_URL,
+  KIMI_GLOBAL_CONSOLE_ORIGIN,
+  KIMI_GLOBAL_DISPLAY_NAME,
+  KIMI_GLOBAL_HOSTNAMES,
+  KIMI_HOSTNAMES,
+  LAOZHANG_HOSTNAMES,
   MODELFLARE_HOSTNAME,
   MODELFLARE_USER_ID_HEADER_NAME,
+  OPENROUTER_API_BASE_URL,
   OPENROUTER_DISPLAY_NAME,
   OPENROUTER_HOSTNAMES,
   OPENROUTER_WEB_ORIGIN,
@@ -87,6 +116,24 @@ const NEW_API_USAGE_PATH = "/console/log"
 const NEW_API_CHECKIN_PATH = "/console/personal"
 // https://github.com/QuantumNous/new-api/blob/387a40914853310d69adc2f52474134ced5f4811/web/src/features/security/index.tsx
 const NEW_API_ACCESS_TOKEN_PATH = "/security#security-access"
+
+// Preserve the existing compatibility allowlist for forks without a recorded
+// callback source. Verified upstreams below declare their own completion paths.
+const NEW_API_COMPATIBLE_LOGIN = {
+  methods: ["github", "linuxdo"],
+  protocols: {
+    newApi: {
+      userIdHeader: "New-Api-User",
+      completionPaths: [
+        "/console",
+        "/console/token",
+        "/dashboard",
+        "/app/tokens",
+      ],
+    },
+  },
+} as const satisfies AccountSiteLoginConfig
+
 const SHAREDCHAT_CODEX_DASHBOARD_PATH =
   "/list/#/vibe-code/dashboard?activeMenu=dashboard&service=codex"
 
@@ -139,12 +186,16 @@ const LEGACY_MANAGED_CHANNEL_POLICY = {
   tableFieldIds: [],
   detailFieldIds: [],
   settingsTarget: { tabId: "managedSite" },
-} as const satisfies Omit<ManagedResourceProductPolicy, "consoleRoutes">
+} as const satisfies Omit<
+  ManagedResourceProductPolicy,
+  "consoleRoutes" | "legacyNumericChannelConfig"
+>
 
 export const ACCOUNT_SITE_TYPE_ORDER = [
   SITE_TYPES.ONE_API,
   SITE_TYPES.NEW_API,
   SITE_TYPES.APIYI,
+  SITE_TYPES.LAOZHANG,
   SITE_TYPES.MODELFLARE,
   SITE_TYPES.ANYROUTER,
   SITE_TYPES.VELOERA,
@@ -164,24 +215,36 @@ export const ACCOUNT_SITE_TYPE_ORDER = [
   SITE_TYPES.FENGWIND_WELFARE,
   SITE_TYPES.LUCKYG,
   SITE_TYPES.DDCAT,
+  SITE_TYPES.SONGBEY,
+  SITE_TYPES.FLOWREALM,
+  SITE_TYPES.LUPI,
+
   SITE_TYPES.SUB2API,
   SITE_TYPES.AIHUBMIX,
   SITE_TYPES.SHAREDCHAT,
+  SITE_TYPES.FREEMODEL,
   SITE_TYPES.RIGHT_CODE,
   SITE_TYPES.OPENROUTER,
+  SITE_TYPES.KIMI,
+  SITE_TYPES.KIMI_GLOBAL,
+  SITE_TYPES.GRSAI,
   SITE_TYPES.UNKNOWN,
 ] as const
 
 export type AccountSiteDefinitionType = (typeof ACCOUNT_SITE_TYPE_ORDER)[number]
 
-// GitHub stars snapshot (2026-09-11), descending; refresh deliberately rather
-// than fetching popularity during UI rendering. Counts from each upstream repo:
-// CLIProxyAPI 51356, new-api 47873, sub2api 41221, axonhub 5203,
-// claude-code-hub 3365, octopus 2619, Veloera 1638, done-hub 805.
+// GitHub stars snapshot (2026-10-04), descending; refresh deliberately rather
+// than fetching popularity during UI rendering. Sources: github.com/<repo>:
+// diegosouzapw/OmniRoute 72850, router-for-me/CLIProxyAPI 54110,
+// QuantumNous/new-api 49256, Wei-Shaw/sub2api 43283, tbphp/gpt-load 7044,
+// looplj/axonhub 5334, ding113/claude-code-hub 3390,
+// bestruirui/octopus 2668, Veloera/Veloera 1633, deanxv/done-hub 808.
 export const MANAGED_SITE_TYPE_ORDER = [
+  SITE_TYPES.OMNIROUTE,
   SITE_TYPES.CLI_PROXY_API,
   SITE_TYPES.NEW_API,
   SITE_TYPES.SUB2API,
+  SITE_TYPES.GPT_LOAD,
   SITE_TYPES.AXON_HUB,
   SITE_TYPES.CLAUDE_CODE_HUB,
   SITE_TYPES.OCTOPUS,
@@ -193,10 +256,64 @@ export type ManagedSiteDefinitionType = (typeof MANAGED_SITE_TYPE_ORDER)[number]
 
 const ACCOUNT_SITE_DEFINITIONS = [
   {
+    siteType: SITE_TYPES.FREEMODEL,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.FreeModel,
+    onboarding: {
+      displayName: "FreeModel",
+      detection: { hostnames: FREEMODEL_HOSTNAMES },
+      routes: {
+        loginPath: "/",
+        usagePath: "/dashboard/usage",
+        adminCredentialsPath: "/dashboard/keys",
+        checkInPath: null,
+        accessTokenPath: null,
+        redeemPath: null,
+        siteAnnouncementsPath: null,
+      },
+    },
+    productProfile: {
+      metrics: {
+        deferredTodayStatsAvailability:
+          createUnsupportedTodayStatsAvailability(),
+        legacyTodayStatsAvailability: createUnsupportedTodayStatsAvailability(),
+      },
+      auth: {
+        // freemodel.dev console APIs validate the live browser cookie session.
+        usesBrowserCookieSession: true,
+        allowedAuthTypes: [ACCOUNT_SITE_AUTH_TYPES.Cookie],
+        defaultAuthType: ACCOUNT_SITE_AUTH_TYPES.Cookie,
+        defaultAuthHostnames: FREEMODEL_HOSTNAMES,
+      },
+      identity: {
+        usernameRequired: false,
+        storedUserIdentityFields: ["id", "username"],
+      },
+      modelList: {
+        statusScope: ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES.Account,
+        displayCapabilitiesSource:
+          ACCOUNT_SITE_MODEL_LIST_DISPLAY_CAPABILITY_SOURCES.Profile,
+        groupSemantics: ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS.NOT_APPLICABLE,
+      },
+      urls: {
+        recognizedHostnames: FREEMODEL_HOSTNAMES,
+        inferFromHostname: true,
+        storageOrigin: FREEMODEL_WEB_ORIGIN,
+        managedChannelOrigin: FREEMODEL_OPENAI_BASE_URL,
+        duplicateOrigin: FREEMODEL_WEB_ORIGIN,
+        inferenceApiBaseUrls: {
+          openAiCompatible: FREEMODEL_OPENAI_BASE_URL,
+          anthropic: FREEMODEL_ANTHROPIC_BASE_URL,
+        },
+      },
+    },
+  },
+  {
     siteType: SITE_TYPES.ONE_API,
     tokenKey: { optionalSkPrefix: true },
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     onboarding: {
       detection: { titlePatterns: [makeTitleRegex(SITE_TYPES.ONE_API)] },
       routes: {
@@ -215,16 +332,34 @@ const ACCOUNT_SITE_DEFINITIONS = [
   {
     siteType: SITE_TYPES.NEW_API,
     tokenKey: { optionalSkPrefix: true },
+    accountLogin: {
+      ...NEW_API_COMPATIBLE_LOGIN,
+      methods: ["github", "linuxdo", "discord", "oidc"],
+      // QuantumNous/new-api: v1.0.0-rc.37 web/src/routes/oauth/$provider.tsx;
+      // earlier web/src/components/OAuth2Callback.js completes under /console.
+      protocols: {
+        newApi: {
+          ...NEW_API_COMPATIBLE_LOGIN.protocols.newApi,
+          completionPaths: ["/console", "/console/token", "/dashboard"],
+        },
+      },
+    },
     scopes: ACCOUNT_AND_MANAGED_SCOPES,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     managedResource: {
       ...LEGACY_MANAGED_CHANNEL_POLICY,
+      legacyNumericChannelConfig: true,
       consoleRoutes: { channels: "/channels", tokens: "/keys" },
       tableFieldIds: NEW_API_MANAGED_RESOURCE_TABLE_FIELD_IDS,
       detailFieldIds: NEW_API_MANAGED_RESOURCE_DETAIL_FIELD_IDS,
     },
     onboarding: {
       manualAddGuideAnchor: ACCOUNT_SITE_MANUAL_ADD_GUIDE_ANCHORS.NewApi,
+      accessTokenVerificationGuide: {
+        copy: "security",
+        showRotationWarning: true,
+      },
       detection: {
         titlePatterns: [makeTitleRegex(SITE_TYPES.NEW_API)],
         compatUserIdHeaderNames: ["New-API-User"],
@@ -248,8 +383,14 @@ const ACCOUNT_SITE_DEFINITIONS = [
     tokenKey: { optionalSkPrefix: true },
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     onboarding: {
       detection: { hostnames: [APIYI_HOSTNAME] },
+      browserUserStorage: "apiyi",
+      accessTokenVerificationGuide: {
+        copy: "apiyi",
+        showRotationWarning: false,
+      },
       routes: {
         // https://api.apiyi.com/account/pricing (v29.8.9)
         pricingPath: "/account/pricing",
@@ -265,10 +406,52 @@ const ACCOUNT_SITE_DEFINITIONS = [
     },
   },
   {
+    siteType: SITE_TYPES.LAOZHANG,
+    tokenKey: { optionalSkPrefix: true },
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
+    onboarding: {
+      displayName: "LaoZhang API",
+      browserUserStorage: "apiyi",
+      accessTokenVerificationGuide: {
+        copy: "laozhang",
+        showRotationWarning: false,
+      },
+      detection: {
+        hostnames: LAOZHANG_HOSTNAMES,
+        titlePatterns: [/\blaozhang\s*api\b/i],
+      },
+      // https://api2.laozhang.ai/account/profile, observed v31.1.5.
+      routes: {
+        pricingPath: "/account/pricing",
+        usagePath: "/log",
+        redeemPath: "/account/topup/recharge",
+        adminCredentialsPath: "/account/profile",
+        accessTokenPath: "/account/profile",
+        loginPath: "/login",
+        checkInPath: null,
+        siteAnnouncementsPath: "/account",
+      },
+    },
+    productProfile: {
+      auth: {
+        defaultAuthType: ACCOUNT_SITE_AUTH_TYPES.AccessToken,
+        defaultAuthHostnames: LAOZHANG_HOSTNAMES,
+      },
+      urls: {
+        recognizedHostnames: LAOZHANG_HOSTNAMES,
+        inferFromHostname: true,
+        duplicateOrigin: "https://api.laozhang.ai",
+      },
+    },
+  },
+  {
     siteType: SITE_TYPES.MODELFLARE,
     tokenKey: { optionalSkPrefix: true },
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     onboarding: {
       detection: {
         hostnames: [MODELFLARE_HOSTNAME],
@@ -299,6 +482,7 @@ const ACCOUNT_SITE_DEFINITIONS = [
     tokenKey: { optionalSkPrefix: true },
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     onboarding: {
       detection: { titlePatterns: [/\bany\s*router\b/i] },
       routes: {
@@ -322,8 +506,14 @@ const ACCOUNT_SITE_DEFINITIONS = [
     siteType: SITE_TYPES.SUB2API,
     scopes: ACCOUNT_AND_MANAGED_SCOPES,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Sub2Api,
+    legacyAccountTokenScope: "account",
+    accountLogin: {
+      // Wei-Shaw/sub2api@881f320: public settings and native OAuth start routes.
+      methods: ["github", "google", "linuxdo", "oidc", "dingtalk", "wechat"],
+    },
     managedResource: {
       ...LEGACY_MANAGED_CHANNEL_POLICY,
+      legacyNumericChannelConfig: true,
       consoleRoutes: { channels: "/admin/accounts", tokens: "/keys" },
       labelKey: "settings:managedSite.sub2api",
       getStartedUrl: "https://github.com/Wei-Shaw/sub2api#deployment",
@@ -338,7 +528,13 @@ const ACCOUNT_SITE_DEFINITIONS = [
     onboarding: {
       displayName: "Sub2API",
       manualAddGuideAnchor: ACCOUNT_SITE_MANUAL_ADD_GUIDE_ANCHORS.Sub2Api,
-      detection: { titlePatterns: [makeTitleRegex(SITE_TYPES.SUB2API)] },
+      detection: {
+        titlePatterns: [makeTitleRegex(SITE_TYPES.SUB2API)],
+        // AI-ROUTER is a split-origin fork: its browser origin answers neither
+        // the title match nor the `/api/v1/auth/me` shape probe, so the hostname
+        // has to be registered explicitly.
+        hostnames: AI_ROUTER_HOSTNAMES,
+      },
       routes: {
         // https://github.com/Wei-Shaw/sub2api/blob/main/frontend/src/router/index.ts
         pricingPath: "/model-plaza",
@@ -371,12 +567,19 @@ const ACCOUNT_SITE_DEFINITIONS = [
         displayCapabilitiesSource:
           ACCOUNT_SITE_MODEL_LIST_DISPLAY_CAPABILITY_SOURCES.Response,
       },
+      urls: {
+        // Only enumerated deployments are recognized by hostname; other Sub2API
+        // forks stay title/probe detected so a self-hosted install is never
+        // mistaken for a registered one.
+        recognizedHostnames: AI_ROUTER_HOSTNAMES,
+      },
     },
   },
   {
     siteType: SITE_TYPES.AIHUBMIX,
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Aihubmix,
+    legacyAccountTokenScope: "account",
     onboarding: {
       detection: {
         titlePatterns: [makeTitleRegex(SITE_TYPES.AIHUBMIX)],
@@ -549,6 +752,7 @@ const ACCOUNT_SITE_DEFINITIONS = [
     siteType: SITE_TYPES.VO_API_V2,
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.VoApiV2,
+    legacyAccountTokenScope: "account",
     onboarding: {
       detection: {
         titlePatterns: [/^(?:.* - )?VoAPI公益站$/i],
@@ -589,6 +793,10 @@ const ACCOUNT_SITE_DEFINITIONS = [
       accountForm: {
         fixedSiteUrl: OPENROUTER_WEB_ORIGIN,
         defaultSiteName: OPENROUTER_DISPLAY_NAME,
+        accessTokenLabelKey: "form.openrouterManagementKey",
+        accessTokenGuidanceTitleKey:
+          "form.openrouterManagementKeyGuidanceTitle",
+        accessTokenGuidanceKey: "form.openrouterManagementKeyGuidance",
       },
       manualAddGuideAnchor: ACCOUNT_SITE_MANUAL_ADD_GUIDE_ANCHORS.OpenRouter,
       detection: { hostnames: OPENROUTER_HOSTNAMES },
@@ -630,6 +838,186 @@ const ACCOUNT_SITE_DEFINITIONS = [
         recognizedHostnames: OPENROUTER_HOSTNAMES,
         storageOrigin: OPENROUTER_WEB_ORIGIN,
         duplicateOrigin: OPENROUTER_WEB_ORIGIN,
+        managedChannelOrigin: OPENROUTER_API_BASE_URL,
+        inferenceApiBaseUrls: {
+          openAiCompatible: OPENROUTER_API_BASE_URL,
+        },
+      },
+    },
+  },
+
+  {
+    siteType: SITE_TYPES.KIMI,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.KimiOpenPlatform,
+    onboarding: {
+      displayName: KIMI_DISPLAY_NAME,
+      accountForm: {
+        fixedSiteUrl: KIMI_CONSOLE_ORIGIN,
+        defaultSiteName: KIMI_DISPLAY_NAME,
+      },
+      detection: { hostnames: KIMI_HOSTNAMES },
+      routes: {
+        loginPath: "/console/account",
+        usagePath: "/console/account",
+        adminCredentialsPath: "/console/api-keys",
+        checkInPath: null,
+        accessTokenPath: null,
+        redeemPath: null,
+        siteAnnouncementsPath: null,
+      },
+    },
+    productProfile: {
+      authSession: {
+        kind: ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS.KimiRefreshToken,
+      },
+      metrics: {
+        deferredTodayStatsAvailability:
+          createUnsupportedTodayStatsAvailability(),
+        legacyTodayStatsAvailability: createUnsupportedTodayStatsAvailability(),
+      },
+      auth: {
+        allowedAuthTypes: [ACCOUNT_SITE_AUTH_TYPES.AccessToken],
+        defaultAuthType: ACCOUNT_SITE_AUTH_TYPES.AccessToken,
+        defaultAuthHostnames: [],
+      },
+      identity: {
+        usernameRequired: false,
+        userIdRequired: true,
+        storedUserIdentityFields: ["id", "username"],
+      },
+      modelList: {
+        statusScope: ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES.Account,
+        displayCapabilitiesSource:
+          ACCOUNT_SITE_MODEL_LIST_DISPLAY_CAPABILITY_SOURCES.Response,
+        groupSemantics: ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS.NOT_APPLICABLE,
+      },
+      urls: {
+        recognizedHostnames: KIMI_HOSTNAMES,
+        storageOrigin: KIMI_CONSOLE_ORIGIN,
+        duplicateOrigin: KIMI_CONSOLE_ORIGIN,
+        managedChannelOrigin: KIMI_API_BASE_URL,
+        inferenceApiBaseUrls: {
+          openAiCompatible: KIMI_API_BASE_URL,
+          anthropic: "https://api.moonshot.cn/anthropic",
+        },
+      },
+    },
+  },
+  {
+    siteType: SITE_TYPES.KIMI_GLOBAL,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.KimiOpenPlatform,
+    onboarding: {
+      displayName: KIMI_GLOBAL_DISPLAY_NAME,
+      accountForm: {
+        fixedSiteUrl: KIMI_GLOBAL_CONSOLE_ORIGIN,
+        defaultSiteName: KIMI_GLOBAL_DISPLAY_NAME,
+      },
+      detection: { hostnames: KIMI_GLOBAL_HOSTNAMES },
+      routes: {
+        loginPath: "/console/account",
+        usagePath: "/console/account",
+        adminCredentialsPath: "/console/api-keys",
+        checkInPath: null,
+        accessTokenPath: null,
+        redeemPath: null,
+        siteAnnouncementsPath: null,
+      },
+    },
+    productProfile: {
+      authSession: {
+        kind: ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS.KimiRefreshToken,
+      },
+      metrics: {
+        deferredTodayStatsAvailability:
+          createUnsupportedTodayStatsAvailability(),
+        legacyTodayStatsAvailability: createUnsupportedTodayStatsAvailability(),
+      },
+      auth: {
+        allowedAuthTypes: [ACCOUNT_SITE_AUTH_TYPES.AccessToken],
+        defaultAuthType: ACCOUNT_SITE_AUTH_TYPES.AccessToken,
+        defaultAuthHostnames: [],
+      },
+      identity: {
+        usernameRequired: false,
+        userIdRequired: true,
+        storedUserIdentityFields: ["id", "username"],
+      },
+      modelList: {
+        statusScope: ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES.Account,
+        displayCapabilitiesSource:
+          ACCOUNT_SITE_MODEL_LIST_DISPLAY_CAPABILITY_SOURCES.Response,
+        groupSemantics: ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS.NOT_APPLICABLE,
+      },
+      urls: {
+        recognizedHostnames: KIMI_GLOBAL_HOSTNAMES,
+        storageOrigin: KIMI_GLOBAL_CONSOLE_ORIGIN,
+        duplicateOrigin: KIMI_GLOBAL_CONSOLE_ORIGIN,
+        managedChannelOrigin: KIMI_GLOBAL_API_BASE_URL,
+        inferenceApiBaseUrls: {
+          openAiCompatible: KIMI_GLOBAL_API_BASE_URL,
+          anthropic: "https://api.moonshot.ai/anthropic",
+        },
+      },
+    },
+  },
+  {
+    siteType: SITE_TYPES.GRSAI,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Grsai,
+    onboarding: {
+      displayName: GRSAI_DISPLAY_NAME,
+      detection: { hostnames: GRSAI_HOSTNAMES },
+      // Console routes verified against the deployment's own router table. The
+      // console is served on grsai.com and grsai.ai; it has no separate sign-in
+      // route (/login, /sign-in and /register all answer 404), so /dashboard
+      // owns the signed-out state and is what "open the console" means.
+      routes: {
+        loginPath: GRSAI_ACCOUNT_PATH,
+        usagePath: "/dashboard/consumption-log",
+        adminCredentialsPath: "/dashboard/api-keys",
+        siteAnnouncementsPath: null,
+        pricingPath: "/dashboard/models",
+        // No check-in flow, no separate access-token page, no activation codes.
+        checkInPath: null,
+        accessTokenPath: null,
+        redeemPath: null,
+      },
+    },
+    productProfile: {
+      auth: {
+        allowedAuthTypes: [ACCOUNT_SITE_AUTH_TYPES.AccessToken],
+        defaultAuthType: ACCOUNT_SITE_AUTH_TYPES.AccessToken,
+        defaultAuthHostnames: [],
+      },
+      identity: {
+        // The console identifies an account by its sign-in email and never
+        // exposes a separate display name; the saved session token alone
+        // authenticates every call, so manual adds must not demand an id.
+        usernameRequired: false,
+        userIdRequired: false,
+        storedUserIdentityFields: ["id", "username"],
+      },
+      modelList: {
+        statusScope: ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES.Account,
+        displayCapabilitiesSource:
+          ACCOUNT_SITE_MODEL_LIST_DISPLAY_CAPABILITY_SOURCES.Response,
+        groupSemantics: ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS.NOT_APPLICABLE,
+      },
+      tokenForm: {
+        // Keys carry no network restrictions; only quota and expiry.
+        networkLimitPolicy:
+          ACCOUNT_SITE_TOKEN_FORM_NETWORK_LIMIT_POLICIES.IpList,
+      },
+      // The two console domains are equivalent; accounts keep whichever host
+      // they were detected on instead of being rewritten to a canonical origin.
+      urls: {
+        recognizedHostnames: GRSAI_HOSTNAMES,
+        inferFromHostname: true,
+        inferenceApiBaseUrls: {
+          openAiCompatible: GRSAI_API_BASE_URL,
+        },
       },
     },
   },
@@ -642,6 +1030,7 @@ const MANAGED_ONLY_SITE_DEFINITIONS = [
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
     managedResource: {
       ...LEGACY_MANAGED_CHANNEL_POLICY,
+      legacyNumericChannelConfig: true,
       consoleRoutes: {
         channels: "/management.html",
         tokens: "/management.html",
@@ -659,6 +1048,7 @@ const MANAGED_ONLY_SITE_DEFINITIONS = [
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
     managedResource: {
       ...LEGACY_MANAGED_CHANNEL_POLICY,
+      legacyNumericChannelConfig: true,
       consoleRoutes: { channels: "/model", tokens: "/keys" },
       labelKey: "settings:managedSite.octopus",
       getStartedUrl: "https://github.com/bestruirui/octopus#-quick-start",
@@ -673,6 +1063,7 @@ const MANAGED_ONLY_SITE_DEFINITIONS = [
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
     managedResource: {
       ...LEGACY_MANAGED_CHANNEL_POLICY,
+      legacyNumericChannelConfig: false,
       consoleRoutes: { channels: "/channels", tokens: "/api-keys" },
       labelKey: "settings:managedSite.axonHub",
       getStartedUrl:
@@ -692,6 +1083,7 @@ const MANAGED_ONLY_SITE_DEFINITIONS = [
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
     managedResource: {
       ...LEGACY_MANAGED_CHANNEL_POLICY,
+      legacyNumericChannelConfig: true,
       consoleRoutes: {
         channels: "/settings/providers",
         tokens: "/dashboard/users",
@@ -704,16 +1096,86 @@ const MANAGED_ONLY_SITE_DEFINITIONS = [
       detailFieldIds: CLAUDE_CODE_HUB_MANAGED_RESOURCE_DETAIL_FIELD_IDS,
     },
   },
+  {
+    // OmniRoute is a self-hosted TypeScript fork of 9router, but it has diverged
+    // far enough that the two share no usable contract: scoped bearer tokens
+    // (no cookie session), connection-level base-URL overrides, and masked
+    // channel reads all exist only here. Not a CLIProxyAPI alias either — that
+    // integration is `/v0/management` + `X-Management-Key`.
+    siteType: SITE_TYPES.OMNIROUTE,
+    scopes: MANAGED_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
+    managedResource: {
+      ...LEGACY_MANAGED_CHANNEL_POLICY,
+      legacyNumericChannelConfig: true,
+      consoleRoutes: {
+        channels: "/dashboard/providers",
+        tokens: "/dashboard/api-manager",
+      },
+      labelKey: "settings:managedSite.omniroute",
+      getStartedUrl: "https://github.com/diegosouzapw/OmniRoute#-quick-start",
+      messagesKey: "omniroute",
+      tableFieldIds: OMNIROUTE_MANAGED_RESOURCE_TABLE_FIELD_IDS,
+      detailFieldIds: OMNIROUTE_MANAGED_RESOURCE_DETAIL_FIELD_IDS,
+      settingsTarget: {
+        ...LEGACY_MANAGED_CHANNEL_POLICY.settingsTarget,
+        anchor: SETTINGS_ANCHORS.OMNIROUTE,
+      },
+    },
+  },
+  {
+    // gpt-load is a self-hosted Go AI gateway. It owns no upstream account of
+    // its own (no balance, plan, or check-in) and exposes no enumerable official
+    // hostname, so it is managed-only with no account scope and no detection.
+    // Its management object is a group: one channel driver, a credential pool,
+    // and a model list. Not a New API-family alias: its control plane is
+    // `/api/*` behind the root AUTH_KEY bearer, with a `{code,message,data}`
+    // envelope whose error `code` is a string.
+    siteType: SITE_TYPES.GPT_LOAD,
+    scopes: MANAGED_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
+    managedResource: {
+      ...LEGACY_MANAGED_CHANNEL_POLICY,
+      legacyNumericChannelConfig: true,
+      consoleRoutes: {
+        channels: "/groups",
+        tokens: "/access-keys",
+      },
+      labelKey: "settings:managedSite.gptLoad",
+      getStartedUrl: "https://github.com/tbphp/gpt-load#-quick-start",
+      messagesKey: "gptLoad",
+      tableFieldIds: GPT_LOAD_MANAGED_RESOURCE_TABLE_FIELD_IDS,
+      detailFieldIds: GPT_LOAD_MANAGED_RESOURCE_DETAIL_FIELD_IDS,
+      settingsTarget: {
+        ...LEGACY_MANAGED_CHANNEL_POLICY.settingsTarget,
+        anchor: SETTINGS_ANCHORS.GPT_LOAD,
+      },
+    },
+  },
 ] as const satisfies readonly AccountSiteDefinition[]
 
 const ACCOUNT_SITE_DEFINITION_OVERRIDES = [
   {
     siteType: SITE_TYPES.VELOERA,
     tokenKey: { optionalSkPrefix: true },
+    accountLogin: {
+      ...NEW_API_COMPATIBLE_LOGIN,
+      methods: ["github", "linuxdo", "oidc"],
+      // github.com/Veloera/Veloera: middleware/auth.go and
+      // web/src/components/OAuth2Callback.js own this session/header contract.
+      protocols: {
+        newApi: {
+          userIdHeader: "Veloera-User",
+          completionPaths: ["/app/tokens"],
+        },
+      },
+    },
     scopes: ACCOUNT_AND_MANAGED_SCOPES,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     managedResource: {
       ...LEGACY_MANAGED_CHANNEL_POLICY,
+      legacyNumericChannelConfig: true,
       consoleRoutes: { channels: "/admin/channels", tokens: "/app/tokens" },
       labelKey: "settings:managedSite.veloera",
       getStartedUrl: "https://github.com/Veloera/Veloera#部署",
@@ -742,8 +1204,10 @@ const ACCOUNT_SITE_DEFINITION_OVERRIDES = [
     tokenKey: { optionalSkPrefix: true },
     scopes: ACCOUNT_AND_MANAGED_SCOPES,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     managedResource: {
       ...LEGACY_MANAGED_CHANNEL_POLICY,
+      legacyNumericChannelConfig: true,
       consoleRoutes: { channels: "/panel/channel", tokens: "/panel/token" },
       labelKey: "settings:managedSite.doneHub",
       getStartedUrl: "https://github.com/deanxv/done-hub#部署",
@@ -774,6 +1238,7 @@ const COMPATIBLE_ACCOUNT_SITE_DEFINITIONS = [
     tokenKey: { optionalSkPrefix: true },
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     onboarding: {
       detection: { titlePatterns: [makeTitleRegex(SITE_TYPES.ONE_HUB)] },
       routes: {
@@ -792,13 +1257,24 @@ const COMPATIBLE_ACCOUNT_SITE_DEFINITIONS = [
   {
     siteType: SITE_TYPES.V_API,
     tokenKey: { optionalSkPrefix: true },
+    accountLogin: {
+      ...NEW_API_COMPATIBLE_LOGIN,
+      protocols: {
+        newApi: {
+          ...NEW_API_COMPATIBLE_LOGIN.protocols.newApi,
+          userIdHeader: "X-Api-User",
+        },
+      },
+    },
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     onboarding: {
       detection: {
         titlePatterns: [makeTitleRegex(SITE_TYPES.V_API)],
         compatUserIdHeaderNames: ["X-Api-User"],
       },
+      browserUserStorage: "v-api",
       routes: {
         usagePath: "/panel/log",
         checkInPath: "/panel/profile",
@@ -815,6 +1291,7 @@ const COMPATIBLE_ACCOUNT_SITE_DEFINITIONS = [
     tokenKey: { optionalSkPrefix: true },
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     onboarding: {
       detection: {
         titlePatterns: [makeTitleRegex(SITE_TYPES.VO_API)],
@@ -834,8 +1311,10 @@ const COMPATIBLE_ACCOUNT_SITE_DEFINITIONS = [
   {
     siteType: SITE_TYPES.SUPER_API,
     tokenKey: { optionalSkPrefix: true },
+    accountLogin: NEW_API_COMPATIBLE_LOGIN,
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     onboarding: {
       routes: {
         loginPath: "/login",
@@ -852,8 +1331,19 @@ const COMPATIBLE_ACCOUNT_SITE_DEFINITIONS = [
   {
     siteType: SITE_TYPES.RIX_API,
     tokenKey: { optionalSkPrefix: true },
+    // Retains the existing Rix session contract; no canonical source is recorded.
+    accountLogin: {
+      ...NEW_API_COMPATIBLE_LOGIN,
+      protocols: {
+        newApi: {
+          ...NEW_API_COMPATIBLE_LOGIN.protocols.newApi,
+          userIdHeader: "Rix-Api-User",
+        },
+      },
+    },
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     onboarding: {
       detection: {
         titlePatterns: [makeTitleRegex(SITE_TYPES.RIX_API)],
@@ -865,16 +1355,41 @@ const COMPATIBLE_ACCOUNT_SITE_DEFINITIONS = [
         redeemPath: "/topup",
         loginPath: "/login",
         adminCredentialsPath: NEW_API_CHECKIN_PATH,
-        accessTokenPath: null,
+        // Rix API 6.x issues its account credential from the console's admin-keys
+        // page, which is also where the site states its two-factor / passkey /
+        // phone requirement for that action.
+        accessTokenPath: "/admin-keys",
         siteAnnouncementsPath: "/",
+      },
+    },
+    productProfile: {
+      identity: {
+        usernameRequired: true,
+        // Rix API 6.x omits `id` from its self DTO (observed 2026-09-26 on
+        // platform.ephone.ai and the vendor demo platform.rixapi.com), so a
+        // manually added account has no numeric id to supply. `id` stays first
+        // because older deployments still expose it.
+        userIdRequired: false,
+        storedUserIdentityFields: ["id", "username"],
       },
     },
   },
   {
     siteType: SITE_TYPES.NEO_API,
     tokenKey: { optionalSkPrefix: true },
+    // Retains the existing Neo session contract; no canonical source is recorded.
+    accountLogin: {
+      ...NEW_API_COMPATIBLE_LOGIN,
+      protocols: {
+        newApi: {
+          ...NEW_API_COMPATIBLE_LOGIN.protocols.newApi,
+          userIdHeader: "neo-api-user",
+        },
+      },
+    },
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     onboarding: {
       routes: {
         loginPath: "/login",
@@ -894,8 +1409,10 @@ const COMPATIBLE_ACCOUNT_SITE_DEFINITIONS = [
   {
     siteType: SITE_TYPES.WONG_GONGYI,
     tokenKey: { optionalSkPrefix: true },
+    accountLogin: NEW_API_COMPATIBLE_LOGIN,
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     onboarding: {
       detection: { titlePatterns: [/wong\s*公益站/i] },
       routes: {
@@ -1012,9 +1529,69 @@ const COMPATIBLE_ACCOUNT_SITE_DEFINITIONS = [
     },
   },
   {
+    siteType: SITE_TYPES.SONGBEY,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.ImageRewards,
+    onboarding: {
+      displayName: "Songbey 生图",
+      detection: { hostnames: ["draw.songbey.com"] },
+      routes: { ...BROWSER_CHECKIN_ROUTES, checkInPath: "/" },
+    },
+    productProfile: {
+      ...BROWSER_CHECKIN_PRODUCT_PROFILE,
+      identity: {
+        ...BROWSER_CHECKIN_PRODUCT_PROFILE.identity,
+        userIdRequired: true,
+      },
+      urls: { recognizedHostnames: ["draw.songbey.com"] },
+    },
+  },
+  {
+    siteType: SITE_TYPES.FLOWREALM,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.ImageRewards,
+    onboarding: {
+      displayName: "流光绘境",
+      detection: { hostnames: ["images.aihappy.indevs.in"] },
+      routes: { ...BROWSER_CHECKIN_ROUTES, checkInPath: "/#/profile" },
+    },
+    productProfile: {
+      ...BROWSER_CHECKIN_PRODUCT_PROFILE,
+      identity: {
+        ...BROWSER_CHECKIN_PRODUCT_PROFILE.identity,
+        userIdRequired: true,
+      },
+      auth: {
+        allowedAuthTypes: [ACCOUNT_SITE_AUTH_TYPES.AccessToken],
+        defaultAuthType: ACCOUNT_SITE_AUTH_TYPES.AccessToken,
+        defaultAuthHostnames: [],
+      },
+      urls: { recognizedHostnames: ["images.aihappy.indevs.in"] },
+    },
+  },
+  {
+    siteType: SITE_TYPES.LUPI,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.ImageRewards,
+    onboarding: {
+      displayName: "噜皮生图",
+      detection: { hostnames: ["image.mlgb7.com"] },
+      routes: { ...BROWSER_CHECKIN_ROUTES, checkInPath: "/account" },
+    },
+    productProfile: {
+      ...BROWSER_CHECKIN_PRODUCT_PROFILE,
+      identity: {
+        ...BROWSER_CHECKIN_PRODUCT_PROFILE.identity,
+        userIdRequired: true,
+      },
+      urls: { recognizedHostnames: ["image.mlgb7.com"] },
+    },
+  },
+  {
     siteType: SITE_TYPES.UNKNOWN,
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily,
+    legacyAccountTokenScope: "account",
     onboarding: {
       routes: {
         loginPath: "/login",
@@ -1036,3 +1613,13 @@ export const SITE_TYPE_DEFINITIONS: readonly AccountSiteDefinition[] = [
   ...COMPATIBLE_ACCOUNT_SITE_DEFINITIONS,
   ...MANAGED_ONLY_SITE_DEFINITIONS,
 ]
+
+/** Derives family membership from account registrations without a second site list. */
+export type AccountSiteTypeForAdapterFamily<
+  Family extends AccountSiteBackendFamily,
+> = Extract<
+  | (typeof ACCOUNT_SITE_DEFINITIONS)[number]
+  | (typeof ACCOUNT_SITE_DEFINITION_OVERRIDES)[number]
+  | (typeof COMPATIBLE_ACCOUNT_SITE_DEFINITIONS)[number],
+  { adapterFamily: Family }
+>["siteType"]

@@ -156,10 +156,14 @@ describe("account site onboarding registry", () => {
     expect(
       getContentSessionExtractors().map((extractor) => extractor.id),
     ).toEqual([
+      "freemodel",
       "sub2api",
       "sharedchat",
       "voapi-v2",
+      "kimi-open-platform",
       "right-code",
+      "image-rewards",
+      "grsai",
       "v-api",
       "apiyi",
       "new-api-auth-bundle",

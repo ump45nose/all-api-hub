@@ -115,6 +115,14 @@
       "userIdNumeric": "Die Benutzer-ID muss eine Zahl sein"
     }
   },
+  "gptLoad": {
+    "configMissing": "Configure the gpt-load deployment address and management key in settings first",
+    "noChannelsToSync": "No channels to sync"
+  },
+  "grsai": {
+    "openApiTokenRejected": "Dies ist das Token von der Grsai-Benutzerinfoseite. Es ist für die offenen APIs der Plattform gedacht, und die Konsole akzeptiert es nicht. Verwende die automatische Erkennung, um die angemeldete Konsolensitzung zu lesen, oder füge stattdessen das Sitzungstoken der Konsole ein.",
+    "sessionExpired": "Die gespeicherte Grsai-Konsolensitzung ist abgelaufen (eine Sitzung dauert etwa 30 Tage). Melde dich erneut in der Grsai-Konsole an und füge das Konto dann über die automatische Erkennung hinzu."
+  },
   "kelivo": {
     "copied": "Importcode für Kelivo Mobile kopiert. Füge ihn beim Anbieterimport in Kelivo Mobile ein.",
     "copyFailed": "Der Kelivo-Importcode konnte nicht kopiert werden. Prüfe die Zwischenablageberechtigung und versuche es erneut.",
@@ -133,6 +141,10 @@
   "octopus": {
     "configMissing": "Bitte konfigurieren Sie zuerst Octopus Adresse, Benutzernamen und Passwort in den Grundeinstellungen",
     "corsError": "Dies kann durch die CORS-Konfiguration verursacht werden. Bitte überprüfen Sie die CORS-Whitelist-Einstellung in den Octopus-Einstellungen.",
+    "noChannelsToSync": "Keine Kanäle zum Synchronisieren"
+  },
+  "omniroute": {
+    "configMissing": "Bitte konfigurieren Sie zuerst die OmniRoute-Adresse und das Zugriffstoken in den Grundeinstellungen",
     "noChannelsToSync": "Keine Kanäle zum Synchronisieren"
   },
   "openrouter": {
@@ -248,10 +260,10 @@
     "encryptFailedNoPassword": "Die Verschlüsselung ist aktiviert, aber es ist kein Passwort festgelegt",
     "fileNotFound": "Remote-Backup-Datei existiert nicht",
     "invalidBackupJson": "Die Cloud-Sicherungsdatei ist unvollständig und kann nicht für die Synchronisierung verwendet werden. Die Synchronisierung wurde gestoppt, um eine Zusammenführung beschädigter Daten zu vermeiden. Wenn dieses Gerät über vollständige lokale Daten verfügt, verwenden Sie „Auf WebDAV hochladen“, um das Cloud-Backup neu zu erstellen. Wenn nicht, laden Sie die Daten von einem anderen Gerät hoch, das über vollständige Daten verfügt, oder importieren Sie zunächst eine vollständige Sicherungsdatei.",
-    "safeCommitFailed": "Dieser WebDAV-Dienst konnte das Backup nicht sicher speichern. Ihr vorhandenes Cloud-Backup wurde beibehalten. Versuchen Sie es später erneut oder verwenden Sie einen WebDAV-Dienst, der das Verschieben oder Umbenennen von Dateien unterstützt.",
+    "safeCommitFailed": "Es konnte nicht bestätigt werden, dass das Cloud-Backup gespeichert wurde. Prüfen Sie die Verbindung und Ihre Lese- und Schreibberechtigungen und versuchen Sie es erneut.",
     "syncDataSelectionRequired": "Wählen Sie mindestens eine Datendomäne zur Synchronisierung aus",
     "uploadFailed": "Upload fehlgeschlagen, Statuscode: {{status}}",
-    "uploadStillProcessing": "Der Cloud-Dienst verarbeitet das hochgeladene Backup noch, daher konnte die Überprüfung noch nicht abgeschlossen werden. Ihr vorhandenes Cloud-Backup wurde nicht ersetzt. Versuchen Sie es später erneut.",
-    "uploadVerificationFailed": "Die Überprüfung der Sicherung ist nach dem Hochladen fehlgeschlagen. Der Cloud-Dienst hat die Datei möglicherweise nicht vollständig gespeichert. Ihr vorhandenes Cloud-Backup wurde beibehalten."
+    "uploadStillProcessing": "Der Cloud-Dienst verarbeitet das hochgeladene Backup noch, daher konnte die Überprüfung noch nicht abgeschlossen werden. Versuchen Sie es später erneut.",
+    "uploadVerificationFailed": "Die Überprüfung des Backups nach dem Hochladen ist fehlgeschlagen. Die Datei in der Cloud ist möglicherweise unvollständig. Wiederholen Sie die Synchronisierung oder stellen Sie bei Bedarf ein lokales Backup wieder her."
   }
 }

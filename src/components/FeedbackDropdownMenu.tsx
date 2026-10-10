@@ -31,17 +31,17 @@ import {
   PRODUCT_ANALYTICS_ENTRYPOINTS,
   PRODUCT_ANALYTICS_SURFACE_IDS,
 } from "~/services/productAnalytics/contracts"
-import { trackStarPromotionAction } from "~/services/productAnalytics/starPromotion"
+import { trackStarPromotionAction } from "~/services/productAnalytics/facts/starPromotion"
 import { starPromotionState } from "~/services/starPromotion/state"
 import { isExtensionPopup, isExtensionSidePanel } from "~/utils/browser"
-import { createTab } from "~/utils/browser/browserApi"
+import { createTab } from "~/utils/browser/tabs"
 import {
   openBugReportPage,
   openCommunityPage,
   openFeatureRequestPage,
   openLanguageRequestPage,
   openSiteSupportRequestPage,
-} from "~/utils/navigation"
+} from "~/utils/navigation/feedbackPages"
 
 type FeedbackMenuItemLabelKey =
   | "feedback.bugReport"

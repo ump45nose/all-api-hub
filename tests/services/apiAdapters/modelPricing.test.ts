@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
-import { aihubmixModelPricing } from "~/services/apiAdapters/aihubmix/modelPricing"
-import { createNewApiModelPricing } from "~/services/apiAdapters/newApi/modelPricing"
+import { aihubmixModelPricing } from "~/services/apiAdapters/aihubmix/models/modelPricing"
+import { createNewApiModelPricing } from "~/services/apiAdapters/newApi/pricing/modelPricing"
 import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
 import { MODEL_VENDOR_EVIDENCE_KINDS } from "~/services/models/modelDescriptor"
 import { AuthTypeEnum } from "~/types"
@@ -24,14 +24,20 @@ vi.mock("~/services/apiService/newApiFamily/default/modelPricing", () => ({
   },
 }))
 
-vi.mock("~/services/apiAdapters/aihubmix/catalog", () => ({
+vi.mock("~/services/apiAdapters/aihubmix/models/catalog", () => ({
   fetchModelPricing: mockAihubmixFetchModelPricing,
   invalidateAIHubMixPublicCatalogs: vi.fn(),
 }))
 
-vi.mock("~/services/apiService/newApiFamily/variants/oneHub", () => ({
-  fetchModelPricing: mockOneHubFetchModelPricing,
-}))
+vi.mock(
+  "~/services/apiService/newApiFamily/variants/oneHub",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/newApiFamily/variants/oneHub")
+    >()),
+    fetchModelPricing: mockOneHubFetchModelPricing,
+  }),
+)
 
 const request = {
   baseUrl: "https://api.example.invalid",

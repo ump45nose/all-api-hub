@@ -4,6 +4,7 @@ import type { ReactNode } from "react"
 import { lazy, Suspense } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { DEV_MENU_ITEM_IDS } from "~/constants/devOptionsMenuIds"
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import App from "~/entrypoints/options/App"
 import { OPTIONS_TEST_IDS } from "~/entrypoints/options/testIds"
@@ -44,10 +45,19 @@ vi.mock("~/features/OptionsMenu/OptionsPageTransition", () => ({
   OptionsPageTransition: ({
     children,
     fallback,
+    arrivalAnchor,
   }: {
     children: ReactNode
     fallback: ReactNode
-  }) => <Suspense fallback={fallback}>{children}</Suspense>,
+    arrivalAnchor?: boolean
+  }) => (
+    <div data-testid="options-page-transition">
+      <span data-testid="options-page-transition-arrival-anchor">
+        {String(Boolean(arrivalAnchor))}
+      </span>
+      <Suspense fallback={fallback}>{children}</Suspense>
+    </div>
+  ),
 }))
 
 vi.mock("~/contexts/FeatureGuidanceContext", () => ({
@@ -88,7 +98,7 @@ vi.mock("~/entrypoints/options/hooks/useHashNavigation", () => ({
   }),
 }))
 
-vi.mock("~/hooks/useProductAnalyticsPageView", () => ({
+vi.mock("~/hooks/analytics/useProductAnalyticsPageView", () => ({
   useProductAnalyticsPageView: mockedUseProductAnalyticsPageView,
 }))
 
@@ -204,6 +214,15 @@ vi.mock("~/entrypoints/options/constants", () => ({
 }))
 
 describe("options App", () => {
+  it("falls back to settings for a locked developer deep link", async () => {
+    mockUseHashNavigationState.activeMenuItem =
+      DEV_MENU_ITEM_IDS.BROWSER_API_LAB
+    render(<App />, {
+      withThemeProvider: false,
+      withUserPreferencesProvider: false,
+    })
+    expect(await screen.findByText("basic settings fallback")).toBeVisible()
+  })
   beforeEach(() => {
     mockedHandleMenuItemChange.mockReset()
     mockedOptionsSearchDialog.mockReset()
@@ -404,6 +423,27 @@ describe("options App", () => {
       if (activeMenuItem === "unknown-menu-id") {
         expect(mockedPreloadOptionsPage).not.toHaveBeenCalled()
       }
+    },
+  )
+
+  it.each([
+    [{ source: "test" }, "false"],
+    [{ source: "test", anchor: "bookmarks" }, "true"],
+    [{ source: "test", highlight: "webdav" }, "true"],
+  ])(
+    "tells the page transition whether route params %o target an anchor",
+    async (routeParams, expected) => {
+      mockUseHashNavigationState.routeParams = routeParams
+
+      render(<App />, {
+        withReleaseUpdateStatusProvider: false,
+        withThemeProvider: false,
+        withUserPreferencesProvider: false,
+      })
+
+      expect(
+        screen.getByTestId("options-page-transition-arrival-anchor"),
+      ).toHaveTextContent(expected)
     },
   )
 })

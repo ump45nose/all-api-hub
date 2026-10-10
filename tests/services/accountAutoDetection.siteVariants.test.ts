@@ -21,23 +21,23 @@ vi.mock(
 )
 vi.mock("~/utils/core/logger", accountAutoDetectionModuleMocks.logger)
 vi.mock(
-  "~/utils/browser/browserApi",
+  "~/utils/browser/runtimeMessages",
   accountAutoDetectionModuleMocks.browserApi,
 )
 vi.mock(
-  "~/services/apiAdapters/openrouter/managementKeyActionClient",
+  "~/services/apiAdapters/openrouter/keys/managementKeyActionClient",
   accountAutoDetectionModuleMocks.openRouterManagementKeyActionClient,
 )
 vi.mock(
-  "~/services/apiAdapters/newApi/accountBootstrap",
+  "~/services/apiAdapters/newApi/account/accountBootstrap",
   accountAutoDetectionModuleMocks.newApiAccountBootstrap,
 )
 vi.mock(
-  "~/services/apiAdapters/sub2api/accountBootstrap",
+  "~/services/apiAdapters/sub2api/account/accountBootstrap",
   accountAutoDetectionModuleMocks.sub2ApiAccountBootstrap,
 )
 vi.mock(
-  "~/services/apiAdapters/aihubmix/accountBootstrap",
+  "~/services/apiAdapters/aihubmix/account/accountBootstrap",
   accountAutoDetectionModuleMocks.aihubmixAccountBootstrap,
 )
 vi.mock(
@@ -45,7 +45,7 @@ vi.mock(
   accountAutoDetectionModuleMocks.sharedChat,
 )
 vi.mock(
-  "~/services/checkin/autoCheckin/discovery",
+  "~/services/checkin/autoCheckin/discovery/discovery",
   accountAutoDetectionModuleMocks.checkInDiscovery,
 )
 

@@ -1,15 +1,17 @@
 import { SITE_TYPES } from "~/constants/siteType"
-import { resolveStoredAccountUserIdentity } from "~/services/accounts/accountIdentity"
+import { resolveStoredAccountUserIdentity } from "~/services/accounts/identity/accountIdentity"
 import {
   NEW_API_DASHBOARD_AUTH_INVALID_RESPONSE,
   NEW_API_DASHBOARD_AUTH_REFRESH_PATH,
   parseNewApiDashboardAuthBundleResponse,
 } from "~/services/apiService/newApi/dashboardAuth"
+import { getErrorMessage } from "~/utils/core/error"
 import { isRecord } from "~/utils/core/object"
 import { trimToNull } from "~/utils/core/string"
 
 import {
   NEW_API_DASHBOARD_TRANSIENT_AUTH_KIND,
+  type ContentSessionExtractionContext,
   type ContentSessionExtractionResult,
   type ContentSessionExtractor,
 } from "../contracts"
@@ -49,9 +51,12 @@ async function createControlledRefreshError(
  */
 async function extractNewApiAuthBundle(
   signal: AbortSignal,
+  context: ContentSessionExtractionContext,
 ): Promise<ContentSessionExtractionResult | null> {
   const origin = location.origin
   let response: Response
+  const diagnostics = context.diagnostics
+  diagnostics?.record("refresh_started")
 
   try {
     response = await fetch(`${origin}${NEW_API_DASHBOARD_AUTH_REFRESH_PATH}`, {
@@ -59,15 +64,33 @@ async function extractNewApiAuthBundle(
       method: "POST",
       signal,
     })
-  } catch {
+  } catch (error) {
+    diagnostics?.record("refresh_failed", {
+      reason: "network_error",
+      error: getErrorMessage(error),
+    })
     throw new Error(AUTH_REFRESH_REQUEST_ERROR)
   }
+  diagnostics?.record("refresh_response", { status: response.status })
 
-  if (response.status === 404 || response.status === 405) return null
+  if (response.status === 404 || response.status === 405) {
+    diagnostics?.record("refresh_unsupported", { status: response.status })
+    return null
+  }
   if (!response.ok && CONTROLLED_ERROR_STATUSES.has(response.status)) {
-    throw await createControlledRefreshError(response)
+    const error = await createControlledRefreshError(response)
+    diagnostics?.record("refresh_failed", {
+      reason: "http_error",
+      status: response.status,
+      error: error.message,
+    })
+    throw error
   }
   if (!response.ok) {
+    diagnostics?.record("refresh_failed", {
+      reason: "http_error",
+      status: response.status,
+    })
     throw createRefreshStatusError(response.status)
   }
 
@@ -75,10 +98,12 @@ async function extractNewApiAuthBundle(
   try {
     body = await response.json()
   } catch {
+    diagnostics?.record("refresh_invalid", { reason: "body_unreadable" })
     throw new Error(NEW_API_DASHBOARD_AUTH_INVALID_RESPONSE)
   }
 
   const parsed = parseNewApiDashboardAuthBundleResponse(body)
+  diagnostics?.record("refresh_body_parsed", { kind: parsed.kind })
   if (parsed.kind === "malformed") {
     throw new Error(NEW_API_DASHBOARD_AUTH_INVALID_RESPONSE)
   }
@@ -88,7 +113,10 @@ async function extractNewApiAuthBundle(
     parsed.bundle.user,
     SITE_TYPES.NEW_API,
   )
-  if (!identity) throw new Error(NEW_API_DASHBOARD_AUTH_INVALID_RESPONSE)
+  if (!identity) {
+    diagnostics?.record("refresh_invalid", { reason: "user_id_missing" })
+    throw new Error(NEW_API_DASHBOARD_AUTH_INVALID_RESPONSE)
+  }
 
   return {
     userId: identity.userId,
@@ -104,19 +132,31 @@ async function extractNewApiAuthBundle(
   }
 }
 
-/** Share the dashboard's refresh lock so rotating its HttpOnly refresh cookie
- * cannot race the page's own refresh. Bound both lock acquisition and fetch. */
-async function extractWithRefreshLock(): Promise<ContentSessionExtractionResult | null> {
+/**
+ * Share the dashboard's refresh lock so rotating its HttpOnly refresh cookie
+ * cannot race the page's own refresh. Bound both lock acquisition and fetch.
+ */
+async function extractWithRefreshLock(
+  context: ContentSessionExtractionContext,
+): Promise<ContentSessionExtractionResult | null> {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 8_000)
+  const extract = () =>
+    new Promise<ContentSessionExtractionResult | null>((resolve, reject) => {
+      const onAbort = () => reject(new Error(AUTH_REFRESH_REQUEST_ERROR))
+      controller.signal.addEventListener("abort", onAbort, { once: true })
+      void extractNewApiAuthBundle(controller.signal, context)
+        .then(resolve, reject)
+        .finally(() => controller.signal.removeEventListener("abort", onAbort))
+    })
   try {
     return navigator.locks?.request
       ? await navigator.locks.request(
           "new-api:auth-refresh",
           { mode: "exclusive", signal: controller.signal },
-          () => extractNewApiAuthBundle(controller.signal),
+          extract,
         )
-      : await extractNewApiAuthBundle(controller.signal)
+      : await extract()
   } finally {
     clearTimeout(timeout)
   }

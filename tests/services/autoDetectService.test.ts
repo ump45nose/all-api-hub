@@ -9,6 +9,7 @@ import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { SITE_TYPES } from "~/constants/siteType"
 import { ACCOUNT_BROWSER_SESSION_SOURCES } from "~/services/accountBrowserSession/types"
 import { NEW_API_DASHBOARD_TRANSIENT_AUTH_KIND } from "~/services/accountSiteOnboarding/contracts"
+import { createAccountDetectionDiagnostics } from "~/services/accountSiteOnboarding/diagnostics"
 import { API_SERVICE_FETCH_CONTEXT_KINDS } from "~/services/apiTransport/type"
 import { PROTECTION_BYPASS_USER_COMMANDS } from "~/services/protectionBypass/contracts"
 import { autoDetectSmart as autoDetectSmartProduction } from "~/services/siteDetection/autoDetectService"
@@ -70,14 +71,21 @@ vi.mock("~/services/siteDetection/detectSiteType", () => ({
   getAccountSiteType: mockGetAccountSiteType,
 }))
 
-vi.mock("~/utils/browser/browserApi", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("~/utils/browser/browserApi")>()
+vi.mock("~/utils/browser/tabs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/utils/browser/tabs")>()
 
   return {
     ...actual,
     getActiveOrAllTabs: mockGetActiveOrAllTabs,
     getActiveTabs: mockGetActiveTabs,
+  }
+})
+vi.mock("~/utils/browser/runtimeMessages", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("~/utils/browser/runtimeMessages")>()
+
+  return {
+    ...actual,
     isMessageReceiverUnavailableError: mockIsMessageReceiverUnavailableError,
     sendRuntimeMessage: mockSendRuntimeMessage,
   }
@@ -176,6 +184,111 @@ describe("autoDetectSmart", () => {
       username: "tester",
     })
   })
+
+  it("carries one diagnostic ID from the current tab to a temp-context fallback", async () => {
+    mockGetActiveOrAllTabs.mockResolvedValue([
+      { id: 7, active: true, url: "https://site.example.invalid" },
+    ])
+    mockFetchUserInfo.mockResolvedValue(null)
+    mockSendRuntimeMessage.mockResolvedValue({
+      success: true,
+      data: { userId: "2", user: { id: 2 } },
+    })
+    const diagnostics = createAccountDetectionDiagnostics({
+      requestId: "detect-chain",
+    })
+    const record = vi.spyOn(diagnostics, "record")
+    const result = await autoDetectSmartProduction(
+      "https://site.example.invalid",
+      testExecution,
+      diagnostics,
+    )
+    expect(result.success).toBe(true)
+    expect(mockReadAccountBrowserSessionFromTab).toHaveBeenCalledWith(
+      expect.objectContaining({ diagnostics }),
+    )
+    expect(mockSendRuntimeMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        task: expect.objectContaining({
+          params: expect.objectContaining({ diagnosticId: "detect-chain" }),
+        }),
+      }),
+    )
+    expect(record).toHaveBeenCalledWith(
+      "strategy_finished",
+      expect.objectContaining({
+        strategy: AUTO_DETECT_STRATEGIES.CurrentTab,
+        success: false,
+      }),
+    )
+  })
+
+  it.each([false, true])(
+    "preserves background detection metadata with a matched tab: %s",
+    async (matched) => {
+      if (matched) {
+        mockGetActiveOrAllTabs.mockResolvedValue([
+          {
+            id: 7,
+            active: true,
+            url: "https://site.example.invalid/dashboard",
+            incognito: true,
+            cookieStoreId: "firefox-container-1",
+          },
+        ])
+      }
+      mockFetchUserInfo.mockResolvedValue(null)
+      mockSendRuntimeMessage.mockResolvedValue({
+        success: true,
+        data: { userId: "2", user: { id: 2 } },
+      })
+      const diagnostics = {
+        requestId: "detect-background",
+        record: vi.fn(),
+        finish: vi.fn(),
+      }
+
+      const result = await autoDetectSmartProduction(
+        "https://site.example.invalid/console",
+        testExecution,
+        diagnostics,
+      )
+
+      expect(result.success).toBe(true)
+      expect(result.autoDetectContext).toMatchObject({
+        strategy: AUTO_DETECT_STRATEGIES.BackgroundTempContext,
+        siteType: SITE_TYPES.NEW_API,
+        currentTabMatched: matched,
+        incognitoContextUsed: matched,
+        fetchContextKind: matched
+          ? AUTO_DETECT_FETCH_CONTEXT_KINDS.CurrentTab
+          : AUTO_DETECT_FETCH_CONTEXT_KINDS.None,
+      })
+      expect(diagnostics.record).toHaveBeenCalledWith("strategy_started", {
+        strategy: AUTO_DETECT_STRATEGIES.BackgroundTempContext,
+        ...(matched ? { currentTabMatched: true } : {}),
+      })
+      expect(diagnostics.finish).not.toHaveBeenCalled()
+      if (matched) {
+        expect(result.data?.fetchContext).toMatchObject({
+          tabId: 7,
+          incognito: true,
+          cookieStoreId: "firefox-container-1",
+        })
+        expect(mockSendRuntimeMessage).toHaveBeenCalledWith(
+          expect.objectContaining({
+            task: expect.objectContaining({
+              params: expect.objectContaining({
+                diagnosticId: diagnostics.requestId,
+                useIncognito: true,
+                cookieStoreId: "firefox-container-1",
+              }),
+            }),
+          }),
+        )
+      }
+    },
+  )
 
   it.each(["MV3 service worker", "Firefox MV2 background page"])(
     "routes background session detection directly through the coordinator in a %s",
@@ -322,6 +435,365 @@ describe("autoDetectSmart", () => {
     expect(mockFetchUserInfo).not.toHaveBeenCalled()
   })
 
+  it.each(["empty", "failed"])(
+    "does not read another tab when the active browser context is %s",
+    async (queryResult) => {
+      if (queryResult === "failed")
+        mockGetActiveOrAllTabs.mockRejectedValue(new Error("tabs unavailable"))
+      else mockGetActiveOrAllTabs.mockResolvedValue([])
+      browserAny.tabs.query.mockResolvedValue([
+        { id: 20, url: "https://example.invalid", incognito: false },
+      ])
+      browserAny.tabs.sendMessage.mockResolvedValue({
+        success: true,
+        data: { userId: "12", siteTypeHint: SITE_TYPES.NEW_API },
+      })
+      mockFetchUserInfo.mockResolvedValue(null)
+      const result = await autoDetectSmart(
+        "https://example.invalid",
+        testExecution,
+      )
+      expect(browserAny.tabs.sendMessage).not.toHaveBeenCalled()
+      expect(result.autoDetectContext?.strategy).not.toBe(
+        AUTO_DETECT_STRATEGIES.ExistingTab,
+      )
+    },
+  )
+
+  it("skips passive classification without eligible tabs and preserves bypass classification for fallback", async () => {
+    mockGetActiveOrAllTabs.mockResolvedValue([
+      { id: 10, active: true, url: "chrome-extension://test/options.html" },
+    ])
+    browserAny.tabs.query.mockResolvedValue([
+      { id: 20, url: "https://example.invalid", incognito: true },
+    ])
+    mockSendRuntimeMessage.mockResolvedValue({
+      success: true,
+      data: { userId: "88" },
+    })
+    const result = await autoDetectSmart(
+      "https://example.invalid",
+      testExecution,
+    )
+    expect(result.success).toBe(true)
+    expect(mockGetAccountSiteType).not.toHaveBeenCalledWith(
+      "https://example.invalid",
+    )
+    expect(mockGetAccountSiteType).toHaveBeenCalledWith(
+      "https://example.invalid",
+      testExecution,
+    )
+    expect(browserAny.tabs.sendMessage).not.toHaveBeenCalled()
+  })
+
+  it.each(["direct", "unknown", "reject"])(
+    "reads the logged-in site tab after %s classification while keeping temporary pages optional",
+    async (classification) => {
+      mockGetAccountSiteType.mockImplementation(async (_url, execution) =>
+        execution === testExecution || classification === "direct"
+          ? SITE_TYPES.NEW_API
+          : classification === "reject"
+            ? Promise.reject(new Error("Protected site classification blocked"))
+            : SITE_TYPES.UNKNOWN,
+      )
+      mockGetActiveOrAllTabs.mockResolvedValue([
+        { id: 10, active: true, url: "chrome-extension://test/options.html" },
+      ])
+      browserAny.tabs.query.mockResolvedValue([
+        { id: 10, active: true, url: "chrome-extension://test/options.html" },
+        { id: 20, active: false, url: "https://example.invalid/dashboard" },
+      ])
+      browserAny.tabs.sendMessage.mockResolvedValue({
+        success: true,
+        data: {
+          userId: "12",
+          user: { id: 12, username: "alice" },
+        },
+      })
+      mockFetchUserInfo.mockResolvedValue(null)
+
+      const result = await autoDetectSmart(
+        "https://example.invalid",
+        testExecution,
+      )
+
+      expect(result).toMatchObject({
+        success: true,
+        data: {
+          userId: "12",
+          fetchContext: {
+            kind: API_SERVICE_FETCH_CONTEXT_KINDS.CURRENT_TAB,
+            tabId: 20,
+            origin: "https://example.invalid",
+          },
+        },
+        autoDetectContext: {
+          strategy: AUTO_DETECT_STRATEGIES.ExistingTab,
+          currentTabMatched: false,
+        },
+      })
+      expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+      expect(mockFetchUserInfo).not.toHaveBeenCalled()
+      expect(mockGetAccountSiteType).toHaveBeenCalledTimes(
+        classification === "direct" ? 1 : 2,
+      )
+      expect(mockGetAccountSiteType).toHaveBeenNthCalledWith(
+        1,
+        "https://example.invalid",
+      )
+      if (classification !== "direct") {
+        expect(mockGetAccountSiteType).toHaveBeenNthCalledWith(
+          2,
+          "https://example.invalid",
+          testExecution,
+        )
+      }
+    },
+  )
+
+  it.each(["invalid-session", "worker-rejection"])(
+    "recovers background session %s through the API without accepting invalid identity",
+    async (kind) => {
+      mockIsExtensionBackground.mockReturnValue(true)
+      mockExecuteProtectionBypassTask.mockImplementation(
+        async (_request, _sender, respond) => {
+          if (kind === "worker-rejection")
+            throw new Error("Session worker unavailable")
+          respond({
+            success: true,
+            data: {
+              userId: " ",
+              user: { id: " ", username: "invalid-session" },
+            },
+          })
+        },
+      )
+      const diagnostics = createAccountDetectionDiagnostics({
+        requestId: "fallback-session",
+      })
+      const record = vi.spyOn(diagnostics, "record")
+      const result = await autoDetectSmartProduction(
+        "https://example.invalid",
+        testExecution,
+        diagnostics,
+      )
+      expect(result).toMatchObject({
+        success: true,
+        data: { userId: "1", user: { username: "tester" } },
+      })
+      expect(mockFetchUserInfo).toHaveBeenCalledOnce()
+      expect(record).toHaveBeenCalledWith(
+        kind === "worker-rejection" ? "source_fallback" : "session_invalid",
+        expect.objectContaining({
+          reason: kind === "worker-rejection" ? "exception" : "user_id_missing",
+        }),
+      )
+    },
+  )
+
+  it.each([
+    { incognito: false, cookieStoreId: undefined },
+    { incognito: true, cookieStoreId: undefined },
+    { incognito: false, cookieStoreId: "container-1" },
+  ])(
+    "keeps existing-tab detection within the Options browser context %j",
+    async (browserContext) => {
+      const optionsTab = {
+        id: 10,
+        active: true,
+        url: "chrome-extension://test/options.html",
+        ...browserContext,
+      }
+      mockGetActiveOrAllTabs.mockResolvedValue([optionsTab])
+      browserAny.tabs.query.mockResolvedValue([
+        optionsTab,
+        {
+          id: 21,
+          url: "https://example.invalid/dashboard",
+          incognito: !browserContext.incognito,
+        },
+        {
+          id: 22,
+          url: "https://other.example.invalid/dashboard",
+          ...browserContext,
+        },
+        ...(browserContext.cookieStoreId
+          ? [
+              {
+                id: 23,
+                url: "https://example.invalid",
+                cookieStoreId: "container-2",
+              },
+            ]
+          : []),
+        { id: 20, url: "https://example.invalid/dashboard", ...browserContext },
+      ])
+      browserAny.tabs.sendMessage.mockResolvedValue({
+        success: true,
+        data: { userId: "12", siteTypeHint: SITE_TYPES.NEW_API },
+      })
+
+      const result = await autoDetectSmart(
+        "https://example.invalid",
+        testExecution,
+      )
+
+      expect(result).toMatchObject({
+        success: true,
+        data: {
+          userId: "12",
+          fetchContext: {
+            tabId: 20,
+            ...(browserContext.incognito ? { incognito: true } : {}),
+            ...(browserContext.cookieStoreId
+              ? { cookieStoreId: browserContext.cookieStoreId }
+              : {}),
+          },
+        },
+      })
+      expect(browserAny.tabs.sendMessage).toHaveBeenCalledTimes(1)
+      expect(browserAny.tabs.sendMessage).toHaveBeenCalledWith(
+        20,
+        expect.anything(),
+      )
+      expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+      expect(mockGetAccountSiteType).toHaveBeenCalledWith(
+        "https://example.invalid",
+      )
+    },
+  )
+
+  it("keeps background fallback when an existing site tab has no usable session", async () => {
+    mockGetActiveOrAllTabs.mockResolvedValue([
+      { id: 10, active: true, url: "chrome-extension://test/options.html" },
+    ])
+    browserAny.tabs.query.mockResolvedValue([
+      { id: 20, url: "https://example.invalid/dashboard" },
+    ])
+    browserAny.tabs.sendMessage.mockResolvedValue({ success: false })
+    mockSendRuntimeMessage.mockResolvedValue({
+      success: true,
+      data: { userId: "88", user: { id: 88, username: "background-user" } },
+    })
+
+    const result = await autoDetectSmart(
+      "https://example.invalid",
+      testExecution,
+    )
+
+    expect(result).toMatchObject({
+      success: true,
+      data: { userId: "88" },
+      autoDetectContext: {
+        strategy: AUTO_DETECT_STRATEGIES.BackgroundTempContext,
+      },
+    })
+    expect(mockSendRuntimeMessage).toHaveBeenCalled()
+  })
+
+  it("records an existing-tab classification failure and recovers through background detection", async () => {
+    mockGetActiveOrAllTabs.mockResolvedValue([
+      { id: 10, active: true, url: "chrome-extension://test/options.html" },
+    ])
+    browserAny.tabs.query.mockResolvedValue([
+      { id: 20, url: "https://example.invalid/dashboard" },
+    ])
+    mockGetAccountSiteType
+      .mockRejectedValueOnce(new Error("passive probe failed"))
+      .mockRejectedValueOnce(new Error("passive probe failed"))
+    mockSendRuntimeMessage.mockResolvedValue({
+      success: true,
+      data: { userId: "88", siteTypeHint: SITE_TYPES.NEW_API },
+    })
+    const diagnostics = createAccountDetectionDiagnostics({
+      requestId: "existing-tab-failure",
+    })
+    const record = vi.spyOn(diagnostics, "record")
+    const result = await autoDetectSmartProduction(
+      "https://example.invalid",
+      testExecution,
+      diagnostics,
+    )
+    expect(result).toMatchObject({
+      success: true,
+      data: { userId: "88" },
+      autoDetectContext: {
+        strategy: AUTO_DETECT_STRATEGIES.BackgroundTempContext,
+      },
+    })
+    expect(record).toHaveBeenCalledWith(
+      "source_failed",
+      expect.objectContaining({
+        source: ACCOUNT_BROWSER_SESSION_SOURCES.EXISTING_TAB,
+        error: "passive probe failed",
+      }),
+    )
+    expect(browserAny.tabs.sendMessage).not.toHaveBeenCalled()
+  })
+
+  it.each([SITE_TYPES.NEW_API, SITE_TYPES.UNKNOWN])(
+    "uses bypass-aware classification for an existing session without a recognized site type: %s",
+    async (classifiedType) => {
+      mockGetActiveOrAllTabs.mockResolvedValue([
+        { id: 10, active: true, url: "chrome-extension://test/options.html" },
+      ])
+      browserAny.tabs.query.mockResolvedValue([
+        { id: 20, url: "https://example.invalid/dashboard" },
+      ])
+      browserAny.tabs.sendMessage.mockResolvedValue({
+        success: true,
+        data: { userId: "12" },
+      })
+      mockGetAccountSiteType.mockImplementation(async (_url, execution) =>
+        execution ? classifiedType : SITE_TYPES.UNKNOWN,
+      )
+      mockSendRuntimeMessage.mockResolvedValue({
+        success: true,
+        data: { userId: "88", siteTypeHint: SITE_TYPES.NEW_API },
+      })
+      const result = await autoDetectSmart(
+        "https://example.invalid",
+        testExecution,
+      )
+      expect(result).toMatchObject({
+        success: true,
+        data: {
+          siteType: SITE_TYPES.NEW_API,
+          userId: classifiedType === SITE_TYPES.UNKNOWN ? "88" : "12",
+        },
+        autoDetectContext: {
+          strategy:
+            classifiedType === SITE_TYPES.UNKNOWN
+              ? AUTO_DETECT_STRATEGIES.BackgroundTempContext
+              : AUTO_DETECT_STRATEGIES.ExistingTab,
+        },
+      })
+      expect(mockGetAccountSiteType).toHaveBeenCalledWith(
+        "https://example.invalid",
+        testExecution,
+      )
+    },
+  )
+
+  it("does not read an incognito site's account from regular Options", async () => {
+    mockGetActiveOrAllTabs.mockResolvedValue([
+      { id: 10, active: true, url: "chrome-extension://test/options.html" },
+    ])
+    browserAny.tabs.query.mockResolvedValue([
+      { id: 20, url: "https://example.invalid/dashboard", incognito: true },
+    ])
+    mockFetchUserInfo.mockResolvedValue(null)
+
+    const result = await autoDetectSmart(
+      "https://example.invalid",
+      testExecution,
+    )
+
+    expect(result.success).toBe(false)
+    expect(browserAny.tabs.sendMessage).not.toHaveBeenCalled()
+    expect(mockSendRuntimeMessage).toHaveBeenCalled()
+  })
+
   it("returns a current-tab fetch context when current-tab detection succeeds", async () => {
     mockGetActiveOrAllTabs.mockResolvedValue([
       {
@@ -366,6 +838,7 @@ describe("autoDetectSmart", () => {
       },
     })
     expect(mockReadAccountBrowserSessionFromTab).toHaveBeenCalledWith({
+      diagnostics: expect.objectContaining({ requestId: expect.any(String) }),
       tabId: 101,
       baseUrl: "https://example.com/console",
       siteType: SITE_TYPES.NEW_API,
@@ -583,6 +1056,7 @@ describe("autoDetectSmart", () => {
       },
     })
     expect(mockReadAccountBrowserSessionFromTab).toHaveBeenCalledWith({
+      diagnostics: expect.objectContaining({ requestId: expect.any(String) }),
       tabId: 201,
       baseUrl: "https://sub2.example.com/console",
       siteType: SITE_TYPES.SUB2API,
@@ -591,6 +1065,66 @@ describe("autoDetectSmart", () => {
         kind: API_SERVICE_FETCH_CONTEXT_KINDS.CURRENT_TAB,
         tabId: 201,
         origin: "https://sub2.example.com",
+      },
+      onError: expect.any(Function),
+    })
+    expect(mockFetchUserInfo).not.toHaveBeenCalled()
+  })
+
+  it("preserves the complete Kimi browser session during current-tab auto-detect", async () => {
+    mockGetAccountSiteType.mockResolvedValueOnce(SITE_TYPES.KIMI_GLOBAL)
+    mockGetActiveOrAllTabs.mockResolvedValue([
+      {
+        id: 201,
+        active: true,
+        url: "https://platform.kimi.ai/dashboard",
+      },
+    ])
+    mockReadAccountBrowserSessionFromTab.mockResolvedValueOnce({
+      source: ACCOUNT_BROWSER_SESSION_SOURCES.CURRENT_TAB,
+      siteType: SITE_TYPES.KIMI_GLOBAL,
+      siteTypeHint: SITE_TYPES.KIMI_GLOBAL,
+      userId: "42",
+      user: { username: "tab-user" },
+      accessToken: "jwt-from-tab",
+      kimiOpenPlatformAuth: {
+        refreshToken: "refresh-from-tab",
+        organizationId: "org",
+        tokenExpiresAt: 123,
+      },
+      fetchContext: {
+        kind: API_SERVICE_FETCH_CONTEXT_KINDS.CURRENT_TAB,
+        tabId: 201,
+        origin: "https://platform.kimi.ai",
+      },
+    })
+
+    const result = await autoDetectSmart("https://platform.kimi.ai/console")
+
+    expect(result).toMatchObject({
+      success: true,
+      data: {
+        userId: "42",
+        user: { username: "tab-user" },
+        siteType: SITE_TYPES.KIMI_GLOBAL,
+        accessToken: "jwt-from-tab",
+        kimiOpenPlatformAuth: {
+          refreshToken: "refresh-from-tab",
+          organizationId: "org",
+          tokenExpiresAt: 123,
+        },
+      },
+    })
+    expect(mockReadAccountBrowserSessionFromTab).toHaveBeenCalledWith({
+      diagnostics: expect.objectContaining({ requestId: expect.any(String) }),
+      tabId: 201,
+      baseUrl: "https://platform.kimi.ai/console",
+      siteType: SITE_TYPES.KIMI_GLOBAL,
+      source: ACCOUNT_BROWSER_SESSION_SOURCES.CURRENT_TAB,
+      fetchContext: {
+        kind: API_SERVICE_FETCH_CONTEXT_KINDS.CURRENT_TAB,
+        tabId: 201,
+        origin: "https://platform.kimi.ai",
       },
       onError: expect.any(Function),
     })
@@ -862,6 +1396,7 @@ describe("autoDetectSmart", () => {
       },
     })
     expect(mockReadAccountBrowserSessionFromTab).toHaveBeenCalledWith({
+      diagnostics: expect.objectContaining({ requestId: expect.any(String) }),
       tabId: 101,
       baseUrl: "https://example.com/console",
       siteType: SITE_TYPES.NEW_API,
@@ -920,6 +1455,7 @@ describe("autoDetectSmart", () => {
         kind: "session_read",
         params: {
           requestId: expect.any(String),
+          diagnosticId: expect.any(String),
           siteType: SITE_TYPES.AIHUBMIX,
           url: "https://aihubmix.com",
         },
@@ -954,6 +1490,7 @@ describe("autoDetectSmart", () => {
         kind: "session_read",
         params: {
           requestId: expect.any(String),
+          diagnosticId: expect.any(String),
           siteType: SITE_TYPES.NEW_API,
           url: "https://example.invalid",
         },
@@ -1064,6 +1601,7 @@ describe("autoDetectSmart", () => {
       },
     })
     expect(mockReadAccountBrowserSessionFromTab).toHaveBeenCalledWith({
+      diagnostics: expect.objectContaining({ requestId: expect.any(String) }),
       tabId: 2,
       baseUrl: "https://aihubmix.com",
       siteType: SITE_TYPES.AIHUBMIX,
@@ -1106,6 +1644,38 @@ describe("autoDetectSmart", () => {
       error: "messages:autodetect.currentTabNeedsReload",
       errorCode: AUTO_DETECT_ERROR_CODES.CURRENT_TAB_CONTENT_SCRIPT_UNAVAILABLE,
     })
+  })
+
+  it("preserves the Kimi session read through background messaging", async () => {
+    mockGetActiveOrAllTabs.mockResolvedValue([])
+    mockGetAccountSiteType.mockResolvedValue(SITE_TYPES.KIMI_GLOBAL)
+    const auth = {
+      refreshToken: "refresh",
+      organizationId: "org",
+      tokenExpiresAt: 123,
+    }
+    mockSendRuntimeMessage.mockResolvedValue({
+      success: true,
+      data: {
+        userId: "user",
+        user: { id: "user", username: "User" },
+        accessToken: "access",
+        kimiOpenPlatformAuth: auth,
+        siteTypeHint: SITE_TYPES.KIMI_GLOBAL,
+      },
+    })
+    await expect(
+      autoDetectSmart("https://platform.kimi.ai", testExecution),
+    ).resolves.toMatchObject({
+      success: true,
+      data: {
+        userId: "user",
+        accessToken: "access",
+        kimiOpenPlatformAuth: auth,
+        siteType: SITE_TYPES.KIMI_GLOBAL,
+      },
+    })
+    expect(mockFetchUserInfo).not.toHaveBeenCalled()
   })
 
   it("falls back to background messaging when the current tab does not match the target origin", async () => {
@@ -1242,6 +1812,7 @@ describe("autoDetectSmart", () => {
         kind: "session_read",
         params: {
           requestId: expect.any(String),
+          diagnosticId: expect.any(String),
           siteType: SITE_TYPES.NEW_API,
           url: "https://example.com/console",
           useIncognito: true,
@@ -1295,6 +1866,7 @@ describe("autoDetectSmart", () => {
         kind: "session_read",
         params: {
           requestId: expect.any(String),
+          diagnosticId: expect.any(String),
           siteType: SITE_TYPES.NEW_API,
           url: "https://example.com/console",
           useIncognito: true,

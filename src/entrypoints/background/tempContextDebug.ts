@@ -6,7 +6,9 @@ import {
   persistInternalTabMarker,
   readInternalTabBrowserSession,
 } from "~/services/browsingContext/internalTabsBackground"
-import { createTab, createWindow, queryTabs } from "~/utils/browser/browserApi"
+import { tempWindowBackgroundRuntime } from "~/services/browsingContext/tempPage/runtime"
+import { createTab, queryTabs } from "~/utils/browser/tabs"
+import { createWindow } from "~/utils/browser/windows"
 import { isDevelopmentMode, isTestMode } from "~/utils/core/environment"
 import { getErrorMessage } from "~/utils/core/error"
 import { createLogger } from "~/utils/core/logger"
@@ -16,7 +18,6 @@ import {
   readTempPageReclamationHistory,
   reclaimOrphanedTempPages,
 } from "./tempContextReclamation"
-import { tempWindowBackgroundRuntime } from "./tempWindowPool"
 
 /**
  * Unified logger scoped to the temp-context debug fixtures.

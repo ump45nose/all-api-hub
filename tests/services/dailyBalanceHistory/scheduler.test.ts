@@ -98,7 +98,7 @@ vi.mock("~/services/accounts/accountStorage/accountRefresh", () => ({
     refreshAllAccounts: mockRefreshAllAccounts,
   },
 }))
-vi.mock("~/services/accounts/accountTodayStatsResolver", () => ({
+vi.mock("~/services/accounts/metrics/accountTodayStatsResolver", () => ({
   resolveAccountTodayStatsAvailability: (...args: unknown[]) =>
     mockResolveAccountTodayStatsAvailability(...args),
 }))
@@ -110,9 +110,8 @@ vi.mock("~/services/history/dailyBalanceHistory/storage", () => ({
   },
 }))
 
-vi.mock("~/utils/browser/browserApi", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("~/utils/browser/browserApi")>()
+vi.mock("~/utils/browser/alarms", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/utils/browser/alarms")>()
   return {
     ...actual,
     createAlarm: mockCreateAlarm,

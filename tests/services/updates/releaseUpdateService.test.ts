@@ -3,6 +3,10 @@ import { fakeBrowser } from "wxt/testing/fake-browser"
 
 import { STORAGE_KEYS } from "~/services/core/storageKeys"
 
+vi.mock("~/utils/browser/runtimeUpdateCheck", () => ({
+  requestRuntimeUpdateCheck: requestRuntimeUpdateCheckMock,
+}))
+
 const {
   createAlarmMock,
   getAlarmMock,
@@ -62,17 +66,18 @@ vi.mock("~/services/core/storageWriteLock", () => ({
   withExtensionStorageWriteLock: withExtensionStorageWriteLockMock,
 }))
 
-vi.mock("~/utils/browser/browserApi", () => ({
+vi.mock("~/utils/browser/alarms", () => ({
   createAlarm: createAlarmMock,
   getAlarm: getAlarmMock,
+  hasAlarmsAPI: hasAlarmsApiMock,
+  onAlarm: onAlarmMock,
+}))
+vi.mock("~/utils/browser/runtime", () => ({
   getExtensionVersion: getExtensionVersionMock,
   getExtensionURL: getExtensionUrlMock,
   getManagementSelf: getManagementSelfMock,
   getManifest: getManifestMock,
   getRuntimeId: getRuntimeIdMock,
-  hasAlarmsAPI: hasAlarmsApiMock,
-  onAlarm: onAlarmMock,
-  requestRuntimeUpdateCheck: requestRuntimeUpdateCheckMock,
 }))
 
 describe("releaseUpdateService", () => {

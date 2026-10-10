@@ -4,19 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { ensureRedemptionToastUi } from "~/entrypoints/content/shared/uiRoot"
 import { setupWebAiApiCheckContent } from "~/entrypoints/content/webAiApiCheck"
+import { showApiCheckConfirmToast } from "~/entrypoints/content/webAiApiCheck/utils/apiCheckToasts"
 import {
   API_CHECK_MODAL_CLOSE_REASONS,
   API_CHECK_MODAL_CLOSED_EVENT,
   dispatchOpenApiCheckModal,
   waitForApiCheckModalHostReady,
-} from "~/entrypoints/content/webAiApiCheck/events"
-import { showApiCheckConfirmToast } from "~/entrypoints/content/webAiApiCheck/utils/apiCheckToasts"
+} from "~/features/WebAiApiCheck/content/events"
 import { extractApiCheckCredentialsFromText } from "~/services/verification/webAiApiCheck/extractCredentials"
 import {
   sendWebAiApiCheckMessage,
   WebAiApiCheckMessageTypes,
 } from "~/services/verification/webAiApiCheck/messaging"
-import { checkPermissionViaMessage } from "~/utils/browser/browserApi"
+import { checkPermissionViaMessage } from "~/utils/browser/permissions"
 import { encodeUnpaddedBase64 } from "~~/tests/test-utils/encoding"
 import {
   buildApiCheckClipboardText,
@@ -33,13 +33,10 @@ const { logger } = vi.hoisted(() => ({
   },
 }))
 
-vi.mock("~/utils/browser/browserApi", async (importOriginal) => {
+vi.mock("~/utils/browser/permissions", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("~/utils/browser/browserApi")>()
-  return {
-    ...actual,
-    checkPermissionViaMessage: vi.fn(),
-  }
+    await importOriginal<typeof import("~/utils/browser/permissions")>()
+  return { ...actual, checkPermissionViaMessage: vi.fn() }
 })
 
 vi.mock("~/services/verification/webAiApiCheck/messaging", () => ({
@@ -80,20 +77,17 @@ vi.mock("~/utils/core/logger", () => ({
   createLogger: vi.fn(() => logger),
 }))
 
-vi.mock(
-  "~/entrypoints/content/webAiApiCheck/events",
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import("~/entrypoints/content/webAiApiCheck/events")
-      >()
-    return {
-      ...actual,
-      dispatchOpenApiCheckModal: vi.fn(),
-      waitForApiCheckModalHostReady: vi.fn().mockResolvedValue(undefined),
-    }
-  },
-)
+vi.mock("~/features/WebAiApiCheck/content/events", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("~/features/WebAiApiCheck/content/events")
+    >()
+  return {
+    ...actual,
+    dispatchOpenApiCheckModal: vi.fn(),
+    waitForApiCheckModalHostReady: vi.fn().mockResolvedValue(undefined),
+  }
+})
 
 /**
  * Creates a clipboard event for tests.

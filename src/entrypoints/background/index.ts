@@ -1,12 +1,13 @@
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { setupRuntimeMessageListeners } from "~/entrypoints/background/runtimeMessages"
-import {
-  cleanupTempContextsOnSuspend,
-  setupTempWindowListeners,
-} from "~/entrypoints/background/tempWindowPool"
 import { accountDataTransfer } from "~/services/accounts/accountStorage/accountDataTransfer"
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
 import { migrateAccountsConfig } from "~/services/accounts/migrations/accountDataMigration"
+import {
+  cleanupTempContextsOnSuspend,
+  setupTempWindowListeners,
+} from "~/services/browsingContext/tempPage/runtime"
+import { appendLogHistory } from "~/services/logging/logHistory"
 import {
   hasNewOptionalPermissions,
   setLastSeenOptionalPermissions,
@@ -15,10 +16,13 @@ import {
   hasPermissions,
   OPTIONAL_PERMISSIONS,
 } from "~/services/permissions/permissionManager"
+import { TOOLBAR_ACTION_CLICK_BEHAVIORS } from "~/services/preferences/preferencesSchema"
 import {
-  TOOLBAR_ACTION_CLICK_BEHAVIORS,
-  userPreferences,
-} from "~/services/preferences/userPreferences"
+  applyActionClickBehavior,
+  setupActionClickBehaviorListener,
+} from "~/services/preferences/runtime/actionClickBehavior"
+import { setupContextMenus } from "~/services/preferences/runtime/contextMenus"
+import { userPreferences } from "~/services/preferences/userPreferences"
 import {
   setupProductAnalyticsAccountChangeListener,
   setupProductAnalyticsPreferencesChangeListener,
@@ -26,7 +30,7 @@ import {
   triggerStartupShieldBypassDailySummary,
   triggerStartupSiteEcosystemSnapshot,
   triggerStartupSponsorRecommendationsDailySummary,
-} from "~/services/productAnalytics/runtime"
+} from "~/services/productAnalytics/runtime/runtime"
 import { tagStorage } from "~/services/tags/tagStorage"
 import { uninstallSurveyService } from "~/services/uninstallSurvey/uninstallSurvey"
 import { shouldAutoOpenChangelogForUpdate } from "~/services/updates/changelogIndex"
@@ -37,16 +41,11 @@ import {
   onInstalled,
   onStartup,
   onSuspend,
-} from "~/utils/browser/browserApi"
+} from "~/utils/browser/runtime"
 import { isTestMode } from "~/utils/core/environment"
-import { createLogger } from "~/utils/core/logger"
-import { openOrFocusOptionsMenuItem } from "~/utils/navigation"
+import { createLogger, setLogHistoryWriter } from "~/utils/core/logger"
+import { openOrFocusOptionsMenuItem } from "~/utils/navigation/optionsPage"
 
-import {
-  applyActionClickBehavior,
-  setupActionClickBehaviorListener,
-} from "./actionClickBehavior"
-import { setupContextMenus } from "./contextMenus"
 import {
   initializeCookieInterceptors,
   setupCookieInterceptorListeners,
@@ -76,6 +75,7 @@ function shouldAutoOpenPermissionsOnboarding(): boolean {
 }
 
 export default defineBackground(() => {
+  setLogHistoryWriter(appendLogHistory)
   logger.debug("Hello background", { id: getRuntimeId() })
 
   setupActionClickBehaviorListener()

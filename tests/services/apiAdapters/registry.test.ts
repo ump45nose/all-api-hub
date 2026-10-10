@@ -140,6 +140,14 @@ describe("apiAdapters registry", () => {
     for (const siteType of ACCOUNT_SITE_TYPES) {
       const capabilities = getSiteTypeCapabilities(siteType)
 
+      if (
+        getAccountSiteDefinition(siteType)?.adapterFamily ===
+        ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported
+      ) {
+        // Legacy local browser-only actions deliberately have no balance APIs.
+        expect(capabilities.account).toBeUndefined()
+        continue
+      }
       expect(capabilities.account?.data?.fetchData).toBeTypeOf("function")
       expect(capabilities.account?.refresh?.refreshAccount).toBeTypeOf(
         "function",
@@ -161,7 +169,9 @@ describe("apiAdapters registry", () => {
 
   it("exposes the definition adapter family for every account site type", () => {
     for (const siteType of ACCOUNT_SITE_TYPES) {
-      expect(getSiteTypeCapabilities(siteType).family).toBe(
+      const capabilities = getSiteTypeCapabilities(siteType)
+      expect(capabilities.siteType).toBe(siteType)
+      expect(capabilities.family).toBe(
         getAccountSiteDefinition(siteType)?.adapterFamily,
       )
     }

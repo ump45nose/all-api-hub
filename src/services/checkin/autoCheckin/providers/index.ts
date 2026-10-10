@@ -4,9 +4,11 @@ import { newApiProvider } from "~/services/checkin/autoCheckin/providers/newApi"
 import { createPersonalBrowserProvider } from "~/services/checkin/autoCheckin/providers/personalBrowser"
 import { sub2apiProProvider } from "~/services/checkin/autoCheckin/providers/sub2apiPro"
 import { voApiV2Provider } from "~/services/checkin/autoCheckin/providers/voapiV2"
+import { createImageRewardProvider } from "~/services/checkin/imageRewards/provider"
 import { PERSONAL_CHECKIN_SITES } from "~/services/checkin/personalGroup/siteActions"
 import type { CheckInMethodId } from "~/types/checkIn"
 
+import { aiRouterProvider } from "./aiRouter"
 import { anyrouterProvider } from "./anyrouter"
 import type { AutoCheckinProvider } from "./contracts"
 import { denxioProvider } from "./denxio"
@@ -15,11 +17,19 @@ import {
   AUTO_CHECKIN_METHOD_DEFINITIONS,
   createAutoCheckinMethodRegistry,
 } from "./registry"
+import { toolcodeProvider } from "./toolcode"
 import { veloeraProvider } from "./veloera"
 import { wongGongyiProvider } from "./wong"
 import { xiaobaiCodeProvider } from "./xiaobaiCode"
 
 const PROVIDER_BY_METHOD_ID = {
+  [AUTO_CHECKIN_METHOD_IDS.SongbeyBrowserCheckIn]:
+    createImageRewardProvider("songbey"),
+  [AUTO_CHECKIN_METHOD_IDS.FlowRealmBrowserCheckIn]:
+    createImageRewardProvider("flowrealm"),
+  [AUTO_CHECKIN_METHOD_IDS.LupiBrowserCheckIn]:
+    createImageRewardProvider("lupi"),
+
   [AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn]:
     createPersonalBrowserProvider(PERSONAL_CHECKIN_SITES.Windhub),
   [AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn]: agentRouterProvider,
@@ -49,6 +59,8 @@ const PROVIDER_BY_METHOD_ID = {
   [AUTO_CHECKIN_METHOD_IDS.DdcatBrowserCheckIn]: createPersonalBrowserProvider(
     PERSONAL_CHECKIN_SITES.Ddcat,
   ),
+  [AUTO_CHECKIN_METHOD_IDS.AiRouterDailyCheckIn]: aiRouterProvider,
+  [AUTO_CHECKIN_METHOD_IDS.ToolcodeDailyCheckIn]: toolcodeProvider,
 } as const satisfies Record<CheckInMethodId, AutoCheckinProvider>
 
 export const autoCheckinMethodRegistry = createAutoCheckinMethodRegistry(

@@ -2,15 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { QUOTA_PER_USD } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
-import { AccountUpdateUserTimestampMode } from "~/services/accounts/accountDefaults"
+import { AccountUpdateUserTimestampMode } from "~/services/accounts/editing/accountDefaults"
 import {
   isValidAccount,
   isValidExchangeRate,
   parseManualQuotaFromUsd,
-} from "~/services/accounts/accountFormValidation"
-import { validateAndUpdateAccount } from "~/services/accounts/accountUpdate"
-import { extractDomainPrefix, getSiteName } from "~/services/accounts/siteName"
-import { openRouterAccountPersistence } from "~/services/apiAdapters/openrouter/accountPersistence"
+} from "~/services/accounts/editing/accountFormValidation"
+import { validateAndUpdateAccount } from "~/services/accounts/editing/accountUpdate"
+import {
+  extractDomainPrefix,
+  getSiteName,
+} from "~/services/accounts/identity/siteName"
+import { openRouterAccountPersistence } from "~/services/apiAdapters/openrouter/account/accountPersistence"
 import { AuthTypeEnum } from "~/types"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
 
@@ -46,10 +49,8 @@ vi.mock("~/services/accounts/accountStorage/accountQueries", () => ({
   accountQueries: { getAllAccountsOrThrow: mockGetAllAccountsOrThrow },
 }))
 vi.mock("~/services/accounts/accountStorage/accountMutations", () => ({
-  accountMutations: { updateAccount: mockUpdateAccount },
-}))
-vi.mock("~/services/accounts/accountStorage/accountCheckInState", () => ({
-  accountCheckInState: {
+  accountMutations: {
+    updateAccount: mockUpdateAccount,
     updateAccountWithCheckInDraft: mockUpdateAccountWithCheckInDraft,
     updateAccountCheckInDraft: mockUpdateAccountCheckInDraft,
   },
@@ -94,26 +95,26 @@ describe("account persistence and form validation", () => {
       )
 
       await expect(
-        validateAndUpdateAccount(
-          "account-1",
-          "https://openrouter.ai",
-          "OpenRouter",
-          "",
-          "management-key",
-          "",
-          "7.0",
-          "",
-          [],
-          checkInDisabled,
-          SITE_TYPES.OPENROUTER,
-          AuthTypeEnum.AccessToken,
-          "",
-          undefined,
-          false,
-          false,
-          undefined,
-          { deferDataRefresh: true },
-        ),
+        validateAndUpdateAccount({
+          accountId: "account-1",
+          url: "https://openrouter.ai",
+          siteName: "OpenRouter",
+          username: "",
+          accessToken: "management-key",
+          userId: "",
+          exchangeRate: "7.0",
+          notes: "",
+          tagIds: [],
+          checkInConfig: checkInDisabled,
+          siteType: SITE_TYPES.OPENROUTER,
+          authType: AuthTypeEnum.AccessToken,
+          cookieAuthSessionCookie: "",
+          manualBalanceUsd: undefined,
+          excludeFromTotalBalance: false,
+          excludeFromTodayIncome: false,
+          sub2apiAuth: undefined,
+          options: { deferDataRefresh: true },
+        }),
       ).resolves.toEqual({
         success: false,
         message: "messages:errors.validation.updateAccountFailed",
@@ -133,21 +134,21 @@ describe("account persistence and form validation", () => {
         today_income: 0,
         checkIn: buildCheckInConfig(),
       })
-      const result = await validateAndUpdateAccount(
-        "account-1",
-        "https://api.example.com",
-        "Test Site",
-        "user",
-        "token",
-        "1",
-        "7.0",
-        "notes",
-        [],
-        checkInDisabled,
-        "openai",
-        AuthTypeEnum.AccessToken,
-        "",
-      )
+      const result = await validateAndUpdateAccount({
+        accountId: "account-1",
+        url: "https://api.example.com",
+        siteName: "Test Site",
+        username: "user",
+        accessToken: "token",
+        userId: "1",
+        exchangeRate: "7.0",
+        notes: "notes",
+        tagIds: [],
+        checkInConfig: checkInDisabled,
+        siteType: "openai",
+        authType: AuthTypeEnum.AccessToken,
+        cookieAuthSessionCookie: "",
+      })
 
       expect(result.success).toBe(true)
       expect(result.feedbackLevel).toBe("success")
@@ -168,21 +169,21 @@ describe("account persistence and form validation", () => {
 
     it("clears tagIds even when data refresh fails", async () => {
       mockFetchAccountData.mockRejectedValueOnce(new Error("network error"))
-      const result = await validateAndUpdateAccount(
-        "account-1",
-        "https://api.example.com",
-        "Test Site",
-        "user",
-        "token",
-        "1",
-        "7.0",
-        "notes",
-        [],
-        checkInDisabled,
-        "openai",
-        AuthTypeEnum.AccessToken,
-        "",
-      )
+      const result = await validateAndUpdateAccount({
+        accountId: "account-1",
+        url: "https://api.example.com",
+        siteName: "Test Site",
+        username: "user",
+        accessToken: "token",
+        userId: "1",
+        exchangeRate: "7.0",
+        notes: "notes",
+        tagIds: [],
+        checkInConfig: checkInDisabled,
+        siteType: "openai",
+        authType: AuthTypeEnum.AccessToken,
+        cookieAuthSessionCookie: "",
+      })
 
       expect(result.success).toBe(true)
       expect(result).toMatchObject({
@@ -211,21 +212,21 @@ describe("account persistence and form validation", () => {
       })
       mockUpdateAccountWithCheckInDraft.mockResolvedValueOnce(false)
 
-      const result = await validateAndUpdateAccount(
-        "account-1",
-        "https://api.example.com",
-        "Test Site",
-        "user",
-        "token",
-        "1",
-        "7.0",
-        "notes",
-        [],
-        checkInDisabled,
-        "openai",
-        AuthTypeEnum.AccessToken,
-        "",
-      )
+      const result = await validateAndUpdateAccount({
+        accountId: "account-1",
+        url: "https://api.example.com",
+        siteName: "Test Site",
+        username: "user",
+        accessToken: "token",
+        userId: "1",
+        exchangeRate: "7.0",
+        notes: "notes",
+        tagIds: [],
+        checkInConfig: checkInDisabled,
+        siteType: "openai",
+        authType: AuthTypeEnum.AccessToken,
+        cookieAuthSessionCookie: "",
+      })
 
       expect(result).toEqual({
         success: false,
@@ -237,21 +238,21 @@ describe("account persistence and form validation", () => {
       mockFetchAccountData.mockRejectedValueOnce(new Error("network error"))
       mockUpdateAccountWithCheckInDraft.mockResolvedValueOnce(false)
 
-      const result = await validateAndUpdateAccount(
-        "account-1",
-        "https://api.example.com",
-        "Test Site",
-        "user",
-        "token",
-        "1",
-        "7.0",
-        "notes",
-        [],
-        checkInDisabled,
-        "openai",
-        AuthTypeEnum.AccessToken,
-        "",
-      )
+      const result = await validateAndUpdateAccount({
+        accountId: "account-1",
+        url: "https://api.example.com",
+        siteName: "Test Site",
+        username: "user",
+        accessToken: "token",
+        userId: "1",
+        exchangeRate: "7.0",
+        notes: "notes",
+        tagIds: [],
+        checkInConfig: checkInDisabled,
+        siteType: "openai",
+        authType: AuthTypeEnum.AccessToken,
+        cookieAuthSessionCookie: "",
+      })
 
       expect(result).toEqual({
         success: false,
@@ -269,21 +270,21 @@ describe("account persistence and form validation", () => {
         today_income: 0,
         checkIn: buildCheckInConfig(),
       })
-      const result = await validateAndUpdateAccount(
-        "account-1",
-        "https://api.example.com",
-        "Test Site",
-        "user",
-        "token",
-        "1",
-        "7.0",
-        "notes",
-        [],
-        checkInDisabled,
-        "legacy-invalid-site",
-        AuthTypeEnum.AccessToken,
-        "",
-      )
+      const result = await validateAndUpdateAccount({
+        accountId: "account-1",
+        url: "https://api.example.com",
+        siteName: "Test Site",
+        username: "user",
+        accessToken: "token",
+        userId: "1",
+        exchangeRate: "7.0",
+        notes: "notes",
+        tagIds: [],
+        checkInConfig: checkInDisabled,
+        siteType: "legacy-invalid-site",
+        authType: AuthTypeEnum.AccessToken,
+        cookieAuthSessionCookie: "",
+      })
 
       expect(result.success).toBe(true)
       const { getSiteTypeCapabilities } = await import(

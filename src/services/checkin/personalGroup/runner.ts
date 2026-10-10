@@ -13,15 +13,16 @@ import {
 } from "~/services/protectionBypass/contracts"
 import { AuthTypeEnum } from "~/types"
 import type { TempWindowRequestSource } from "~/types/tempWindowFetch"
+import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
+import { getLocalStorageValues } from "~/utils/browser/storage"
 import {
   createTab,
   getAllTabs,
   getTab,
   reloadTab,
   removeTab,
-  sendTabMessageWithRetry,
   updateTab,
-} from "~/utils/browser/browserApi"
+} from "~/utils/browser/tabs"
 import { tempWindowFetch } from "~/utils/browser/tempWindowFetch"
 
 export const PERSONAL_CHECKIN_STORAGE_KEY = "personalGroupCheckinResultsV1"
@@ -32,6 +33,7 @@ export interface PersonalGroupCheckinRun {
   results: PersonalCheckinResult[]
 }
 
+/** Can reuse tab. */
 function canReuseTab(
   site: PersonalCheckinSite,
   url: string | undefined,
@@ -48,6 +50,7 @@ function canReuseTab(
   }
 }
 
+/** Wait for tab ready. */
 async function waitForTabReady(tabId: number): Promise<void> {
   const deadline = Date.now() + 20_000
   while (Date.now() < deadline) {
@@ -57,6 +60,7 @@ async function waitForTabReady(tabId: number): Promise<void> {
   }
 }
 
+/** Run one site. */
 export async function runOneSite(
   site: PersonalCheckinSite,
   execution: ProtectionBypassExecution,
@@ -181,8 +185,9 @@ export async function runOneSite(
   }
 }
 
+/** Get last personal group checkin run. */
 export async function getLastPersonalGroupCheckinRun(): Promise<PersonalGroupCheckinRun | null> {
-  const stored = await browser.storage.local.get(PERSONAL_CHECKIN_STORAGE_KEY)
+  const stored = await getLocalStorageValues(PERSONAL_CHECKIN_STORAGE_KEY)
   const value: unknown = stored[PERSONAL_CHECKIN_STORAGE_KEY]
   return value && typeof value === "object"
     ? (value as PersonalGroupCheckinRun)

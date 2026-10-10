@@ -3,9 +3,9 @@ import { startTransition, Suspense, useState } from "react"
 import { describe, expect, expectTypeOf, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
-import { createManagedResourceRowMapper } from "~/features/ManagedSiteChannels/controllers/managedResourceRowMapper"
-import { useManagedResourceListController as useManagedResourceListControllerBase } from "~/features/ManagedSiteChannels/controllers/useManagedResourceListController"
-import { useManagedResourceMutationController } from "~/features/ManagedSiteChannels/controllers/useManagedResourceMutationController"
+import { useManagedResourceMutationController } from "~/features/ManagedSiteChannels/editor/useManagedResourceMutationController"
+import { createManagedResourceRowMapper } from "~/features/ManagedSiteChannels/table/managedResourceRowMapper"
+import { useManagedResourceListController as useManagedResourceListControllerBase } from "~/features/ManagedSiteChannels/table/useManagedResourceListController"
 import { MANAGED_RESOURCE_KINDS } from "~/services/accountSiteDefinitions/contracts"
 import {
   MANAGED_RESOURCE_FAILURE_CODES,
@@ -21,7 +21,7 @@ import {
   MANAGED_SITE_MUTATION_OUTCOMES,
   type ManagedSiteMutationConfirmedEffect,
   type ManagedSiteMutationResult,
-} from "~/services/managedSites/mutations"
+} from "~/services/managedSites/mutations/contracts"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_ENTRYPOINTS,
@@ -1354,6 +1354,45 @@ describe("useManagedResourceListController", () => {
 })
 
 describe("useManagedResourceMutationController", () => {
+  it("falls back to an authoritative read when local mutation acceptance throws", async () => {
+    const saved = createManagedResourceFacts("saved")
+    const editor = createManagedResourceEditor({
+      submit: vi.fn(async () =>
+        succeededFacts(
+          saved,
+          MANAGED_SITE_MUTATION_EFFECT_KINDS.ResourceCreated,
+        ),
+      ),
+    })
+    const workspace = createManagedResourceWorkspace({
+      openCreateEditor: vi.fn(async () => editor),
+    })
+    const refresh = vi.fn(async () => true)
+    const acceptMutationResult = vi.fn(() => {
+      throw new Error("local projection unavailable")
+    })
+    const onMutationSuccess = vi.fn()
+    const { result } = renderHook(() =>
+      useManagedResourceMutationController({
+        workspace,
+        refresh,
+        acceptMutationResult,
+        onMutationSuccess,
+      }),
+    )
+    await act(async () => result.current.openCreate())
+    await act(async () => {
+      await expect(result.current.submit({ name: "saved" })).resolves.toBe(
+        saved,
+      )
+    })
+    expect(acceptMutationResult).toHaveBeenCalledTimes(1)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(editor.submit).toHaveBeenCalledTimes(1)
+    expect(result.current.editor).toBeNull()
+    expect(onMutationSuccess).toHaveBeenCalledWith("create")
+  })
+
   it("keeps a succeeded editor visible until the accepted refresh completes", async () => {
     const refresh = deferred<boolean>()
     const saved = createManagedResourceFacts("saved")
@@ -3606,5 +3645,82 @@ describe("useManagedResourceMutationController", () => {
     })
     await act(async () => result.current.openCreate())
     expect(newWorkspace.openCreateEditor).toHaveBeenCalledOnce()
+  })
+
+  it("fails validation when openDelete cannot resolve row ref", async () => {
+    const workspace = createManagedResourceWorkspace()
+    const { result } = renderHook(() =>
+      useManagedResourceMutationController({
+        workspace,
+        resolveRef: () => undefined,
+      }),
+    )
+
+    act(() => {
+      const opened = result.current.openDelete("unresolvable-row")
+      expect(opened).toBe(false)
+    })
+
+    expect(result.current.deleteState.failure).toEqual({
+      code: MANAGED_RESOURCE_FAILURE_CODES.ValidationFailed,
+    })
+  })
+
+  it("returns empty array when confirmDelete is called outside delete confirmation phase", async () => {
+    const workspace = createManagedResourceWorkspace()
+    const { result } = renderHook(() =>
+      useManagedResourceMutationController({ workspace }),
+    )
+
+    let results!: any
+    await act(async () => {
+      results = await result.current.confirmDelete()
+    })
+
+    expect(results).toEqual([])
+  })
+
+  it("returns false when recoverFreshRead encounters rejected refresh", async () => {
+    const workspace = createManagedResourceWorkspace({
+      delete: vi.fn(
+        async () =>
+          ({
+            outcome: MANAGED_SITE_MUTATION_OUTCOMES.Rejected,
+            diagnostic: {
+              message: "permission denied",
+              code: MANAGED_RESOURCE_FAILURE_CODES.PermissionDenied,
+            },
+          }) as const,
+      ),
+    })
+    const refresh = vi
+      .fn<() => Promise<boolean>>()
+      .mockResolvedValueOnce(false)
+      .mockRejectedValueOnce(new Error("refresh rejected"))
+
+    const { result } = renderHook(() =>
+      useManagedResourceMutationController({
+        workspace,
+        refresh,
+        resolveRef: () => EXAMPLE_MANAGED_RESOURCE_REF,
+      }),
+    )
+
+    act(() => {
+      result.current.openDelete("stale-row")
+    })
+    await act(async () => {
+      await result.current.confirmDelete()
+    })
+
+    expect(result.current.deleteState.requiresFreshRead).toBe(true)
+
+    let recovered!: boolean
+    await act(async () => {
+      recovered = await result.current.recoverFreshRead()
+    })
+
+    expect(recovered).toBe(false)
+    expect(result.current.deleteState.requiresFreshRead).toBe(true)
   })
 })

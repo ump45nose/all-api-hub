@@ -1,9 +1,10 @@
-import { autoRefreshService } from "~/services/accounts/autoRefreshService"
-import { autoCheckinScheduler } from "~/services/checkin/autoCheckin/scheduler"
+import { autoRefreshService } from "~/services/accounts/refresh/autoRefreshService"
+import { autoCheckinScheduler } from "~/services/checkin/autoCheckin/scheduling/schedulerCore"
+import { importImageRewardAccounts } from "~/services/checkin/imageRewards/accountMigration"
 import { seedPersonalCheckinSiteAccounts } from "~/services/checkin/personalGroup/accountMigration"
 import { dailyBalanceHistoryScheduler } from "~/services/history/dailyBalanceHistory/scheduler"
 import { usageHistoryScheduler } from "~/services/history/usageHistory/scheduler"
-import { legacyChannelConfigMigration } from "~/services/managedSites/legacyChannelConfigMigration"
+import { legacyChannelConfigMigration } from "~/services/managedSites/configuration/legacyChannelConfigMigration"
 import { newApiOwnedSessionLifecycle } from "~/services/managedSites/newApiOwnedSession/background"
 import { modelMetadataService } from "~/services/models/modelMetadata"
 import { modelSyncScheduler } from "~/services/models/modelSync"
@@ -12,7 +13,7 @@ import { productAnnouncementService } from "~/services/productAnnouncements/serv
 import { redemptionAssistService } from "~/services/redemption/redemptionAssist"
 import { siteAnnouncementScheduler } from "~/services/siteAnnouncements/scheduler"
 import { releaseUpdateService } from "~/services/updates/releaseUpdateService"
-import { webdavAutoSyncService } from "~/services/webdav/webdavAutoSyncService"
+import { webdavAutoSyncService } from "~/services/webdav/autoSync/webdavAutoSyncService"
 import { createLogger } from "~/utils/core/logger"
 import { initBackgroundI18n } from "~/utils/i18n/background"
 
@@ -72,7 +73,8 @@ export async function initializeServices() {
         logger.warn("Background i18n initialization failed", error)
       })
 
-      await seedPersonalCheckinSiteAccounts().catch((error) => {
+      await seedPersonalCheckinSiteAccounts()
+      await importImageRewardAccounts().catch((error) => {
         logger.warn("Personal check-in site account migration failed", error)
       })
 

@@ -135,7 +135,7 @@
   "autoProvisionKeyOnAccountAdd": {
     "description": "新增帳號後自動準備 API 金鑰，可選擇預設金鑰或所有可用群組。",
     "manualHint": "已儲存的帳號可在「金鑰管理 → {{actionLabel}}」中手動補齊所有可用群組的金鑰。",
-    "modeDescription": "預設模式僅在帳號沒有金鑰時建立一個；所有群組模式會為每個缺少可用金鑰的群組建立一個。需要手動處理的群組會顯示提示。",
+    "modeDescription": "預設模式在沒有有效金鑰時準備一個；全部群組模式補齊各個缺少的群組，沒有群組要求的站點則準備一個預設金鑰。兩種模式都可開啟視窗補充參數或處理一次性金鑰。",
     "modeLabel": "自動建立範圍",
     "modes": {
       "allGroups": "所有可用群組",
@@ -289,10 +289,63 @@
     "toggleDesc": "同一站台的使用者 ID 已儲存時才提示確認。OpenRouter 依相同的 Management Key 判斷重複。",
     "toggleLabel": "新增重複帳號前提醒"
   },
+  "gptLoad": {
+    "description": "管理自架設的 gpt-load 執行個體：一款輕量 Go AI 閘道，會在各渠道間對請求做負載平衡。",
+    "fields": {
+      "baseUrlDesc": "gpt-load 控制面板的基底位址（例如 https://gateway.example.com）。",
+      "baseUrlLabel": "閘道位址",
+      "baseUrlPlaceholder": "https://gateway.example.com",
+      "hideManagementKey": "隱藏管理金鑰",
+      "managementKeyDesc": "閘道的根 AUTH_KEY，以 Bearer 權杖存取管理 API；與工作區任一渠道金鑰具同等權限。",
+      "managementKeyLabel": "管理金鑰",
+      "managementKeyPlaceholder": "閘道設定中的 AUTH_KEY",
+      "showManagementKey": "顯示管理金鑰"
+    },
+    "title": "gpt-load",
+    "validation": {
+      "description": "使用上方金鑰發送一次請求，驗證閘道可連線且金鑰有效。",
+      "failed": "無法連線閘道：{{error}}",
+      "insufficientPrivilege": "管理金鑰權限不足：{{error}}",
+      "invalidCredential": "管理金鑰被拒絕：{{error}}",
+      "missingFields": "請先填寫閘道位址與管理金鑰",
+      "success": "連線驗證成功",
+      "title": "測試連線",
+      "validate": "測試連線",
+      "validating": "檢測中…"
+    }
+  },
   "logging": {
-    "consoleEnabled": "啟用控制台日誌",
-    "consoleEnabledDesc": "關閉後，All API Hub 不會在瀏覽器控制台輸出任何日誌（包括錯誤）。",
-    "description": "控制是否在瀏覽器控制台輸出日誌，用於排查問題。",
+    "consoleEnabled": "啟用日誌",
+    "consoleEnabledDesc": "關閉後停止主控台輸出和新日誌記錄。",
+    "description": "設定日誌輸出與本機歷史記錄。",
+    "history": {
+      "allContexts": "全部來源",
+      "allLevels": "全部層級",
+      "allTime": "全部保留的日誌",
+      "clearDescription": "刪除本機保留的全部日誌記錄。",
+      "clearError": "清除日誌失敗",
+      "clearTitle": "清除本機日誌",
+      "context": "來源",
+      "copied": "日誌已複製",
+      "copy": "複製篩選結果",
+      "copyError": "複製日誌失敗",
+      "description": "顯示最近 {{hours}} 小時內最多 {{limit}} 筆本機日誌；記錄或查看日誌時清理過期項目。只記錄啟用日誌後的事件；將最低日誌層級設為偵錯可記錄詳細過程。",
+      "details": "詳細資料",
+      "empty": "沒有符合的日誌。啟用日誌後重現問題，再返回檢視。",
+      "entryDescription": "即時檢視各頁面的日誌，也可回看最近記錄。",
+      "lastHour": "最近 1 小時",
+      "lastMinutes": "最近 5 分鐘",
+      "level": "日誌層級",
+      "loadError": "讀取日誌失敗，保留上次顯示的記錄。請重試。",
+      "more": "載入更早的日誌",
+      "open": "檢視日誌",
+      "pause": "暫停更新",
+      "period": "時間範圍",
+      "resume": "恢復即時更新",
+      "search": "搜尋訊息、模組或請求編號",
+      "showing": "顯示 {{visible}} / {{total}} 筆",
+      "title": "最近日誌"
+    },
     "levels": {
       "debug": "除錯",
       "error": "錯誤",
@@ -300,7 +353,7 @@
       "warn": "警告"
     },
     "minLevel": "最小日誌級別",
-    "minLevelDesc": "啟用控制台日誌後，僅輸出不低於該級別的日誌。",
+    "minLevelDesc": "低於所選層級的日誌不會輸出或儲存。",
     "title": "日誌"
   },
   "managedSite": {
@@ -326,8 +379,10 @@
         "title": "設定自建 AI 閘道"
       }
     },
+    "gptLoad": "gpt-load",
     "newApi": "New API",
     "octopus": "Octopus",
+    "omniroute": "OmniRoute",
     "popularityHint": "依 GitHub Star 數快照排序。",
     "siteTypeDesc": "選擇用於渠道管理和模型同步的平台",
     "siteTypeLabel": "閘道型別",
@@ -413,6 +468,38 @@
       "missingFields": "請填寫所有必填欄位",
       "success": "連線成功",
       "title": "驗證連線",
+      "validate": "驗證連線",
+      "validating": "正在驗證…"
+    }
+  },
+  "omniroute": {
+    "accessTokens": {
+      "description": "在閘道面板管理存取權杖，可隨時撤銷擴充功能使用的這一條。",
+      "missingBaseUrl": "先填寫部署位址，才能開啟閘道的存取權杖頁面。",
+      "open": "開啟存取權杖頁面",
+      "title": "管理閘道存取權杖"
+    },
+    "description": "設定自架 OmniRoute 閘道的連線資訊。",
+    "fields": {
+      "baseUrlDesc": "填寫你在瀏覽器開啟 OmniRoute 面板時使用的位址。",
+      "baseUrlLabel": "部署位址",
+      "baseUrlPlaceholder": "http://localhost:20128",
+      "credentialDesc": "在閘道 Settings → Access Tokens 中產生 admin 範圍的存取權杖，貼到此處。",
+      "credentialLabel": "存取權杖",
+      "credentialPlaceholder": "oma_…",
+      "hideCredential": "隱藏存取權杖",
+      "showCredential": "顯示存取權杖"
+    },
+    "title": "OmniRoute 整合設定",
+    "validation": {
+      "description": "檢查目前設定能否正常連線並管理站點。",
+      "failed": "OmniRoute 設定驗證失敗：{{error}}",
+      "insufficientScope": "權杖作用域不足：目前為 {{have}}，需要 {{need}}。請在閘道 Settings → Access Tokens 重新產生一條 admin 作用域的權杖。",
+      "invalidCredential": "存取權杖不正確或已失效：{{error}}",
+      "missingFields": "請填寫部署位址和存取權杖",
+      "success": "連線成功",
+      "title": "驗證連線",
+      "unknownScope": "未知",
       "validate": "驗證連線",
       "validating": "正在驗證…"
     }

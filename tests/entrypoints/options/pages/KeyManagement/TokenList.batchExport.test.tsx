@@ -5,7 +5,7 @@ import { SITE_TYPES } from "~/constants/siteType"
 import { KEY_MANAGEMENT_ALL_ACCOUNTS_VALUE } from "~/features/KeyManagement/constants"
 import { KEY_MANAGEMENT_TEST_IDS } from "~/features/KeyManagement/testIds"
 import { KEY_MANAGEMENT_LOAD_STATUSES } from "~/features/KeyManagement/types"
-import { buildServiceCredentialRuntimeKey } from "~/services/accounts/accountRuntimeKeys"
+import { buildServiceCredentialRuntimeKey } from "~/services/accounts/keys/accountRuntimeKeys"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_ENTRYPOINTS,
@@ -59,7 +59,7 @@ vi.mock("~/services/productAnalytics/actions", () => ({
 }))
 
 vi.mock(
-  "~/features/TokenProvisioning/utils/apiCredentialProfileSaveAction",
+  "~/features/TokenProvisioning/secretDelivery/apiCredentialProfileSaveAction",
   () => ({
     saveAccountRuntimeKeysToApiCredentialProfiles: (...args: unknown[]) =>
       mockSaveApiCredentialProfiles(...args),
@@ -67,7 +67,7 @@ vi.mock(
 )
 
 vi.mock(
-  "~/features/KeyManagement/components/AccountKeyResource/AccountKeyResourceListItem",
+  "~/features/KeyManagement/resources/AccountKeyResourceListItem",
   () => ({
     AccountKeyResourceListItem: ({
       row,
@@ -109,33 +109,44 @@ vi.mock(
   }),
 )
 
-vi.mock("~/components/DeeplinkExportDialog", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("~/components/DeeplinkExportDialog")>()
-  return {
-    ...actual,
-    DeeplinkExportDialog: ({
-      request,
-      onClose,
-    }: {
-      request: { target: string; source: { providerName: string } }
-      onClose: () => void
-    }) => (
-      <div data-testid="deeplink-export-dialog">
-        <span>
-          {request.target} export for {request.source.providerName}
-        </span>
-        <button type="button" onClick={onClose}>
-          Close deeplink export
-        </button>
-      </div>
-    ),
-  }
-})
+vi.mock(
+  "~/features/CredentialExport/DeeplinkExportDialog",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("~/features/CredentialExport/DeeplinkExportDialog")
+      >()
+    return {
+      ...actual,
+      DeeplinkExportDialog: ({
+        request,
+        onClose,
+      }: {
+        request: { target: string; source: { providerName: string } }
+        onClose: () => void
+      }) => (
+        <div data-testid="deeplink-export-dialog">
+          <span>
+            {request.target} export for {request.source.providerName}
+          </span>
+          <button type="button" onClick={onClose}>
+            Close deeplink export
+          </button>
+        </div>
+      ),
+    }
+  },
+)
 
-vi.mock("~/services/managedSites/tokenBatchExport", () => ({
-  executeManagedSiteTokenBatchExport: (...args: unknown[]) =>
-    mockExecuteManagedSiteTokenBatchExport(...args),
+vi.mock(
+  "~/services/managedSites/batchImport/tokenBatchImportExecution",
+  () => ({
+    executeManagedSiteTokenBatchExport: (...args: unknown[]) =>
+      mockExecuteManagedSiteTokenBatchExport(...args),
+  }),
+)
+
+vi.mock("~/services/managedSites/batchImport/tokenBatchImportPreview", () => ({
   prepareManagedSiteTokenBatchExportPreview: (...args: unknown[]) =>
     mockPrepareManagedSiteTokenBatchExportPreview(...args),
 }))

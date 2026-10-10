@@ -1,4 +1,8 @@
+import { resolveDeploymentApiOrigin } from "~/constants/deploymentApiOrigins"
 import type { AccountSiteType } from "~/constants/siteType"
+import { getAccountSiteProductProfile } from "~/services/accounts/accountSiteProfile"
+import { shouldDecorateAccountApiRequestWithAuthSession } from "~/services/accounts/accountSiteProfile/authSession"
+import { accountSub2ApiAuthSession } from "~/services/accounts/accountSiteProfile/sub2apiAuthSession"
 import {
   ACCOUNT_RUNTIME_KEY_STATUSES,
   buildAccountKeyResourceRuntimeKeyFromFacts,
@@ -10,9 +14,7 @@ import {
   isAccountKeyResourceRuntimeKey,
   isServiceCredentialRuntimeKey,
   type AccountRuntimeKey,
-} from "~/services/accounts/accountRuntimeKeys"
-import { shouldDecorateAccountApiRequestWithAuthSession } from "~/services/accounts/accountSiteProfile"
-import { accountSub2ApiAuthSession } from "~/services/accounts/sub2apiAuthSession"
+} from "~/services/accounts/keys/accountRuntimeKeys"
 import { hasUsableApiTokenKey } from "~/services/accountTokens/apiTokenKey"
 import {
   ACCOUNT_KEY_RUNTIME_KEY_RESOLUTION_KINDS,
@@ -32,8 +34,8 @@ import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import {
   ASSOCIATED_PROFILE_SECRET_RESOLUTION_STATUSES,
   resolveAssociatedProfileSecret,
-} from "~/services/apiCredentialProfiles/accountRuntimeKeyRecovery"
-import type { Sub2ApiAuthSessionRequest } from "~/services/apiService/sub2api/authSession"
+} from "~/services/apiCredentialProfiles/accountImport/accountRuntimeKeyRecovery"
+import type { Sub2ApiAuthSessionRequest } from "~/services/apiService/sub2api/auth/authSession"
 import {
   createDeferredAbortDeadline,
   runAbortableTask,
@@ -161,6 +163,8 @@ const createAccountApiContextFromSource = (
 
   if (
     source.authType === AuthTypeEnum.Cookie &&
+    !getAccountSiteProductProfile(source.siteType).auth
+      .usesBrowserCookieSession &&
     !hasNonEmptyString(accessToken) &&
     !hasNonEmptyString(cookie)
   ) {
@@ -172,6 +176,7 @@ const createAccountApiContextFromSource = (
 
   const request: ApiServiceRequest = {
     baseUrl: source.siteUrl,
+    managementApiBaseUrl: resolveDeploymentApiOrigin(source.siteUrl),
     accountId: source.id,
     auth: {
       authType: source.authType,

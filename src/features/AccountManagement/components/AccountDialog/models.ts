@@ -1,3 +1,4 @@
+import { DIALOG_MODES, type DialogMode } from "~/constants/dialogModes"
 import { SITE_TYPES, type AccountSiteType } from "~/constants/siteType"
 import {
   BOOKMARK_IMPORT_ADD_ACCOUNT_PREFILL_SOURCE,
@@ -6,9 +7,13 @@ import {
 import {
   createCompatibilityCheckInConfig,
   getNewAccountAutomaticExecutionDefault,
-} from "~/services/checkin/autoCheckin/compatibilityConfig"
+} from "~/services/checkin/autoCheckin/configuration/compatibilityConfig"
 import type { SiteTypeMismatch } from "~/services/siteDetection/siteTypeMismatch"
-import { AuthTypeEnum, type CheckInConfig } from "~/types"
+import {
+  AuthTypeEnum,
+  type CheckInConfig,
+  type KimiOpenPlatformAuthConfig,
+} from "~/types"
 import type {
   CheckInDiscoveryDecision,
   CheckInMethodUnknownReason,
@@ -51,6 +56,7 @@ export interface AccountDialogDraft {
   sub2apiUseRefreshToken: boolean
   sub2apiRefreshToken: string
   sub2apiTokenExpiresAt: number | null
+  kimiOpenPlatformAuth: KimiOpenPlatformAuthConfig | null
 }
 
 /** Form state carried from a popup into manual New API token recovery. */
@@ -117,7 +123,26 @@ export function createEmptyAccountDialogDraft(
     sub2apiUseRefreshToken: false,
     sub2apiRefreshToken: "",
     sub2apiTokenExpiresAt: null,
+    kimiOpenPlatformAuth: null,
   }
 }
 
 export type { AddAccountPrefill }
+
+/**
+ * Determines the initial phase and provenance for add and edit dialogs.
+ */
+export function getInitialFlowState(mode: DialogMode): {
+  phase: AccountDialogPhase
+  formSource: AccountDialogFormSource
+} {
+  return mode === DIALOG_MODES.EDIT
+    ? {
+        phase: ACCOUNT_DIALOG_PHASES.ACCOUNT_FORM,
+        formSource: ACCOUNT_DIALOG_FORM_SOURCES.EXISTING_ACCOUNT,
+      }
+    : {
+        phase: ACCOUNT_DIALOG_PHASES.SITE_INPUT,
+        formSource: ACCOUNT_DIALOG_FORM_SOURCES.MANUAL,
+      }
+}

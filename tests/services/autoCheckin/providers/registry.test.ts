@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import { SITE_TYPES } from "~/constants/siteType"
 import { autoCheckinMethodRegistry } from "~/services/checkin/autoCheckin/providers"
+import { aiRouterProvider } from "~/services/checkin/autoCheckin/providers/aiRouter"
 import { anyrouterProvider } from "~/services/checkin/autoCheckin/providers/anyrouter"
 import { denxioProvider } from "~/services/checkin/autoCheckin/providers/denxio"
 import { newApiProvider } from "~/services/checkin/autoCheckin/providers/newApi"
@@ -56,7 +57,7 @@ describe("autoCheckinMethodRegistry", () => {
       }),
     )
 
-    expect(registrationContracts).toHaveLength(17)
+    expect(registrationContracts).toHaveLength(22)
     expect(registrationContracts).toEqual(
       expect.arrayContaining([
         {
@@ -114,6 +115,11 @@ describe("autoCheckinMethodRegistry", () => {
           id: "xiaobai-code:daily-checkin",
           candidateSiteTypes: [SITE_TYPES.SUB2API],
           provider: xiaobaiCodeProvider,
+        },
+        {
+          id: "ai-router:daily-checkin",
+          candidateSiteTypes: [SITE_TYPES.SUB2API],
+          provider: aiRouterProvider,
         },
       ]),
     )
@@ -222,6 +228,7 @@ describe("autoCheckinMethodRegistry", () => {
         id: AUTO_CHECKIN_METHOD_IDS.AnyrouterDailyCheckIn,
         siteTypes: [SITE_TYPES.NEW_API],
         source: OFFICIAL_METHOD_SOURCE,
+        feedbackStatusRoutes: [],
         legacy: true,
         newAccountCompatibility: true,
       },
@@ -229,6 +236,7 @@ describe("autoCheckinMethodRegistry", () => {
         id: AUTO_CHECKIN_METHOD_IDS.VeloeraDailyCheckIn,
         siteTypes: [SITE_TYPES.NEW_API],
         source: OFFICIAL_METHOD_SOURCE,
+        feedbackStatusRoutes: [],
         legacy: false,
         newAccountCompatibility: false,
       },
@@ -292,6 +300,7 @@ describe("autoCheckinMethodRegistry", () => {
     ).toEqual([
       AUTO_CHECKIN_METHOD_IDS.Sub2ApiProDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.GeniusProgrammerDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.ToolcodeDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.DenxioDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.XiaobaiCodeDailyCheckIn,
     ])
@@ -302,6 +311,30 @@ describe("autoCheckinMethodRegistry", () => {
     ).toContain(AUTO_CHECKIN_METHOD_IDS.XiaobaiCodeDailyCheckIn)
     expect(getLegacyAutoCheckinMethodIds(SITE_TYPES.SUB2API)).toEqual([])
     expect(getNewAccountCompatibilityMethodIds(SITE_TYPES.SUB2API)).toEqual([])
+  })
+
+  it("gates the AI-ROUTER method on its registered deployment origins", () => {
+    const candidatesFor = (siteUrl?: string) =>
+      autoCheckinMethodRegistry
+        .getCandidates(SITE_TYPES.SUB2API, siteUrl)
+        .map(({ id }) => id)
+
+    expect(candidatesFor("https://ai-router.dev")).toContain(
+      AUTO_CHECKIN_METHOD_IDS.AiRouterDailyCheckIn,
+    )
+    expect(candidatesFor("https://www.ai-router.dev/dashboard")).toContain(
+      AUTO_CHECKIN_METHOD_IDS.AiRouterDailyCheckIn,
+    )
+    for (const siteUrl of [
+      "https://any-deployment.example",
+      "https://api.ai-router.dev",
+      "https://vip.ai-router.dev",
+      undefined,
+    ]) {
+      expect(candidatesFor(siteUrl)).not.toContain(
+        AUTO_CHECKIN_METHOD_IDS.AiRouterDailyCheckIn,
+      )
+    }
   })
 
   it("reports the third-party source of the custom-page method", () => {
@@ -368,6 +401,7 @@ describe("autoCheckinMethodRegistry", () => {
             id: AUTO_CHECKIN_METHOD_IDS.AnyrouterDailyCheckIn,
             siteTypes: [SITE_TYPES.ANYROUTER],
             source: OFFICIAL_METHOD_SOURCE,
+            feedbackStatusRoutes: [],
             legacy: true,
             newAccountCompatibility: true,
           },
@@ -375,6 +409,7 @@ describe("autoCheckinMethodRegistry", () => {
             id: AUTO_CHECKIN_METHOD_IDS.VeloeraDailyCheckIn,
             siteTypes: [SITE_TYPES.VELOERA],
             source: OFFICIAL_METHOD_SOURCE,
+            feedbackStatusRoutes: [],
             legacy: true,
             newAccountCompatibility: true,
           },
@@ -396,6 +431,7 @@ describe("autoCheckinMethodRegistry", () => {
             id: AUTO_CHECKIN_METHOD_IDS.AnyrouterDailyCheckIn,
             siteTypes: [SITE_TYPES.ANYROUTER],
             source: OFFICIAL_METHOD_SOURCE,
+            feedbackStatusRoutes: [],
             legacy: false,
             newAccountCompatibility: false,
           },
@@ -416,6 +452,7 @@ describe("autoCheckinMethodRegistry", () => {
           id: AUTO_CHECKIN_METHOD_IDS.AnyrouterDailyCheckIn,
           siteTypes: [SITE_TYPES.NEW_API],
           source: OFFICIAL_METHOD_SOURCE,
+          feedbackStatusRoutes: [],
           legacy: true,
           newAccountCompatibility: true,
         },
@@ -423,6 +460,7 @@ describe("autoCheckinMethodRegistry", () => {
           id: AUTO_CHECKIN_METHOD_IDS.VeloeraDailyCheckIn,
           siteTypes: [SITE_TYPES.NEW_API],
           source: OFFICIAL_METHOD_SOURCE,
+          feedbackStatusRoutes: [],
           legacy: true,
           newAccountCompatibility: true,
         },

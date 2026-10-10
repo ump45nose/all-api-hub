@@ -12,14 +12,19 @@
     "description": "Diese Website verlangt vor dem Erstellen eines Access Tokens eine Sicherheitsprüfung. Das Token kann daher nicht automatisch abgerufen werden. Erkannte Kontodaten bleiben erhalten. Gib ein Access Token zur Kontoverwaltung ein.",
     "destinationBusy": "Hier ist bereits ein Kontoformular geöffnet. Speichere oder schließe es, um mit dem Formular aus dem Popup fortzufahren.",
     "fullPageHint": "Auf einer vollständigen Seite bleibt dieses Formular geöffnet, während du das Token auf der Website kopierst.",
-    "generateStep": "Verwende einen vorhandenen gültigen, vollständigen Access Token. Andernfalls öffne auf der Website Sicherheit → Access Token, schließe die Verifizierung ab und erstelle einen Token.",
+    "generateStep": "Verwende einen vorhandenen gültigen, vollständigen Access Token. Andernfalls öffne auf der Website Sicherheit → Access Token, schließe die Verifizierung ab und erstelle einen Token. Neuere Builds fragen zusätzlich nach Berechtigungen und Laufzeit; erteile alle angebotenen Berechtigungen.",
+    "laozhang": {
+      "generateStep": "Verwende einen vorhandenen vollständigen System token oder öffne LaoZhang Profil → System token, führe die Sicherheitsprüfung durch und erstelle und speichere ihn sofort. Der Token wird nur einmal angezeigt; eine erneute Erstellung kann den alten Token ersetzen.",
+      "openProfile": "LaoZhang-Profil öffnen",
+      "openProfileFailed": "Die Seite konnte nicht geöffnet werden. Öffne LaoZhang Profil → System token manuell, führe die Sicherheitsprüfung durch und kopiere den Token. Kehre dann hierher zurück und gib ihn ein."
+    },
     "openSecurity": "Sicherheitseinstellungen der Website öffnen",
     "openSecurityFailed": "Die Seite konnte nicht geöffnet werden. Öffne Sicherheit → Access Token auf der Website manuell und kehre zum Einfügen des Tokens hierher zurück.",
     "pasteStep": "Kopiere das vollständige Access Token sofort, füge es unten im Feld „Access Token“ ein, prüfe die Kontodaten und speichere sie.",
     "popupHint": "In der Seitenleiste bleibt dieses Formular erhalten, während du dich auf der Website verifizierst und das Token kopierst. Lässt sich die Seitenleiste nicht öffnen, wird das Formular auf einer vollständigen Seite geöffnet.",
-    "prepareFailed": "Das Formular konnte nicht zwischengespeichert werden. Kopiere benötigte Angaben, bevor du das Kontoformular in der Seitenleiste erneut öffnest.",
+    "prepareFailed": "Das Formular konnte nicht zwischengespeichert werden. Kopieren Sie wichtige Angaben und öffnen Sie das Kontoformular auf der vollständigen Seite erneut.",
     "restoreFailed": "Das unvollständige Formular konnte nicht wiederhergestellt werden. Es ist möglicherweise abgelaufen. Öffne das Kontoformular erneut.",
-    "rotationWarning": "Ein neues Access Token macht das alte ungültig. Aktualisiere auch andere Tools, die das alte Token verwenden.",
+    "rotationWarning": "Nur auf älteren Sites mit Generate / Regenerate: Die Neugenerierung macht das alte Token ungültig. Aktualisiere andere Tools, die es nutzen. Ein neues Zugriffstoken mit Berechtigungen macht vorhandene Tokens nicht ungültig.",
     "title": "Access Token manuell eingeben"
   },
   "actions": {
@@ -43,8 +48,8 @@
       "loadingSavedAccount": "Gespeichertes Konto wird geladen...",
       "openingManagedSiteDialog": "Kanal-Setup öffnen...",
       "savingAccount": "Konto wird gespeichert...",
-      "waitingForOneTimeKey": "Speichern Sie zuerst den Einmalschlüssel...",
-      "waitingForSub2ApiGroup": "Wählen Sie eine Sub2API-Gruppe..."
+      "waitingForKeyInput": "Erforderliche Angaben zum Erstellen des Schlüssels ergänzen…",
+      "waitingForOneTimeKey": "Speichern Sie zuerst den Einmalschlüssel..."
     }
   },
   "aihubmixDefaultKeyPrompt": {
@@ -234,6 +239,7 @@
     "autoDetectSuccess": "Automatische Erkennung erfolgreich!",
     "autoDetectTakingTooLong": "Die automatische Erkennung dauert länger als erwartet. Anleitung zur Fehlerbehebung öffnen.",
     "checkInRedetectAmbiguous": "Mehrere Check-in-Methoden wurden erkannt. Wählen Sie unten eine aus.",
+    "checkInRedetectChanged": "Das Konto oder die Check-in-Einstellungen wurden geändert. Erkenne die Methoden erneut, bevor du eine auswählst.",
     "checkInRedetectDisabled": "Erkennung abgeschlossen: Diese Website hat den Check-in derzeit nicht aktiviert.",
     "checkInRedetectResolved": "Eine verfügbare Check-in-Methode wurde erkannt.",
     "checkInRedetectSaveRequired": "Speichern Sie die Änderungen, um dieses Erkennungsergebnis anzuwenden.",
@@ -313,11 +319,10 @@
     },
     "cookieWarning": "Bevorzugen Sie Zugriffstoken. Die Cookie-Authentifizierung erfordert den Import eines Sitzungscookies. Das Cookie kann ablaufen oder erneuert werden und dadurch ungültig werden, sodass es erneut importiert werden muss. Importieren Sie für mehrere Konten auf derselben Website jeweils ein Sitzungscookie. Verwenden Sie diese Methode nur bei Bedarf.",
     "currentLoginAlreadyAdded": "Aktueller Login bereits hinzugefügt",
-    "currentSite": "Aktuelle Seite",
     "editNow": "Jetzt bearbeiten",
+    "recentTabSites": "Aus zuletzt aktiven Tabs auswählen",
     "siteUrl": "Website-URL",
     "sub2apiHint": "Sub2API verwendet kurzfristige JWTs. Wenn sie ablaufen, versucht die Erweiterung automatisch, über ein temporäres Fenster ein neues JWT zu erhalten (erfordert die Anmeldung auf der Website). Wenn „Plugin-gehostete Sitzung“ aktiviert ist, kann jedes Konto die Authentifizierung unabhängig im Hintergrund automatisch aktualisieren und erneuern, wodurch mehrere Konten auf derselben Website unterstützt werden.",
-    "unknown": "Konnte nicht abgerufen werden",
     "useCurrent": "Aktuelle Website verwenden"
   },
   "title": {

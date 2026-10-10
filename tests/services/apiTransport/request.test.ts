@@ -99,9 +99,9 @@ vi.mock("~/utils/core/logger", () => ({
   }),
 }))
 
-vi.mock("~/utils/browser/browserApi", async (importOriginal) => {
+vi.mock("~/utils/browser/runtimeMessages", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("~/utils/browser/browserApi")>()
+    await importOriginal<typeof import("~/utils/browser/runtimeMessages")>()
   return {
     ...actual,
     onRuntimeMessage: mockOnRuntimeMessage,
@@ -278,6 +278,81 @@ describe("apiTransport request helpers", () => {
     expect(capturedCredentials).toBe("omit")
     expect(capturedAuthorization).toBe("Bearer token")
     expect(result).toEqual(data)
+  })
+
+  // ai-router.dev serves its dashboard and its Sub2API API from different
+  // origins, so the account URL cannot be used as the request base.
+  // See .scratch/ai-router-adaptation/research.md.
+  it("routes split-origin deployments to their API origin without rewriting baseUrl", async () => {
+    const accountUrl = "https://ai-router.dev"
+    const apiOriginUrl = "https://api.ai-router.dev/api/v1/keys"
+    const webOriginCalls: string[] = []
+    let apiOriginCalls = 0
+    let capturedAuthorization: string | null = null
+
+    server.use(
+      http.get(apiOriginUrl, ({ request }) => {
+        apiOriginCalls += 1
+        capturedAuthorization = request.headers.get("authorization")
+        return HttpResponse.json({ success: true, data: [], message: "ok" })
+      }),
+      http.get("https://ai-router.dev/api/v1/keys", ({ request }) => {
+        webOriginCalls.push(request.url)
+        return HttpResponse.json({ success: true, data: [], message: "ok" })
+      }),
+    )
+
+    const request = {
+      baseUrl: accountUrl,
+      fetchContext: {
+        kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.CURRENT_TAB,
+        tabId: 7,
+        origin: accountUrl,
+      },
+      auth: {
+        authType: AuthTypeEnum.AccessToken,
+        userId: "123",
+        accessToken: "token",
+      },
+    } as const
+
+    const result = await fetchApiData<unknown[]>(request, {
+      endpoint: "/api/v1/keys",
+    })
+
+    expect(apiOriginCalls).toBe(1)
+    expect(webOriginCalls).toEqual([])
+    expect(capturedAuthorization).toBe("Bearer token")
+    expect(result).toEqual([])
+    // The browser origin stays on the request: session reading, current-tab
+    // dispatch and temporary-window fallback must keep opening the dashboard.
+    expect(request.baseUrl).toBe(accountUrl)
+    expect(request.fetchContext.origin).toBe(accountUrl)
+  })
+
+  it("leaves unregistered request origins byte-for-byte unchanged", async () => {
+    const calls: string[] = []
+
+    server.use(
+      http.get("https://other.example.com/base/api/test", ({ request }) => {
+        calls.push(request.url)
+        return HttpResponse.json({
+          success: true,
+          data: { ok: true },
+          message: "ok",
+        })
+      }),
+    )
+
+    await fetchApiData<{ ok: boolean }>(
+      {
+        baseUrl: "https://other.example.com/base/",
+        auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+      },
+      { endpoint: ENDPOINT },
+    )
+
+    expect(calls).toEqual(["https://other.example.com/base/api/test"])
   })
 
   it("fetchApiData merges custom headers without dropping auth headers", async () => {
@@ -2148,69 +2223,113 @@ describe("apiTransport request helpers", () => {
     expect(protectedTask?.params).not.toHaveProperty("tempWindowRequestSource")
   })
 
-  it("rejects forced incognito fallback without execution context", async () => {
-    const observer = {
-      onDispatch: vi.fn(),
-      onResponse: vi.fn(),
-    }
-    mockGetPreferences.mockResolvedValueOnce({
-      tempWindowFallback: {
-        enabled: true,
-        automaticFeatureBypass: {
-          ...DEFAULT_AUTOMATIC_FEATURE_BYPASS,
+  it.each([undefined, { "x-client": "client/1" }])(
+    "rejects forced incognito fallback without execution context (headers=%j)",
+    async (requestHeaders) => {
+      const observer = {
+        onDispatch: vi.fn(),
+        onResponse: vi.fn(),
+      }
+      mockGetPreferences.mockResolvedValueOnce({
+        tempWindowFallback: {
+          enabled: true,
+          automaticFeatureBypass: {
+            ...DEFAULT_AUTOMATIC_FEATURE_BYPASS,
+          },
         },
-      },
-    })
-    mockSendRuntimeMessage.mockResolvedValueOnce({
-      success: true,
-      status: 200,
-      data: {
+      })
+      mockSendRuntimeMessage.mockResolvedValueOnce({
         success: true,
-        data: { ok: true },
-        message: "temp",
-      },
-    })
-
-    let normalFetchCount = 0
-    server.use(
-      http.get(API_URL, () => {
-        normalFetchCount += 1
-        return HttpResponse.json({
+        status: 200,
+        data: {
           success: true,
-          data: { ok: false },
-          message: "normal",
-        })
-      }),
-    )
-
-    await expect(
-      fetchApiData<{ ok: boolean }>(
-        {
-          baseUrl: BASE_URL,
-          auth: {
-            authType: AuthTypeEnum.Cookie,
-            cookie: "session=abc123",
-            userId: "123",
-          },
-          fetchContext: {
-            kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.BROWSER_CONTEXT,
-            incognito: true,
-            cookieStoreId: "1-incognito",
-          },
-          observer,
+          data: { ok: true },
+          message: "temp",
         },
-        { endpoint: ENDPOINT },
-      ),
-    ).rejects.toMatchObject({
-      code: ApiErrorCodes.TEMP_WINDOW_POLICY_CONTEXT_INVALID,
-    })
+      })
 
-    expect(mockSendTabMessageWithRetry).not.toHaveBeenCalled()
-    expect(normalFetchCount).toBe(0)
-    expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
-    expect(observer.onDispatch).not.toHaveBeenCalled()
-    expect(observer.onResponse).not.toHaveBeenCalled()
-  })
+      let normalFetchCount = 0
+      server.use(
+        http.get(API_URL, () => {
+          normalFetchCount += 1
+          return HttpResponse.json({
+            success: true,
+            data: { ok: false },
+            message: "normal",
+          })
+        }),
+      )
+
+      await expect(
+        fetchApiData<{ ok: boolean }>(
+          {
+            baseUrl: BASE_URL,
+            requestHeaders,
+            auth: {
+              authType: AuthTypeEnum.Cookie,
+              cookie: "session=abc123",
+              userId: "123",
+            },
+            fetchContext: {
+              kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.BROWSER_CONTEXT,
+              incognito: true,
+              cookieStoreId: "1-incognito",
+            },
+            observer,
+          },
+          { endpoint: ENDPOINT },
+        ),
+      ).rejects.toMatchObject({
+        code: ApiErrorCodes.TEMP_WINDOW_POLICY_CONTEXT_INVALID,
+      })
+
+      expect(mockSendTabMessageWithRetry).not.toHaveBeenCalled()
+      expect(normalFetchCount).toBe(0)
+      expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+      expect(observer.onDispatch).not.toHaveBeenCalled()
+      expect(observer.onResponse).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    { forceTempWindow: true },
+    {
+      fetchContext: {
+        kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.BROWSER_CONTEXT,
+        incognito: true,
+      },
+    },
+    {
+      fetchContext: {
+        kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.BROWSER_CONTEXT,
+        cookieStoreId: "container-2",
+      },
+    },
+  ])(
+    "rejects header overrides in a protected context even with execution authorization (%j)",
+    async (context) => {
+      const observer = { onDispatch: vi.fn(), onResponse: vi.fn() }
+      await expect(
+        fetchApiData(
+          {
+            baseUrl: BASE_URL,
+            requestHeaders: { "x-client": "client/1" },
+            auth: { authType: AuthTypeEnum.None },
+            protectionBypassExecution: backgroundProtectionBypassExecution,
+            observer,
+            ...context,
+          },
+          { endpoint: ENDPOINT },
+        ),
+      ).rejects.toMatchObject({
+        code: ApiErrorCodes.TEMP_WINDOW_POLICY_CONTEXT_INVALID,
+      })
+      expect(observer.onDispatch).not.toHaveBeenCalled()
+      expect(observer.onResponse).not.toHaveBeenCalled()
+      expect(mockSendTabMessageWithRetry).not.toHaveBeenCalled()
+      expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+    },
+  )
 
   it("fetchApiData skips normal fetch when a browser-context cookie store is present", async () => {
     mockGetPreferences.mockResolvedValueOnce({

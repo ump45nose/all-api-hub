@@ -70,7 +70,7 @@ vi.mock("~/services/apiAdapters/registry", () => ({
     },
   }),
 }))
-vi.mock("~/services/managedSites/runtimeConfig", () => ({
+vi.mock("~/services/managedSites/configuration/runtimeConfig", () => ({
   getCurrentManagedSiteType: async () => "new-api",
 }))
 vi.mock("~/services/apiAdapters/managedResources/registry", () => ({
@@ -161,6 +161,37 @@ beforeEach(() => {
 })
 
 describe("linked channel cleanup", () => {
+  it("reconciles a deleted source when its gateway differs from the account URL", async () => {
+    const task = await prepareLinkedChannelCleanup({
+      ...input,
+      source: {
+        accountId: "account",
+        accountBaseUrl: "https://console.example",
+        ref: {
+          accountId: "account",
+          siteType: SITE_TYPES.NEW_API,
+          scopeKey: "account",
+          resourceId: "7",
+        },
+      },
+    })
+    mocks.accounts.mockResolvedValue([
+      {
+        id: "account",
+        site_url: "https://console.example",
+        site_type: SITE_TYPES.NEW_API,
+      },
+    ])
+    mocks.sourceGet.mockRejectedValue(
+      new AccountKeyResourceError({ code: "not_found" }),
+    )
+
+    await runLinkedChannelCleanup(task!)
+
+    expect(mocks.sourceGet).toHaveBeenCalled()
+    expect(await getLinkedChannelCleanupTasks()).toEqual([])
+  })
+
   it("retains pending work when source identity no longer matches its account", async () => {
     const task = await prepare()
     task!.source = {
@@ -372,6 +403,44 @@ describe("linked channel cleanup", () => {
     expect(channels.get("multi")?.keys).toEqual(["retained"])
     expect(await getLinkedChannelCleanupTasks()).toEqual([])
   })
+  it("reads detail when cleanup URLs are absent, regardless of misleading display fields", async () => {
+    mocks.list.mockResolvedValue({
+      items: [
+        {
+          ref: ref("multi"),
+          displayName: "multi",
+          fields: [
+            {
+              fieldId: "baseURL",
+              kind: "text",
+              value: "https://display.example",
+            },
+          ],
+        },
+      ],
+      total: 1,
+    })
+    const task = await prepare()
+    expect(mocks.openKeys).toHaveBeenCalledWith(ref("multi"), expect.anything())
+    expect(task?.targets.map(({ ref }) => ref.resourceId)).toEqual(["multi"])
+  })
+
+  it("skips an explicitly unrelated cleanup URL without reading credentials", async () => {
+    mocks.list.mockResolvedValue({
+      items: [
+        {
+          ref: ref("multi"),
+          displayName: "multi",
+          keyCleanupBaseUrls: ["https://other.example"],
+          fields: [{ fieldId: "baseURL", kind: "text", value: sourceUrl }],
+        },
+      ],
+      total: 1,
+    })
+    expect(await prepare()).toBeNull()
+    expect(mocks.openKeys).not.toHaveBeenCalled()
+  })
+
   it("collects all matching channels and persists no plaintext credentials", async () => {
     const task = await prepare()
     expect(task?.targets.map((target) => target.ref.resourceId)).toEqual([

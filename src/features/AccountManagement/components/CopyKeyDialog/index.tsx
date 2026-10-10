@@ -1,21 +1,26 @@
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { Alert, Modal, Spinner } from "~/components/ui"
+import { useCopyKeyDialog } from "~/features/AccountManagement/components/CopyKeyDialog/hooks/useCopyKeyDialog"
+import { ACCOUNT_MANAGEMENT_TEST_IDS } from "~/features/AccountManagement/testIds"
+import { useApiCredentialProfileLinks } from "~/features/ApiCredentialProfiles/associations/useApiCredentialProfileLinks"
+import { useApiCredentialProfiles } from "~/features/ApiCredentialProfiles/workspace/useApiCredentialProfiles"
 import {
   DeeplinkExportDialog,
   type DeeplinkExportRequest,
   type DeeplinkExportTarget,
-} from "~/components/DeeplinkExportDialog"
-import { Alert, Modal } from "~/components/ui"
-import { useCopyKeyDialog } from "~/features/AccountManagement/components/CopyKeyDialog/hooks/useCopyKeyDialog"
-import { ACCOUNT_MANAGEMENT_TEST_IDS } from "~/features/AccountManagement/testIds"
-import AddTokenDialog from "~/features/TokenProvisioning/components/AddTokenDialog"
-import { DefaultTokenGroupSelectionDialog } from "~/features/TokenProvisioning/components/DefaultTokenGroupSelectionDialog"
-import { OneTimeSecretDialog } from "~/features/TokenProvisioning/components/OneTimeSecretDialog"
-import { useDefaultTokenQuickCreate } from "~/features/TokenProvisioning/hooks/useDefaultTokenQuickCreate"
-import { buildOneTimeApiKeyProfileSaveAction } from "~/features/TokenProvisioning/utils/apiCredentialProfileSaveAction"
-import type { AccountKeyCreationResult } from "~/services/accounts/accountKeyCreation"
-import { supportsRecoverableAccountRuntimeKeySecrets } from "~/services/accounts/keyProductCapabilities"
+} from "~/features/CredentialExport/DeeplinkExportDialog"
+import { getCredentialProfileForLocator } from "~/features/KeyManagement/associations/credentialAssociations"
+import type { NativeKeyManagementRow } from "~/features/KeyManagement/types"
+import AddTokenDialog from "~/features/TokenProvisioning/creation/AddTokenDialog"
+import { DefaultTokenGroupSelectionDialog } from "~/features/TokenProvisioning/creation/DefaultTokenGroupSelectionDialog"
+import { useDefaultTokenQuickCreate } from "~/features/TokenProvisioning/creation/useDefaultTokenQuickCreate"
+import { buildOneTimeApiKeyProfileSaveAction } from "~/features/TokenProvisioning/secretDelivery/apiCredentialProfileSaveAction"
+import { OneTimeSecretDialog } from "~/features/TokenProvisioning/secretDelivery/OneTimeSecretDialog"
+import type { AccountKeyCreationResult } from "~/services/accounts/keys/accountKeyCreation"
+import { ACCOUNT_RUNTIME_KEY_SOURCES } from "~/services/accounts/keys/accountRuntimeKeys"
+import { supportsRecoverableAccountRuntimeKeySecrets } from "~/services/accounts/keys/keyProductCapabilities"
 import type { CredentialExportSource } from "~/services/integrations/credentialExport"
 import type { DisplaySiteData } from "~/types"
 import { createLogger } from "~/utils/core/logger"
@@ -42,7 +47,14 @@ export default function CopyKeyDialog({
   account,
 }: CopyKeyDialogProps) {
   const keyManagementT = useTranslation("keyManagement").t
+  const { profiles, isLoading: profilesLoading } = useApiCredentialProfiles()
+  const {
+    links,
+    isLoading: linksLoading,
+    error: linksError,
+  } = useApiCredentialProfileLinks()
   const [isAddTokenDialogOpen, setIsAddTokenDialogOpen] = useState(false)
+  const [isCreateEditorReady, setIsCreateEditorReady] = useState(false)
   const [deeplinkExportRequest, setDeeplinkExportRequest] =
     useState<DeeplinkExportRequest | null>(null)
   const {
@@ -67,7 +79,10 @@ export default function CopyKeyDialog({
     account,
     canCreate: canCreateDefaultKey,
     onCreated: refreshRuntimeKeysAfterCreate,
-    onInputRequired: () => setIsAddTokenDialogOpen(true),
+    onInputRequired: () => {
+      setIsCreateEditorReady(false)
+      setIsAddTokenDialogOpen(true)
+    },
   })
   const {
     selection: defaultTokenGroupSelection,
@@ -84,16 +99,28 @@ export default function CopyKeyDialog({
           source: "CopyKeyDialog",
         })
       : undefined
+  const getCredentialProfile = (row: NativeKeyManagementRow) => {
+    if (profilesLoading || linksLoading || linksError) return undefined
+    return getCredentialProfileForLocator(links, profiles, {
+      source: ACCOUNT_RUNTIME_KEY_SOURCES.AccountKeyResource,
+      ref: row.facts.ref,
+    })
+  }
   const showCreateResponseOnlyWarning =
     account !== null &&
-    !supportsRecoverableAccountRuntimeKeySecrets(account.siteType)
+    !supportsRecoverableAccountRuntimeKeySecrets(account.siteType) &&
+    (nativeKeyRows.length === 0 ||
+      nativeKeyRows.some((row) => !getCredentialProfile(row)?.apiKey.trim()))
+  const isOpeningCreateEditor = isAddTokenDialogOpen && !isCreateEditorReady
 
   const handleOpenAddTokenDialog = () => {
     defaultTokenQuickCreate.reset()
+    setIsCreateEditorReady(false)
     setIsAddTokenDialogOpen(true)
   }
   const handleCloseAddTokenDialog = () => {
     setIsAddTokenDialogOpen(false)
+    setIsCreateEditorReady(false)
   }
   const handleAddTokenSuccess = (createdToken: AccountKeyCreationResult) => {
     return refreshRuntimeKeysAfterCreate(createdToken)
@@ -102,6 +129,7 @@ export default function CopyKeyDialog({
   useEffect(() => {
     if (!isOpen || !account) {
       setIsAddTokenDialogOpen(false)
+      setIsCreateEditorReady(false)
     }
   }, [account, isOpen])
 
@@ -134,6 +162,7 @@ export default function CopyKeyDialog({
       <KeyInventoryList
         runtimeKeys={runtimeKeys}
         nativeKeyRows={nativeKeyRows}
+        getCredentialProfile={getCredentialProfile}
         expandedRuntimeKeys={expandedRuntimeKeys}
         copiedRuntimeKeyId={copiedRuntimeKeyId}
         onToggleRuntimeKey={toggleRuntimeKeyExpansion}
@@ -142,6 +171,7 @@ export default function CopyKeyDialog({
         onOpenDeeplinkExport={handleOpenDeeplinkExport}
         canCreateDefaultKey={canCreateDefaultKey}
         isCreating={isDefaultTokenQuickCreateBusy}
+        isOpeningEditor={isOpeningCreateEditor}
         createError={
           defaultTokenGroupSelection
             ? null
@@ -182,6 +212,16 @@ export default function CopyKeyDialog({
             />
           ) : null}
           {renderContent()}
+          {isOpeningCreateEditor ? (
+            <div
+              role="status"
+              aria-label={keyManagementT("native.editor.opening.loading")}
+              className="text-muted-foreground flex items-center gap-2 text-sm"
+            >
+              <Spinner size="sm" aria-hidden="true" />
+              {keyManagementT("native.editor.opening.loading")}
+            </div>
+          ) : null}
         </div>
       </Modal>
       {deeplinkExportRequest && (
@@ -197,6 +237,7 @@ export default function CopyKeyDialog({
           availableAccounts={[account]}
           preSelectedAccountId={account.id}
           onSuccess={handleAddTokenSuccess}
+          onEditorReady={() => setIsCreateEditorReady(true)}
           showOneTimeKeyDialog={false}
         />
       ) : null}

@@ -40,23 +40,26 @@ vi.mock("~/components/PopupInterruptionHintBanner", () => ({
   default: () => <div>PopupInterruptionHintBanner</div>,
 }))
 
-vi.mock("~/features/AccountManagement/hooks/AccountManagementProvider", () => ({
-  AccountManagementProvider: ({ children }: { children: ReactNode }) => (
-    <>{children}</>
-  ),
-}))
+vi.mock(
+  "~/features/AccountManagement/workspace/AccountManagementProvider",
+  () => ({
+    AccountManagementProvider: ({ children }: { children: ReactNode }) => (
+      <>{children}</>
+    ),
+  }),
+)
 
 vi.mock("~/utils/browser", () => ({
   isExtensionPopup: isExtensionPopupMock,
   isExtensionSidePanel: () => false,
-  isMobileDevice: () => false,
+  isDesktopDevice: () => true,
 }))
 
 vi.mock("~/services/popupInterruptionHint", () => ({
   markPopupClosedDuringCriticalFlow: markPopupClosedDuringCriticalFlowMock,
 }))
 
-vi.mock("~/hooks/useProductAnalyticsPageView", () => ({
+vi.mock("~/hooks/analytics/useProductAnalyticsPageView", () => ({
   useProductAnalyticsPageView: vi.fn(),
 }))
 

@@ -9,7 +9,7 @@ import {
   KEY_MANAGEMENT_GUIDED_IMPORT_TARGETS,
   KEY_MANAGEMENT_ROUTE_PARAMS,
 } from "~/features/KeyManagement/constants"
-import { NEW_API_MANAGED_SESSION_STATUSES } from "~/services/managedSites/providers/newApiSession"
+import { NEW_API_MANAGED_SESSION_STATUSES } from "~/services/managedSites/providers/newApi/newApiSessionContracts"
 import { createDeferred } from "~~/tests/test-utils/deferred"
 import {
   act,
@@ -41,7 +41,7 @@ vi.mock("~/services/accounts/accountStorage/accountPresentation", () => ({
   accountPresentation: { convertToDisplayData: mockedConvertToDisplayData },
 }))
 
-vi.mock("~/services/accounts/keyProductCapabilities", () => ({
+vi.mock("~/services/accounts/keys/keyProductCapabilities", () => ({
   canResolveAccountRuntimeKeySecret: (account: { id?: string }) =>
     account.id === "account-1",
 }))
@@ -59,14 +59,14 @@ vi.mock("~/contexts/UserPreferencesContext", async (importOriginal) => {
 })
 
 vi.mock(
-  "~/features/BasicSettings/components/tabs/ManagedSite/managedSiteModelSyncSettings",
+  "~/features/BasicSettings/components/tabs/ManagedSite/modelSync/managedSiteModelSyncSettings",
   () => ({
     default: () => <div data-testid="managed-site-model-sync-settings" />,
   }),
 )
 
 vi.mock(
-  "~/features/BasicSettings/components/tabs/ManagedSite/ModelRedirectSettings",
+  "~/features/BasicSettings/components/tabs/ManagedSite/modelSync/ModelRedirectSettings",
   () => ({
     default: () => <div data-testid="model-redirect-settings" />,
   }),
@@ -88,20 +88,18 @@ vi.mock("~/components/icons/optionsPageIcons", () => {
   }
 })
 
-vi.mock("~/utils/navigation", async (importOriginal) => {
-  const actual = (await importOriginal()) as typeof import("~/utils/navigation")
+vi.mock("~/utils/navigation/optionsPage", async (importOriginal) => {
+  const actual =
+    (await importOriginal()) as typeof import("~/utils/navigation/optionsPage")
 
-  return {
-    ...actual,
-    pushWithinOptionsPage: mockedPushWithinOptionsPage,
-  }
+  return { ...actual, pushWithinOptionsPage: mockedPushWithinOptionsPage }
 })
 
 vi.mock(
-  "~/services/managedSites/providers/newApiSession",
+  "~/services/managedSites/providers/newApi/newApiSession",
   async (importOriginal) => {
     const actual =
-      (await importOriginal()) as typeof import("~/services/managedSites/providers/newApiSession")
+      (await importOriginal()) as typeof import("~/services/managedSites/providers/newApi/newApiSession")
 
     return {
       ...actual,
@@ -138,6 +136,48 @@ const createContextValue = (overrides: Record<string, unknown> = {}) => ({
 })
 
 describe("ManagedSiteTab", () => {
+  it("renders gpt-load settings without offering unsupported model synchronization", async () => {
+    mockedUseUserPreferencesContext.mockReturnValue(
+      createContextValue({
+        managedSiteType: SITE_TYPES.GPT_LOAD,
+        gptLoadBaseUrl: "https://gateway.invalid",
+        gptLoadManagementKey: "fake",
+        preferences: {
+          lastUpdated: 1,
+          managedSiteType: SITE_TYPES.GPT_LOAD,
+          gptLoad: {
+            baseUrl: "https://gateway.invalid",
+            managementKey: "fake",
+          },
+        },
+      }),
+    )
+    render(<ManagedSiteTab />)
+    expect(await screen.findByText("settings:gptLoad.title")).toBeVisible()
+    expect(
+      screen.queryByTestId("managed-site-model-sync-settings"),
+    ).not.toBeInTheDocument()
+  })
+  it("renders OmniRoute settings and its unsupported model-sync message", async () => {
+    mockedUseUserPreferencesContext.mockReturnValue(
+      createContextValue({
+        managedSiteType: SITE_TYPES.OMNIROUTE,
+        omniRouteBaseUrl: "https://gateway.invalid",
+        omniRouteToken: "oma_test",
+        preferences: {
+          lastUpdated: 1,
+          managedSiteType: SITE_TYPES.OMNIROUTE,
+          omniroute: { baseUrl: "https://gateway.invalid", token: "oma_test" },
+        },
+      }),
+    )
+    render(<ManagedSiteTab />)
+    expect(await screen.findByText("settings:omniroute.title")).toBeVisible()
+    expect(
+      screen.queryByTestId("managed-site-model-sync-settings"),
+    ).not.toBeInTheDocument()
+  })
+
   beforeEach(() => {
     mockedGetAllAccounts.mockReset()
     mockedGetAllAccounts.mockResolvedValue([])

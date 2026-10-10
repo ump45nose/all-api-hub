@@ -6,8 +6,8 @@ import {
 } from "~/constants/checkIn"
 import { DEFAULT_USD_TO_CNY_RATE } from "~/constants/money"
 import { SITE_TYPES, type AccountSiteType } from "~/constants/siteType"
-import { createPersistedSiteAccount } from "~/services/accounts/accountDefaults"
 import { accountConfigStore } from "~/services/accounts/accountStorage/accountConfigStore"
+import { createPersistedSiteAccount } from "~/services/accounts/editing/accountDefaults"
 import {
   PERSONAL_CHECKIN_PAGES,
   PERSONAL_CHECKIN_SITES,
@@ -15,6 +15,7 @@ import {
 } from "~/services/checkin/personalGroup/siteActions"
 import { AuthTypeEnum, SiteHealthStatus } from "~/types"
 import type { CheckInMethodId } from "~/types/checkIn"
+import { getLocalStorageValues, setLocalStorage } from "~/utils/browser/storage"
 import { safeRandomUUID } from "~/utils/core/identifier"
 
 const MIGRATION_KEY = "personalCheckinSiteAccountsSeededV1"
@@ -82,10 +83,11 @@ const DDCAT_BROWSER_ACCOUNT = {
   name: "影策（演示站）",
 } as const
 
+/** Seed personal checkin site accounts. */
 export async function seedPersonalCheckinSiteAccounts(): Promise<void> {
-  const state = await browser.storage.local.get(MIGRATION_KEY)
-  const windhubState = await browser.storage.local.get(WINDHUB_MIGRATION_KEY)
-  const ddcatState = await browser.storage.local.get(DDCAT_MIGRATION_KEY)
+  const state = await getLocalStorageValues(MIGRATION_KEY)
+  const windhubState = await getLocalStorageValues(WINDHUB_MIGRATION_KEY)
+  const ddcatState = await getLocalStorageValues(DDCAT_MIGRATION_KEY)
   const needsInitialMigration = state[MIGRATION_KEY] !== true
   const needsWindhubMigration = windhubState[WINDHUB_MIGRATION_KEY] !== true
   const needsDdcatMigration = ddcatState[DDCAT_MIGRATION_KEY] !== true
@@ -208,7 +210,7 @@ export async function seedPersonalCheckinSiteAccounts(): Promise<void> {
 
     return { result: undefined, changed: added + repaired > 0 }
   })
-  await browser.storage.local.set({
+  await setLocalStorage({
     [MIGRATION_KEY]: true,
     [WINDHUB_MIGRATION_KEY]: true,
     [DDCAT_MIGRATION_KEY]: true,

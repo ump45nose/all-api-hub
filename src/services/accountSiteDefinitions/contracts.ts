@@ -1,6 +1,8 @@
+import type { AccountLoginMethodId } from "~/constants/accountLogin"
 import type { AccountSiteProductProfileOverride } from "~/services/accounts/accountSiteProfile/contracts"
 
 import type { SiteType } from "./identifiers"
+import type { NewApiAccountLoginProtocolConfig } from "./loginProtocols/newApi"
 
 type AccountSitePagePath = `/${string}`
 
@@ -40,8 +42,12 @@ export const ACCOUNT_SITE_ADAPTER_FAMILIES = {
   VoApiV2: "voapiV2",
   Aihubmix: "aihubmix",
   SharedChat: "sharedchat",
+  FreeModel: "freemodel",
   RightCode: "rightcode",
   OpenRouter: "openrouter",
+  KimiOpenPlatform: "kimiOpenPlatform",
+  Grsai: "grsai",
+  ImageRewards: "imageRewards",
   Unsupported: "unsupported",
 } as const
 
@@ -72,6 +78,8 @@ export type ManagedSiteLabelKey =
   | "settings:managedSite.axonHub"
   | "settings:managedSite.claudeCodeHub"
   | "settings:managedSite.sub2api"
+  | "settings:managedSite.omniroute"
+  | "settings:managedSite.gptLoad"
 
 export type ManagedSiteMessagesKey =
   | "cliProxyApi"
@@ -82,8 +90,12 @@ export type ManagedSiteMessagesKey =
   | "axonhub"
   | "claudecodehub"
   | "sub2api"
+  | "omniroute"
+  | "gptLoad"
 
 export interface ManagedResourceProductPolicy {
+  /** Whether native ids can identify released numeric channel-config records. */
+  legacyNumericChannelConfig: boolean
   /** Official upstream installation or quick-start guide. */
   getStartedUrl: `https://${string}`
   labelKey: ManagedSiteLabelKey
@@ -102,20 +114,47 @@ export interface ManagedResourceProductPolicy {
   }
 }
 
+/** Presentation choices for completing site-owned account credential verification. */
+export interface AccountSiteAccessTokenVerificationGuide {
+  copy: "security" | "apiyi" | "laozhang"
+  showRotationWarning: boolean
+}
+
 export interface AccountSiteDefinitionOnboardingMetadata {
   displayName?: string
-  accountForm?: { fixedSiteUrl?: string; defaultSiteName?: string }
+  accountForm?: {
+    fixedSiteUrl?: string
+    defaultSiteName?: string
+    accessTokenLabelKey?: "form.openrouterManagementKey"
+    accessTokenGuidanceTitleKey?: "form.openrouterManagementKeyGuidanceTitle"
+    accessTokenGuidanceKey?: "form.openrouterManagementKeyGuidance"
+  }
   detection?: AccountSiteDetectionMetadata
   routes: AccountSiteRouteConfig
   manualAddGuideAnchor?: AccountSiteManualAddGuideAnchor
+  accessTokenVerificationGuide?: AccountSiteAccessTokenVerificationGuide
+  /** Primary dashboard user store; absent keeps the compatible `user` store. */
+  browserUserStorage?: "apiyi" | "v-api"
+}
+
+/** Static login adoption; methods and their execution semantics belong to the registered adapter. */
+export interface AccountSiteLoginConfig {
+  methods: readonly AccountLoginMethodId[]
+  /** Only protocols needing per-site overrides declare options here. */
+  protocols?: {
+    newApi?: NewApiAccountLoginProtocolConfig
+  }
 }
 
 export interface AccountSiteDefinition {
   siteType: SiteType
+  /** Released account-token locators map to this native scope, independently of the current adapter family. */
+  legacyAccountTokenScope?: "account"
   scopes: readonly AccountSiteDefinitionScope[]
   adapterFamily: AccountSiteBackendFamily
   /** Token identity/auth formatting; absent means opaque keys with no prefix rewriting. */
   tokenKey?: { optionalSkPrefix: boolean }
+  accountLogin?: AccountSiteLoginConfig
   managedResource?: ManagedResourceProductPolicy
   onboarding?: AccountSiteDefinitionOnboardingMetadata
   productProfile?: AccountSiteProductProfileOverride

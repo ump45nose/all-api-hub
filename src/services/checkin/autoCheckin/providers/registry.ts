@@ -1,6 +1,12 @@
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
+import { AI_ROUTER_ORIGINS } from "~/constants/deploymentApiOrigins"
 import { SITE_TYPES, type AccountSiteType } from "~/constants/siteType"
 import { AGENT_ROUTER_ORIGINS } from "~/services/accountLogin/providers/agentrouter/config"
+import { createAiRouterCheckInStatusEndpoint } from "~/services/apiService/sub2api/checkin/aiRouterCheckInProtocol"
+import {
+  createToolcodeCheckInStatusEndpoint,
+  resolveToolcodeCheckInTimezone,
+} from "~/services/apiService/sub2api/checkin/toolcodeCheckInProtocol"
 import type { CheckInMethodId, PersistedCheckInMethodId } from "~/types/checkIn"
 
 import type { AutoCheckinProvider } from "./contracts"
@@ -41,14 +47,24 @@ export function isCheckInMethodId(value: unknown): value is CheckInMethodId {
   return typeof value === "string" && CHECK_IN_METHOD_ID_SET.has(value)
 }
 
+/** Verified, read-only protocol clues; never execution endpoints. */
+export interface CheckInFeedbackStatusRoute {
+  readonly path: string
+  readonly public?: boolean
+  readonly rawToken?: boolean
+}
+
+type FeedbackStatusRoutes = readonly [
+  CheckInFeedbackStatusRoute,
+  ...CheckInFeedbackStatusRoute[],
+]
+
 interface AutoCheckinMethodDefinitionBase {
   readonly id: CheckInMethodId
   readonly siteTypes: readonly AccountSiteType[]
   readonly origins?: readonly string[]
   readonly excludedOrigins?: readonly string[]
   readonly source: AutoCheckinMethodSource
-  /** True only when the executable provider implements getStatus. */
-  readonly supportsStatusReadback?: boolean
 }
 
 /** Browser actions and free draws must not be replayed after an uncertain POST. */
@@ -62,6 +78,9 @@ export const NON_REPEAT_SAFE_CHECKIN_METHOD_IDS: ReadonlySet<CheckInMethodId> =
     AUTO_CHECKIN_METHOD_IDS.FengwindBrowserCheckIn,
     AUTO_CHECKIN_METHOD_IDS.LuckyGFreeDraw,
     AUTO_CHECKIN_METHOD_IDS.DdcatBrowserCheckIn,
+    AUTO_CHECKIN_METHOD_IDS.SongbeyBrowserCheckIn,
+    AUTO_CHECKIN_METHOD_IDS.FlowRealmBrowserCheckIn,
+    AUTO_CHECKIN_METHOD_IDS.LupiBrowserCheckIn,
   ])
 
 /**
@@ -69,6 +88,19 @@ export const NON_REPEAT_SAFE_CHECKIN_METHOD_IDS: ReadonlySet<CheckInMethodId> =
  * New methods participate in discovery without inheriting migration behavior.
  */
 export type AutoCheckinMethodDefinition = AutoCheckinMethodDefinitionBase &
+  (
+    | {
+        /** True only when the executable provider implements getStatus. */
+        readonly supportsStatusReadback: true
+        readonly feedbackStatusRoutes:
+          | FeedbackStatusRoutes
+          | ((now: Date) => FeedbackStatusRoutes)
+      }
+    | {
+        readonly supportsStatusReadback?: false
+        readonly feedbackStatusRoutes: readonly CheckInFeedbackStatusRoute[]
+      }
+  ) &
   (
     | {
         readonly legacy: true
@@ -177,6 +209,16 @@ export function createAutoCheckinMethodMetadata(
   }
 }
 
+/** New API and Veloera share these verified GET status contracts. */
+const newApiFeedbackStatusRoutes = (now: Date): FeedbackStatusRoutes => {
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
+  return [
+    { path: "/api/status", public: true },
+    { path: `/api/user/checkin?month=${month}` },
+    { path: "/api/user/check_in_status" },
+  ]
+}
+
 /** All method definitions, including post-registry discovery candidates. */
 export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
   [AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn]: {
@@ -185,6 +227,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     origins: AGENT_ROUTER_ORIGINS,
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: false,
+    feedbackStatusRoutes: [{ path: "/api/status", public: true }],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -193,6 +236,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     siteTypes: [SITE_TYPES.ANYROUTER],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: false,
+    feedbackStatusRoutes: [],
     legacy: true,
     newAccountCompatibility: true,
   },
@@ -201,6 +245,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     siteTypes: [SITE_TYPES.VELOERA],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: true,
+    feedbackStatusRoutes: newApiFeedbackStatusRoutes,
     legacy: true,
     newAccountCompatibility: true,
   },
@@ -209,6 +254,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     siteTypes: [SITE_TYPES.WONG_GONGYI],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: true,
+    feedbackStatusRoutes: [{ path: "/api/user/checkin" }],
     legacy: true,
     newAccountCompatibility: true,
   },
@@ -219,6 +265,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     excludedOrigins: AGENT_ROUTER_ORIGINS,
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: true,
+    feedbackStatusRoutes: newApiFeedbackStatusRoutes,
     legacy: true,
     newAccountCompatibility: true,
   },
@@ -227,6 +274,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     siteTypes: [SITE_TYPES.VO_API_V2],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: true,
+    feedbackStatusRoutes: [{ path: "/api/check_in/stats", rawToken: true }],
     legacy: true,
     newAccountCompatibility: true,
   },
@@ -238,6 +286,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
       sourceName: "Sub2API Pro",
     },
     supportsStatusReadback: true,
+    feedbackStatusRoutes: [{ path: "/api/v1/redeem/checkin/status" }],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -249,6 +298,26 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
       sourceName: "天才程序员中转站",
     },
     supportsStatusReadback: true,
+    feedbackStatusRoutes: [{ path: "/api/v1/user/checkin/status" }],
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.ToolcodeDailyCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.ToolcodeDailyCheckIn,
+    siteTypes: [SITE_TYPES.SUB2API],
+    source: {
+      kind: AUTO_CHECKIN_METHOD_SOURCE_KINDS.ThirdParty,
+      sourceName: "ToolCode",
+    },
+    supportsStatusReadback: true,
+    // Logged-in GET verified at https://toolcode.top/engagement, 2026-10-04.
+    feedbackStatusRoutes: (): FeedbackStatusRoutes => [
+      {
+        path: createToolcodeCheckInStatusEndpoint(
+          resolveToolcodeCheckInTimezone(),
+        ),
+      },
+    ],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -260,6 +329,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
       sourceName: "登仙公益站",
     },
     supportsStatusReadback: true,
+    feedbackStatusRoutes: [{ path: "/api/v1/tbe-sponsor-checkin/status" }],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -271,6 +341,25 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
       sourceName: "小白Code",
     },
     supportsStatusReadback: true,
+    feedbackStatusRoutes: [{ path: "/checkin/api/status" }],
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.AiRouterDailyCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.AiRouterDailyCheckIn,
+    siteTypes: [SITE_TYPES.SUB2API],
+    // The protocol is served by one enumerated deployment on a different origin
+    // than the dashboard, so it is gated by origin instead of probed on every
+    // other Sub2API site.
+    origins: AI_ROUTER_ORIGINS,
+    source: {
+      kind: AUTO_CHECKIN_METHOD_SOURCE_KINDS.ThirdParty,
+      sourceName: "AI-ROUTER",
+    },
+    supportsStatusReadback: true,
+    feedbackStatusRoutes: (): FeedbackStatusRoutes => [
+      { path: createAiRouterCheckInStatusEndpoint() },
+    ],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -280,6 +369,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     origins: ["https://windhub.cc"],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: false,
+    feedbackStatusRoutes: [],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -289,6 +379,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     origins: ["https://wisart.kuaileshifu.com"],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: false,
+    feedbackStatusRoutes: [],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -298,6 +389,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     origins: ["https://img.pipiwangcom.com"],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: false,
+    feedbackStatusRoutes: [],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -307,6 +399,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     origins: ["https://token.dialoguedui.com"],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: false,
+    feedbackStatusRoutes: [],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -316,6 +409,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     origins: ["https://api-welfalre.fengwind.com"],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: false,
+    feedbackStatusRoutes: [],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -325,6 +419,7 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     origins: ["https://luckyg.131518.xyz"],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: false,
+    feedbackStatusRoutes: [],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -334,6 +429,37 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     origins: ["https://ddcat.pronhubcn.com"],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: false,
+    feedbackStatusRoutes: [],
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.SongbeyBrowserCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.SongbeyBrowserCheckIn,
+    siteTypes: [SITE_TYPES.SONGBEY],
+    origins: ["https://draw.songbey.com"],
+    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
+    supportsStatusReadback: true,
+    feedbackStatusRoutes: [{ path: "/auth/status" }],
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.FlowRealmBrowserCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.FlowRealmBrowserCheckIn,
+    siteTypes: [SITE_TYPES.FLOWREALM],
+    origins: ["https://images.aihappy.indevs.in"],
+    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
+    supportsStatusReadback: true,
+    feedbackStatusRoutes: [{ path: "/api/me/checkin" }],
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.LupiBrowserCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.LupiBrowserCheckIn,
+    siteTypes: [SITE_TYPES.LUPI],
+    origins: ["https://image.mlgb7.com"],
+    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
+    supportsStatusReadback: true,
+    feedbackStatusRoutes: [{ path: "/api/me" }],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -404,6 +530,7 @@ export function getAutoCheckinCandidateMethodIds(
   )
 }
 
+/** Is agent router origin. */
 function isAgentRouterOrigin(siteUrl?: string): boolean {
   if (!siteUrl) return false
   try {

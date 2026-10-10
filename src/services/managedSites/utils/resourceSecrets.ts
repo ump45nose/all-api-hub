@@ -1,4 +1,4 @@
-import type { ManagedSiteRuntimeConfigValue } from "~/services/managedSites/runtimeConfig"
+import type { ManagedSiteRuntimeConfigValue } from "~/services/managedSites/configuration/runtimeConfig"
 
 export const collectManagedConfigSecrets = (
   managedConfig: ManagedSiteRuntimeConfigValue,
@@ -15,6 +15,12 @@ export const collectManagedConfigSecrets = (
     typeof managedConfig.password === "string"
   ) {
     secrets.push(managedConfig.password)
+  }
+  if (
+    "managementKey" in managedConfig &&
+    typeof managedConfig.managementKey === "string"
+  ) {
+    secrets.push(managedConfig.managementKey)
   }
   return secrets
 }

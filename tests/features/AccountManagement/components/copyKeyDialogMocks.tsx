@@ -99,6 +99,7 @@ vi.mock("~/services/apiAdapters/registry", () => ({
               inventorySecretAvailability: [
                 SITE_TYPES.AIHUBMIX,
                 SITE_TYPES.OPENROUTER,
+                SITE_TYPES.FREEMODEL,
               ].includes(siteType as any)
                 ? "create-response-only"
                 : "recoverable",
@@ -110,11 +111,11 @@ vi.mock("~/services/apiAdapters/registry", () => ({
 
 const inventoryFixtures = new Map<string, any[]>()
 vi.mock(
-  "~/services/accounts/accountKeyResourceInventory",
+  "~/services/accounts/keys/accountKeyResourceInventory",
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import("~/services/accounts/accountKeyResourceInventory")
+        typeof import("~/services/accounts/keys/accountKeyResourceInventory")
       >()
     const { buildNewApiKeyFacts } = await import(
       "~~/tests/test-utils/accountKeyFixtures"
@@ -125,7 +126,11 @@ vi.mock(
         account: any,
         options: any,
       ) => {
-        if (account.siteType === SITE_TYPES.OPENROUTER)
+        if (
+          [SITE_TYPES.OPENROUTER, SITE_TYPES.FREEMODEL].includes(
+            account.siteType,
+          )
+        )
           return actual.fetchDisplayAccountKeyResourceInventory(
             account,
             options,
@@ -155,7 +160,7 @@ vi.mock(
         typeof import("~/services/accounts/utils/apiServiceRequest")
       >()
     const { formatAccountRuntimeKeySecretForSite } = await import(
-      "~/services/accounts/accountRuntimeKeys"
+      "~/services/accounts/keys/accountRuntimeKeys"
     )
     return {
       ...actual,
@@ -209,7 +214,7 @@ vi.mock("~/utils/core/logger", () => ({
   }),
 }))
 
-vi.mock("~/components/dialogs/ChannelDialog", () => ({
+vi.mock("~/features/ManagedSiteChannels/editor/ChannelDialog", () => ({
   ChannelDialogProvider: ({ children }: { children: ReactNode }) => children,
   useChannelDialog: () => ({
     openWithAccount: openWithAccountMock,
@@ -217,14 +222,14 @@ vi.mock("~/components/dialogs/ChannelDialog", () => ({
   }),
 }))
 
-vi.mock("~/components/CCSwitchExportDialog", () => ({
+vi.mock("~/features/CredentialExport/CCSwitchExportDialog", () => ({
   CCSwitchExportDialog: (props: unknown) => {
     ccSwitchDialogMock(props)
     return null
   },
 }))
 
-vi.mock("~/components/ClaudeCodeRouterImportDialog", () => ({
+vi.mock("~/features/CredentialExport/ClaudeCodeRouterImportDialog", () => ({
   ClaudeCodeRouterImportDialog: (props: unknown) => {
     claudeCodeRouterDialogMock(props)
     return null
@@ -238,14 +243,14 @@ vi.mock("~/components/CliProxyApiExportDialog", () => ({
   },
 }))
 
-vi.mock("~/components/KiloCodeExportDialog", () => ({
+vi.mock("~/features/KiloCodeExport/KiloCodeExportDialog", () => ({
   KiloCodeExportDialog: (props: unknown) => {
     kiloCodeExportDialogMock(props)
     return null
   },
 }))
 
-vi.mock("~/components/CursorPlusExportDialog", () => ({
+vi.mock("~/features/CredentialExport/CursorPlusExportDialog", () => ({
   CursorPlusExportDialog: (props: unknown) => {
     cursorPlusExportDialogMock(props)
     const { isOpen, onClose } = props as {
@@ -260,7 +265,7 @@ vi.mock("~/components/CursorPlusExportDialog", () => ({
   },
 }))
 
-vi.mock("~/components/KelivoExportDialog", () => ({
+vi.mock("~/features/CredentialExport/KelivoExportDialog", () => ({
   KelivoExportDialog: (props: unknown) => {
     kelivoExportDialogMock(props)
     const { isOpen, onClose } = props as {
@@ -276,7 +281,7 @@ vi.mock("~/components/KelivoExportDialog", () => ({
 }))
 
 vi.mock(
-  "~/features/ApiCredentialProfiles/components/KiloCodeProfileExportDialog",
+  "~/features/ApiCredentialProfiles/export/KiloCodeProfileExportDialog",
   () => ({
     KiloCodeProfileExportDialog: (props: unknown) => {
       kiloCodeProfileExportDialogMock(props)
@@ -313,8 +318,9 @@ vi.mock("~/services/productAnalytics/actions", async (importOriginal) => {
   }
 })
 
-vi.mock("~/services/apiCredentialProfiles/apiCredentialProfileLinks", () => ({
+vi.mock("~/services/apiCredentialProfiles/links", () => ({
   apiCredentialProfileLinks: {
+    list: async () => [],
     capture: async (input: { profile: unknown }) => {
       captureApiCredentialProfileMock(input)
       return {

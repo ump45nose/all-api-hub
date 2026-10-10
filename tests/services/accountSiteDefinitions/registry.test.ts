@@ -59,6 +59,60 @@ import { getManagedResourceRegistration } from "~/services/apiAdapters/managedRe
 import { AuthTypeEnum } from "~/types"
 import { ACCOUNT_TODAY_METRIC_REASONS } from "~/types/accountTodayStats"
 
+describe("access-token verification guide metadata", () => {
+  it.each([
+    [SITE_TYPES.NEW_API, "security", true],
+    [SITE_TYPES.APIYI, "apiyi", false],
+    [SITE_TYPES.LAOZHANG, "laozhang", false],
+  ])(
+    "declares the existing guide presentation for %s",
+    (siteType, copy, showRotationWarning) => {
+      expect(
+        getAccountSiteDefinition(siteType)?.onboarding
+          ?.accessTokenVerificationGuide,
+      ).toEqual({
+        copy,
+        showRotationWarning,
+      })
+    },
+  )
+
+  it("returns independent verification guide configuration in both projections", () => {
+    const definition = getAccountSiteDefinition(SITE_TYPES.NEW_API)!
+    const projection = getAccountSiteOnboardingDefinitions().find(
+      (row) => row.siteType === SITE_TYPES.NEW_API,
+    )!
+    definition.onboarding!.accessTokenVerificationGuide!.showRotationWarning =
+      false
+    projection.accessTokenVerificationGuide!.copy = "apiyi"
+
+    expect(
+      getAccountSiteDefinition(SITE_TYPES.NEW_API)?.onboarding
+        ?.accessTokenVerificationGuide,
+    ).toEqual({
+      copy: "security",
+      showRotationWarning: true,
+    })
+  })
+})
+
+it.each([
+  [SITE_TYPES.APIYI, "apiyi"],
+  [SITE_TYPES.LAOZHANG, "apiyi"],
+  [SITE_TYPES.V_API, "v-api"],
+])("declares the shared browser user storage for %s", (siteType, storage) => {
+  expect(
+    getAccountSiteDefinition(siteType)?.onboarding?.browserUserStorage,
+  ).toBe(storage)
+})
+
+it("does not expose an unsupported Grsai announcements route", () => {
+  expect(
+    getAccountSiteDefinition(SITE_TYPES.GRSAI)?.onboarding?.routes
+      ?.siteAnnouncementsPath,
+  ).toBeNull()
+})
+
 type ExpectExact<T, Expected> = [T] extends [Expected]
   ? [Expected] extends [T]
     ? true
@@ -69,6 +123,7 @@ type ExpectedAccountSiteType =
   | typeof SITE_TYPES.ONE_API
   | typeof SITE_TYPES.NEW_API
   | typeof SITE_TYPES.APIYI
+  | typeof SITE_TYPES.LAOZHANG
   | typeof SITE_TYPES.MODELFLARE
   | typeof SITE_TYPES.ANYROUTER
   | typeof SITE_TYPES.VELOERA
@@ -84,8 +139,22 @@ type ExpectedAccountSiteType =
   | typeof SITE_TYPES.SUB2API
   | typeof SITE_TYPES.AIHUBMIX
   | typeof SITE_TYPES.SHAREDCHAT
+  | typeof SITE_TYPES.FREEMODEL
   | typeof SITE_TYPES.RIGHT_CODE
   | typeof SITE_TYPES.OPENROUTER
+  | typeof SITE_TYPES.KIMI
+  | typeof SITE_TYPES.KIMI_GLOBAL
+  | typeof SITE_TYPES.GRSAI
+  | typeof SITE_TYPES.WINDHUB
+  | typeof SITE_TYPES.WISART
+  | typeof SITE_TYPES.PIPI
+  | typeof SITE_TYPES.XIAOBAI_BROWSER
+  | typeof SITE_TYPES.FENGWIND_WELFARE
+  | typeof SITE_TYPES.LUCKYG
+  | typeof SITE_TYPES.DDCAT
+  | typeof SITE_TYPES.SONGBEY
+  | typeof SITE_TYPES.FLOWREALM
+  | typeof SITE_TYPES.LUPI
   | typeof SITE_TYPES.UNKNOWN
 
 type ExpectedManagedSiteType =
@@ -97,6 +166,8 @@ type ExpectedManagedSiteType =
   | typeof SITE_TYPES.AXON_HUB
   | typeof SITE_TYPES.CLAUDE_CODE_HUB
   | typeof SITE_TYPES.SUB2API
+  | typeof SITE_TYPES.OMNIROUTE
+  | typeof SITE_TYPES.GPT_LOAD
 
 const accountSiteTypeIsExact: ExpectExact<
   AccountSiteType,
@@ -222,6 +293,15 @@ describe("account site definition registry", () => {
     )
   })
 
+  it("explicitly declares legacy numeric-channel compatibility for every managed site", () => {
+    for (const siteType of MANAGED_SITE_TYPES) {
+      expect(
+        getAccountSiteDefinition(siteType)?.managedResource
+          ?.legacyNumericChannelConfig,
+      ).toBe(siteType !== SITE_TYPES.AXON_HUB)
+    }
+  })
+
   it("matches current legacy site-type surfaces", () => {
     expect(ACCOUNT_SITE_TYPES).toEqual(LEGACY_ACCOUNT_SITE_TYPES)
     expect(ACCOUNT_SITE_TYPE_VALUES).toEqual(LEGACY_ACCOUNT_SITE_TYPE_VALUES)
@@ -334,6 +414,7 @@ describe("account site definition registry", () => {
       SITE_TYPES.ONE_API,
       SITE_TYPES.NEW_API,
       SITE_TYPES.APIYI,
+      SITE_TYPES.LAOZHANG,
       SITE_TYPES.MODELFLARE,
       SITE_TYPES.ANYROUTER,
       SITE_TYPES.VELOERA,
@@ -346,11 +427,25 @@ describe("account site definition registry", () => {
       SITE_TYPES.RIX_API,
       SITE_TYPES.NEO_API,
       SITE_TYPES.WONG_GONGYI,
+      SITE_TYPES.WINDHUB,
+      SITE_TYPES.WISART,
+      SITE_TYPES.PIPI,
+      SITE_TYPES.XIAOBAI_BROWSER,
+      SITE_TYPES.FENGWIND_WELFARE,
+      SITE_TYPES.LUCKYG,
+      SITE_TYPES.DDCAT,
+      SITE_TYPES.SONGBEY,
+      SITE_TYPES.FLOWREALM,
+      SITE_TYPES.LUPI,
       SITE_TYPES.SUB2API,
       SITE_TYPES.AIHUBMIX,
       SITE_TYPES.SHAREDCHAT,
+      SITE_TYPES.FREEMODEL,
       SITE_TYPES.RIGHT_CODE,
       SITE_TYPES.OPENROUTER,
+      SITE_TYPES.KIMI,
+      SITE_TYPES.KIMI_GLOBAL,
+      SITE_TYPES.GRSAI,
       SITE_TYPES.UNKNOWN,
     ])
   })
@@ -358,9 +453,11 @@ describe("account site definition registry", () => {
   it("projects managed site types in the public order", () => {
     expect(getManagedSiteTypeValues()).toEqual(MANAGED_SITE_TYPES)
     expect(getManagedSiteTypeValues()).toEqual([
+      SITE_TYPES.OMNIROUTE,
       SITE_TYPES.CLI_PROXY_API,
       SITE_TYPES.NEW_API,
       SITE_TYPES.SUB2API,
+      SITE_TYPES.GPT_LOAD,
       SITE_TYPES.AXON_HUB,
       SITE_TYPES.CLAUDE_CODE_HUB,
       SITE_TYPES.OCTOPUS,
@@ -576,6 +673,19 @@ describe("account site definition registry", () => {
     })
   })
 
+  it("accepts a username identity for Rix API deployments without a numeric id", () => {
+    // Rix API 6.x omits `id` from its self DTO while keeping `username`, so the
+    // manual-add flow must not demand a numeric id. `id` stays first so older
+    // deployments that still expose it keep resolving to the same identity.
+    const profile = getAccountSiteProductProfile(SITE_TYPES.RIX_API)
+
+    expect(profile.identity).toMatchObject({
+      usernameRequired: true,
+      userIdRequired: false,
+      storedUserIdentityFields: ["id", "username"],
+    })
+  })
+
   it("defines VoAPI v2 before old VoAPI with account-only policy", () => {
     const voApiV2 = getAccountSiteDefinition(SITE_TYPES.VO_API_V2)
 
@@ -692,6 +802,31 @@ describe("account site definition registry", () => {
         (definition) => definition.siteType === SITE_TYPES.AIHUBMIX,
       )?.adapterFamily,
     ).toBe(ACCOUNT_SITE_ADAPTER_FAMILIES.Aihubmix)
+  })
+
+  it("isolates login configuration and nested arrays between callers and site types", () => {
+    const first = getAccountSiteDefinition(SITE_TYPES.NEW_API)!.accountLogin!
+    first.protocols!.newApi!.userIdHeader = "Changed-User"
+    ;(first.methods as string[]).pop()
+    ;(first.protocols!.newApi!.completionPaths as string[]).push("/changed")
+
+    const second = getAccountSiteDefinition(SITE_TYPES.NEW_API)!.accountLogin!
+    expect(second.protocols!.newApi!.userIdHeader).toBe("New-Api-User")
+    expect(second.methods).toContain("oidc")
+    expect(second.protocols!.newApi!.completionPaths).not.toContain("/changed")
+
+    const compatible = getAccountSiteDefinition(
+      SITE_TYPES.SUPER_API,
+    )!.accountLogin!
+    ;(compatible.methods as string[]).pop()
+    ;(compatible.protocols!.newApi!.completionPaths as string[]).push(
+      "/changed",
+    )
+    const other = getAccountSiteDefinition(
+      SITE_TYPES.WONG_GONGYI,
+    )!.accountLogin!
+    expect(other.methods).toContain("linuxdo")
+    expect(other.protocols!.newApi!.completionPaths).not.toContain("/changed")
   })
 
   it("returns defensive RegExp copies for onboarding detection", () => {

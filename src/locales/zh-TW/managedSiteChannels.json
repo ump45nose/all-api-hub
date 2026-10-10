@@ -175,6 +175,9 @@
         "help": "AxonHub 會依其系統設定的頻率，從供應商 API 更新已啟用渠道的模型清單。",
         "label": "自動同步支援的模型"
       },
+      "channelStatusReason": {
+        "label": "停用原因"
+      },
       "concurrency": {
         "help": "此帳號允許同時處理的最大請求數。",
         "label": "並發數"
@@ -189,10 +192,54 @@
         "label": "額外模型前綴",
         "placeholder": "例如：deepseek"
       },
+      "gptLoadBaseUrl": {
+        "help": "該渠道轉送請求的上游位址；已知提供商留空時，由閘道使用提供商自身的端點。"
+      },
+      "gptLoadKey": {
+        "help": "該分組可用的金鑰。閘道按分組保存金鑰池：在此新增列即匯入金鑰，刪除列即移除金鑰。"
+      },
+      "gptLoadPriceMultiplier": {
+        "help": "對渠道回報的成本進行倍率核算（例如 1.5），用於餘額與限速統計。",
+        "label": "計費倍率"
+      },
+      "gptLoadProvider": {
+        "help": "該渠道所用的 gpt-load 驅動 id（例如 openai、anthropic、gemini）。可使用「載入」按鈕讀取該閘道實際支援的驅動列表。"
+      },
+      "gptLoadWeight": {
+        "help": "手動負載平衡權重；數值越大分到的流量比例越高；留空則使用閘道預設值。",
+        "label": "權重"
+      },
+      "manualModels": {
+        "label": "手動模型"
+      },
       "notes": {
         "help": "選填備註，用於記錄此上游帳號的用途或其他說明。",
         "label": "備註",
         "placeholder": "新增此帳號的備註..."
+      },
+      "omnirouteBaseUrl": {
+        "help": "留空時沿用所選 provider 的預設位址；填入後閘道會改用這個位址存取該通道。已儲存的位址覆寫無法清空，需要變更時請填寫新的位址。"
+      },
+      "omnirouteDefaultModel": {
+        "help": "請求未指定模型時使用。通道本身不儲存模型清單，模型來自閘道的 provider 目錄與別名。",
+        "label": "預設模型"
+      },
+      "omnirouteLastError": {
+        "label": "最近錯誤"
+      },
+      "omniroutePrefix": {
+        "help": "填寫後會在閘道新建一個 provider node，並以「前綴/模型」定址；留空則直接使用內建 provider。填寫前綴時必須同時填寫位址。",
+        "label": "自訂模型前綴"
+      },
+      "omniroutePriority": {
+        "help": "閘道依這個數字升序選擇渠道，數字越小越先被使用。新建的連線由閘道自動排到最後。",
+        "label": "優先級"
+      },
+      "omnirouteProvider": {
+        "help": "閘道內建 provider 的標識。自訂中轉可保留 openai 並以位址覆寫；點擊載入按鈕可讀取該閘道實際在用的 provider。"
+      },
+      "omnirouteTestStatus": {
+        "label": "連線測試"
       },
       "orderingWeight": {
         "help": "AxonHub 選擇渠道時會優先使用較大的值；相同值具有相同的排序優先順序。",
@@ -261,6 +308,12 @@
         "unsupported": "不支援的渠道類型",
         "volcengine": "Volcengine",
         "xai": "xAI"
+      },
+      "omnirouteTestStatus": {
+        "failed": "失敗",
+        "ok": "正常",
+        "pending": "未測試",
+        "unsupported": "不支援測試"
       },
       "status": {
         "archived": "已封存",
@@ -372,6 +425,7 @@
       "validationProbeIds": "請為每個探測規則至少選擇一個驗證探測。",
       "validationRegex": "無效的正規表示式：{{error}}"
     },
+    "modelSyncExclusionHelp": "儲存後，自動同步和手動點擊「執行全部」都會略過此渠道。「執行所選」和「同步此渠道」仍可臨時同步它。點擊「取消」會放棄本次修改。",
     "placeholders": {
       "description": "可選備註",
       "name": "如：僅允許 GPT-4",

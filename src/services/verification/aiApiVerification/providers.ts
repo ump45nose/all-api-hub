@@ -5,14 +5,25 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible"
 
 import { createAnthropicSdkAuth } from "~/services/aiApi/anthropic/auth"
 import { createGoogleSdkAuth } from "~/services/aiApi/google/auth"
+import { toVersionedProtocolMount } from "~/services/aiApi/protocolAddress"
+import { createHeaderOverrideFetch } from "~/services/apiTransport/headerOverrides"
 
 import type { ApiVerificationApiType } from "./types"
 import { API_TYPES } from "./types"
-import {
-  coerceBaseUrlToAnthropicV1,
-  coerceBaseUrlToGoogleV1beta,
-  coerceBaseUrlToV1,
-} from "./utils"
+
+/**
+ * Every AI SDK provider appends only its operation path (`/messages`,
+ * `/chat/completions`), so it needs the versioned protocol mount rather than
+ * the root a version-owning client such as Claude Code is configured with.
+ */
+const requireProtocolApiBaseUrl = (
+  apiType: ApiVerificationApiType,
+  baseUrl: string,
+): string => {
+  const mount = toVersionedProtocolMount(apiType, baseUrl)
+  if (!mount) throw new Error("Invalid protocol API base URL")
+  return mount
+}
 
 /**
  * Input for creating a provider-backed model instance.
@@ -20,6 +31,7 @@ import {
 type CreateModelParams = {
   baseUrl: string
   apiKey: string
+  requestHeaders?: Record<string, string>
   apiType: ApiVerificationApiType
   modelId: string
 }
@@ -32,28 +44,38 @@ export function createModel(params: CreateModelParams) {
   if (params.apiType === API_TYPES.OPENAI_COMPATIBLE) {
     return createOpenAICompatible({
       name: "all-api-hub",
-      baseURL: coerceBaseUrlToV1(params.baseUrl),
+      baseURL: requireProtocolApiBaseUrl(params.apiType, params.baseUrl),
       apiKey: params.apiKey,
+      fetch: createHeaderOverrideFetch(params.requestHeaders),
     })(params.modelId)
   }
 
   if (params.apiType === API_TYPES.OPENAI) {
     return createOpenAI({
-      baseURL: coerceBaseUrlToV1(params.baseUrl),
+      baseURL: requireProtocolApiBaseUrl(params.apiType, params.baseUrl),
       apiKey: params.apiKey,
+      fetch: createHeaderOverrideFetch(params.requestHeaders),
     })(params.modelId)
   }
 
   if (params.apiType === API_TYPES.ANTHROPIC) {
     return createAnthropic({
-      baseURL: coerceBaseUrlToAnthropicV1(params.baseUrl),
-      ...createAnthropicSdkAuth(params.baseUrl, params.apiKey),
+      baseURL: requireProtocolApiBaseUrl(params.apiType, params.baseUrl),
+      ...createAnthropicSdkAuth(
+        params.baseUrl,
+        params.apiKey,
+        params.requestHeaders,
+      ),
     })(params.modelId)
   }
 
   return createGoogleGenerativeAI({
-    baseURL: coerceBaseUrlToGoogleV1beta(params.baseUrl),
-    ...createGoogleSdkAuth(params.baseUrl, params.apiKey),
+    baseURL: requireProtocolApiBaseUrl(params.apiType, params.baseUrl),
+    ...createGoogleSdkAuth(
+      params.baseUrl,
+      params.apiKey,
+      params.requestHeaders,
+    ),
   })(params.modelId)
 }
 
@@ -63,10 +85,12 @@ export function createModel(params: CreateModelParams) {
 export function createOpenAIProvider(params: {
   baseUrl: string
   apiKey: string
+  requestHeaders?: Record<string, string>
 }) {
   return createOpenAI({
-    baseURL: coerceBaseUrlToV1(params.baseUrl),
+    baseURL: requireProtocolApiBaseUrl(API_TYPES.OPENAI, params.baseUrl),
     apiKey: params.apiKey,
+    fetch: createHeaderOverrideFetch(params.requestHeaders),
   })
 }
 
@@ -76,9 +100,14 @@ export function createOpenAIProvider(params: {
 export function createGoogleProvider(params: {
   baseUrl: string
   apiKey: string
+  requestHeaders?: Record<string, string>
 }) {
   return createGoogleGenerativeAI({
-    baseURL: coerceBaseUrlToGoogleV1beta(params.baseUrl),
-    ...createGoogleSdkAuth(params.baseUrl, params.apiKey),
+    baseURL: requireProtocolApiBaseUrl(API_TYPES.GOOGLE, params.baseUrl),
+    ...createGoogleSdkAuth(
+      params.baseUrl,
+      params.apiKey,
+      params.requestHeaders,
+    ),
   })
 }

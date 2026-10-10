@@ -99,9 +99,9 @@ describe("background onSuspend temp-context cleanup", () => {
     ;(globalThis as any).defineBackground = (factory: () => unknown) =>
       factory()
 
-    vi.doMock("~/utils/browser/browserApi", async (importOriginal) => {
+    vi.doMock("~/utils/browser/runtime", async (importOriginal) => {
       const actual =
-        await importOriginal<typeof import("~/utils/browser/browserApi")>()
+        await importOriginal<typeof import("~/utils/browser/runtime")>()
       return {
         ...actual,
         getManifest: vi.fn(() => ({ version: "2.39.0" })),
@@ -119,7 +119,7 @@ describe("background onSuspend temp-context cleanup", () => {
       }
     })
 
-    vi.doMock("~/entrypoints/background/tempWindowPool", () => ({
+    vi.doMock("~/services/browsingContext/tempPage/runtime", () => ({
       cleanupTempContextsOnSuspend: cleanupTempContextsOnSuspendMock,
       setupTempWindowListeners: vi.fn(),
     }))
@@ -131,7 +131,7 @@ describe("background onSuspend temp-context cleanup", () => {
     vi.doMock("~/entrypoints/background/runtimeMessages", () => ({
       setupRuntimeMessageListeners: vi.fn(),
     }))
-    vi.doMock("~/entrypoints/background/contextMenus", () => ({
+    vi.doMock("~/services/preferences/runtime/contextMenus", () => ({
       setupContextMenus: vi.fn(),
     }))
     vi.doMock("~/entrypoints/background/cookieInterceptor", () => ({
@@ -144,11 +144,11 @@ describe("background onSuspend temp-context cleanup", () => {
     vi.doMock("~/entrypoints/background/servicesInit", () => ({
       initializeServices: initializeServicesMock,
     }))
-    vi.doMock("~/entrypoints/background/actionClickBehavior", () => ({
+    vi.doMock("~/services/preferences/runtime/actionClickBehavior", () => ({
       applyActionClickBehavior: applyActionClickBehaviorMock,
       setupActionClickBehaviorListener: setupActionClickBehaviorListenerMock,
     }))
-    vi.doMock("~/services/productAnalytics/runtime", () => ({
+    vi.doMock("~/services/productAnalytics/runtime/runtime", () => ({
       setupProductAnalyticsAccountChangeListener: vi.fn(),
       setupProductAnalyticsPreferencesChangeListener: vi.fn(),
       triggerStartupSettingsSnapshot: triggerStartupSettingsSnapshotMock,
@@ -196,6 +196,7 @@ describe("background onSuspend temp-context cleanup", () => {
       },
     }))
     vi.doMock("~/utils/core/logger", () => ({
+      setLogHistoryWriter: vi.fn(),
       createLogger: vi.fn(() => ({
         debug: vi.fn(),
         error: loggerErrorMock,
@@ -203,7 +204,7 @@ describe("background onSuspend temp-context cleanup", () => {
         warn: loggerWarnMock,
       })),
     }))
-    vi.doMock("~/utils/navigation", () => ({
+    vi.doMock("~/utils/navigation/optionsPage", () => ({
       openOrFocusOptionsMenuItem: vi.fn(),
     }))
   })
@@ -212,16 +213,29 @@ describe("background onSuspend temp-context cleanup", () => {
     ;(globalThis as any).browser = originalBrowser
     delete (globalThis as any).defineBackground
 
-    vi.doUnmock("~/utils/browser/browserApi")
-    vi.doUnmock("~/entrypoints/background/tempWindowPool")
+    vi.doUnmock("~/utils/browser/extensionStorage")
+    vi.doUnmock("~/utils/browser/tabs")
+    vi.doUnmock("~/utils/browser/windows")
+    vi.doUnmock("~/utils/browser/runtimeMessages")
+    vi.doUnmock("~/utils/browser/runtime")
+    vi.doUnmock("~/utils/browser/bookmarks")
+    vi.doUnmock("~/utils/browser/storage")
+    vi.doUnmock("~/utils/browser/sidePanel")
+    vi.doUnmock("~/utils/browser/alarms")
+    vi.doUnmock("~/utils/browser/notifications")
+    vi.doUnmock("~/utils/browser/contextMenus")
+    vi.doUnmock("~/utils/browser/cookies")
+    vi.doUnmock("~/utils/browser/action")
+    vi.doUnmock("~/utils/browser/permissions")
+    vi.doUnmock("~/services/browsingContext/tempPage/runtime")
     vi.doUnmock("~/entrypoints/background/tempContextReclamation")
     vi.doUnmock("~/entrypoints/background/runtimeMessages")
-    vi.doUnmock("~/entrypoints/background/contextMenus")
+    vi.doUnmock("~/services/preferences/runtime/contextMenus")
     vi.doUnmock("~/entrypoints/background/cookieInterceptor")
     vi.doUnmock("~/entrypoints/background/devActionBranding")
     vi.doUnmock("~/entrypoints/background/servicesInit")
-    vi.doUnmock("~/entrypoints/background/actionClickBehavior")
-    vi.doUnmock("~/services/productAnalytics/runtime")
+    vi.doUnmock("~/services/preferences/runtime/actionClickBehavior")
+    vi.doUnmock("~/services/productAnalytics/runtime/runtime")
     vi.doUnmock("~/services/preferences/userPreferences")
     vi.doUnmock("~/services/tags/tagStorage")
     vi.doUnmock("~/services/accounts/accountStorage/accountQueries")
@@ -231,7 +245,7 @@ describe("background onSuspend temp-context cleanup", () => {
     vi.doUnmock("~/services/permissions/optionalPermissionState")
     vi.doUnmock("~/services/updates/changelogOnUpdateState")
     vi.doUnmock("~/utils/core/logger")
-    vi.doUnmock("~/utils/navigation")
+    vi.doUnmock("~/utils/navigation/optionsPage")
 
     vi.resetModules()
     vi.restoreAllMocks()

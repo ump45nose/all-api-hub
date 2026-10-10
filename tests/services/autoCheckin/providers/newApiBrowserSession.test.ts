@@ -6,26 +6,32 @@ import {
   prepareNewApiBrowserPage,
   resolveNewApiBrowserSession,
 } from "~/services/checkin/autoCheckin/providers/newApiBrowserSession"
+import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
 import {
   createTab,
   getAllTabs,
-  getAllWindows,
   getTab,
   reloadTab,
   removeTab,
-  sendTabMessageWithRetry,
-} from "~/utils/browser/browserApi"
+} from "~/utils/browser/tabs"
+import { getAllWindows } from "~/utils/browser/windows"
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
 
-vi.mock("~/utils/browser/browserApi", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/utils/browser/browserApi")>()),
+vi.mock("~/utils/browser/tabs", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/utils/browser/tabs")>()),
   createTab: vi.fn(),
   getAllTabs: vi.fn(),
-  getAllWindows: vi.fn(),
   removeTab: vi.fn(),
-  sendTabMessageWithRetry: vi.fn(),
   reloadTab: vi.fn(),
   getTab: vi.fn(),
+}))
+vi.mock("~/utils/browser/windows", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/utils/browser/windows")>()),
+  getAllWindows: vi.fn(),
+}))
+vi.mock("~/utils/browser/runtimeMessages", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/utils/browser/runtimeMessages")>()),
+  sendTabMessageWithRetry: vi.fn(),
 }))
 
 const params = {

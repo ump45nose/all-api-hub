@@ -18,15 +18,13 @@ import {
   buildApiCredentialGatewayGuidanceModel,
 } from "~/features/ApiCredentialProfiles/ApiCredentialProfiles"
 import type { OptionsOverviewUnifiedApiGuidanceDiagnostics } from "~/features/OptionsOverview/types"
-import { useOptionsOverviewData } from "~/features/OptionsOverview/useOptionsOverviewData"
+import { useOptionsOverviewData } from "~/features/OptionsOverview/workspace/useOptionsOverviewData"
 import {
   createEmptyFeatureGuidanceState,
   type FeatureGuidanceState,
 } from "~/services/featureGuidance/featureGuidanceState"
-import {
-  DEFAULT_PREFERENCES,
-  type UserPreferences,
-} from "~/services/preferences/userPreferences"
+import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
+import { type UserPreferences } from "~/services/preferences/preferencesSchema"
 import { assertNever } from "~/utils/core/assert"
 
 import {

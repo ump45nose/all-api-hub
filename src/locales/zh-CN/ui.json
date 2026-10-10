@@ -70,20 +70,24 @@
         "collapseFolder": "折叠文件夹",
         "expandAll": "全部展开",
         "expandFolder": "展开文件夹",
-        "importSelected": "导入所选项（{{count}}）",
+        "importSelected": "添加所选项（{{count}}）",
         "invertSelected": "反选",
-        "openAddAccount": "打开添加账号",
+        "openAddAccount": "手动完善",
+        "retryFailed": "重试未完成项",
         "scanSelected": "扫描所选范围",
         "selectAll": "全选"
       },
       "apiUnavailable": "当前浏览器未向扩展开放原生书签接口。",
+      "bestEffortHelp": "会尽量自动完成添加，部分站点可能需要你先登录、完成验证或补充信息。",
       "bookmarkCount": "{{count}} 个书签",
-      "description": "批量扫描浏览器书签中的账号站点，并在导入前复核候选项。",
+      "description": "从收藏的站点中批量添加账号，省去逐个录入。",
       "empty": "浏览器没有返回任何书签。",
       "failures": {
-        "detection": "自动检测无法读取此站点。",
-        "save": "账号无法保存。",
-        "unknown": "导入失败。"
+        "detection": "还需要一些账号信息，可重试或手动完善。",
+        "login": "请先登录此站点，再重试添加。",
+        "save": "请检查并补充账号信息后再添加。",
+        "unknown": "暂未完成添加，可重试或手动完善。",
+        "verification": "此站点需要你完成验证，可点击「手动完善」继续。"
       },
       "folderCount": "{{count}} 个文件夹",
       "importFailed": "导入未能完成，请重试。",
@@ -91,16 +95,17 @@
       "includeExisting": "包含已有已保存账号的站点",
       "initialSteps": {
         "chooseScope": "选择书签范围",
-        "review": "预览可导入站点",
+        "review": "确认待添加站点",
         "skipExisting": "默认跳过已有账号"
       },
-      "initialValue": "如果你之前用浏览器书签收藏了各个中转站，可以一次扫描这些书签，批量生成账号候选。导入前会先让你选择书签范围并复核结果，已有账号默认跳过。",
+      "initialValue": "选择收藏中转站的书签，确认站点后即可批量添加，已有账号默认跳过。",
       "noCandidates": "未找到可导入的网页书签网址。",
       "permissionDenied": "未授予书签权限。你可以不关闭此对话框并重试。",
       "permissionNeeded": "书签访问是可选权限，仅会在本次批量导入时请求。",
       "readFailed": "无法读取浏览器书签树。",
+      "recoveryHelp": "剩余账号可登录后重试，也可以点击「手动完善」继续添加。",
       "reloadFailed": "导入已完成，但账号数据无法重新加载。如果新账号未显示，请刷新账号列表后重试。",
-      "resultSummary": "已导入 {{success}} 个，失败 {{failed}} 个，跳过 {{skipped}} 个。",
+      "resultSummary": "已添加 {{success}} 个，待完善 {{failed}} 个，跳过 {{skipped}} 个。",
       "scanning": "正在扫描浏览器书签...",
       "scopeHelp": "扫描只会生成候选预览，导入前可以返回这里调整选择。",
       "searchEmpty": "未找到匹配的书签范围",
@@ -110,7 +115,7 @@
       "status": {
         "duplicate": "默认跳过。已有保存账号匹配数：{{count}}",
         "imported": "已导入",
-        "ready": "可导入"
+        "ready": "待添加"
       },
       "title": "从书签导入账号",
       "untitledFolder": "未命名文件夹"
@@ -328,11 +333,15 @@
     "expand": "展开",
     "firefox": {
       "confirm": "确定",
+      "howOpenOptions": "在完整页面继续",
       "howOpenSidebar": "如何打开侧边栏",
       "limitation": "Firefox 浏览器功能限制",
+      "openFailed": "暂时无法打开侧边栏或完整页面，请重试。",
+      "openOptions": "在完整页面继续",
       "openSidebar": "打开侧边栏",
-      "popupLimitation": "在 Firefox 浏览器的弹窗中无法正常使用此功能。请使用侧边栏模式来添加账号",
-      "sidebarInstruction": "点击浏览器工具栏中的插件图标，然后选择\"侧边栏\"选项来打开侧边栏模式",
+      "optionsInstruction": "点击下方按钮，打开扩展的完整账号管理页面。",
+      "popupLimitation": "Firefox 弹窗可能在打开其他页面时关闭。建议在侧边栏或完整页面添加账号。",
+      "sidebarInstruction": "点击下方按钮，在侧边栏继续。无法打开时会使用完整页面。",
       "warningTitle": "功能限制提醒"
     },
     "kelivo": {
@@ -474,14 +483,22 @@
   },
   "feedback": {
     "bugReport": "反馈问题",
+    "clickAnywhereToClose": "点击空白处关闭",
     "community": "社区交流群",
+    "communityUnavailable": "社区链接加载失败，请打开在线社区页查看最新邀请方式。",
     "discussion": "参与讨论",
     "featureRequest": "提出功能建议",
     "languageRequest": "请求支持新语言",
+    "openCommunityPage": "打开在线社区页",
     "siteSupportRequest": "反馈未适配站点",
+    "sponsor": "赞助支持",
+    "sponsorTitle": "查看赞助商与赞助支持",
     "starOnGithub": "去 GitHub 点个 Star",
     "trigger": "反馈",
-    "triggerTooltip": "打开反馈快捷入口"
+    "triggerTooltip": "打开反馈快捷入口",
+    "wechat": "微信群",
+    "wechatHelp": "群码失效或群已满？可扫描图中的个人二维码加好友，请对方邀请入群，也可查看在线社区页。",
+    "wechatUnavailable": "二维码加载失败。"
   },
   "modelListInput": {
     "actions": {
@@ -531,6 +548,7 @@
     "basic": "设置",
     "batchCheckin": "批量签到",
     "bookmark": "书签管理",
+    "browserApiLab": "浏览器 API 实验室 (Dev)",
     "categories": {
       "api": "接口",
       "automation": "自动化",
@@ -586,10 +604,12 @@
   "popupInterruption": {
     "actions": {
       "keepPopup": "继续用弹窗",
-      "useSidepanel": "改用侧边栏"
+      "useOptions": "在完整页面继续",
+      "useSidepanel": "在侧边栏继续"
     },
-    "description": "弹窗在账号自动识别期间关闭了。建议改用侧边栏完成添加账号流程。",
-    "settingName": "工具栏点击行为",
+    "description": "弹窗在账号自动识别期间关闭了。建议在侧边栏继续添加账号；无法打开时会使用完整页面。",
+    "openFailed": "暂时无法打开侧边栏或完整页面，请重试。",
+    "optionsDescription": "弹窗在账号自动识别期间关闭了。建议在完整页面继续添加账号。",
     "title": "自动识别可能被中断"
   },
   "repeatableInput": {
@@ -613,6 +633,7 @@
   },
   "secretList": {
     "add": "添加密钥",
+    "clearedState": "保存的密钥将被清除",
     "collapse": "收起 API 密钥 {{number}}",
     "configured": "已配置",
     "enableKey": "启用此密钥",
@@ -631,6 +652,12 @@
     "shortRow": "密钥 {{number}}",
     "show": "查看密钥",
     "title": "API 密钥"
+  },
+  "sidebarFooter": {
+    "community": "社区",
+    "docs": "文档",
+    "github": "GitHub",
+    "sponsor": "赞助支持"
   },
   "starPromotion": {
     "actions": {

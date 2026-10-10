@@ -57,7 +57,6 @@ export {
 } from "./MultiSelect"
 export {
   CompactMultiSelect,
-  type CompactMultiSelectOption,
   type CompactMultiSelectProps,
 } from "./CompactMultiSelect"
 export {
@@ -167,3 +166,4 @@ export {
 } from "~/constants/designTokens"
 
 export { CompactTagFilter } from "./CompactTagFilter"
+export { ImageLightbox, type ImageLightboxProps } from "./ImageLightbox"

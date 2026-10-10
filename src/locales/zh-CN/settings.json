@@ -135,7 +135,7 @@
   "autoProvisionKeyOnAccountAdd": {
     "description": "添加账号后自动准备 API 密钥，可选择默认密钥或所有可用分组。",
     "manualHint": "已保存的账号可在“密钥管理 → {{actionLabel}}”中手动补齐所有可用分组的密钥。",
-    "modeDescription": "默认模式仅在账号没有密钥时创建一个；所有分组模式为每个缺少可用密钥的分组创建一个。需要手动处理的分组会给出提示。",
+    "modeDescription": "默认模式在没有有效密钥时准备一个；全部分组模式补齐各个缺失分组，没有分组要求的站点则准备一个默认密钥。两种模式都可弹窗补充参数或处理一次性密钥。",
     "modeLabel": "自动创建范围",
     "modes": {
       "allGroups": "所有可用分组",
@@ -289,10 +289,63 @@
     "toggleDesc": "同一站点的用户 ID 已保存时才提示确认。OpenRouter 按相同的 Management Key 判断重复。",
     "toggleLabel": "添加重复账号前提醒"
   },
+  "gptLoad": {
+    "description": "管理自托管的 gpt-load 实例：一款轻量 Go AI 网关，将在各渠道间对请求做负载均衡。",
+    "fields": {
+      "baseUrlDesc": "gpt-load 控制面板的基地址（例如 https://gateway.example.com）。",
+      "baseUrlLabel": "网关地址",
+      "baseUrlPlaceholder": "https://gateway.example.com",
+      "hideManagementKey": "隐藏管理密钥",
+      "managementKeyDesc": "网关的根 AUTH_KEY，作为 Bearer 令牌访问管理 API；它与工作区任一渠道密钥具有同等权限。",
+      "managementKeyLabel": "管理密钥",
+      "managementKeyPlaceholder": "网关配置中的 AUTH_KEY",
+      "showManagementKey": "显示管理密钥"
+    },
+    "title": "gpt-load",
+    "validation": {
+      "description": "使用上方密钥发送一次请求，验证网关可达且密钥有效。",
+      "failed": "无法连接网关：{{error}}",
+      "insufficientPrivilege": "管理密钥权限不足：{{error}}",
+      "invalidCredential": "管理密钥被拒绝：{{error}}",
+      "missingFields": "请先填写网关地址与管理密钥",
+      "success": "连接验证成功",
+      "title": "测试连接",
+      "validate": "测试连接",
+      "validating": "检测中…"
+    }
+  },
   "logging": {
-    "consoleEnabled": "启用控制台日志",
-    "consoleEnabledDesc": "关闭后，All API Hub 不会在浏览器控制台输出任何日志（包括错误）。",
-    "description": "控制是否在浏览器控制台输出日志，用于排查问题。",
+    "consoleEnabled": "启用日志",
+    "consoleEnabledDesc": "关闭后停止控制台输出和新日志记录。",
+    "description": "设置日志输出与本机历史记录。",
+    "history": {
+      "allContexts": "全部来源",
+      "allLevels": "全部级别",
+      "allTime": "全部保留的日志",
+      "clearDescription": "删除本机保留的全部日志记录。",
+      "clearError": "清空日志失败",
+      "clearTitle": "清空本机日志",
+      "context": "来源",
+      "copied": "日志已复制",
+      "copy": "复制筛选结果",
+      "copyError": "复制日志失败",
+      "description": "显示最近 {{hours}} 小时内最多 {{limit}} 条本机日志；记录或查看日志时清理过期条目。只记录启用日志后的事件；将最低日志级别设为调试可记录详细过程。",
+      "details": "详情",
+      "empty": "没有匹配的日志。启用日志后重现问题，再返回查看。",
+      "entryDescription": "实时查看各页面的日志，也可回看最近记录。",
+      "lastHour": "最近 1 小时",
+      "lastMinutes": "最近 5 分钟",
+      "level": "日志级别",
+      "loadError": "读取日志失败，保留上次显示的记录。请重试。",
+      "more": "加载更早的日志",
+      "open": "查看日志",
+      "pause": "暂停更新",
+      "period": "时间范围",
+      "resume": "恢复实时更新",
+      "search": "搜索消息、模块或请求编号",
+      "showing": "显示 {{visible}} / {{total}} 条",
+      "title": "最近日志"
+    },
     "levels": {
       "debug": "调试",
       "error": "错误",
@@ -300,7 +353,7 @@
       "warn": "警告"
     },
     "minLevel": "最小日志级别",
-    "minLevelDesc": "启用控制台日志后，仅输出不低于该级别的日志。",
+    "minLevelDesc": "低于所选级别的日志不会输出或保存。",
     "title": "日志"
   },
   "managedSite": {
@@ -326,8 +379,10 @@
         "title": "配置自建 AI 网关"
       }
     },
+    "gptLoad": "gpt-load",
     "newApi": "New API",
     "octopus": "Octopus",
+    "omniroute": "OmniRoute",
     "popularityHint": "按 GitHub Star 数快照排序。",
     "siteTypeDesc": "选择用于渠道管理和模型同步的平台",
     "siteTypeLabel": "网关类型",
@@ -413,6 +468,38 @@
       "missingFields": "请填写所有必填字段",
       "success": "连接成功",
       "title": "验证连接",
+      "validate": "验证连接",
+      "validating": "正在验证…"
+    }
+  },
+  "omniroute": {
+    "accessTokens": {
+      "description": "在网关面板里管理访问令牌，可随时撤销扩展使用的这一条。",
+      "missingBaseUrl": "先填写部署地址，才能打开网关的访问令牌页面。",
+      "open": "打开访问令牌页面",
+      "title": "管理网关访问令牌"
+    },
+    "description": "配置自建 OmniRoute 网关的连接信息。",
+    "fields": {
+      "baseUrlDesc": "填写你在浏览器里打开 OmniRoute 面板时使用的地址。",
+      "baseUrlLabel": "部署地址",
+      "baseUrlPlaceholder": "http://localhost:20128",
+      "credentialDesc": "在网关 Settings → Access Tokens 中生成 admin 作用域访问令牌，粘贴到此处。",
+      "credentialLabel": "访问令牌",
+      "credentialPlaceholder": "oma_…",
+      "hideCredential": "隐藏访问令牌",
+      "showCredential": "显示访问令牌"
+    },
+    "title": "OmniRoute 集成设置",
+    "validation": {
+      "description": "检查当前配置能否正常连接并管理站点。",
+      "failed": "OmniRoute 配置验证失败：{{error}}",
+      "insufficientScope": "令牌作用域不足：当前为 {{have}}，需要 {{need}}。请在网关 Settings → Access Tokens 重新生成一条 admin 作用域的令牌。",
+      "invalidCredential": "访问令牌不正确或已失效：{{error}}",
+      "missingFields": "请填写部署地址和访问令牌",
+      "success": "连接成功",
+      "title": "验证连接",
+      "unknownScope": "未知",
       "validate": "验证连接",
       "validating": "正在验证…"
     }

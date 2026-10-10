@@ -52,6 +52,7 @@ export const AUTO_CHECKIN_SKIP_REASON = {
   STATUS_UNAVAILABLE: "status_unavailable",
   NO_PROVIDER: "no_provider",
   NO_SELECTED_METHOD: "no_selected_method",
+  NO_AVAILABLE_METHOD: "no_available_method",
   METHOD_UNAVAILABLE: "method_unavailable",
   METHOD_NOT_MATCHED: "method_not_matched",
   METHOD_UNSUPPORTED: "method_unsupported",
@@ -158,6 +159,8 @@ const SKIP_REASON_TRANSLATION_KEYS: Record<AutoCheckinSkipReason, string> = {
   [AUTO_CHECKIN_SKIP_REASON.NO_PROVIDER]: "autoCheckin:skipReasons.no_provider",
   [AUTO_CHECKIN_SKIP_REASON.NO_SELECTED_METHOD]:
     "autoCheckin:skipReasons.no_selected_method",
+  [AUTO_CHECKIN_SKIP_REASON.NO_AVAILABLE_METHOD]:
+    "autoCheckin:skipReasons.no_available_method",
   [AUTO_CHECKIN_SKIP_REASON.PERMISSION_DENIED]:
     "autoCheckin:skipReasons.permission_denied",
   [AUTO_CHECKIN_SKIP_REASON.SOURCE_UNAVAILABLE]:
@@ -204,7 +207,21 @@ interface CheckinAccountResultBase {
   retryable?: boolean
   reconciliation?: CheckinReconciliationOutcome
   accountStateDurability?: CheckinAccountStateDurability
+  reward?: CheckInReward
   timestamp: number
+}
+
+/**
+ * An award a site reported for one check-in.
+ *
+ * `quota` is always the extension's internal quota unit, so neither the UI nor
+ * the storage layer has to know whether a deployment reports its award in quota
+ * or in its own currency. Providers normalize before setting it; there is no
+ * "unknown unit" state, and a missing field means "this method has no
+ * authoritative amount", never zero.
+ */
+export interface CheckInReward {
+  quota: number
 }
 
 /**
@@ -216,6 +233,10 @@ interface CheckinAccountResultBase {
  * for every failed or uncertain row. `isRetryableCheckinResult` is the only
  * reader, so the queue and the UI cannot disagree about a row this version
  * produced.
+ *
+ * `reward` is permitted on success and already-checked outcomes only. Providers
+ * set it when the site returns an authoritative award, including today's record
+ * in an already-fetched New API status response.
  */
 export type CheckinAccountResult = CheckinAccountResultBase &
   (
@@ -230,12 +251,14 @@ export type CheckinAccountResult = CheckinAccountResultBase &
     | {
         status: typeof CHECKIN_RESULT_STATUS.FAILED
         accountStateDurability?: never
+        reward?: never
       }
     | {
         status: typeof CHECKIN_RESULT_STATUS.SKIPPED
         retryable?: never
         reconciliation?: never
         accountStateDurability?: never
+        reward?: never
       }
     | {
         status: typeof CHECKIN_RESULT_STATUS.UNCERTAIN
@@ -244,6 +267,7 @@ export type CheckinAccountResult = CheckinAccountResultBase &
           typeof CHECKIN_RECONCILIATION_OUTCOME.CHECKED
         >
         accountStateDurability?: never
+        reward?: never
       }
   )
 

@@ -5,16 +5,16 @@ import { I18nextProvider } from "react-i18next"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
+  ALL_ACCOUNTS_SOURCE_VALUE,
+  MODEL_MANAGEMENT_SOURCE_KINDS,
+} from "~/features/ModelList/catalog/modelManagementSources"
+import {
   MODEL_GROUP_ACCESS_STATES,
   type ActiveModelGroupContext,
   type ModelGroupContext,
-} from "~/features/ModelList/groupContext"
+} from "~/features/ModelList/groups/groupContext"
 import ModelList from "~/features/ModelList/ModelList"
-import type { CalculatedModelItem } from "~/features/ModelList/modelListItems"
-import {
-  ALL_ACCOUNTS_SOURCE_VALUE,
-  MODEL_MANAGEMENT_SOURCE_KINDS,
-} from "~/features/ModelList/modelManagementSources"
+import type { CalculatedModelItem } from "~/features/ModelList/presentation/modelListItems"
 import { MODEL_LIST_TEST_IDS } from "~/features/ModelList/testIds"
 import { MODEL_VENDOR_FILTER_VALUES } from "~/services/models/modelVendor"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
@@ -28,26 +28,28 @@ const { mockUseModelListData, openKeysPageMock, replaceWithinOptionsPageMock } =
     replaceWithinOptionsPageMock: vi.fn(),
   }))
 
-vi.mock("~/features/ModelList/hooks/useModelListData", () => ({
+vi.mock("~/features/ModelList/catalog/useModelListData", () => ({
   useModelListData: (...args: unknown[]) => mockUseModelListData(...args),
 }))
 
 vi.mock("~/utils/navigation", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/utils/navigation")>()
 
-  return {
-    ...actual,
-    openKeysPage: openKeysPageMock,
-    replaceWithinOptionsPage: replaceWithinOptionsPageMock,
-  }
+  return { ...actual, openKeysPage: openKeysPageMock }
+})
+vi.mock("~/utils/navigation/optionsPage", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("~/utils/navigation/optionsPage")>()
+
+  return { ...actual, replaceWithinOptionsPage: replaceWithinOptionsPageMock }
 })
 
 vi.mock(
-  "~/services/verification/verificationResultHistory",
+  "~/hooks/verification/useVerificationResultHistorySummaries",
   async (importOriginal) => {
     const original =
       await importOriginal<
-        typeof import("~/services/verification/verificationResultHistory")
+        typeof import("~/hooks/verification/useVerificationResultHistorySummaries")
       >()
 
     return {
@@ -57,7 +59,7 @@ vi.mock(
   },
 )
 
-vi.mock("~/features/ModelList/components/AccountSelector", () => ({
+vi.mock("~/features/ModelList/catalog/AccountSelector", () => ({
   AccountSelector: ({
     setSelectedSourceValue,
   }: {
@@ -89,15 +91,15 @@ vi.mock("~/features/ModelList/components/AccountSelector", () => ({
   ),
 }))
 
-vi.mock("~/features/ModelList/components/AccountSummaryBar", () => ({
+vi.mock("~/features/ModelList/catalog/AccountSummaryBar", () => ({
   AccountSummaryBar: () => <div data-testid="account-summary-bar" />,
 }))
 
-vi.mock("~/features/ModelList/components/BatchVerifyModelsDialog", () => ({
+vi.mock("~/features/ModelList/verification/BatchVerifyModelsDialog", () => ({
   BatchVerifyModelsDialog: () => <div data-testid="batch-verify-dialog" />,
 }))
 
-vi.mock("~/features/ModelList/components/ControlPanel", () => ({
+vi.mock("~/features/ModelList/filtering/ControlPanel", () => ({
   ControlPanel: ({
     getFilteredResultCount,
   }: {
@@ -134,11 +136,11 @@ vi.mock("~/features/ModelList/components/ControlPanel", () => ({
   ),
 }))
 
-vi.mock("~/features/ModelList/components/Footer", () => ({
+vi.mock("~/features/ModelList/presentation/Footer", () => ({
   Footer: () => <div data-testid="model-list-footer" />,
 }))
 
-vi.mock("~/features/ModelList/components/ProviderTabs", async () => {
+vi.mock("~/features/ModelList/catalog/ProviderTabs", async () => {
   const { Tabs } = await import("~/components/ui")
 
   return {
@@ -156,11 +158,11 @@ vi.mock("~/features/ModelList/components/ProviderTabs", async () => {
   }
 })
 
-vi.mock("~/features/ModelList/components/StatusIndicator", () => ({
+vi.mock("~/features/ModelList/presentation/StatusIndicator", () => ({
   StatusIndicator: () => <div data-testid="status-indicator" />,
 }))
 
-vi.mock("~/features/ModelList/components/ModelDisplay", () => ({
+vi.mock("~/features/ModelList/presentation/ModelDisplay", () => ({
   ModelDisplay: ({
     models,
     onVerifyModel,
@@ -180,7 +182,7 @@ vi.mock("~/features/ModelList/components/ModelDisplay", () => ({
   ),
 }))
 
-vi.mock("~/components/dialogs/VerifyApiDialog", () => ({
+vi.mock("~/features/Verification/api", () => ({
   VerifyApiDialog: ({
     initialModelId,
     modelEnableGroups,
@@ -200,12 +202,12 @@ vi.mock("~/components/dialogs/VerifyApiDialog", () => ({
   ),
 }))
 
-vi.mock("~/components/dialogs/VerifyCliSupportDialog", () => ({
+vi.mock("~/features/Verification/cli", () => ({
   VerifyCliSupportDialog: () => <div data-testid="verify-cli-dialog" />,
 }))
 
 vi.mock(
-  "~/features/ApiCredentialProfiles/components/VerifyApiCredentialProfileDialog",
+  "~/features/ApiCredentialProfiles/verification/VerifyApiCredentialProfileDialog",
   () => ({
     VerifyApiCredentialProfileDialog: () => (
       <div data-testid="verify-profile-dialog" />
@@ -213,7 +215,7 @@ vi.mock(
   }),
 )
 
-vi.mock("~/features/ModelList/components/ModelKeyDialog", () => ({
+vi.mock("~/features/ModelList/keySelection", () => ({
   default: ({
     modelId,
     modelEnableGroups,
@@ -380,6 +382,51 @@ function createModelListData() {
 }
 
 describe("ModelList", () => {
+  it.each([true, false])(
+    "shows one notice for local route fallback with catalog-only status %s",
+    (catalogOnly) => {
+      const fixture = createModelListData()
+      mockUseModelListData.mockReturnValue({
+        ...fixture,
+        isFallbackCatalogActive: catalogOnly,
+        sourceCapabilities: { ...CAPABILITIES, supportsPricing: !catalogOnly },
+        pricingData: {
+          ...fixture.pricingData,
+          model_list_source: {
+            kind: "catalog-fallback",
+            inferenceRouteFallback: true,
+          },
+        },
+      })
+      const view = render(<ModelList />)
+      expect(
+        screen.getByText(
+          testI18n.t("modelList:inferenceRouteFallbackNotice.description"),
+        ),
+      ).toBeVisible()
+      expect(screen.getAllByRole("alert")).toHaveLength(1)
+      if (catalogOnly) {
+        expect(
+          screen.getByText(
+            testI18n.t("modelList:fallbackSourceNotice.description"),
+          ),
+        ).toBeVisible()
+      }
+      mockUseModelListData.mockReturnValue({
+        ...fixture,
+        isFallbackCatalogActive: catalogOnly,
+        sourceCapabilities: { ...CAPABILITIES, supportsPricing: !catalogOnly },
+      })
+      view.rerender(<ModelList />)
+      expect(
+        screen.queryByText(
+          testI18n.t("modelList:inferenceRouteFallbackNotice.description"),
+        ),
+      ).not.toBeInTheDocument()
+      expect(screen.queryAllByRole("alert")).toHaveLength(catalogOnly ? 1 : 0)
+    },
+  )
+
   beforeEach(() => {
     vi.clearAllMocks()
     mockUseModelListData.mockReturnValue(createModelListData())
@@ -429,6 +476,24 @@ describe("ModelList", () => {
         ),
       ),
     ).toBeInTheDocument()
+  })
+
+  it("does not label a priced runtime catalog as discovery-only", () => {
+    mockUseModelListData.mockReturnValue({
+      ...createModelListData(),
+      isFallbackCatalogActive: true,
+    })
+    render(<ModelList />)
+    expect(
+      screen.queryByText(
+        testI18n.t("modelList:fallbackSourceNotice.description"),
+      ),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        testI18n.t("modelList:runtimeKeyFallbackSourceNotice.description"),
+      ),
+    ).not.toBeInTheDocument()
   })
 
   it("renders the personalized catalog fallback notice with model data", () => {
@@ -494,6 +559,18 @@ describe("ModelList", () => {
       )
     },
   )
+
+  it("exposes the selected source identity for live model-catalog verification", () => {
+    mockUseModelListData.mockReturnValue({
+      ...createModelListData(),
+      selectedSourceValue: "account:live-fixture",
+    })
+    render(<ModelList />)
+    expect(screen.getByTestId(MODEL_LIST_TEST_IDS.page)).toHaveAttribute(
+      "data-model-source",
+      "account:live-fixture",
+    )
+  })
 
   it("does not show the key-management title shortcut for non-account sources", () => {
     mockUseModelListData.mockReturnValue({

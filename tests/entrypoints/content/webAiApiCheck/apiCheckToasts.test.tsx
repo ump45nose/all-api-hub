@@ -3,7 +3,7 @@ import React from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { RuntimeActionIds } from "~/constants/runtimeActions"
-import type { ApiCheckConfirmToastAction } from "~/entrypoints/content/webAiApiCheck/components/ApiCheckConfirmToast"
+import type { ApiCheckConfirmToastAction } from "~/features/WebAiApiCheck/content/notifications/ApiCheckConfirmToast"
 
 type ApiCheckConfirmToastProps = {
   onAction: (action: ApiCheckConfirmToastAction) => void
@@ -39,13 +39,10 @@ vi.mock("~/entrypoints/content/shared/uiRoot", () => ({
   ensureRedemptionToastUi: ensureRedemptionToastUiMock,
 }))
 
-vi.mock("~/utils/browser/browserApi", async (importOriginal) => {
+vi.mock("~/utils/browser/runtimeMessages", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("~/utils/browser/browserApi")>()
-  return {
-    ...actual,
-    sendRuntimeMessage: sendRuntimeMessageMock,
-  }
+    await importOriginal<typeof import("~/utils/browser/runtimeMessages")>()
+  return { ...actual, sendRuntimeMessage: sendRuntimeMessageMock }
 })
 
 vi.mock("~/utils/core/logger", () => ({
@@ -55,7 +52,7 @@ vi.mock("~/utils/core/logger", () => ({
 }))
 
 vi.mock(
-  "~/entrypoints/content/webAiApiCheck/components/ApiCheckConfirmToast",
+  "~/features/WebAiApiCheck/content/notifications/ApiCheckConfirmToast",
   () => ({
     ApiCheckConfirmToast: (props: ApiCheckConfirmToastProps) =>
       React.createElement("mock-api-check-confirm-toast", props as any),

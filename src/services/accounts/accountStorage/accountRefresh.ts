@@ -1,11 +1,12 @@
 import { QUOTA_PER_USD } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
 import type { RefreshAccountResult } from "~/services/accounts/accountDataModel"
-import { AccountUpdateUserTimestampMode } from "~/services/accounts/accountDefaults"
-import { normalizeAccountSiteSupplementalAuth } from "~/services/accounts/accountSiteProfile"
-import { normalizeAccountTodayStatsAvailability } from "~/services/accounts/accountTodayStats"
-import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
+import { normalizeAccountSiteSupplementalAuth } from "~/services/accounts/accountSiteProfile/supplementalAuth"
+import { AccountUpdateUserTimestampMode } from "~/services/accounts/editing/accountDefaults"
+import { normalizeAccountTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStats"
 import { isBrowserCheckinSiteType } from "~/services/accountSiteDefinitions/siteTypes"
+import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
+import { discoverSavedAccountCheckIn } from "~/services/checkin/autoCheckin/discovery/postSaveDiscovery"
 import { withExtensionStorageWriteLock } from "~/services/core/storageWriteLock"
 import { maybeCaptureDailyBalanceSnapshot } from "~/services/history/dailyBalanceHistory/capture"
 import { userPreferences } from "~/services/preferences/userPreferences"
@@ -20,7 +21,6 @@ import { getErrorMessage } from "~/utils/core/error"
 import { createLogger } from "~/utils/core/logger"
 import { t } from "~/utils/i18n/core"
 
-import { accountCheckInState } from "./accountCheckInState"
 import { accountMutations } from "./accountMutations"
 import { accountQueries } from "./accountQueries"
 
@@ -38,6 +38,8 @@ const createMissingAccountRefreshResult = (
 })
 
 type RefreshAccountOptions = {
+  /** Read-only discovery requested by a successful user save, never a periodic refresh. */
+  discoverCheckInAfterSave?: boolean
   includeTodayCashflow?: boolean
   balanceHistoryCaptureSource?: DailyBalanceHistoryCaptureSource
   allowDisabled?: boolean
@@ -57,6 +59,7 @@ class AccountRefresh {
     force: boolean = false,
     options?: RefreshAccountOptions,
   ) {
+    let discoverAfterRefresh = false
     const runRefresh = async () => {
       let account = await accountQueries.getAccountById(id)
       if (!account) {
@@ -121,12 +124,7 @@ class AccountRefresh {
           })
         : createMissingAccountRefreshResult(account.site_type)
 
-      const updateData: Partial<
-        Omit<
-          SiteAccount,
-          "id" | "created_at" | "updated_at" | "user_updated_at"
-        >
-      > = {
+      const updateData: DeepPartial<SiteAccount> = {
         health: {
           status: result.healthStatus.status,
           reason: result.healthStatus.message,
@@ -152,7 +150,6 @@ class AccountRefresh {
 
         refreshedCheckIn = result.data.checkIn
         updateData.account_info = {
-          ...account.account_info,
           quota: manualQuota ?? result.data.quota,
           today_prompt_tokens: result.data.today_prompt_tokens,
           today_completion_tokens: result.data.today_completion_tokens,
@@ -169,7 +166,7 @@ class AccountRefresh {
         const authUpdate = result.authUpdate
         if (authUpdate) {
           updateData.account_info = {
-            ...(updateData.account_info || account.account_info),
+            ...updateData.account_info,
             ...(typeof authUpdate.accessToken === "string" &&
             authUpdate.accessToken.trim()
               ? { access_token: authUpdate.accessToken.trim() }
@@ -189,6 +186,9 @@ class AccountRefresh {
           })
           if (supplementalAuth.sub2apiAuth) {
             updateData.sub2apiAuth = supplementalAuth.sub2apiAuth
+          }
+          if (authUpdate.kimiOpenPlatformAuth) {
+            updateData.kimiOpenPlatformAuth = authUpdate.kimiOpenPlatformAuth
           }
         }
 
@@ -212,14 +212,21 @@ class AccountRefresh {
         }
       }
 
-      const didPersist = await accountCheckInState.updateAccountFromRefresh(
+      const didPersist = await accountMutations.updateAccountFromRefresh(
         id,
         updateData,
         refreshedCheckIn,
+        account,
       )
       const updatedAccount = didPersist
         ? await accountQueries.getAccountById(id)
         : account
+      discoverAfterRefresh = Boolean(
+        didPersist &&
+          result.success &&
+          updatedAccount &&
+          options?.discoverCheckInAfterSave,
+      )
       const reEnabled =
         didPersist && shouldReEnable && updatedAccount?.disabled === false
 
@@ -245,12 +252,28 @@ class AccountRefresh {
             sub2apiAuth: account.sub2apiAuth,
           }).sub2apiAuth,
         )
-      return shouldSerializeSub2ApiRefresh
+      const refreshedResult = shouldSerializeSub2ApiRefresh
         ? await withExtensionStorageWriteLock(
             `all-api-hub:sub2api-refresh:${id}`,
             runRefresh,
           )
         : await runRefresh()
+      // Release refresh-token serialization before optional, slow read-only discovery.
+      if (discoverAfterRefresh && refreshedResult.account) {
+        try {
+          refreshedResult.account =
+            (await discoverSavedAccountCheckIn(refreshedResult.account, {
+              tempWindowRequestSource: options?.tempWindowRequestSource,
+              protectionBypassExecution: options?.protectionBypassExecution,
+            })) ?? refreshedResult.account
+        } catch (error) {
+          logger.warn("Post-save discovery failed after a successful refresh", {
+            accountId: id,
+            error: getErrorMessage(error),
+          })
+        }
+      }
+      return refreshedResult
     } catch (error) {
       logger.error("刷新账号数据失败", { accountId: id, error })
       try {

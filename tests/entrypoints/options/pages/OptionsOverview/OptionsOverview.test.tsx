@@ -9,7 +9,6 @@ import {
   ACCOUNT_MANAGEMENT_ROUTE_PARAMS,
 } from "~/features/AccountManagement/routeParams"
 import { WEBDAV_AUTO_SYNC_TARGET_IDS } from "~/features/ImportExport/searchTargets"
-import { OverviewUsageSnapshot } from "~/features/OptionsOverview/components/OverviewUsageSnapshot"
 import OptionsOverview, {
   getPermissionsOnboardingReasonFromUrl,
 } from "~/features/OptionsOverview/OptionsOverview"
@@ -18,11 +17,12 @@ import type {
   OptionsOverviewUsageSnapshot,
   OptionsOverviewViewModel,
 } from "~/features/OptionsOverview/types"
+import { OverviewUsageSnapshot } from "~/features/OptionsOverview/usage/OverviewUsageSnapshot"
 import {
   UNIFIED_API_GUIDANCE_ACTION_KINDS,
   UNIFIED_API_GUIDANCE_SOURCE_KINDS,
   UNIFIED_API_GUIDANCE_STATUSES,
-} from "~/features/UnifiedApiGuidance"
+} from "~/features/UnifiedApiGuidance/model"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_ENTRYPOINTS,
@@ -32,7 +32,7 @@ import {
   PRODUCT_ANALYTICS_SURFACE_IDS,
   PRODUCT_ANALYTICS_TARGET_KINDS,
 } from "~/services/productAnalytics/contracts"
-import { trackProductAnalyticsEvent } from "~/services/productAnalytics/dispatch"
+import { trackProductAnalyticsEvent } from "~/services/productAnalytics/runtime/dispatch"
 import type { ProductAnnouncement } from "~/services/productAnnouncements/types"
 import { ACCOUNT_TODAY_METRIC_STATUSES } from "~/types/accountTodayStats"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
@@ -54,7 +54,7 @@ const {
   useProductAnnouncementsMock: vi.fn(),
 }))
 
-vi.mock("~/features/OptionsOverview/useOptionsOverviewData", () => ({
+vi.mock("~/features/OptionsOverview/workspace/useOptionsOverviewData", () => ({
   useOptionsOverviewData: useOptionsOverviewDataMock,
 }))
 
@@ -93,25 +93,26 @@ vi.mock("~/services/permissions/optionalPermissionState", () => ({
   setLastSeenOptionalPermissions: setLastSeenOptionalPermissionsMock,
 }))
 
-vi.mock("~/services/productAnalytics/dispatch", async (importOriginal) => {
+vi.mock(
+  "~/services/productAnalytics/runtime/dispatch",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("~/services/productAnalytics/runtime/dispatch")
+      >()
+
+    return {
+      ...actual,
+      trackProductAnalyticsEvent: trackProductAnalyticsEventMock,
+    }
+  },
+)
+
+vi.mock("~/utils/navigation/optionsPage", async (importOriginal) => {
   const actual =
-    await importOriginal<
-      typeof import("~/services/productAnalytics/dispatch")
-    >()
+    await importOriginal<typeof import("~/utils/navigation/optionsPage")>()
 
-  return {
-    ...actual,
-    trackProductAnalyticsEvent: trackProductAnalyticsEventMock,
-  }
-})
-
-vi.mock("~/utils/navigation", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/utils/navigation")>()
-
-  return {
-    ...actual,
-    pushWithinOptionsPage: pushWithinOptionsPageMock,
-  }
+  return { ...actual, pushWithinOptionsPage: pushWithinOptionsPageMock }
 })
 
 vi.mock("~/components/icons/WorkflowTransitionIcon", () => ({
@@ -125,7 +126,7 @@ vi.mock("~/components/icons/WorkflowTransitionIcon", () => ({
 }))
 
 vi.mock(
-  "~/features/OptionsOverview/components/dialogs/PermissionOnboardingDialog",
+  "~/features/OptionsOverview/permissions/PermissionOnboardingDialog",
   () => ({
     PermissionOnboardingDialog: ({
       open,

@@ -4,6 +4,10 @@ import {
   SUB2API_LOGIN_REQUIRED_I18N_KEY,
   Sub2ApiContentSessionLoginRequiredError,
 } from "~/services/accountSiteOnboarding/contentSession/sub2api"
+import {
+  createAccountDetectionDiagnostics,
+  type AccountDetectionDiagnostics,
+} from "~/services/accountSiteOnboarding/diagnostics"
 import { getContentSessionExtractors } from "~/services/accountSiteOnboarding/registry"
 import {
   PAGE_CONTEXT,
@@ -52,12 +56,16 @@ export function handleGetUserFromLocalStorage(
   sendResponse: (res: any) => void,
 ) {
   ;(async () => {
+    let diagnostics: AccountDetectionDiagnostics | undefined
     try {
       if (
         typeof request?.expectedOrigin === "string" &&
         new URL(request.expectedOrigin).origin !== globalThis.location.origin
       ) {
-        sendResponse({ success: false })
+        sendResponse({
+          success: false,
+          error: t("messages:content.userInfoNotFound"),
+        })
         return
       }
       const context = {
@@ -100,11 +108,48 @@ export function handleGetUserFromLocalStorage(
         return
       }
 
+      diagnostics = createAccountDetectionDiagnostics({
+        requestId:
+          typeof request?.diagnosticId === "string"
+            ? request.diagnosticId
+            : undefined,
+        relayToBackground: true,
+      })
+      // A tab ID can survive navigation after the caller's eligibility query.
+      // Bind existing-tab reads to the live document before reading credentials
+      // and again after an asynchronous extractor completes.
+      const rejectChangedOrigin = () => {
+        if (
+          request?.expectedOrigin === undefined ||
+          (typeof location !== "undefined" &&
+            location.origin === request.expectedOrigin)
+        ) {
+          return false
+        }
+        diagnostics?.finish("failed", { reason: "origin_mismatch" })
+        sendResponse({
+          success: false,
+          error: t("messages:content.userInfoNotFound"),
+        })
+        return true
+      }
+      if (rejectChangedOrigin()) return
+      const extractionContext = { ...context, diagnostics }
       for (const extractor of getContentSessionExtractors()) {
         if (!extractor.canExtract(context)) continue
-        const result = await extractor.extract(context)
+        diagnostics.record("extractor_started", {
+          extractor: extractor.id,
+          siteType: context.siteTypeHint,
+        })
+        const result = await extractor.extract(extractionContext)
+        if (rejectChangedOrigin()) return
+        diagnostics.record("extractor_finished", {
+          extractor: extractor.id,
+          outcome: result ? "success" : "empty",
+        })
         if (!result) continue
 
+        diagnostics.finish("success", { extractor: extractor.id })
         sendResponse({
           success: true,
           data: result,
@@ -112,11 +157,16 @@ export function handleGetUserFromLocalStorage(
         return
       }
 
+      diagnostics.finish("failed", { reason: "no_extractor_session" })
       sendResponse({
         success: false,
         error: t("messages:content.userInfoNotFound"),
       })
     } catch (error) {
+      diagnostics?.finish("failed", {
+        reason: "extraction_error",
+        error: getErrorMessage(error),
+      })
       if (error instanceof Sub2ApiContentSessionLoginRequiredError) {
         sendResponse({
           success: false,

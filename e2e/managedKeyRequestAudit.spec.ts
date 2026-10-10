@@ -1,7 +1,7 @@
-import { CHANNEL_DIALOG_TEST_IDS } from "~/components/dialogs/ChannelDialog/testIds"
 import { OPTIONS_PAGE_PATH } from "~/constants/extensionPages"
 import { SITE_TYPES } from "~/constants/siteType"
 import { KEY_MANAGEMENT_TEST_IDS } from "~/features/KeyManagement/testIds"
+import { CHANNEL_DIALOG_TEST_IDS } from "~/features/ManagedSiteChannels/editor/ChannelDialog/testIds"
 import { expect, test } from "~~/e2e/fixtures/extensionTest"
 import {
   createStoredAccount,
@@ -128,6 +128,6 @@ for (const action of ["check", "single import", "batch import"] as const) {
     }
     await expect.poll(() => detailReads).toBe(2)
     expect(searches).toBe(2)
-    expect(groupReads).toBe(action === "check" ? 0 : 1)
+    await expect.poll(() => groupReads).toBe(action === "check" ? 0 : 1)
   })
 }

@@ -5,12 +5,12 @@ import {
   CHECK_IN_PROVIDER_READINESS_REASONS,
 } from "~/constants/checkIn"
 import { SITE_TYPES } from "~/constants/siteType"
-import { AccountUpdateUserTimestampMode } from "~/services/accounts/accountDefaults"
 import { accountMutations } from "~/services/accounts/accountStorage/accountMutations"
+import { AccountUpdateUserTimestampMode } from "~/services/accounts/editing/accountDefaults"
 import {
   fetchVoApiV2CheckInStats,
   submitVoApiV2CheckIn,
-} from "~/services/apiService/voapiV2"
+} from "~/services/apiService/voapiV2/checkIn"
 import { isVoApiV2AuthExpiredError } from "~/services/apiService/voapiV2/parsing"
 import { resyncVoApiV2AuthToken } from "~/services/apiService/voapiV2/tokenResync"
 import { composeAbortSignals } from "~/services/apiTransport/abortableTask"

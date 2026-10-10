@@ -6,20 +6,21 @@ import {
   CHECK_IN_METHOD_TODAY_STATUSES,
 } from "~/constants/checkIn"
 import { SITE_TYPES } from "~/services/accountSiteDefinitions/identifiers"
-import { fetchSub2ApiProDailyCheckInStatus } from "~/services/apiService/sub2api"
-import { SUB2API_AUTH_PERSISTENCE_STATUSES } from "~/services/apiService/sub2api/authSession"
+import { SUB2API_AUTH_PERSISTENCE_STATUSES } from "~/services/apiService/sub2api/auth/authSession"
 import {
   DENXIO_DAILY_CHECK_IN_ERROR_CODES,
   fetchDenxioDailyCheckInStatus,
   performDenxioDailyCheckIn,
-} from "~/services/apiService/sub2api/denxioCheckIn"
-import { fetchGeniusProgrammerDailyCheckInStatus } from "~/services/apiService/sub2api/geniusProgrammerCheckIn"
+} from "~/services/apiService/sub2api/checkin/denxioCheckIn"
+import { fetchGeniusProgrammerDailyCheckInStatus } from "~/services/apiService/sub2api/checkin/geniusProgrammerCheckIn"
+import { fetchSub2ApiProDailyCheckInStatus } from "~/services/apiService/sub2api/checkin/proCheckInExecution"
+import { fetchToolcodeDailyCheckInStatus } from "~/services/apiService/sub2api/checkin/toolcodeCheckIn"
 import {
   probeXiaobaiCodeCheckInStatus,
   XIAOBAI_CODE_STATUS_OUTCOMES,
-} from "~/services/apiService/sub2api/xiaobaiCodeCheckIn"
+} from "~/services/apiService/sub2api/checkin/xiaobaiCodeCheckIn"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
-import { discoverCheckInMethods } from "~/services/checkin/autoCheckin/discovery"
+import { discoverCheckInMethods } from "~/services/checkin/autoCheckin/discovery/discovery"
 import { denxioProvider } from "~/services/checkin/autoCheckin/providers/denxio"
 import { PROTECTION_BYPASS_USER_COMMANDS } from "~/services/protectionBypass/contracts"
 import { AuthTypeEnum } from "~/types"
@@ -30,11 +31,11 @@ import { createAutoCheckinMutationLifecycle } from "~~/tests/test-utils/autoChec
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
 
 vi.mock(
-  "~/services/apiService/sub2api/denxioCheckIn",
+  "~/services/apiService/sub2api/checkin/denxioCheckIn",
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import("~/services/apiService/sub2api/denxioCheckIn")
+        typeof import("~/services/apiService/sub2api/checkin/denxioCheckIn")
       >()
     return {
       ...actual,
@@ -45,26 +46,41 @@ vi.mock(
 )
 
 vi.mock(
-  "~/services/apiService/sub2api/xiaobaiCodeCheckIn",
+  "~/services/apiService/sub2api/checkin/xiaobaiCodeCheckIn",
   async (importOriginal) => ({
     ...(await importOriginal<
-      typeof import("~/services/apiService/sub2api/xiaobaiCodeCheckIn")
+      typeof import("~/services/apiService/sub2api/checkin/xiaobaiCodeCheckIn")
     >()),
     probeXiaobaiCodeCheckInStatus: vi.fn(),
   }),
 )
-vi.mock("~/services/apiService/sub2api", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/services/apiService/sub2api")>()),
-  fetchSub2ApiProDailyCheckInStatus: vi.fn(),
-}))
-
 vi.mock(
-  "~/services/apiService/sub2api/geniusProgrammerCheckIn",
+  "~/services/apiService/sub2api/checkin/proCheckInExecution",
   async (importOriginal) => ({
     ...(await importOriginal<
-      typeof import("~/services/apiService/sub2api/geniusProgrammerCheckIn")
+      typeof import("~/services/apiService/sub2api/checkin/proCheckInExecution")
+    >()),
+    fetchSub2ApiProDailyCheckInStatus: vi.fn(),
+  }),
+)
+
+vi.mock(
+  "~/services/apiService/sub2api/checkin/geniusProgrammerCheckIn",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/checkin/geniusProgrammerCheckIn")
     >()),
     fetchGeniusProgrammerDailyCheckInStatus: vi.fn(),
+  }),
+)
+
+vi.mock(
+  "~/services/apiService/sub2api/checkin/toolcodeCheckIn",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/checkin/toolcodeCheckIn")
+    >()),
+    fetchToolcodeDailyCheckInStatus: vi.fn(),
   }),
 )
 
@@ -104,6 +120,9 @@ const notCheckedStatus = {
 describe("Denxio daily check-in method Adapter", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(fetchToolcodeDailyCheckInStatus).mockRejectedValue(
+      new ApiError("unsupported", 404),
+    )
     // A host that does not serve the app answers its SPA shell, not the app.
     vi.mocked(probeXiaobaiCodeCheckInStatus).mockResolvedValue({
       outcome: XIAOBAI_CODE_STATUS_OUTCOMES.Absent,

@@ -20,6 +20,12 @@ export const AUTO_CHECKIN_METHOD_IDS = {
   FengwindBrowserCheckIn: "fengwind-welfare:daily-checkin",
   LuckyGFreeDraw: "luckyg:free-draw",
   DdcatBrowserCheckIn: "ddcat:browser-checkin",
+  SongbeyBrowserCheckIn: "songbey:browser-checkin",
+  FlowRealmBrowserCheckIn: "flowrealm:browser-checkin",
+  LupiBrowserCheckIn: "lupi:browser-checkin",
+
+  AiRouterDailyCheckIn: "ai-router:daily-checkin",
+  ToolcodeDailyCheckIn: "toolcode:daily-checkin",
 } as const
 
 export const CHECK_IN_METHOD_UNKNOWN_REASON_CODES = {
@@ -90,6 +96,9 @@ export const CHECK_IN_SELECTION_MODES = {
 /** Minimum interval between unattended full-discovery attempts for an account. */
 export const AUTOMATIC_CHECK_IN_DISCOVERY_COOLDOWN_MS = 24 * 60 * 60 * 1_000
 
+/** A full discovery round allows browser startup and protection recovery before timing out. */
+export const FULL_CHECK_IN_DISCOVERY_TIMEOUT_MS = 60_000
+
 export const CHECK_IN_DISCOVERY_DECISION_OUTCOMES = {
   Resolved: "resolved",
   Ambiguous: "ambiguous",
@@ -116,6 +125,7 @@ export const CHECK_IN_EXECUTION_SKIP_REASONS = {
   GlobalAutomaticExecutionDisabled: "global_automatic_execution_disabled",
   AutomaticExecutionDisabled: "automatic_execution_disabled",
   NoSelectedMethod: "no_selected_method",
+  NoAvailableMethod: "no_available_method",
   MethodUnavailable: CHECK_IN_SELECTION_STALE_REASONS.MethodUnavailable,
   MethodNotMatched: CHECK_IN_SELECTION_STALE_REASONS.MethodNotMatched,
   MethodUnsupported: CHECK_IN_SELECTION_STALE_REASONS.MethodUnsupported,

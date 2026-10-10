@@ -20,6 +20,7 @@ import {
   TEMP_CONTEXT_MODES,
   TEMP_CONTEXT_PREFERENCE_MODES,
 } from "~/constants/tempContextMode"
+import type { SettingsSnapshotAutomaticFeatureBypassProperty } from "~/services/productAnalytics/configuration/settingsSnapshot"
 import {
   PROTECTION_BYPASS_AUTOMATIC_TRIGGERS,
   PROTECTION_BYPASS_DECISION_RESULTS,
@@ -45,8 +46,6 @@ import {
   BROWSER_FOCUS_STATES,
   BROWSER_FOCUS_TRANSITIONS,
 } from "~/utils/browser/browserFocus"
-
-import type { SettingsSnapshotAutomaticFeatureBypassProperty } from "./settingsSnapshot"
 
 type SettingsSnapshotAutomaticFeatureBypassPayload = Partial<
   Record<SettingsSnapshotAutomaticFeatureBypassProperty, boolean>
@@ -605,6 +604,7 @@ export const PRODUCT_ANALYTICS_ACTION_IDS = {
   CopyAccountSiteUrl: "copy_account_site_url",
   CopyAccountInviteLink: "copy_account_invite_link",
   CopySelectedAccountInviteLinks: "copy_selected_account_invite_links",
+  CopySelectedAccountSiteUrls: "copy_selected_account_site_urls",
   CopyAccountTokenKey: "copy_account_token_key",
   CopyAccountTokenKelivoImportCode: "copy_account_token_kelivo_import_code",
   CopyServiceCredentialKelivoImportCode:
@@ -983,6 +983,7 @@ export const PRODUCT_ANALYTICS_SURFACE_IDS = {
   SidepanelHeader: "sidepanel_header",
   SidepanelViewTabs: "sidepanel_view_tabs",
   OptionsStarPromotionCard: "options_star_promotion_card",
+  OptionsSidebarStarItem: "options_sidebar_star_item",
   UpdateLogDialogStarPrompt: "update_log_dialog_star_prompt",
   FeedbackMenuStarItem: "feedback_menu_star_item",
   PermissionOnboardingStarCta: "permission_onboarding_star_cta",
@@ -1050,6 +1051,7 @@ export const PRODUCT_ANALYTICS_AUTO_CHECKIN_SKIP_REASONS = {
   AlreadyCheckedToday: "already_checked_today",
   NoProvider: "no_provider",
   NoSelectedMethod: "no_selected_method",
+  NoAvailableMethod: "no_available_method",
   MethodUnavailable: "method_unavailable",
   MethodNotMatched: "method_not_matched",
   MethodUnsupported: "method_unsupported",
@@ -1244,6 +1246,8 @@ export const PRODUCT_ANALYTICS_MANAGED_SITE_TYPES = {
   ClaudeCodeHub: SITE_TYPES.CLAUDE_CODE_HUB,
   CliProxyApi: SITE_TYPES.CLI_PROXY_API,
   Sub2Api: SITE_TYPES.SUB2API,
+  OmniRoute: SITE_TYPES.OMNIROUTE,
+  GptLoad: SITE_TYPES.GPT_LOAD,
 } as const
 
 export type ProductAnalyticsManagedSiteType =
@@ -1484,6 +1488,8 @@ export type ProductAnalyticsEventPayloadMap = {
     axon_hub_configured?: boolean
     claude_code_hub_configured?: boolean
     cli_proxy_configured?: boolean
+    omniroute_configured?: boolean
+    gpt_load_configured?: boolean
     claude_code_router_configured?: boolean
     concurrency?: number
     rate_limit_rpm?: number

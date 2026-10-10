@@ -1,5 +1,65 @@
 # Changelog
 
+## [4.3.0](https://github.com/qixing-jk/all-api-hub/compare/v4.2.0...v4.3.0) (2026-10-04)
+
+
+### Features
+
+* **accounts:** choose recent tab sites from the URL field ([#1600](https://github.com/qixing-jk/all-api-hub/issues/1600)) ([67290a0](https://github.com/qixing-jk/all-api-hub/commit/67290a045649314ee69ffc3479f4b7c787467c83))
+* **accounts:** improve bookmark import recovery and guidance ([#1605](https://github.com/qixing-jk/all-api-hub/issues/1605)) ([9920d37](https://github.com/qixing-jk/all-api-hub/commit/9920d3798f291efd460f2bb2ad91cf34838bfb6c))
+* **accounts:** reuse the current site in the URL field and fit the add-account dialog to small screens ([#1612](https://github.com/qixing-jk/all-api-hub/issues/1612)) ([f375f1d](https://github.com/qixing-jk/all-api-hub/commit/f375f1d5b46bf317ec64e3f8752f602c9d14d2ae))
+* **api-credentials:** support request header overrides ([#1604](https://github.com/qixing-jk/all-api-hub/issues/1604)) ([4e5351f](https://github.com/qixing-jk/all-api-hub/commit/4e5351f16dba1d334c13db3fba4cb7822c7a5b75))
+* **checkin:** display authoritative rewards in execution results ([#1595](https://github.com/qixing-jk/all-api-hub/issues/1595)) ([c192cad](https://github.com/qixing-jk/all-api-hub/commit/c192cad6254cf040bd5f83a1e27bfe5ca200dfef))
+* **checkin:** optimize auto-detect discovery with early probe and silence false warnings on unsupported sites ([#1587](https://github.com/qixing-jk/all-api-hub/issues/1587)) ([8f2baf2](https://github.com/qixing-jk/all-api-hub/commit/8f2baf26a63d059a58e8b76d95d8e184fd0732a4))
+* **checkin:** support ToolCode growth-center daily check-in ([#1599](https://github.com/qixing-jk/all-api-hub/issues/1599)) ([44cb377](https://github.com/qixing-jk/all-api-hub/commit/44cb37765d381e098dfdf6a1ef84f6c90726841e))
+* **checkin:** unify method redetection across account actions ([#1611](https://github.com/qixing-jk/all-api-hub/issues/1611)) ([05f4552](https://github.com/qixing-jk/all-api-hub/commit/05f4552ea11c383b3b2bc5950b63824dd568b1dc))
+* **credential-library:** monitor remaining allowance across credentials ([#1591](https://github.com/qixing-jk/all-api-hub/issues/1591)) ([29d8942](https://github.com/qixing-jk/all-api-hub/commit/29d8942049177e015738a652a123012821622409))
+* **credential-profiles:** record the source page where a shared key was found ([#1597](https://github.com/qixing-jk/all-api-hub/issues/1597)) ([ef167db](https://github.com/qixing-jk/all-api-hub/commit/ef167db399dfa825a469d206bfbafb96992e194e))
+* **dev:** add Browser API Lab and developer mode unlock easter egg ([#1603](https://github.com/qixing-jk/all-api-hub/issues/1603)) ([14417cb](https://github.com/qixing-jk/all-api-hub/commit/14417cbde115e9e00d1ae4d671a9b852a0f62927))
+* **diagnostics:** add recent logs and reuse signed-in tabs for detection ([#1610](https://github.com/qixing-jk/all-api-hub/issues/1610)) ([8d74638](https://github.com/qixing-jk/all-api-hub/commit/8d7463862e685ed4276790cacd559d9ac5c2a20b))
+* **diagnostics:** explain account detection failures across browser contexts ([#1592](https://github.com/qixing-jk/all-api-hub/issues/1592)) ([dedb5bd](https://github.com/qixing-jk/all-api-hub/commit/dedb5bd7ef2ab0725145b46edd830c9895601fc1))
+* **freemodel:** support cookie accounts, API keys and model discovery ([#1601](https://github.com/qixing-jk/all-api-hub/issues/1601)) ([f4764de](https://github.com/qixing-jk/all-api-hub/commit/f4764de95ba5fa9a60d5849eb0ea8588b89bbc45))
+* **grsai:** support console accounts and native key management ([#1594](https://github.com/qixing-jk/all-api-hub/issues/1594)) ([c94cdc0](https://github.com/qixing-jk/all-api-hub/commit/c94cdc0129200875f76d4055bd27aca40ecd5f65))
+* **key-management:** surface progress and success for native key mutations ([#1590](https://github.com/qixing-jk/all-api-hub/issues/1590)) ([fe36df3](https://github.com/qixing-jk/all-api-hub/commit/fe36df353bfafc567ab22cdfbb7389ea31a6f589))
+* **kimi:** add Kimi Open Platform accounts with model catalogs and CNY/USD pricing ([#1578](https://github.com/qixing-jk/all-api-hub/issues/1578)) ([2291640](https://github.com/qixing-jk/all-api-hub/commit/22916401a1b45cd1eb78d1083650c9734e33d72b))
+* **managed-sites:** add gpt-load group management and migration ([#1607](https://github.com/qixing-jk/all-api-hub/issues/1607)) ([43b3aae](https://github.com/qixing-jk/all-api-hub/commit/43b3aaeda89dd2a6458bc8da87b3eb00e1362bd4))
+* **new-api:** adapt account detection to rc.41 scoped access tokens ([#1579](https://github.com/qixing-jk/all-api-hub/issues/1579)) ([0954678](https://github.com/qixing-jk/all-api-hub/commit/09546784f37df6398ffd967464f873def45d9400))
+* **omniroute:** add self-hosted gateway channel management ([#1577](https://github.com/qixing-jk/all-api-hub/issues/1577)) ([50261d5](https://github.com/qixing-jk/all-api-hub/commit/50261d57756c3e4a846642edf35e2a04dc2fe2f8))
+* **options:** add sidebar footer with docs, star, sponsors, and community popover ([#1608](https://github.com/qixing-jk/all-api-hub/issues/1608)) ([e561141](https://github.com/qixing-jk/all-api-hub/commit/e561141078fff525d5af28d22cbc74318608818b))
+* **tooling:** reuse shared local env across worktrees ([#1583](https://github.com/qixing-jk/all-api-hub/issues/1583)) ([8b78340](https://github.com/qixing-jk/all-api-hub/commit/8b7834027baffdaf67ec2da7404c81dbc13ab497))
+
+
+### Bug Fixes
+
+* **checkin:** recover discovery after save and improve method diagnostics ([#1598](https://github.com/qixing-jk/all-api-hub/issues/1598)) ([b23adba](https://github.com/qixing-jk/all-api-hub/commit/b23adba895f6de629236c702d71079e3e3d91671))
+* **dev:** make browser startup opt-out ([455e1ce](https://github.com/qixing-jk/all-api-hub/commit/455e1ce63c08dfc746dea1ce5c5b3e705e26f2cb))
+* **exports:** give each consumer the protocol address shape it owns ([#1584](https://github.com/qixing-jk/all-api-hub/issues/1584)) ([f8d9475](https://github.com/qixing-jk/all-api-hub/commit/f8d9475e232081bcbb2ce86961b6f8d9dcfe164b))
+* **popup:** continue account flows in Options when side panels are unavailable ([#1602](https://github.com/qixing-jk/all-api-hub/issues/1602)) ([329b867](https://github.com/qixing-jk/all-api-hub/commit/329b86781a9074d09a40e2fb7710d741865674ae))
+* **popup:** fill mobile and tablet extension viewports ([#1606](https://github.com/qixing-jk/all-api-hub/issues/1606)) ([8c83998](https://github.com/qixing-jk/all-api-hub/commit/8c8399825698a8dd1c4ca961dece10167b809a06))
+
+## [4.2.0](https://github.com/qixing-jk/all-api-hub/compare/v4.1.0...v4.2.0) (2026-09-30)
+
+
+### Features
+
+* **accounts:** copy site addresses in bulk mode and improve toolbar affordances ([#1557](https://github.com/qixing-jk/all-api-hub/issues/1557)) ([aa9ccd5](https://github.com/qixing-jk/all-api-hub/commit/aa9ccd522083059ab12d8b1c09e01894460f030c))
+* **auth:** add adapter-owned OAuth for New API family and Sub2API ([#1558](https://github.com/qixing-jk/all-api-hub/issues/1558)) ([875f0d3](https://github.com/qixing-jk/all-api-hub/commit/875f0d35549895bae85187a3569bd484bd50e8e3))
+* **checkin:** support 小白Code daily check-in ([#1548](https://github.com/qixing-jk/all-api-hub/issues/1548)) ([ba5a78b](https://github.com/qixing-jk/all-api-hub/commit/ba5a78b3855b3433284fad682de4bab7bcb8148c))
+* **credentials:** improve library guidance and desktop browsing ([#1547](https://github.com/qixing-jk/all-api-hub/issues/1547)) ([07a5aec](https://github.com/qixing-jk/all-api-hub/commit/07a5aec7fd04b03fda25aef81b807e74f3134966))
+* **rix-api:** adapt 6.x deployments, tokens, model pricing, and routes ([#1379](https://github.com/qixing-jk/all-api-hub/issues/1379)) ([#1555](https://github.com/qixing-jk/all-api-hub/issues/1555)) ([c512e67](https://github.com/qixing-jk/all-api-hub/commit/c512e6776bf1a8f04f8f16cbc50e3351e81cb911))
+* **sub2api:** support split-origin AI-ROUTER deployment, daily check-in, and live extension UI automation ([#1552](https://github.com/qixing-jk/all-api-hub/issues/1552)) ([3dc3a6e](https://github.com/qixing-jk/all-api-hub/commit/3dc3a6eb00c43073ab10a996d1a52071ecc77c52))
+* **ui:** add restrained motion to options page navigation ([#1546](https://github.com/qixing-jk/all-api-hub/issues/1546)) ([f3a50f3](https://github.com/qixing-jk/all-api-hub/commit/f3a50f37af67734a505b9f6c20347bfb83eba055))
+* **uninstall-survey:** add post-uninstall feedback survey and dev controls ([#1542](https://github.com/qixing-jk/all-api-hub/issues/1542)) ([9e521d3](https://github.com/qixing-jk/all-api-hub/commit/9e521d35b445441302c474a785d66d53799c6810))
+
+
+### Bug Fixes
+
+* **accounts:** restore income from zero-quota logs ([#1549](https://github.com/qixing-jk/all-api-hub/issues/1549)) ([c589f67](https://github.com/qixing-jk/all-api-hub/commit/c589f67c201122d7ab02b56b6e50ddf114f0c1d8))
+* **background:** reclaim temporary pages left behind after an interrupted close ([#1551](https://github.com/qixing-jk/all-api-hub/issues/1551)) ([8d2c812](https://github.com/qixing-jk/all-api-hub/commit/8d2c8120dafe13e2c07982e94cbb3c48ec814717))
+* **checkin:** align retry reasons and login wait budgets ([#1543](https://github.com/qixing-jk/all-api-hub/issues/1543)) ([b3f0a39](https://github.com/qixing-jk/all-api-hub/commit/b3f0a39f98de9654f1a2c363ba52ac2f406f1d9c))
+* **ui:** align options and popup surfaces with the theme roles ([#1550](https://github.com/qixing-jk/all-api-hub/issues/1550)) ([df94d59](https://github.com/qixing-jk/all-api-hub/commit/df94d59c664787af6b05f3d149184edfa4d3f05c))
+* **ui:** land anchored options arrivals without a vertical slide ([#1554](https://github.com/qixing-jk/all-api-hub/issues/1554)) ([53b4f6f](https://github.com/qixing-jk/all-api-hub/commit/53b4f6fd8f8eb04a2bd0cb359d59bd01f74457ba))
+
 ## [4.1.0](https://github.com/qixing-jk/all-api-hub/compare/v4.0.0...v4.1.0) (2026-09-25)
 
 

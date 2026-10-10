@@ -9,7 +9,7 @@ import { cn } from "~/lib/utils"
 import { getDevIdentity } from "~/utils/browser/extensionIdentity"
 import { formatDevInstanceLabel } from "~/utils/core/devBranding"
 import type { DevIdentity } from "~/utils/core/devIdentity"
-import { isDevelopmentMode } from "~/utils/core/environment"
+import { useDevUnlocked } from "~/utils/core/devMode"
 import { getErrorMessage } from "~/utils/core/error"
 
 import {
@@ -21,6 +21,7 @@ import { useDialogDebugDevSection } from "./sections/dialogDebugSection"
 import { useFixtureAccountsDevSection } from "./sections/fixtureAccountsSection"
 import { useFixtureApiCredentialsDevSection } from "./sections/fixtureApiCredentialsSection"
 import { useInstanceIdentityDevSection } from "./sections/instanceIdentitySection"
+import { KeyProvisioningPreviewSection } from "./sections/keyProvisioningPreviewSection"
 import {
   useBalanceHistoryDevSection,
   useDevPagesSection,
@@ -229,7 +230,9 @@ function DevPanelStaticSections({ isPanelOpen }: { isPanelOpen: boolean }) {
     useFixtureAccountsDevSection(
       isPanelOpen &&
         surface === "options" &&
-        (page === MENU_ITEM_IDS.ACCOUNT || page === MENU_ITEM_IDS.OVERVIEW),
+        (page === MENU_ITEM_IDS.ACCOUNT ||
+          page === MENU_ITEM_IDS.OVERVIEW ||
+          page === MENU_ITEM_IDS.AUTO_CHECKIN),
     ),
   )
   useRegisterDevPanelSection(
@@ -244,7 +247,7 @@ function DevPanelStaticSections({ isPanelOpen }: { isPanelOpen: boolean }) {
   useRegisterDevPanelSection(useStarPromotionDevSection(isPanelOpen))
   useRegisterDevPanelSection(useUninstallSurveyDevSection())
   useRegisterDevPanelSection(useTempContextDevSection())
-  return null
+  return <KeyProvisioningPreviewSection />
 }
 
 /** Put actions for the active page first and fold each general tool separately. */
@@ -319,7 +322,9 @@ function DevPanelBall() {
   const registeredSections = useDevPanelSections()
   const identity = getDevIdentity()
 
-  if (!isDevelopmentMode()) {
+  const isDevActive = useDevUnlocked()
+
+  if (!isDevActive) {
     return null
   }
 

@@ -12,13 +12,13 @@ import {
   CHECK_IN_METHOD_TODAY_STATUSES,
 } from "~/constants/checkIn"
 import { SITE_TYPES } from "~/constants/siteType"
-import AccountForm from "~/features/AccountManagement/components/AccountDialog/AccountForm"
-import { ACCOUNT_FORM_MOBILE_DEFAULT_OPEN } from "~/features/AccountManagement/components/AccountDialog/accountFormSections"
+import AccountForm from "~/features/AccountManagement/components/AccountDialog/form/AccountForm"
+import { ACCOUNT_FORM_MOBILE_DEFAULT_OPEN } from "~/features/AccountManagement/components/AccountDialog/form/accountFormSections"
+import { getAccountDialogSitePolicy } from "~/features/AccountManagement/components/AccountDialog/form/sitePolicy"
 import { createEmptyAccountDialogDraft } from "~/features/AccountManagement/components/AccountDialog/models"
-import { getAccountDialogSitePolicy } from "~/features/AccountManagement/components/AccountDialog/sitePolicy"
 import { ACCOUNT_MANAGEMENT_TEST_IDS } from "~/features/AccountManagement/testIds"
 import enAccountDialog from "~/locales/en/accountDialog.json"
-import { createCompatibilityCheckInConfig } from "~/services/checkin/autoCheckin/compatibilityConfig"
+import { createCompatibilityCheckInConfig } from "~/services/checkin/autoCheckin/configuration/compatibilityConfig"
 import { mergeCheckInDiscoveryResults } from "~/services/checkin/autoCheckin/domain"
 import { AuthTypeEnum, type CheckInConfig } from "~/types"
 import { testI18n } from "~~/tests/test-utils/i18n"
@@ -317,6 +317,37 @@ describe("AccountDialog AccountForm", () => {
         name: "accountDialog:form.showAccessToken",
       }),
     ).toBeInTheDocument()
+  })
+
+  it("uses credential presentation from the supplied policy regardless of the draft site type", async () => {
+    const props = createProps()
+    const policy = getAccountDialogSitePolicy(SITE_TYPES.OPENROUTER)
+
+    render(<AccountForm {...props} sitePolicy={policy} />)
+
+    expect(
+      await screen.findByText("accountDialog:form.openrouterManagementKey"),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("accountDialog:form.openrouterManagementKeyGuidance"),
+    ).toBeInTheDocument()
+  })
+
+  it("shows configured credential guidance without requiring a title", async () => {
+    const props = createProps()
+    const policy = getAccountDialogSitePolicy(SITE_TYPES.OPENROUTER)
+    policy.accessTokenPresentation.accessTokenGuidanceTitleKey = undefined
+    render(<AccountForm {...props} sitePolicy={policy} />)
+    expect(
+      await screen.findByText(
+        "accountDialog:form.openrouterManagementKeyGuidance",
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        "accountDialog:form.openrouterManagementKeyGuidanceTitle",
+      ),
+    ).not.toBeInTheDocument()
   })
 
   it("hides manual OpenRouter guidance after detection fills the management key", async () => {

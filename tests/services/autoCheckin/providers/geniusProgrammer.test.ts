@@ -6,12 +6,13 @@ import {
   CHECK_IN_METHOD_STATUS_OUTCOMES,
   CHECK_IN_METHOD_TODAY_STATUSES,
 } from "~/constants/checkIn"
+import { QUOTA_PER_USD } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
 import {
   fetchGeniusProgrammerDailyCheckInStatus,
   GENIUS_PROGRAMMER_DAILY_CHECK_IN_RESULT_KINDS,
   performGeniusProgrammerDailyCheckIn,
-} from "~/services/apiService/sub2api/geniusProgrammerCheckIn"
+} from "~/services/apiService/sub2api/checkin/geniusProgrammerCheckIn"
 import { ApiError } from "~/services/apiTransport/errors"
 import { executeSelectedCheckIn } from "~/services/checkin/autoCheckin/methods"
 import { autoCheckinMethodRegistry } from "~/services/checkin/autoCheckin/providers"
@@ -25,11 +26,11 @@ import { createAutoCheckinMutationLifecycle } from "~~/tests/test-utils/autoChec
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
 
 vi.mock(
-  "~/services/apiService/sub2api/geniusProgrammerCheckIn",
+  "~/services/apiService/sub2api/checkin/geniusProgrammerCheckIn",
   async (importOriginal) => {
     const actual =
       await importOriginal<
-        typeof import("~/services/apiService/sub2api/geniusProgrammerCheckIn")
+        typeof import("~/services/apiService/sub2api/checkin/geniusProgrammerCheckIn")
       >()
     return {
       ...actual,
@@ -235,6 +236,21 @@ describe("Genius Programmer check-in integration", () => {
         kind === GENIUS_PROGRAMMER_DAILY_CHECK_IN_RESULT_KINDS.Applied
           ? CHECKIN_RESULT_STATUS.SUCCESS
           : CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
+    })
+  })
+  it("reports the awarded USD amount as a quota reward", async () => {
+    vi.mocked(performGeniusProgrammerDailyCheckIn).mockResolvedValue({
+      kind: GENIUS_PROGRAMMER_DAILY_CHECK_IN_RESULT_KINDS.Applied,
+      data: { rewardAmount: 0.05 },
+    })
+    await expect(
+      geniusProgrammerProvider.checkIn(createAccount(), {
+        ...executionContext(),
+        statusProof: notCheckedStatus,
+      }),
+    ).resolves.toMatchObject({
+      status: CHECKIN_RESULT_STATUS.SUCCESS,
+      reward: { quota: 0.05 * QUOTA_PER_USD },
     })
   })
   it("marks a dispatched malformed or lost response uncertain", async () => {

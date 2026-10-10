@@ -5,10 +5,10 @@ import { DEV_MENU_ITEM_IDS } from "~/constants/devOptionsMenuIds"
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import toast from "~/lib/notify"
-import { sendRuntimeMessage } from "~/utils/browser/browserApi"
+import { sendRuntimeMessage } from "~/utils/browser/runtimeMessages"
 import { getErrorMessage } from "~/utils/core/error"
 import { createLogger } from "~/utils/core/logger"
-import { navigateWithinOptionsPage } from "~/utils/navigation"
+import { navigateWithinOptionsPage } from "~/utils/navigation/optionsPage"
 
 import type { DevPanelSection } from "../types"
 
@@ -87,6 +87,14 @@ export function useDevPagesSection(): DevPanelSection {
       icon: FlaskConical,
       surfaces: ["options"],
       actions: [
+        {
+          id: "open-browser-api-lab",
+          label: "Open Browser API Lab",
+          run: () =>
+            void navigateWithinOptionsPage(
+              `#${DEV_MENU_ITEM_IDS.BROWSER_API_LAB}`,
+            ),
+        },
         {
           id: "open-mesh-gradient-lab",
           label: "Open Mesh Gradient Lab",

@@ -9,13 +9,13 @@ import { veloeraManagedSiteCapabilities } from "~/services/apiAdapters/managedSi
 import {
   getAxonHubChannelSecretKey,
   listAxonHubChannelPage,
-} from "~/services/apiService/axonHub"
+} from "~/services/apiService/axonHub/channels"
 import {
   getUnmaskedProviderKey,
   searchProviders,
 } from "~/services/apiService/claudeCodeHub"
 import { listAllChannels } from "~/services/apiService/veloera"
-import { resolveManagedSiteChannelMatch } from "~/services/managedSites/channelMatchResolver"
+import { resolveManagedSiteChannelMatch } from "~/services/managedSites/matching/channelMatchResolver"
 import {
   listSub2ApiApiKeyAccounts,
   revealSub2ApiApiKey,
@@ -32,8 +32,10 @@ import {
   matchingResourceRef,
 } from "~~/tests/test-utils/managedResourceMatching"
 
-vi.mock("~/services/apiService/axonHub", async (original) => ({
-  ...(await original<typeof import("~/services/apiService/axonHub")>()),
+vi.mock("~/services/apiService/axonHub/channels", async (original) => ({
+  ...(await original<
+    typeof import("~/services/apiService/axonHub/channels")
+  >()),
   listAxonHubChannelPage: vi.fn(),
   getAxonHubChannelSecretKey: vi.fn(),
 }))

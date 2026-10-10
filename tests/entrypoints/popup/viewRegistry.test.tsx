@@ -16,13 +16,13 @@ const {
   openAddDialogMock: vi.fn(),
 }))
 
-vi.mock("~/hooks/useAddAccountHandler", () => ({
+vi.mock("~/features/AccountManagement/opening/useAddAccountHandler", () => ({
   useAddAccountHandler: () => ({
     handleAddAccountClick: handleAddAccountClickMock,
   }),
 }))
 
-vi.mock("~/features/SiteBookmarks/hooks/BookmarkDialogStateContext", () => ({
+vi.mock("~/features/SiteBookmarks/editor/BookmarkDialogStateContext", () => ({
   useBookmarkDialogContext: () => ({
     openAddBookmark: openAddBookmarkMock,
   }),
@@ -43,7 +43,7 @@ vi.mock("~/entrypoints/popup/components/ShareOverviewSnapshotButton", () => ({
   default: () => <button>ShareOverviewSnapshotButton</button>,
 }))
 
-vi.mock("~/features/SiteBookmarks/components/BookmarksList", () => ({
+vi.mock("~/features/SiteBookmarks/list/BookmarksList", () => ({
   default: () => <div>BookmarksList</div>,
 }))
 
@@ -59,7 +59,7 @@ vi.mock(
 )
 
 vi.mock(
-  "~/features/ApiCredentialProfiles/components/ApiCredentialProfilesPopupView",
+  "~/features/ApiCredentialProfiles/list/ApiCredentialProfilesPopupView",
   () => ({
     default: forwardRef(function ApiCredentialProfilesPopupView(_props, ref) {
       useImperativeHandle(ref, () => ({

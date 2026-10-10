@@ -135,7 +135,7 @@
   "autoProvisionKeyOnAccountAdd": {
     "description": "Tự động chuẩn bị khóa API sau khi thêm tài khoản: khóa mặc định hoặc khóa cho tất cả nhóm khả dụng.",
     "manualHint": "Với tài khoản đã lưu, dùng Quản lý khóa → {{actionLabel}} để bổ sung khóa còn thiếu cho tất cả nhóm khả dụng.",
-    "modeDescription": "Chế độ mặc định chỉ tạo một khóa khi tài khoản chưa có khóa. Tất cả nhóm tạo một khóa cho mỗi nhóm chưa có khóa dùng được. Các nhóm cần thiết lập thủ công sẽ được thông báo.",
+    "modeDescription": "Chế độ mặc định chuẩn bị một khóa khi không có khóa hoạt động. Tất cả nhóm bổ sung từng nhóm còn thiếu; trang không yêu cầu nhóm sẽ chuẩn bị một khóa mặc định. Cả hai chế độ đều có thể mở hộp thoại để nhập thông tin hoặc xử lý khóa chỉ hiển thị một lần.",
     "modeLabel": "Phạm vi tạo tự động",
     "modes": {
       "allGroups": "Tất cả nhóm khả dụng",
@@ -289,10 +289,63 @@
     "toggleDesc": "Yêu cầu xác nhận khi cùng ID người dùng đã được lưu cho trang web này. Với OpenRouter, kiểm tra Management Key giống hệt nhau.",
     "toggleLabel": "Nhắc trước khi thêm tài khoản trùng lặp"
   },
+  "gptLoad": {
+    "description": "Manage a self-hosted gpt-load instance: a lightweight Go AI gateway that load balances requests across provider channels.",
+    "fields": {
+      "baseUrlDesc": "The base URL of your gpt-load dashboard (for example https://gateway.example.com).",
+      "baseUrlLabel": "Gateway address",
+      "baseUrlPlaceholder": "https://gateway.example.com",
+      "hideManagementKey": "Hide management key",
+      "managementKeyDesc": "The gateway's root AUTH_KEY, presented to the management API as a bearer token. It holds the same power as every workspace channel key.",
+      "managementKeyLabel": "Management key",
+      "managementKeyPlaceholder": "The AUTH_KEY from your gateway config",
+      "showManagementKey": "Show management key"
+    },
+    "title": "gpt-load",
+    "validation": {
+      "description": "Send one request with the key above to verify the gateway is reachable and the key is accepted.",
+      "failed": "Could not reach the gateway: {{error}}",
+      "insufficientPrivilege": "The management key lacks permission: {{error}}",
+      "invalidCredential": "The management key was rejected: {{error}}",
+      "missingFields": "Enter the gateway address and management key first",
+      "success": "Connection verified",
+      "title": "Check connection",
+      "validate": "Check connection",
+      "validating": "Checking…"
+    }
+  },
   "logging": {
-    "consoleEnabled": "Bật nhật ký console",
-    "consoleEnabledDesc": "Sau khi tắt, All API Hub sẽ không xuất bất kỳ nhật ký nào trong console trình duyệt (bao gồm lỗi).",
-    "description": "Kiểm soát việc xuất nhật ký trong console trình duyệt để hỗ trợ xử lý sự cố.",
+    "consoleEnabled": "Bật nhật ký",
+    "consoleEnabledDesc": "Khi tắt, đầu ra bảng điều khiển và việc ghi nhật ký cục bộ mới sẽ dừng.",
+    "description": "Cấu hình đầu ra nhật ký và lịch sử chẩn đoán cục bộ.",
+    "history": {
+      "allContexts": "Tất cả nguồn",
+      "allLevels": "Tất cả mức",
+      "allTime": "Tất cả nhật ký đã lưu",
+      "clearDescription": "Xóa tất cả nhật ký được giữ trên thiết bị này.",
+      "clearError": "Không thể xóa nhật ký",
+      "clearTitle": "Xóa nhật ký cục bộ",
+      "context": "Nguồn",
+      "copied": "Đã sao chép nhật ký",
+      "copy": "Sao chép nhật ký đã lọc",
+      "copyError": "Không thể sao chép nhật ký",
+      "description": "Hiển thị tối đa {{limit}} bản ghi cục bộ trong {{hours}} giờ qua. Việc dọn dẹp bản ghi hết hạn diễn ra khi ghi hoặc xem nhật ký. Bật nhật ký để ghi lại sự kiện; đặt mức nhật ký tối thiểu thành Gỡ lỗi để có thêm chi tiết.",
+      "details": "Chi tiết",
+      "empty": "Không có nhật ký phù hợp. Bật nhật ký, tái hiện sự cố rồi quay lại đây.",
+      "entryDescription": "Theo dõi trực tiếp nhật ký từ các trang của tiện ích hoặc xem lịch sử gần đây.",
+      "lastHour": "1 giờ gần nhất",
+      "lastMinutes": "5 phút gần nhất",
+      "level": "Mức nhật ký",
+      "loadError": "Không thể đọc nhật ký. Các mục đang hiển thị được giữ lại. Vui lòng thử lại.",
+      "more": "Tải nhật ký cũ hơn",
+      "open": "Xem nhật ký",
+      "pause": "Tạm dừng cập nhật",
+      "period": "Khoảng thời gian",
+      "resume": "Tiếp tục cập nhật trực tiếp",
+      "search": "Tìm thông báo, mô-đun hoặc ID yêu cầu",
+      "showing": "Hiển thị {{visible}} / {{total}}",
+      "title": "Nhật ký gần đây"
+    },
     "levels": {
       "debug": "Gỡ lỗi",
       "error": "Lỗi",
@@ -300,7 +353,7 @@
       "warn": "Cảnh báo"
     },
     "minLevel": "Cấp nhật ký tối thiểu",
-    "minLevelDesc": "Sau khi bật nhật ký console, chỉ xuất nhật ký không thấp hơn cấp này.",
+    "minLevelDesc": "Nhật ký dưới mức đã chọn không được xuất hoặc lưu.",
     "title": "Nhật ký"
   },
   "managedSite": {
@@ -326,8 +379,10 @@
         "title": "Cấu hình AI gateway tự triển khai"
       }
     },
+    "gptLoad": "gpt-load",
     "newApi": "New API",
     "octopus": "Octopus",
+    "omniroute": "OmniRoute",
     "popularityHint": "Sắp xếp theo số sao GitHub tại thời điểm cập nhật.",
     "siteTypeDesc": "Chọn nền tảng dùng cho quản lý kênh và đồng bộ mô hình",
     "siteTypeLabel": "Loại gateway",
@@ -415,6 +470,38 @@
       "title": "Xác minh kết nối",
       "validate": "Xác minh kết nối",
       "validating": "Đang xác minh…"
+    }
+  },
+  "omniroute": {
+    "accessTokens": {
+      "description": "Quản lý token truy cập trên bảng điều khiển của gateway và thu hồi bất cứ lúc nào token mà tiện ích này dùng.",
+      "missingBaseUrl": "Hãy nhập địa chỉ triển khai trước để mở trang token của gateway.",
+      "open": "Mở trang token truy cập",
+      "title": "Quản lý token truy cập của gateway"
+    },
+    "description": "Cấu hình kết nối tới gateway OmniRoute tự triển khai.",
+    "fields": {
+      "baseUrlDesc": "Địa chỉ bạn dùng để mở bảng điều khiển OmniRoute trong trình duyệt.",
+      "baseUrlLabel": "Địa chỉ triển khai",
+      "baseUrlPlaceholder": "http://localhost:20128",
+      "credentialDesc": "Tạo token truy cập có phạm vi admin trong Settings → Access Tokens của gateway rồi dán vào đây.",
+      "credentialLabel": "Token truy cập",
+      "credentialPlaceholder": "oma_…",
+      "hideCredential": "Ẩn token truy cập",
+      "showCredential": "Hiện token truy cập"
+    },
+    "title": "Cài đặt tích hợp OmniRoute",
+    "validation": {
+      "description": "Kiểm tra xem cấu hình hiện tại có kết nối và quản lý được site không.",
+      "failed": "Kiểm tra cấu hình OmniRoute thất bại: {{error}}",
+      "insufficientScope": "Phạm vi token không đủ: hiện có {{have}}, cần {{need}}. Hãy tạo token mới với phạm vi admin trong Settings → Access Tokens của gateway.",
+      "invalidCredential": "Token truy cập không hợp lệ hoặc đã hết hạn: {{error}}",
+      "missingFields": "Nhập địa chỉ triển khai và token truy cập",
+      "success": "Kết nối thành công",
+      "title": "Kiểm tra kết nối",
+      "unknownScope": "không rõ",
+      "validate": "Kiểm tra kết nối",
+      "validating": "Đang kiểm tra…"
     }
   },
   "permissions": {

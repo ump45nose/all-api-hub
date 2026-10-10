@@ -1,13 +1,18 @@
 import { RuntimeActionIds } from "~/constants/runtimeActions"
+import {
+  API_CHECK_MODAL_CLOSED_EVENT,
+  dispatchOpenApiCheckModal,
+  waitForApiCheckModalHostReady,
+  type ApiCheckModalClosedDetail,
+  type ApiCheckOpenModalDetail,
+} from "~/features/WebAiApiCheck/content/events"
 import { extractApiCheckCredentialsFromText } from "~/services/verification/webAiApiCheck/extractCredentials"
 import {
   sendWebAiApiCheckMessage,
   WebAiApiCheckMessageTypes,
 } from "~/services/verification/webAiApiCheck/messaging"
-import {
-  checkPermissionViaMessage,
-  onRuntimeMessage,
-} from "~/utils/browser/browserApi"
+import { checkPermissionViaMessage } from "~/utils/browser/permissions"
+import { onRuntimeMessage } from "~/utils/browser/runtimeMessages"
 import { createLogger } from "~/utils/core/logger"
 import { isHttpUrl } from "~/utils/core/urlParsing"
 
@@ -19,13 +24,6 @@ import {
 import { isEventFromAllApiHubContentUi } from "../shared/contentUi"
 import { isLikelyCopyActionTarget } from "../shared/copyActionTarget"
 import { ensureRedemptionToastUi } from "../shared/uiRoot"
-import {
-  API_CHECK_MODAL_CLOSED_EVENT,
-  dispatchOpenApiCheckModal,
-  waitForApiCheckModalHostReady,
-  type ApiCheckModalClosedDetail,
-  type ApiCheckOpenModalDetail,
-} from "./events"
 import { showApiCheckConfirmToast } from "./utils/apiCheckToasts"
 
 /**

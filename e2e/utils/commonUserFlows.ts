@@ -15,7 +15,7 @@ import {
   createDefaultAccountStorageConfig,
   normalizeAccountStorageConfigForWrite,
   normalizeSiteAccount,
-} from "~/services/accounts/accountDefaults"
+} from "~/services/accounts/editing/accountDefaults"
 import { CURRENT_CONFIG_VERSION } from "~/services/accounts/migrations/accountDataMigration"
 import type { NewApiToken } from "~/services/apiService/newApiFamily/tokenTypes"
 import {
@@ -39,7 +39,10 @@ import {
   API_CREDENTIAL_PROFILES_CONFIG_VERSION,
   type ApiCredentialProfile,
 } from "~/types/apiCredentialProfiles"
-import type { AutoCheckinStatus } from "~/types/autoCheckin"
+import type {
+  AutoCheckinStatus,
+  CheckinAccountResult,
+} from "~/types/autoCheckin"
 import {
   DAILY_BALANCE_HISTORY_STORE_SCHEMA_VERSION,
   type DailyBalanceHistoryStore,
@@ -191,6 +194,7 @@ export async function stubLlmMetadataIndex(context: BrowserContext) {
     }),
   )
   await stubSponsorRemoteCatalog(context)
+  await stubCommunityRemoteCatalog(context)
 }
 
 /**
@@ -204,6 +208,14 @@ export async function stubSponsorRemoteCatalog(context: BrowserContext) {
       contentType: "application/json",
       body: JSON.stringify(E2E_SPONSOR_CATALOG_PAYLOAD),
     }),
+  )
+}
+
+/** Keeps community preloading independent of remote availability in unrelated E2E flows. */
+export async function stubCommunityRemoteCatalog(context: BrowserContext) {
+  await context.route(
+    "https://raw.githubusercontent.com/qixing-jk/all-api-hub/main/public/community-resources.v1.json",
+    (route) => route.fulfill({ json: { schemaVersion: 1, channels: [] } }),
   )
 }
 
@@ -447,6 +459,12 @@ export async function seedUserPreferences(
     createStoredUserPreferences(overrides),
   )
 }
+
+/** Preserve result-status discriminants when fixture identity is added later. */
+export type AutoCheckinAccountResultFixture<T = CheckinAccountResult> =
+  T extends CheckinAccountResult
+    ? Omit<T, "accountId" | "accountName" | "timestamp">
+    : never
 
 /**
  * Persist the auto check-in status through the service worker.

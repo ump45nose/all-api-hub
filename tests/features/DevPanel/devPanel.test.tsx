@@ -2,7 +2,6 @@ import { act } from "@testing-library/react"
 import { useState } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { useUpdateLogDialogContext } from "~/components/dialogs/UpdateLogDialog"
 import { RootErrorBoundary } from "~/components/RootErrorBoundary"
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { DevPanel } from "~/features/DevPanel/DevPanel"
@@ -14,9 +13,10 @@ import {
   addDevFixtureApiCredentials,
   countDevFixtureApiCredentials,
 } from "~/features/DevPanel/fixtureApiCredentials"
+import { useUpdateLogDialogContext } from "~/features/UpdateLog"
 import { debugQueuePopupInterruptionHint } from "~/services/popupInterruptionHint"
 import { changelogOnUpdateState } from "~/services/updates/changelogOnUpdateState"
-import { getExtensionVersion } from "~/utils/browser/browserApi"
+import { getExtensionVersion } from "~/utils/browser/runtime"
 import { openPermissionsOnboardingPage } from "~/utils/navigation"
 import {
   buildDevIdentity,
@@ -47,11 +47,8 @@ vi.mock("~/lib/notify", () => ({
   },
 }))
 
-vi.mock("~/components/dialogs/UpdateLogDialog", async (importOriginal) => {
-  const actual =
-    await importOriginal<
-      typeof import("~/components/dialogs/UpdateLogDialog")
-    >()
+vi.mock("~/features/UpdateLog", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/features/UpdateLog")>()
 
   return {
     ...actual,
@@ -59,9 +56,9 @@ vi.mock("~/components/dialogs/UpdateLogDialog", async (importOriginal) => {
   }
 })
 
-vi.mock("~/utils/browser/browserApi", async (importOriginal) => {
+vi.mock("~/utils/browser/runtime", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("~/utils/browser/browserApi")>()
+    await importOriginal<typeof import("~/utils/browser/runtime")>()
 
   return {
     ...actual,
@@ -95,6 +92,7 @@ vi.mock("~/services/popupInterruptionHint", async (importOriginal) => {
 vi.mock("~/features/DevPanel/fixtureAccounts", () => ({
   countDevFixtureAccounts: vi.fn(async () => 0),
   addDevFixtureAccounts: vi.fn(async () => 0),
+  addDevCheckInFixtureAccounts: vi.fn(async () => 5),
   clearDevFixtureAccounts: vi.fn(async () => 0),
 }))
 
@@ -209,7 +207,11 @@ describe("DevPanel", () => {
       screen.getByRole("button", { name: "Dev: Trigger update log" }),
     ).toBeVisible()
     expect(devPages).toHaveAttribute("aria-expanded", "false")
-    expect(screen.queryByText("Fixture accounts")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", {
+        name: "Dev: Add check-in discovery scenarios",
+      }),
+    ).toBeVisible()
   })
 
   it("shows account fixtures on account pages but not on the credential page", async () => {

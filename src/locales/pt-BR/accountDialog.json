@@ -12,14 +12,19 @@
     "description": "Este site exige uma verificação de segurança antes de gerar um Access Token, por isso ele não pode ser obtido automaticamente. Os dados detectados da conta foram mantidos. Insira um Access Token de gerenciamento de conta para continuar.",
     "destinationBusy": "Já existe um formulário de conta incompleto aqui. Salve ou feche esse formulário para continuar com o formulário do popup.",
     "fullPageHint": "Continue em uma página completa para manter este formulário aberto enquanto copia o token no site.",
-    "generateStep": "Se já tiver um Access Token válido e completo, use-o diretamente. Caso contrário, abra Segurança → Access Token no site, conclua a verificação e gere um token.",
+    "generateStep": "Se já tiver um Access Token válido e completo, use-o diretamente. Caso contrário, abra Segurança → Access Token no site, conclua a verificação e gere um token. As versões mais recentes também pedem as permissões e a validade; conceda todas as permissões oferecidas.",
+    "laozhang": {
+      "generateStep": "Use um System token completo existente ou abra Perfil do LaoZhang → System token, conclua a verificação de segurança do site, gere e salve o token imediatamente. Ele é exibido apenas uma vez; gerá-lo novamente pode substituir o anterior.",
+      "openProfile": "Abrir perfil do LaoZhang",
+      "openProfileFailed": "Não foi possível abrir a página. Abra manualmente Perfil do LaoZhang → System token, conclua a verificação de segurança, copie o token e volte aqui para inseri-lo."
+    },
     "openSecurity": "Abrir segurança do site",
     "openSecurityFailed": "Não foi possível abrir a página. Abra Segurança → Access Token manualmente no site e volte aqui para colar o token.",
     "pasteStep": "Copie imediatamente o Access Token completo, cole no campo Access Token abaixo, confira os dados da conta e salve.",
     "popupHint": "Continue no painel lateral para manter este formulário enquanto verifica sua identidade e copia o token no site. Se o painel lateral não puder ser aberto, o formulário será aberto em uma página completa.",
-    "prepareFailed": "Não foi possível preservar este formulário. Copie os dados necessários antes de reabrir o formulário de conta no painel lateral.",
+    "prepareFailed": "Não foi possível salvar o formulário temporariamente. Copie as informações que precisa manter e reabra o formulário na página completa.",
     "restoreFailed": "Não foi possível restaurar o formulário incompleto. Ele pode ter expirado. Reabra o formulário de conta.",
-    "rotationWarning": "Gerar um novo Access Token invalida o anterior. Atualize também as outras ferramentas que usam o token antigo.",
+    "rotationWarning": "Somente em sites antigos com Generate / Regenerate: gerar novamente invalida o token anterior; atualize as ferramentas que o utilizam. Criar um token de acesso com permissões não invalida os tokens existentes.",
     "title": "Insira um Access Token manualmente"
   },
   "actions": {
@@ -43,8 +48,8 @@
       "loadingSavedAccount": "Carregando conta salva...",
       "openingManagedSiteDialog": "Abrindo configuração do canal...",
       "savingAccount": "Salvando conta...",
-      "waitingForOneTimeKey": "Aguardando o salvamento da chave de uso único...",
-      "waitingForSub2ApiGroup": "Escolha um grupo Sub2API..."
+      "waitingForKeyInput": "Preencha os dados para criar a chave...",
+      "waitingForOneTimeKey": "Aguardando o salvamento da chave de uso único..."
     }
   },
   "aihubmixDefaultKeyPrompt": {
@@ -235,6 +240,7 @@
     "autoDetectSuccess": "Detecção automática bem-sucedida!",
     "autoDetectTakingTooLong": "A detecção automática está demorando mais que o esperado. Abra o guia de solução de problemas.",
     "checkInRedetectAmbiguous": "Foram detectados vários métodos de check-in. Selecione um abaixo.",
+    "checkInRedetectChanged": "A conta ou as configurações de check-in mudaram. Detecte os métodos novamente antes de escolher.",
     "checkInRedetectDisabled": "Detecção concluída: este site não habilitou o check-in.",
     "checkInRedetectResolved": "Um método de check-in disponível foi detectado.",
     "checkInRedetectSaveRequired": "Salve as alterações para aplicar o resultado desta detecção.",
@@ -314,11 +320,10 @@
     },
     "cookieWarning": "Prefira tokens de acesso. A autenticação de cookie requer a importação de um cookie de sessão, e ele pode expirar/renovar e parar de funcionar, exigindo reimportação; para várias contas no mesmo site, importe um cookie de sessão por conta. Use somente quando necessário.",
     "currentLoginAlreadyAdded": "Login atual já adicionado",
-    "currentSite": "Site atual",
     "editNow": "Editar agora",
+    "recentTabSites": "Escolher entre as abas ativas recentemente",
     "siteUrl": "URL do site",
     "sub2apiHint": "O Sub2API usa JWTs de curta duração. Quando eles expirarem, a extensão tentará obter automaticamente um novo JWT em uma janela temporária (é preciso estar conectado ao site). Com a \"Sessão hospedada pela extensão\" ativada, cada conta pode atualizar e renovar sua autenticação de forma independente em segundo plano, permitindo várias contas no mesmo site.",
-    "unknown": "Não foi possível obter",
     "useCurrent": "Usar site atual"
   },
   "title": {

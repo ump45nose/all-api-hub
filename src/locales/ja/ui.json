@@ -70,21 +70,25 @@
         "collapseFolder": "フォルダーを折りたたむ",
         "expandAll": "すべて展開",
         "expandFolder": "フォルダーを展開",
-        "importSelected_other": "選択項目をインポート（{{count}}）",
+        "importSelected_other": "選択した項目を追加（{{count}}）",
         "invertSelected": "選択を反転",
-        "openAddAccount": "アカウント追加を開く",
+        "openAddAccount": "手動で完了",
+        "retryFailed": "未完了の項目を再試行",
         "scanSelected": "選択範囲をスキャン",
         "selectAll": "すべて選択"
       },
       "apiUnavailable": "このブラウザは拡張機能にネイティブブックマークを公開していません。",
+      "bestEffortHelp": "できるだけ自動で追加します。一部のサイトでは、ログイン、認証、情報の補足が必要になる場合があります。",
       "bookmarkCount_one": "{{count}} 件のブックマーク",
       "bookmarkCount_other": "{{count}} 件のブックマーク",
-      "description": "ブラウザのブックマーク URL を一括スキャンし、インポート前にアカウントサイト候補を確認します。",
+      "description": "ブックマークしたサイトのアカウントをまとめて追加できます。",
       "empty": "ブラウザのブックマークは返されませんでした。",
       "failures": {
-        "detection": "自動検出でこのサイトを読み取れませんでした。",
-        "save": "アカウントを保存できませんでした。",
-        "unknown": "インポートに失敗しました。"
+        "detection": "追加のアカウント情報が必要です。再試行するか、手動で補足してください。",
+        "login": "このサイトにログインしてから、追加を再試行してください。",
+        "save": "アカウント情報を確認・補足してから追加してください。",
+        "unknown": "追加はまだ完了していません。再試行するか、手動で完了してください。",
+        "verification": "このサイトでは認証が必要です。「手動で完了」から続けてください。"
       },
       "folderCount_one": "{{count}} 件のフォルダー",
       "folderCount_other": "{{count}} 件のフォルダー",
@@ -93,16 +97,17 @@
       "includeExisting": "保存済みアカウントがあるサイトも含める",
       "initialSteps": {
         "chooseScope": "ブックマークフォルダーを選択",
-        "review": "インポート候補を確認",
+        "review": "追加するサイトを確認",
         "skipExisting": "既存アカウントは既定でスキップ"
       },
-      "initialValue": "ブラウザのブックマークに保存していた中継サイトを一括スキャンし、アカウント候補にできます。先にブックマーク範囲を選び、インポート前に候補を確認でき、既存アカウントは既定でスキップされます。",
+      "initialValue": "中継サイトのブックマークを選び、一覧を確認してまとめて追加できます。既存のアカウントは既定でスキップされます。",
       "noCandidates": "インポート可能な Web ブックマーク URL は見つかりませんでした。",
       "permissionDenied": "ブックマーク権限が許可されませんでした。このダイアログを閉じずに再試行できます。",
       "permissionNeeded": "ブックマークアクセスは任意権限で、この一括インポート時にのみ要求されます。",
       "readFailed": "ブラウザのブックマークツリーを読み取れませんでした。",
+      "recoveryHelp": "残りのアカウントはログイン後に再試行するか、「手動で完了」から追加を続けてください。",
       "reloadFailed": "インポートは完了しましたが、アカウントデータを再読み込みできませんでした。新しいアカウントが表示されない場合は、アカウント一覧を更新して再試行してください。",
-      "resultSummary": "{{success}} 件をインポート、{{failed}} 件失敗、{{skipped}} 件スキップ。",
+      "resultSummary": "追加済み {{success}} 件、未完了 {{failed}} 件、スキップ {{skipped}} 件。",
       "scanning": "ブラウザのブックマークをスキャン中...",
       "scopeHelp": "スキャンは候補のプレビューを作るだけです。インポート前にここへ戻って選択を調整できます。",
       "searchEmpty": "一致するブックマーク範囲はありません",
@@ -113,7 +118,7 @@
       "status": {
         "duplicate_other": "既定ではスキップされます。保存済みアカウント一致数: {{count}}",
         "imported": "インポート済み",
-        "ready": "インポート可能"
+        "ready": "追加予定"
       },
       "title": "ブックマークからアカウントをインポート",
       "untitledFolder": "無題のフォルダー"
@@ -332,11 +337,15 @@
     "expand": "展開",
     "firefox": {
       "confirm": "確認",
+      "howOpenOptions": "全画面ページで続行",
       "howOpenSidebar": "サイドバーの開き方",
       "limitation": "Firefox ブラウザの機能制限",
+      "openFailed": "サイドパネルまたは全画面ページを開けません。もう一度お試しください。",
+      "openOptions": "全画面ページで続行",
       "openSidebar": "サイドバーを開く",
-      "popupLimitation": "この機能は Firefox ブラウザのポップアップでは正常に利用できません。アカウント追加にはサイドバーモードを使用してください",
-      "sidebarInstruction": "ブラウザツールバーの拡張機能アイコンをクリックし、「サイドバー」オプションを選んでサイドバーモードを開いてください",
+      "optionsInstruction": "下のボタンで拡張機能のアカウント管理ページを開きます。",
+      "popupLimitation": "Firefox のポップアップは別のページを開くと閉じることがあります。サイドパネルまたは全画面ページでアカウントを追加してください。",
+      "sidebarInstruction": "下のボタンでサイドパネルに移動します。開けない場合は全画面ページを使用します。",
       "warningTitle": "機能制限のお知らせ"
     },
     "kelivo": {
@@ -478,14 +487,22 @@
   },
   "feedback": {
     "bugReport": "不具合を報告",
+    "clickAnywhereToClose": "何もない場所をクリックして閉じる",
     "community": "コミュニティグループ",
+    "communityUnavailable": "コミュニティリンクを読み込めませんでした。最新の招待方法はコミュニティページをご確認ください。",
     "discussion": "ディスカッションを開始",
     "featureRequest": "機能要望を送る",
     "languageRequest": "新しい言語をリクエスト",
+    "openCommunityPage": "コミュニティページを開く",
     "siteSupportRequest": "サイト対応を依頼",
+    "sponsor": "スポンサー",
+    "sponsorTitle": "スポンサーと支援を確認",
     "starOnGithub": "GitHub で Star を付ける",
     "trigger": "フィードバック",
-    "triggerTooltip": "フィードバックショートカットを開く"
+    "triggerTooltip": "フィードバックショートカットを開く",
+    "wechat": "WeChat グループ",
+    "wechatHelp": "グループ招待の期限切れや満員の場合は、画像内の個人 QR コードから友だち追加して招待を依頼するか、コミュニティページをご確認ください。",
+    "wechatUnavailable": "QR コードを読み込めませんでした。"
   },
   "modelListInput": {
     "actions": {
@@ -537,6 +554,7 @@
     "basic": "設定",
     "batchCheckin": "一括チェックイン",
     "bookmark": "ブックマーク管理",
+    "browserApiLab": "ブラウザ API ラボ（開発用）",
     "categories": {
       "api": "API",
       "automation": "自動化",
@@ -592,10 +610,12 @@
   "popupInterruption": {
     "actions": {
       "keepPopup": "ポップアップを使い続ける",
-      "useSidepanel": "サイドバーを使う"
+      "useOptions": "全画面ページで続行",
+      "useSidepanel": "サイドパネルで続行"
     },
-    "description": "アカウントの自動検出中にポップアップが閉じました。より安定した追加フローにはサイドバーを使ってください。",
-    "settingName": "ツールバークリック時の動作",
+    "description": "アカウントの自動検出中にポップアップが閉じました。サイドパネルで追加を続けてください。開けない場合は全画面ページを使用します。",
+    "openFailed": "サイドパネルまたは全画面ページを開けません。もう一度お試しください。",
+    "optionsDescription": "アカウントの自動検出中にポップアップが閉じました。全画面ページで追加を続けてください。",
     "title": "自動検出が中断された可能性があります"
   },
   "repeatableInput": {
@@ -619,6 +639,7 @@
   },
   "secretList": {
     "add": "キーを追加",
+    "clearedState": "保存済みのキーを削除します",
     "collapse": "API Key {{number}} を折りたたむ",
     "configured": "設定済み",
     "enableKey": "このキーを有効にする",
@@ -637,6 +658,12 @@
     "shortRow": "キー {{number}}",
     "show": "キーを表示",
     "title": "API キー"
+  },
+  "sidebarFooter": {
+    "community": "コミュニティ",
+    "docs": "ドキュメント",
+    "github": "GitHub",
+    "sponsor": "スポンサー"
   },
   "starPromotion": {
     "actions": {

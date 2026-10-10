@@ -3,51 +3,63 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { resolveAccountSiteRouteUrl } from "~/services/accounts/utils/siteRouteResolver"
 import { isExtensionPopup } from "~/utils/browser"
 import {
-  createTab as createTabApi,
-  createWindow,
-  focusTab as focusTabApi,
   getExtensionURL,
-  hasWindowsAPI,
   openRuntimeOptionsPage as openRuntimeOptionsPageApi,
-  openSidePanel as openSidePanelApi,
-} from "~/utils/browser/browserApi"
+} from "~/utils/browser/runtime"
 import {
-  navigateWithinOptionsPage,
-  openAccountBaseUrl,
+  getSidePanelSupport,
+  openSidePanel as openSidePanelApi,
+} from "~/utils/browser/sidePanel"
+import {
+  createTab as createTabApi,
+  focusTab as focusTabApi,
+} from "~/utils/browser/tabs"
+import { createWindow, hasWindowsAPI } from "~/utils/browser/windows"
+import {
   openAccountManagerWithSearch,
   openApiCredentialProfilesPage,
   openAutoCheckinPage,
-  openBugReportPage,
-  openCheckInAndRedeem,
-  openCheckInPage,
-  openCheckInPages,
-  openCommunityPage,
-  openCustomCheckInPage,
-  openFeatureRequestPage,
   openFullAccountManagerPage,
   openFullBookmarkManagerPage,
   openKeysPage,
-  openLanguageRequestPage,
   openManagedSiteChannelsPage,
   openManagedSiteModelSyncForChannel,
   openModelsPage,
-  openMultiplePages,
   openOptionsPage,
-  openOrFocusOptionsPage,
   openPermissionsOnboardingPage,
   openProtectionBypassHistory,
-  openRedeemPage,
   openSettingsPage,
   openSettingsTab,
   openSettingsTabInNewTab,
-  openSidePanelPage,
-  openSidePanelWithFallback,
-  openSiteSupportRequestPage,
-  openUsagePage,
-  pushWithinOptionsPage,
-  replaceWithinOptionsPage,
 } from "~/utils/navigation"
 import { getSiteSupportRequestUrl } from "~/utils/navigation/feedbackLinks"
+import {
+  openBugReportPage,
+  openCommunityPage,
+  openFeatureRequestPage,
+  openLanguageRequestPage,
+  openSiteSupportRequestPage,
+} from "~/utils/navigation/feedbackPages"
+import {
+  navigateWithinOptionsPage,
+  openOrFocusOptionsPage,
+  pushWithinOptionsPage,
+  replaceWithinOptionsPage,
+} from "~/utils/navigation/optionsPage"
+import { openMultiplePages } from "~/utils/navigation/popup"
+import {
+  openSidePanelPage,
+  openSidePanelWithFallback,
+} from "~/utils/navigation/sidepanel"
+import {
+  openAccountBaseUrl,
+  openCheckInAndRedeem,
+  openCheckInPage,
+  openCheckInPages,
+  openCustomCheckInPage,
+  openRedeemPage,
+  openUsagePage,
+} from "~/utils/navigation/sitePages"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 import { modelResourceRef } from "~~/tests/test-utils/managedModelResource"
 
@@ -61,26 +73,44 @@ vi.mock("~/utils/browser/extensionPageUrls", () => ({
   OPTIONS_PAGE_URL: "http://localhost:3000/options.html",
 }))
 
-vi.mock("~/utils/browser/browserApi", async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import("~/utils/browser/browserApi")>()
+vi.mock("~/utils/browser/tabs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/utils/browser/tabs")>()
   const createTab = vi.fn()
-  const createWindow = vi.fn()
+
   const focusTab = vi.fn()
-  const getExtensionURL = vi.fn((path: string) => `ext://${path}`)
+
+  return { ...actual, createTab, focusTab }
+})
+vi.mock("~/utils/browser/windows", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("~/utils/browser/windows")>()
+
+  const createWindow = vi.fn()
+
   const hasWindowsAPI = vi.fn(() => false)
+
+  return { ...actual, createWindow, hasWindowsAPI }
+})
+vi.mock("~/utils/browser/runtime", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("~/utils/browser/runtime")>()
+
+  const getExtensionURL = vi.fn((path: string) => `ext://${path}`)
+
   const openRuntimeOptionsPage = vi.fn()
+
+  return { ...actual, getExtensionURL, openRuntimeOptionsPage }
+})
+vi.mock("~/utils/browser/sidePanel", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("~/utils/browser/sidePanel")>()
+
   const openSidePanel = vi.fn()
 
   return {
     ...actual,
-    createTab,
-    createWindow,
-    focusTab,
-    getExtensionURL,
-    hasWindowsAPI,
-    openRuntimeOptionsPage,
     openSidePanel,
+    getSidePanelSupport: vi.fn(() => ({ supported: true })),
   }
 })
 
@@ -91,13 +121,19 @@ vi.mock("~/services/accounts/utils/siteRouteResolver", () => ({
     Redeem: "redeem",
   },
   resolveAccountSiteRouteUrl: vi.fn(
-    (account: { baseUrl: string }, route: "usage" | "checkIn" | "redeem") => {
+    (
+      account: { baseUrl: string },
+      route: "usage" | "checkIn" | "redeem",
+      customUrl?: string,
+    ) => {
       const routePaths = {
         usage: "/usage",
         checkIn: "/checkin",
         redeem: "/redeem",
       } as const
-      return Promise.resolve(`${account.baseUrl}${routePaths[route]}`)
+      return Promise.resolve(
+        customUrl || `${account.baseUrl}${routePaths[route]}`,
+      )
     },
   ),
 }))
@@ -363,6 +399,7 @@ describe("navigation utilities", () => {
 
   it("openOrFocusOptionsPage should reuse an existing matching tab and append refresh markers", async () => {
     const querySpy = vi.spyOn(browser.tabs, "query").mockResolvedValue([
+      { id: 4, url: "not-a-valid-url" } as browser.tabs.Tab,
       {
         id: 5,
         url: `${OPTIONS_PAGE_URL}?runNow=true#autoCheckin`,
@@ -746,23 +783,39 @@ describe("navigation utilities", () => {
     expect(result).toEqual({ openedCount: 1, failedCount: 1 })
   })
 
-  it("openSidePanelWithFallback should open settings when side panel opening fails", async () => {
+  it("openSidePanelWithFallback should open the account page and report Options when side panel opening fails", async () => {
     mockedOpenSidePanel.mockRejectedValueOnce(new Error("fail"))
 
-    await openSidePanelWithFallback()
+    await expect(openSidePanelWithFallback()).resolves.toBe("options")
 
     await vi.waitFor(() => {
       expect(mockedCreateTab).toHaveBeenCalledWith(
-        `${OPTIONS_PAGE_URL}#basic`,
+        `${OPTIONS_PAGE_URL}#account`,
         true,
       )
     })
   })
 
+  it("skips the side panel API when unavailable and reports the Options destination", async () => {
+    vi.mocked(getSidePanelSupport).mockReturnValueOnce({
+      supported: false,
+      kind: "unsupported",
+      reason: "missing",
+    })
+    await expect(openSidePanelWithFallback()).resolves.toBe("options")
+    expect(mockedOpenSidePanel).not.toHaveBeenCalled()
+    expect(mockedCreateTab).toHaveBeenCalledWith(
+      `${OPTIONS_PAGE_URL}#account`,
+      true,
+    )
+  })
+
   it("openSidePanelWithFallback should forward the clicked tab context", async () => {
     const clickedTab = { id: 7, windowId: 9 } as browser.tabs.Tab
 
-    await openSidePanelWithFallback(clickedTab)
+    await expect(openSidePanelWithFallback(clickedTab)).resolves.toBe(
+      "sidepanel",
+    )
 
     expect(mockedOpenSidePanel).toHaveBeenCalledWith(clickedTab)
   })

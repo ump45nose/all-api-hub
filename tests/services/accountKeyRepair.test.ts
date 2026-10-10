@@ -5,8 +5,8 @@ import { SITE_TYPES } from "~/constants/siteType"
 import {
   ACCOUNT_KEY_RECONCILIATION_INVENTORY_STATUSES,
   ACCOUNT_KEY_RECONCILIATION_OUTCOMES,
-} from "~/services/accounts/accountKeyInventoryReconciliation"
-import { createAccountKeyResourceCreatedRuntimeSecret } from "~/services/accounts/createdRuntimeSecret"
+} from "~/services/accounts/keys/accountKeyInventoryReconciliation"
+import { createAccountKeyResourceCreatedRuntimeSecret } from "~/services/accounts/keys/createdRuntimeSecret"
 import {
   ACCOUNT_KEY_PROVISIONING_COVERAGE,
   ACCOUNT_KEY_PROVISIONING_PLACEMENT_KINDS,
@@ -117,13 +117,10 @@ vi.mock("~/services/apiAdapters/registry", () => ({
   getSiteTypeCapabilities: mocks.getSiteTypeCapabilities,
 }))
 
-vi.mock("~/utils/browser/browserApi", async (importOriginal) => {
+vi.mock("~/utils/browser/runtimeMessages", async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import("~/utils/browser/browserApi")>()
-  return {
-    ...actual,
-    sendRuntimeMessage: mocks.sendRuntimeMessage,
-  }
+    await importOriginal<typeof import("~/utils/browser/runtimeMessages")>()
+  return { ...actual, sendRuntimeMessage: mocks.sendRuntimeMessage }
 })
 
 vi.mock("~/utils/core/identifier", async (importOriginal) => {
@@ -1097,11 +1094,16 @@ describe("accountKeyRepair", () => {
     )
     await accountKeyRepairRunner.start()
     await vi.waitFor(() => expect(mocks.openKeyResources).toHaveBeenCalled())
+    const runCompletion = Reflect.get(
+      accountKeyRepairRunner,
+      "currentRun",
+    ) as Promise<void>
     await expect(accountKeyRepairRunner.cancel()).resolves.toMatchObject({
       success: true,
       data: { state: ACCOUNT_KEY_REPAIR_JOB_STATES.Cancelled },
     })
     releaseInspect()
+    await runCompletion
     await vi.waitFor(async () => {
       const progress = await accountKeyRepairRunner.getProgress()
       expect(progress.state).toBe(ACCOUNT_KEY_REPAIR_JOB_STATES.Cancelled)
@@ -1109,36 +1111,46 @@ describe("accountKeyRepair", () => {
     })
   })
 
-  it("does not reconcile when cancellation lands while opening native resources", async () => {
-    const account = buildRepairAccount("cancelled-open", SITE_TYPES.NEW_API)
-    let releaseOpen!: () => void
-    const openGate = new Promise<void>((resolve) => {
-      releaseOpen = resolve
-    })
-    const inspect = vi.fn()
-    mocks.getAllAccounts.mockResolvedValue([account])
-    mocks.openKeyResources.mockImplementationOnce(async () => {
-      await openGate
-      return createSession({ inspect, provision: vi.fn() })
-    })
+  it.each(["resolve", "reject"])(
+    "does not reconcile or report failure when cancellation lands before native resource opening settles by %s",
+    async (settlement) => {
+      const account = buildRepairAccount("cancelled-open", SITE_TYPES.NEW_API)
+      let releaseOpen!: () => void
+      const openGate = new Promise<void>((resolve) => {
+        releaseOpen = resolve
+      })
+      const inspect = vi.fn()
+      mocks.getAllAccounts.mockResolvedValue([account])
+      mocks.openKeyResources.mockImplementationOnce(async () => {
+        await openGate
+        if (settlement === "reject")
+          throw new Error("Opening failed after cancellation")
+        return createSession({ inspect, provision: vi.fn() })
+      })
 
-    const { accountKeyRepairRunner } = await import(
-      "~/services/accounts/accountKeyAutoProvisioning/repair"
-    )
-    await accountKeyRepairRunner.start()
-    await vi.waitFor(() =>
-      expect(mocks.openKeyResources).toHaveBeenCalledOnce(),
-    )
-    await accountKeyRepairRunner.cancel()
-    releaseOpen()
+      const { accountKeyRepairRunner } = await import(
+        "~/services/accounts/accountKeyAutoProvisioning/repair"
+      )
+      await accountKeyRepairRunner.start()
+      await vi.waitFor(() =>
+        expect(mocks.openKeyResources).toHaveBeenCalledOnce(),
+      )
+      const runCompletion = Reflect.get(
+        accountKeyRepairRunner,
+        "currentRun",
+      ) as Promise<void>
+      await accountKeyRepairRunner.cancel()
+      releaseOpen()
+      await runCompletion
 
-    await vi.waitFor(async () => {
-      const progress = await accountKeyRepairRunner.getProgress()
-      expect(progress.state).toBe(ACCOUNT_KEY_REPAIR_JOB_STATES.Cancelled)
-      expect(progress.results).toEqual([])
-    })
-    expect(inspect).not.toHaveBeenCalled()
-  })
+      await vi.waitFor(async () => {
+        const progress = await accountKeyRepairRunner.getProgress()
+        expect(progress.state).toBe(ACCOUNT_KEY_REPAIR_JOB_STATES.Cancelled)
+        expect(progress.results).toEqual([])
+      })
+      expect(inspect).not.toHaveBeenCalled()
+    },
+  )
 
   it("rolls back failed persistence and recovers the serialized storage queue", async () => {
     mocks.rejectNextStorageSet()
@@ -1222,7 +1234,12 @@ describe("accountKeyRepair", () => {
           activeDeletions--
         }
       })
-      const openCollection = vi.fn(async () => ({ delete: deleteResource }))
+      const openCollection = vi.fn(async () => ({
+        delete: deleteResource,
+        get: vi.fn(async () => ({
+          runtimeKey: { baseUrl: "https://key.example.invalid/v1" },
+        })),
+      }))
       mocks.sessionsByAccountId.set(account.id, {
         ...createSession(),
         openCollection,
@@ -1275,6 +1292,12 @@ describe("accountKeyRepair", () => {
       )
       if (cleanupLinkedChannels)
         expect(mocks.finishCleanup).toHaveBeenCalledWith({ id: "pending-task" })
+      if (cleanupLinkedChannels)
+        expect(mocks.prepareCleanup).toHaveBeenCalledWith(
+          expect.objectContaining({
+            baseUrl: "https://key.example.invalid",
+          }),
+        )
       expect(deleteResource).toHaveBeenNthCalledWith(
         1,
         atIndex(resources, 0).ref,
@@ -1353,7 +1376,10 @@ describe("accountKeyRepair", () => {
                   },
                 }
               : {}),
-          openCollection: vi.fn(async () => ({ delete: deleteResource })),
+          openCollection: vi.fn(async () => ({
+            delete: deleteResource,
+            get: vi.fn(async () => ({ runtimeKey: {} })),
+          })),
         })
         mocks.getAllAccounts.mockResolvedValue([account])
         mocks.storageMap.set(

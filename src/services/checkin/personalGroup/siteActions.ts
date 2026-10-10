@@ -48,16 +48,19 @@ export const PERSONAL_CHECKIN_PAGES: Record<PersonalCheckinSite, string> = {
   ddcat: `${SITE_ORIGINS.ddcat}/`,
 }
 
+/** Is personal checkin site. */
 export function isPersonalCheckinSite(
   value: unknown,
 ): value is PersonalCheckinSite {
   return typeof value === "string" && Object.hasOwn(SITE_ORIGINS, value)
 }
 
+/** Is allowed origin. */
 function isAllowedOrigin(site: PersonalCheckinSite, origin: string): boolean {
   return origin === SITE_ORIGINS[site]
 }
 
+/** Wait until. */
 async function waitUntil(
   condition: () => boolean,
   timeoutMs = 10_000,
@@ -70,6 +73,7 @@ async function waitUntil(
   return condition()
 }
 
+/** Get xiao bai button. */
 function getXiaoBaiButton(doc: Document): HTMLButtonElement | null {
   const frame = [
     ...doc.querySelectorAll<HTMLIFrameElement>("iframe[src]"),
@@ -95,6 +99,7 @@ function getXiaoBaiButton(doc: Document): HTMLButtonElement | null {
   }
 }
 
+/** Run button checkin. */
 async function runButtonCheckin(
   site: PersonalCheckinSite,
   findButton: () => HTMLButtonElement | null,
@@ -127,8 +132,10 @@ async function runButtonCheckin(
   }
 }
 
-/** The site's own button POSTs /api/v1/pc/checkin and changes to the checked
- * label only after the server accepts the request. The daily reward is free. */
+/**
+ * The site's own button POSTs /api/v1/pc/checkin and changes to the checked
+ * label only after the server accepts the request. The daily reward is free.
+ */
 async function runPipiCheckin(doc: Document): Promise<PersonalCheckinResult> {
   const site = PERSONAL_CHECKIN_SITES.Pipi
   const button = () =>
@@ -154,8 +161,10 @@ async function runPipiCheckin(doc: Document): Promise<PersonalCheckinResult> {
   }
 }
 
-/** The wheel exposes one draw action for all chance types, so require that
- * every available chance is explicitly a daily free chance before clicking. */
+/**
+ * The wheel exposes one draw action for all chance types, so require that
+ * every available chance is explicitly a daily free chance before clicking.
+ */
 async function runLuckyGFreeDraw(
   doc: Document,
 ): Promise<PersonalCheckinResult> {
@@ -205,6 +214,7 @@ interface WisArtCheckinResponse {
   }
 }
 
+/** Read wis art status. */
 async function readWisArtStatus(
   fetcher: typeof fetch,
 ): Promise<
@@ -232,6 +242,7 @@ async function readWisArtStatus(
   return { kind: "ok", data: data as WisArtCheckinResponse }
 }
 
+/** Run wis art checkin. */
 async function runWisArtCheckin(
   fetcher: typeof fetch,
 ): Promise<PersonalCheckinResult> {
@@ -286,6 +297,7 @@ interface DdcatWalletStatus {
   }
 }
 
+/** Read ddcat status. */
 async function readDdcatStatus(fetcher: typeof fetch): Promise<
   | { kind: "ok"; checkedInToday: boolean; bonus: number }
   | {
