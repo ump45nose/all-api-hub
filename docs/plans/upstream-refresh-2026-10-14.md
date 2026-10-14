@@ -58,3 +58,12 @@ part of this update.
 
 Local logs and redacted details: `.scratch/upstream-refresh-20261014/spec.md`
 and `/tmp/aah-20261014-*.log`. These are not account exports.
+
+## Post-refresh account incident
+
+The user reported missing accounts. Investigation found a second unpacked ID
+caused by `Github` versus `github` load-path spelling. The original 77 accounts
+and 5 bookmarks remain in the disabled original ID; the enabled ID has only
+7 seeded accounts. Disk/build validation did not verify identity continuity.
+See `account-data-recovery-2026-10-14.md`; local recovery is prepared and final
+user import/readback is pending because extension-page browser actions are blocked.
