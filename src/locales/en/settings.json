@@ -980,5 +980,19 @@
     "tokenDesc": "System access token for the administrator user",
     "urlDesc": "Set the base URL for Veloera integration",
     "userIdDesc": "Administrator user ID (numeric only)"
+  },
+  "resourceCenter": {
+    "title": "AI resource center delivery",
+    "description": "Account observations and individual check-in results stay in a persistent outbox until acknowledged. Delivery does not retry check-in.",
+    "enabled": "Enable delivery",
+    "url": "Center address",
+    "token": "Ingest-only credential",
+    "pending": "{{count}} pending events",
+    "lastAck": "Last acknowledgement {{time}}",
+    "never": "Not received",
+    "save": "Save",
+    "deliver": "Deliver pending events",
+    "refresh": "Reload",
+    "queueFailed": "The result could not be queued for the center. Check extension storage; do not run check-in again."
   }
 }

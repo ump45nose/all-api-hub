@@ -372,6 +372,7 @@ export async function runCheckins(options: {
       protectionBypassExecution,
       loginProviderOwners,
       allowAutomaticDiscovery: isDailyRun,
+      deliveryMethod: isDailyRun ? "自动签到" : "手动执行",
     })
 
     for (const outcome of checkinOutcomes) {

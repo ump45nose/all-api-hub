@@ -11,6 +11,7 @@ import {
   STORAGE_LOCKS,
 } from "~/services/core/storageKeys"
 import { withExtensionStorageWriteLock } from "~/services/core/storageWriteLock"
+import { queueAccountObservations } from "~/services/resourceCenter/outbox"
 import { ensureAccountTagsStorageMigrated } from "~/services/tags/migrations/accountTagsStorageMigration"
 import type { AccountStorageConfig, SiteAccount } from "~/types"
 import { createLogger } from "~/utils/core/logger"
@@ -157,6 +158,9 @@ class AccountConfigStore {
       ACCOUNT_STORAGE_KEYS.ACCOUNTS,
       normalizeAccountStorageConfigForWrite(config),
     )
+    await queueAccountObservations(config.accounts).catch(() => {
+      logger.error("Resource center observation queue write failed")
+    })
   }
 
   /** Re-reads inside the lock so a stale migration snapshot cannot win a race. */

@@ -29,6 +29,7 @@ import { type TempWindowRequestSource } from "~/types/tempWindowFetch"
 import { getErrorMessage } from "~/utils/core/error"
 
 export interface RunAccountCheckinOptions {
+  deliveryMethod?: string
   requireStatusConfirmationBeforeMutation?: boolean
   allowAutomaticDiscovery?: boolean
   /**

@@ -979,5 +979,19 @@
     "tokenDesc": "管理员用户的系统访问令牌，请在 Veloera 管理后台 -> 个人设置 -> 个人信息 处生成",
     "urlDesc": "设置用于 Veloera 集成的基础 URL",
     "userIdDesc": "管理员用户 ID (纯数字)，请在 Veloera 管理后台 -> 个人设置 处查看"
+  },
+  "resourceCenter": {
+    "title": "AI 资源中心上报",
+    "description": "账号观察和逐账号签到结果持久排队；中心确认后移除。上报失败不会重复签到。",
+    "enabled": "启用上报",
+    "url": "中心地址",
+    "token": "仅上报凭据",
+    "pending": "待交事件 {{count}} 条",
+    "lastAck": "最近确认 {{time}}",
+    "never": "尚未接收",
+    "save": "保存",
+    "deliver": "交付待交事件",
+    "refresh": "重新读取",
+    "queueFailed": "签到结果未能写入中心上报队列；签到结果保留，请检查扩展存储，不要重新签到。"
   }
 }

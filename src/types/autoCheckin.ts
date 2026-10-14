@@ -196,6 +196,7 @@ export function translateAutoCheckinSkipReason(
 }
 
 interface CheckinAccountResultBase {
+  deliveryWarning?: string
   accountId: string
   accountName: string
   methodId?: string

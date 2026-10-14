@@ -11,6 +11,7 @@ import { modelSyncScheduler } from "~/services/models/modelSync"
 import { initializeTaskNotificationService } from "~/services/notifications/taskNotificationService"
 import { productAnnouncementService } from "~/services/productAnnouncements/service"
 import { redemptionAssistService } from "~/services/redemption/redemptionAssist"
+import { initializeResourceCenter } from "~/services/resourceCenter/background"
 import { siteAnnouncementScheduler } from "~/services/siteAnnouncements/scheduler"
 import { releaseUpdateService } from "~/services/updates/releaseUpdateService"
 import { webdavAutoSyncService } from "~/services/webdav/autoSync/webdavAutoSyncService"
@@ -57,6 +58,7 @@ export async function initializeServices() {
       // Start alarm-based schedulers first so their listeners are registered synchronously
       // during service worker startup (before any awaited work yields control).
       const alarmSchedulersInit = Promise.allSettled([
+        initializeResourceCenter(),
         usageHistoryScheduler.initialize(),
         webdavAutoSyncService.initialize(),
         modelSyncScheduler.initialize(),
