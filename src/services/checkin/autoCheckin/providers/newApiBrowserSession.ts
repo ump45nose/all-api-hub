@@ -139,7 +139,7 @@ async function extractSession(params: {
         url: params.pageUrl,
         expectedOrigin: new URL(params.pageUrl).origin,
         siteType: params.account.site_type,
-        allowNewApiAuthProbe: true,
+        allowSessionProbe: true,
       },
       { maxAttempts: 1, frameId: 0 },
     )
@@ -186,7 +186,7 @@ export async function resolveNewApiBrowserSession(params: {
         baseUrl: params.pageUrl,
         siteType: params.account.site_type,
         siteTypeHint: extraction.data.siteTypeHint,
-        allowNewApiAuthProbe: true,
+        allowSessionProbe: true,
       },
     )
     if (

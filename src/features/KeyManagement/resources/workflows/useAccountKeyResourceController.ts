@@ -12,7 +12,6 @@ import type {
   ControllerMode,
   DeleteState,
   DetailState,
-  OpenAccountResources,
   Options,
   ResourceActionContext,
 } from "~/features/KeyManagement/resources/workflows/accountKeyResourceControllerTypes"
@@ -32,7 +31,9 @@ import { useAccountKeyResourceInventoryWorkflow } from "~/features/KeyManagement
 import { useAccountKeyResourceRequestLifecycle } from "~/features/KeyManagement/resources/workflows/useAccountKeyResourceRequestLifecycle"
 import { useAccountKeyResourceRouteCoordinator } from "~/features/KeyManagement/resources/workflows/useAccountKeyResourceRouteCoordinator"
 import { useAccountKeyResourceRouteState } from "~/features/KeyManagement/resources/workflows/useAccountKeyResourceRouteState"
-import { createDisplayAccountApiContext } from "~/services/accounts/utils/apiServiceRequest"
+import { CREATED_RUNTIME_SECRET_CORRELATION_KINDS as correlationKinds } from "~/services/accounts/keys/createdRuntimeSecret"
+import { openAccountKeyResourceSession } from "~/services/accounts/keys/openAccountKeyResourceSession"
+import type { AccountKeyResourceEditAction } from "~/services/apiAdapters/contracts/accountKeyResource"
 import {
   type AccountKeyResourceRef,
   type ResourceFailure,
@@ -180,25 +181,6 @@ export function useAccountKeyResourceController({
     [clearActiveResourceRefs, resetEditorView, transitionCreatedSecret],
   )
 
-  const defaultOpenResources = useCallback<OpenAccountResources>(
-    async (account, { signal, protectionBypassExecution }) => {
-      const context = createDisplayAccountApiContext(account)
-      if (!context.accountKeyResources) return null
-      return await context.accountKeyResources.open(
-        {
-          account: {
-            id: account.id,
-            name: account.name,
-            siteType: account.siteType,
-          },
-          request: { ...context.request, protectionBypassExecution },
-        },
-        { signal },
-      )
-    },
-    [],
-  )
-
   const openSession = useCallback(
     async (
       account: DisplaySiteData,
@@ -207,11 +189,13 @@ export function useAccountKeyResourceController({
         AUTOMATIC_INVENTORY_EXECUTION,
     ) => {
       return await awaitAbortable(
-        defaultOpenResources(account, { signal, protectionBypassExecution }),
+        openAccountKeyResourceSession(account, protectionBypassExecution, {
+          signal,
+        }),
         signal,
       )
     },
-    [defaultOpenResources, inventoryExecutionRef],
+    [inventoryExecutionRef],
   )
 
   const clearDialogs = useCallback(() => {
@@ -415,7 +399,6 @@ export function useAccountKeyResourceController({
         isCurrentResourceRef,
         resolveResourceActionContext,
         requireFreshRead,
-        refreshAfterMutation,
       },
       requests,
       inventoryState,
@@ -430,7 +413,7 @@ export function useAccountKeyResourceController({
       result: "success" | "failure",
     ) => {
       const siteType =
-        createdSecret?.correlation.kind === "account-key-resource"
+        createdSecret?.correlation.kind === correlationKinds.AccountKeyResource
           ? createdSecret.correlation.ref.siteType
           : undefined
       const tracker = startProductAnalyticsAction(
@@ -495,7 +478,10 @@ export function useAccountKeyResourceController({
     closeDetail,
     selectScope,
     openCreate: () => openEditor(editorModes.Create),
-    openEdit: (ref: AccountKeyResourceRef) => openEditor(editorModes.Edit, ref),
+    openEdit: (
+      ref: AccountKeyResourceRef,
+      intent?: AccountKeyResourceEditAction,
+    ) => openEditor(editorModes.Edit, ref, undefined, intent),
     closeEditor,
     settleTerminalClose,
     retryEditorOpening,

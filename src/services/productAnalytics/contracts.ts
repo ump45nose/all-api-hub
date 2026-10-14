@@ -66,7 +66,32 @@ export const PRODUCT_ANALYTICS_EVENTS = {
   PermissionResult: "permission_result",
   SiteEcosystemSnapshot: "site_ecosystem_snapshot",
   SiteTypePresent: "site_type_present",
+  StorageWriteFailed: "storage_write_failed",
 } as const
+
+export const PRODUCT_ANALYTICS_STORAGE_AREAS = {
+  Local: "local",
+} as const
+
+export type ProductAnalyticsStorageArea =
+  (typeof PRODUCT_ANALYTICS_STORAGE_AREAS)[keyof typeof PRODUCT_ANALYTICS_STORAGE_AREAS]
+
+export const PRODUCT_ANALYTICS_STORAGE_FAILURE_STAGES = {
+  Read: "read",
+  Apply: "apply",
+  Write: "write",
+} as const
+
+export type ProductAnalyticsStorageFailureStage =
+  (typeof PRODUCT_ANALYTICS_STORAGE_FAILURE_STAGES)[keyof typeof PRODUCT_ANALYTICS_STORAGE_FAILURE_STAGES]
+
+export const PRODUCT_ANALYTICS_STORAGE_OPERATIONS = {
+  AutoCheckinStatus: "auto_checkin_status",
+  ProductAnalyticsState: "product_analytics_state",
+} as const
+
+export type ProductAnalyticsStorageOperation =
+  (typeof PRODUCT_ANALYTICS_STORAGE_OPERATIONS)[keyof typeof PRODUCT_ANALYTICS_STORAGE_OPERATIONS]
 
 export type ProductAnalyticsEventName =
   (typeof PRODUCT_ANALYTICS_EVENTS)[keyof typeof PRODUCT_ANALYTICS_EVENTS]
@@ -978,9 +1003,11 @@ export const PRODUCT_ANALYTICS_SURFACE_IDS = {
   PopupApiCredentialProfilesStats: "popup_api_credential_profiles_stats",
   PopupHeader: "popup_header",
   PopupProductAnnouncementsHeader: "popup_product_announcements_header",
+  PopupStats: "popup_stats",
   PopupViewTabs: "popup_view_tabs",
   SidepanelActionBar: "sidepanel_action_bar",
   SidepanelHeader: "sidepanel_header",
+  SidepanelStats: "sidepanel_stats",
   SidepanelViewTabs: "sidepanel_view_tabs",
   OptionsStarPromotionCard: "options_star_promotion_card",
   OptionsSidebarStarItem: "options_sidebar_star_item",
@@ -1248,6 +1275,7 @@ export const PRODUCT_ANALYTICS_MANAGED_SITE_TYPES = {
   Sub2Api: SITE_TYPES.SUB2API,
   OmniRoute: SITE_TYPES.OMNIROUTE,
   GptLoad: SITE_TYPES.GPT_LOAD,
+  Magpie: SITE_TYPES.MAGPIE,
 } as const
 
 export type ProductAnalyticsManagedSiteType =
@@ -1490,6 +1518,7 @@ export type ProductAnalyticsEventPayloadMap = {
     cli_proxy_configured?: boolean
     omniroute_configured?: boolean
     gpt_load_configured?: boolean
+    magpie_configured?: boolean
     claude_code_router_configured?: boolean
     concurrency?: number
     rate_limit_rpm?: number
@@ -1660,6 +1689,13 @@ export type ProductAnalyticsEventPayloadMap = {
   [PRODUCT_ANALYTICS_EVENTS.SiteTypePresent]: {
     site_type: ProductAnalyticsSiteType
     account_count: number
+  }
+  [PRODUCT_ANALYTICS_EVENTS.StorageWriteFailed]: {
+    storage_area: ProductAnalyticsStorageArea
+    storage_operation: ProductAnalyticsStorageOperation
+    storage_failure_stage: ProductAnalyticsStorageFailureStage
+    /** `Error.name` only — never a message, key, or path. */
+    error_name: string
   }
 }
 

@@ -43,7 +43,6 @@ describe("dashboard refresh used by browser check-in", () => {
       "new-api:auth-refresh",
       expect.objectContaining({
         mode: "exclusive",
-        signal: expect.any(AbortSignal),
       }),
       expect.any(Function),
     )
@@ -53,7 +52,6 @@ describe("dashboard refresh used by browser check-in", () => {
       expect.objectContaining({
         method: "POST",
         credentials: "include",
-        signal: expect.any(AbortSignal),
       }),
     )
   })
@@ -70,25 +68,39 @@ describe("dashboard refresh used by browser check-in", () => {
     ).toBeNull()
   })
 
-  it("bounds a stalled refresh instead of hanging the check-in job", async () => {
+  it("holds the refresh lock until a slow response finishes", async () => {
     vi.useFakeTimers()
     vi.stubGlobal("location", { origin })
-    vi.stubGlobal("navigator", {})
+    let held = false
+    vi.stubGlobal("navigator", {
+      locks: {
+        request: vi.fn(async (_name, _options, callback) => {
+          held = true
+          try {
+            return await callback()
+          } finally {
+            held = false
+          }
+        }),
+      },
+    })
     vi.stubGlobal(
       "fetch",
       vi.fn(
-        (_url, options) =>
-          new Promise((_resolve, reject) => {
-            options.signal.addEventListener("abort", () =>
-              reject(new Error("aborted")),
+        () =>
+          new Promise((resolve) => {
+            setTimeout(
+              () => resolve(new Response(null, { status: 404 })),
+              16_000,
             )
           }),
       ),
     )
-    const pending = expect(
-      newApiAuthBundleContentSessionExtractor.extract(context),
-    ).rejects.toThrow("session refresh request failed")
-    await vi.runAllTimersAsync()
-    await pending
+    const pending = newApiAuthBundleContentSessionExtractor.extract(context)
+    await vi.advanceTimersByTimeAsync(8_000)
+    expect(held).toBe(true)
+    await vi.advanceTimersByTimeAsync(8_000)
+    await expect(pending).resolves.toBeNull()
+    expect(held).toBe(false)
   })
 })

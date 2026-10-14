@@ -1,10 +1,12 @@
 import type { AccountSiteType } from "~/constants/siteType"
 import type {
+  ACCOUNT_KEY_RESOURCE_LOCAL_METADATA,
   AccountKeyCreationIntent,
   AccountKeyEditorSubmitResult,
   AccountKeyProvisionedResource,
   AccountKeyProvisioningSnapshot,
   AccountKeyResourceCapability,
+  AccountKeyResourceEditIntent,
   AccountKeyResourceEditor,
   AccountKeyResourceFacts,
   AccountKeyResourceOpenInput,
@@ -26,7 +28,14 @@ export type AccountKeyResourcePage<TItem> = {
   nextCursor?: string
 }
 
+/** Provider projections pass native values; the factory validates plaintext before publishing facts. */
+export type AccountKeyResourceProviderFacts = AccountKeyResourceFacts & {
+  readonly runtimeSecret: string | undefined
+}
+
 export type AccountKeyResourceEditorDefinition<TCommand> = {
+  /** Local metadata commits do not read or mutate server resource state. */
+  mutationKind?: typeof ACCOUNT_KEY_RESOURCE_LOCAL_METADATA
   fields: AccountKeyResourceEditor["fields"]
   initialValues: EditableResourceProjection
   validate(values: EditableResourceProjection): ResourceValidationResult
@@ -51,6 +60,8 @@ export type AccountKeyResourceDefinition<
   TFailure,
 > = {
   siteType: AccountSiteType
+  /** Providers select fresh detail for replacement writes or concurrent-edit protection. */
+  requiresFreshUpdateDetail(command: TUpdateCommand, baseline: TDetail): boolean
   inventorySecretAvailability?: AccountKeyResourceCapability["inventorySecretAvailability"]
   defaultCreation?: AccountKeyResourceCapability["defaultCreation"]
   openConfig(
@@ -112,11 +123,11 @@ export type AccountKeyResourceDefinition<
   toListFacts(
     item: TListItem,
     ref: AccountKeyResourceRef,
-  ): AccountKeyResourceFacts
+  ): AccountKeyResourceProviderFacts
   toDetailFacts(
     detail: TDetail,
     ref: AccountKeyResourceRef,
-  ): AccountKeyResourceFacts
+  ): AccountKeyResourceProviderFacts
   createEditor(
     config: TConfig,
     scope: AccountKeyScope,
@@ -129,7 +140,16 @@ export type AccountKeyResourceDefinition<
     config: TConfig,
     scope: AccountKeyScope,
     detail: TDetail,
+    intent?: AccountKeyResourceEditIntent,
   ): AccountKeyResourceEditorDefinition<TUpdateCommand>
+  /** Optional preparation for an editor, including provider-owned local metadata. */
+  getEditDetail?(
+    config: TConfig,
+    scope: AccountKeyScope,
+    locator: TLocator,
+    options?: ResourceOperationOptions,
+    intent?: AccountKeyResourceEditIntent,
+  ): Promise<TDetail>
   create(
     config: TConfig,
     scope: AccountKeyScope,
@@ -138,10 +158,11 @@ export type AccountKeyResourceDefinition<
   ): Promise<
     NativeResourceMutationResult<AccountKeyCreateMutation<TDetail>, TFailure>
   >
+  /** Providers explicitly select whether a fresh merge baseline is needed. */
   update(
     config: TConfig,
     scope: AccountKeyScope,
-    detail: TDetail,
+    state: { readonly baseline: TDetail; readonly current: TDetail },
     command: TUpdateCommand,
     options?: ResourceOperationOptions,
   ): Promise<NativeResourceMutationResult<TDetail, TFailure>>

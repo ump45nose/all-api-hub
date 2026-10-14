@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
+import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import { SITE_TYPES } from "~/constants/siteType"
 import { getCheckInFeedbackStatusRoutes } from "~/services/checkin/autoCheckin/providers/feedbackRoutes"
 import {
@@ -11,6 +12,63 @@ import { atIndex } from "~~/tests/test-utils/indexedAccess"
 afterEach(() => vi.restoreAllMocks())
 
 describe("registered check-in feedback status routes", () => {
+  it.each([
+    AUTO_CHECKIN_METHOD_IDS.ClawhudDailyCheckIn,
+    AUTO_CHECKIN_METHOD_IDS.GeniusProgrammerDailyCheckIn,
+  ])(
+    "uses the native timezone query for user check-in status: %s",
+    (methodId) => {
+      vi.spyOn(
+        Intl.DateTimeFormat.prototype,
+        "resolvedOptions",
+      ).mockReturnValue({
+        timeZone: "Asia/Singapore",
+      } as Intl.ResolvedDateTimeFormatOptions)
+      const definition: AutoCheckinMethodDefinition =
+        AUTO_CHECKIN_METHOD_DEFINITIONS[methodId]
+      const declared = definition.feedbackStatusRoutes
+      const routes =
+        typeof declared === "function" ? declared(new Date()) : declared
+      expect(routes).toEqual([
+        { path: "/api/v1/user/checkin/status?timezone=Asia%2FSingapore" },
+      ])
+      expect(
+        getCheckInFeedbackStatusRoutes(
+          SITE_TYPES.SUB2API,
+          "https://api.clawhud.com",
+        ),
+      ).toContainEqual({
+        path: "/api/v1/user/checkin/status?timezone=Asia%2FSingapore",
+      })
+    },
+  )
+
+  it("keeps one user status route with UTC when timezone data is unavailable", () => {
+    vi.spyOn(Intl, "DateTimeFormat").mockImplementation(() => {
+      throw new Error("unavailable")
+    })
+    const routes = getCheckInFeedbackStatusRoutes(
+      SITE_TYPES.SUB2API,
+      "https://api.clawhud.com",
+    )
+    expect(
+      routes.filter(({ path }) =>
+        path.startsWith("/api/v1/user/checkin/status"),
+      ),
+    ).toEqual([{ path: "/api/v1/user/checkin/status?timezone=UTC" }])
+  })
+
+  it("uses Hiyo's read-only route with the browser timezone", () => {
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
+      timeZone: "Asia/Singapore",
+    } as Intl.ResolvedDateTimeFormatOptions)
+    expect(
+      getCheckInFeedbackStatusRoutes(
+        SITE_TYPES.SUB2API,
+        "https://free.hiyo.top",
+      ),
+    ).toContainEqual({ path: "/api/v1/checkin?timezone=Asia%2FSingapore" })
+  })
   it("uses the browser timezone for ToolCode growth-center status", () => {
     vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue({
       timeZone: "Asia/Singapore",
@@ -48,12 +106,12 @@ describe("registered check-in feedback status routes", () => {
     })
   })
 
-  it("retains all six candidate protocols on AI Router without truncation", () => {
+  it("retains all seven candidate protocols on AI Router without truncation", () => {
     const routes = getCheckInFeedbackStatusRoutes(
       SITE_TYPES.SUB2API,
       "https://ai-router.dev",
     )
-    expect(routes).toHaveLength(6)
+    expect(routes).toHaveLength(7)
     expect(routes[0]?.path).toMatch(
       /^\/api\/v1\/user\/daily-checkin\?timezone=/,
     )

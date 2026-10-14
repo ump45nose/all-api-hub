@@ -10,6 +10,7 @@ import { mapAccountKeyResourceFailure } from "~/services/apiAdapters/accountKeyR
 import {
   ACCOUNT_KEY_RESOURCE_FAILURE_CODES,
   AccountKeyResourceError,
+  ACCOUNT_KEY_DEFAULT_CREATION_POLICIES as creationPolicies,
   type AccountKeyResourceRef,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
 import { INVENTORY_SECRET_AVAILABILITIES } from "~/services/apiAdapters/contracts/inventorySecret"
@@ -56,6 +57,7 @@ const facts = (key: FreeModelKey, ref: AccountKeyResourceRef) => ({
   // Match the official console mask (index-CDUNPcwU.js, verified 2026-10-04).
   maskedLabel: `fe_oa_••••••••••••${key.suffix}`,
   status: "enabled" as const,
+  runtimeSecret: undefined,
   runtimeKey: {
     modelAccess: UNRESTRICTED_RUNTIME_KEY_MODEL_ACCESS,
     baseUrl: FREEMODEL_OPENAI_BASE_URL,
@@ -71,9 +73,10 @@ const unsupported = () =>
 
 export const freeModelKeyResources = defineAccountKeyResourceCapability({
   siteType: SITE_TYPES.FREEMODEL,
+  requiresFreshUpdateDetail: () => false,
   inventorySecretAvailability:
     INVENTORY_SECRET_AVAILABILITIES.CreateResponseOnly,
-  defaultCreation: "editor-defaults",
+  defaultCreation: creationPolicies.EditorDefaults,
   openConfig: async (input) => input,
   listScopes: async () => [
     {

@@ -2,6 +2,7 @@ import type { TFunction } from "i18next"
 
 import { ACCOUNT_RUNTIME_KEY_STATUSES } from "~/services/accounts/keys/accountRuntimeKeys"
 import {
+  ACCOUNT_KEY_DETAIL_AVAILABILITIES,
   ACCOUNT_KEY_RESOURCE_STATUSES,
   type AccountKeyResourceFacts,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
@@ -11,7 +12,11 @@ import { formatLocaleDateTime } from "~/utils/core/formatters"
 
 import type { AccountKeyResourceCardAdapter } from "./accountKeyResourceCardAdapter"
 import type { KeyResourceFact } from "./keyResourceCard"
-import { getKeyResourcePresentationPolicy } from "./keyResourcePresentationPolicy"
+import {
+  KEY_RESOURCE_CARD_KINDS as cardKinds,
+  getKeyResourcePresentationPolicy,
+  KEY_RESOURCE_SCOPE_KINDS as scopeKinds,
+} from "./keyResourcePresentationPolicy"
 import { openRouterKeyResourceCardAdapter } from "./openRouterKeyResourceCard"
 
 /** Common facts remain usable without interpreting an unregistered provider's fields. */
@@ -183,14 +188,19 @@ const nativeKeyResourceCardAdapter: AccountKeyResourceCardAdapter = {
         }
       : undefined
     const details = nativeDetailFacts(row.facts, t)
+    const summaryDetailCount = 4 - (contextFact ? 1 : 0)
     return {
       ...base,
       contextFact,
-      summaryFacts: [...(contextFact ? [contextFact] : []), ...details].slice(
-        0,
-        4,
-      ),
-      detailFacts: details,
+      summaryFacts: [
+        ...(contextFact ? [contextFact] : []),
+        ...details.slice(0, summaryDetailCount),
+      ],
+      detailFacts:
+        row.facts.detailAvailability ===
+        ACCOUNT_KEY_DETAIL_AVAILABILITIES.Complete
+          ? details.slice(summaryDetailCount)
+          : details,
       actions: {
         ...base.actions,
         copySecret: usableSecret,
@@ -209,9 +219,9 @@ const nativeKeyResourceCardAdapter: AccountKeyResourceCardAdapter = {
 /** Resolves all card choices from the same policy as the editor and scope UI. */
 export function getAccountKeyResourceCardAdapter(siteType: string) {
   const adapters = {
-    native: nativeKeyResourceCardAdapter,
-    openrouter: openRouterKeyResourceCardAdapter,
-    generic: genericKeyResourceCardAdapter,
+    [cardKinds.Native]: nativeKeyResourceCardAdapter,
+    [cardKinds.OpenRouter]: openRouterKeyResourceCardAdapter,
+    [cardKinds.Generic]: genericKeyResourceCardAdapter,
   }
   return adapters[getKeyResourcePresentationPolicy(siteType).card]
 }
@@ -225,7 +235,7 @@ export function shouldShowAccountKeyScopeSelector(
   scopeCount: number,
 ) {
   return (
-    getKeyResourcePresentationPolicy(siteType).scope === "workspace" ||
+    getKeyResourcePresentationPolicy(siteType).scope === scopeKinds.Workspace ||
     scopeCount > 1
   )
 }
@@ -235,7 +245,9 @@ export function getAccountKeyScopeMessages(
   siteType: string | undefined,
   t: TFunction,
 ) {
-  if (getKeyResourcePresentationPolicy(siteType).scope === "workspace") {
+  if (
+    getKeyResourcePresentationPolicy(siteType).scope === scopeKinds.Workspace
+  ) {
     return {
       heading: t("keyManagement:openRouter.workspace.heading"),
       fallback: t("keyManagement:openRouter.workspace.fallback"),

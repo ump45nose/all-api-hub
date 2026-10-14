@@ -43,10 +43,14 @@ export const SITE_TYPES = {
   AIHUBMIX: "AIHubMix",
   SHAREDCHAT: "sharedchat",
   FREEMODEL: "freemodel",
+  DAHL: "dahl",
+  FOXCODE: "foxcode",
+  CUBENCE: "cubence",
   RIGHT_CODE: "RightCode",
   OPENROUTER: "openrouter",
   OMNIROUTE: "omniroute",
   GPT_LOAD: "gpt-load",
+  MAGPIE: "magpie",
   KIMI: "kimi",
   KIMI_GLOBAL: "kimi-global",
   GRSAI: "grsai",
@@ -89,6 +93,15 @@ export const SHAREDCHAT_HOSTNAMES = ["new.sharedchat.cc"] as const
 export const SHAREDCHAT_WEB_ORIGIN = "https://new.sharedchat.cc"
 
 export const FREEMODEL_HOSTNAMES = ["freemodel.dev"] as const
+export const DAHL_HOSTNAMES = ["inference.dahl.global"] as const
+export const DAHL_WEB_ORIGIN = "https://inference.dahl.global"
+/** FoxCode's logged-in console; its official inference routes are separate origins. */
+export const FOXCODE_HOSTNAMES = ["foxcode.rjj.cc"] as const
+export const FOXCODE_WEB_ORIGIN = "https://foxcode.rjj.cc"
+export const FOXCODE_INFERENCE_ORIGIN = "https://code1.newcli.com"
+export const CUBENCE_HOSTNAMES = ["cubence.com"] as const
+export const CUBENCE_WEB_ORIGIN = "https://cubence.com"
+export const CUBENCE_API_ORIGIN = "https://api.cubence.com"
 export const FREEMODEL_WEB_ORIGIN = "https://freemodel.dev"
 export const FREEMODEL_OPENAI_BASE_URL = "https://api.freemodel.dev/v1"
 export const FREEMODEL_ANTHROPIC_BASE_URL = "https://cc.freemodel.dev"

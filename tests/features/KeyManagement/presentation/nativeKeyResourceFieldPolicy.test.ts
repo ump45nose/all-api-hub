@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next"
-import { describe, expect, it } from "vitest"
+import { describe, expect, expectTypeOf, it } from "vitest"
 
 import {
   ACCOUNT_SITE_ADAPTER_FAMILIES,
@@ -10,11 +10,16 @@ import {
   ACCOUNT_KEY_RESOURCE_EDITOR_MODES as editorModes,
   type AccountKeyResourceEditorMode,
 } from "~/features/KeyManagement/constants"
+import { resolveAccountKeyAutomaticName } from "~/features/KeyManagement/presentation/accountKeyAutomaticName"
+import { ACCOUNT_KEY_AUTOMATIC_NAME_KINDS } from "~/features/KeyManagement/presentation/accountKeyResourceEditorPresentation"
+import type { AccountKeyResourceEditorPresentation } from "~/features/KeyManagement/presentation/accountKeyResourceEditorPresentation"
 import { getNativeKeyResourceEditorPresentation } from "~/features/KeyManagement/presentation/nativeKeyResourceFieldPolicy"
 import { resolveResourceFieldPolicy } from "~/features/ResourceEditor/model/resourceFieldPolicy"
 import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions"
 import { createAIHubMixKeyEditor } from "~/services/apiAdapters/aihubmix/keys/keyResourceEditor"
 import type { ResourceFieldDescriptor } from "~/services/apiAdapters/contracts/resourceNative"
+import { createCubenceKeyEditor } from "~/services/apiAdapters/cubence/keyEditor"
+import { createFoxCodeKeyEditor } from "~/services/apiAdapters/foxcode/keyEditor"
 import { createNewApiKeyEditor } from "~/services/apiAdapters/newApi/keys/keyResourceEditor"
 import { resolveNewApiKeyVariant } from "~/services/apiAdapters/newApi/keys/keyVariant"
 import { createSub2ApiKeyEditor } from "~/services/apiAdapters/sub2api/keys/keyResourceEditor"
@@ -49,6 +54,71 @@ function getPresentation(
 }
 
 describe("native key editor field policies", () => {
+  it("presents FoxCode name, description, channel and quota without unrelated fields", () => {
+    const editor = createFoxCodeKeyEditor(async () => [])
+    const presentation = getPresentation(
+      SITE_TYPES.FOXCODE,
+      editorModes.Create,
+      { fields: editor.fields },
+    )
+    expect(presentation.requireFreshOptions).toBe(true)
+    expect(presentation.policy.fields.map((field) => field.fieldId)).toEqual([
+      "name",
+      "description",
+      "channelKey",
+      "unlimited",
+      "quotaUsd",
+    ])
+    expect(
+      resolveResourceFieldPolicy(
+        editor.fields,
+        presentation.policy,
+        presentation.sectionOrder,
+      ).fields,
+    ).toHaveLength(editor.fields.length)
+  })
+  it("presents only native Cubence creation fields and hides finite quota when unlimited", () => {
+    const editor = createCubenceKeyEditor(async () => [])
+    const presentation = getPresentation(
+      SITE_TYPES.CUBENCE,
+      editorModes.Create,
+      { fields: editor.fields },
+    )
+    const resolved = resolveResourceFieldPolicy(
+      editor.fields,
+      presentation.policy,
+      presentation.sectionOrder,
+    )
+    expect(resolved.fields).toHaveLength(editor.fields.length)
+    expect(presentation.requireFreshOptions).toBe(true)
+    expect(presentation.policy.fields.map((field) => field.fieldId)).toEqual([
+      "name",
+      "group",
+      "unlimited",
+      "quota",
+    ])
+    const quota = presentation.policy.fields.find(
+      (field) => field.fieldId === "quota",
+    )!
+    expect(quota.visibleWhen?.({ unlimited: true })).toBe(false)
+    expect(quota.visibleWhen?.({ unlimited: false })).toBe(true)
+    expect(
+      getPresentation(SITE_TYPES.CUBENCE, editorModes.Edit).policy.fields.map(
+        (field) => field.fieldId,
+      ),
+    ).toEqual(["group", "unlimited", "quota", "enabled"])
+  })
+  it("keeps Cubence status in basic information without an unsupported expiration section", () => {
+    const { policy } = getPresentation(SITE_TYPES.CUBENCE, editorModes.Edit)
+    expect(
+      policy.fields.find((field) => field.fieldId === "enabled"),
+    ).toMatchObject({
+      section: "basic",
+    })
+    expect(policy.fields.some((field) => field.section === "lifecycle")).toBe(
+      false,
+    )
+  })
   it.each([
     SITE_TYPES.ONE_API,
     SITE_TYPES.MODELFLARE,
@@ -196,10 +266,15 @@ describe("native key editor field policies", () => {
   it("keeps group IDs out of generated names when option labels are unavailable", () => {
     const presentation = getPresentation(SITE_TYPES.SUB2API, editorModes.Create)
     expect(
-      presentation.getAutomaticName?.({ group_id: "11" }, {}),
+      resolveAccountKeyAutomaticName(
+        presentation.automaticName,
+        { group_id: "11" },
+        {},
+      ),
     ).toBeUndefined()
     expect(
-      presentation.getAutomaticName?.(
+      resolveAccountKeyAutomaticName(
+        presentation.automaticName,
         { group_id: "11" },
         {
           group_id: [{ value: "11" }],
@@ -210,9 +285,8 @@ describe("native key editor field policies", () => {
 
   it("does not treat a workspace as a token group", () => {
     expect(
-      getPresentation(SITE_TYPES.OPENROUTER, editorModes.Create)
-        .getAutomaticName,
-    ).toBeUndefined()
+      getPresentation(SITE_TYPES.OPENROUTER, editorModes.Create).automaticName,
+    ).toEqual({ kind: ACCOUNT_KEY_AUTOMATIC_NAME_KINDS.Fixed })
   })
 
   it.each([editorModes.Create, editorModes.Edit] as const)(
@@ -483,7 +557,8 @@ it("configures RightCode key editor fields and automatic naming", () => {
     "keyManagement:native.editor.allowWalletHelp",
   )
 
-  const autoName = createPresentation.getAutomaticName?.(
+  const autoName = resolveAccountKeyAutomaticName(
+    createPresentation.automaticName,
     { channel: "1" },
     { channel: [{ value: "1", displayLabel: "Codex" }] },
   )
@@ -496,4 +571,29 @@ it("configures RightCode key editor fields and automatic naming", () => {
   expect(
     editPresentation.policy.fields.some((f) => f.fieldId === "is_active"),
   ).toBe(true)
+})
+
+it("declares the grouping field or an explicit fixed naming policy", () => {
+  expect(
+    getPresentation(SITE_TYPES.FOXCODE, editorModes.Create).automaticName,
+  ).toEqual({
+    kind: ACCOUNT_KEY_AUTOMATIC_NAME_KINDS.Group,
+    fieldId: "channelKey",
+    useOptionLabels: true,
+    unselectedName: "default key (auto)",
+  })
+  expect(
+    getPresentation(SITE_TYPES.GRSAI, editorModes.Create).automaticName,
+  ).toEqual({ kind: ACCOUNT_KEY_AUTOMATIC_NAME_KINDS.Fixed })
+})
+
+it("requires a naming decision in every editor presentation", () => {
+  expectTypeOf<
+    Omit<
+      AccountKeyResourceEditorPresentation,
+      "automaticName"
+    > extends AccountKeyResourceEditorPresentation
+      ? true
+      : false
+  >().toEqualTypeOf<false>()
 })

@@ -13,11 +13,15 @@ import { AccountKeyResourceEditorDialog } from "~/features/KeyManagement/resourc
 import { isAccountKeyResourceRouteTransitionAcknowledged } from "~/features/KeyManagement/resources/workflows/accountKeyResourceWorkflowSupport"
 import { useAccountKeyResourceController } from "~/features/KeyManagement/resources/workflows/useAccountKeyResourceController"
 import { NATIVE_RESOURCE_EDITOR_LOADING_REVEALS } from "~/features/ResourceEditor/opening/nativeResourceEditorOpeningState"
+import { CREATED_RUNTIME_SECRET_CORRELATION_KINDS as correlationKinds } from "~/services/accounts/keys/createdRuntimeSecret"
 import {
   ACCOUNT_KEY_RESOURCE_FAILURE_CODES,
+  ACCOUNT_KEY_RESOURCE_LOCAL_METADATA,
   AccountKeyResourceError,
+  ACCOUNT_KEY_RESOURCE_EDIT_ACTIONS as editActions,
   type ResourceFieldOption,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
+import { DAHL_KEY_RESOURCE_FIELDS as fields } from "~/services/apiAdapters/dahl/keyResourceFields"
 import {
   OPENROUTER_KEY_FIELD_IDS,
   OPENROUTER_KEY_LIMIT_MODES,
@@ -110,6 +114,85 @@ const mockNativeResourceSession = (open: ReturnType<typeof vi.fn>) => {
 }
 
 describe("useAccountKeyResourceController", () => {
+  it("opens a direct rename with its own initial values rather than an unsaved transfer-mode change", async () => {
+    const facts = {
+      ...createFacts("default", "7"),
+      ref: {
+        accountId: "account-example",
+        siteType: "dahl" as const,
+        scopeKey: "default",
+        resourceId: "7",
+      },
+    }
+    const scope = {
+      scopeKey: "default",
+      routeKey: "default",
+      displayName: "Dahl",
+      isDefault: true,
+    }
+    const editor = {
+      fields: [
+        {
+          fieldId: fields.TransferDirection,
+          type: "select",
+          options: [
+            { value: editActions.Allocate },
+            { value: editActions.Return },
+            { value: editActions.Rename },
+          ],
+        },
+        { fieldId: fields.Name, type: "text" },
+      ],
+      initialValues: {
+        transfer_direction: editActions.Rename,
+        local_name: "Work",
+      },
+      validate: () => ({ valid: true }),
+      submit: vi.fn(),
+    }
+    const list = vi.fn().mockResolvedValue({ items: [facts] })
+    mockNativeResourceSession(
+      vi.fn().mockResolvedValue({
+        resolveDefaultScope: vi.fn().mockResolvedValue(scope),
+        listScopes: vi.fn().mockResolvedValue([scope]),
+        openCollection: vi.fn().mockResolvedValue({
+          list,
+          openEditEditor: vi.fn().mockResolvedValue(editor),
+        }),
+      }),
+    )
+    const { result } = renderHook(() =>
+      useAccountKeyResourceController({
+        accounts: [{ ...createAccount("account-example"), siteType: "dahl" }],
+        selectedAccount: "account-example",
+        routeParams: { accountId: "account-example" },
+      }),
+    )
+    await waitFor(() => expect(result.current.rows).toHaveLength(1))
+    await act(async () =>
+      result.current.openEdit(facts.ref, editActions.Rename),
+    )
+    expect(result.current.editor?.initialValues).toEqual({
+      transfer_direction: editActions.Rename,
+      local_name: "Work",
+    })
+    expect(result.current.editor?.values).toEqual(
+      result.current.editor?.initialValues,
+    )
+    editor.submit.mockResolvedValue({
+      facts: { ...facts, displayName: "Renamed" },
+      refreshPolicy: ACCOUNT_KEY_RESOURCE_LOCAL_METADATA,
+    })
+    await act(async () =>
+      result.current.submitEditor(result.current.editor!.editorId, {
+        local_name: "Renamed",
+      }),
+    )
+    expect(result.current.rows[0]?.displayName).toBe("Renamed")
+    expect(result.current.editor).toBeNull()
+    expect(result.current.isLoading).toBe(false)
+    expect(list).toHaveBeenCalledTimes(1)
+  })
   const recoveryScope = {
     scopeKey: "workspace-example",
     routeKey: "team",
@@ -277,7 +360,7 @@ describe("useAccountKeyResourceController", () => {
     expect(onCreated).toHaveBeenCalledOnce()
     expect(submit).toHaveBeenCalledOnce()
     expect(result.current.editor).toBeNull()
-    expect(session.openCollection).toHaveBeenCalledTimes(2)
+    expect(session.openCollection).toHaveBeenCalledTimes(1)
     await act(async () => result.current.submitEditor(editorId, {}))
     expect(submit).toHaveBeenCalledOnce()
   })
@@ -335,7 +418,7 @@ describe("useAccountKeyResourceController", () => {
     expect(result.current.selectedScope).toEqual(recoveryScope)
   })
 
-  it("keeps sibling keys unchanged while the edited key awaits a refresh", async () => {
+  it("keeps sibling keys unchanged when the edited key is accepted without a refresh", async () => {
     const facts = createFacts(recoveryScope.scopeKey, "key-example")
     const sibling = createFacts(recoveryScope.scopeKey, "key-sibling")
     const updated = { ...facts, displayName: "Updated" }
@@ -363,9 +446,11 @@ describe("useAccountKeyResourceController", () => {
       () =>
         void result.current.submitEditor(result.current.editor!.editorId, {}),
     )
-    await waitFor(() => expect(list).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(result.current.editor).toBeNull())
+    expect(list).toHaveBeenCalledOnce()
     expect(result.current.rows).toEqual([updated, sibling])
     await act(async () => refresh.resolve({ items: [updated, sibling] }))
+    expect(list).toHaveBeenCalledOnce()
     expect(result.current.rows).toEqual([updated, sibling])
   })
 
@@ -435,7 +520,10 @@ describe("useAccountKeyResourceController", () => {
   it("keeps a one-time secret when another account is added without changing its route", async () => {
     const facts = createFacts(recoveryScope.scopeKey, "key-created")
     const createdSecret = {
-      correlation: { kind: "account-key-resource", ref: facts.ref },
+      correlation: {
+        kind: correlationKinds.AccountKeyResource,
+        ref: facts.ref,
+      },
       displayName: "Created",
       secret: "one-time-key",
       secretAvailability: "create-response-only",
@@ -1040,7 +1128,7 @@ describe("useAccountKeyResourceController", () => {
     const currentFacts = createFacts(scope.scopeKey, "key-current")
     const createdSecret = {
       correlation: {
-        kind: "account-key-resource" as const,
+        kind: correlationKinds.AccountKeyResource,
         ref: initialFacts.ref,
       },
       displayName: "Created key",
@@ -1054,7 +1142,7 @@ describe("useAccountKeyResourceController", () => {
       validate: vi.fn().mockReturnValue({ valid: true }),
       resolveDestinationScopeKey: () => scope.scopeKey,
       submit: vi.fn().mockResolvedValue({
-        facts: initialFacts,
+        facts: null,
         createdSecret,
       }),
     }
@@ -2866,7 +2954,7 @@ describe("useAccountKeyResourceController", () => {
     })
   })
 
-  it("keeps an updated native key visible while all-account refresh settles", async () => {
+  it("keeps an updated native key visible without refreshing all accounts", async () => {
     const facts = {
       ...createFacts("scope-native", "key-native"),
       ref: {
@@ -2927,7 +3015,7 @@ describe("useAccountKeyResourceController", () => {
         },
       )
     })
-    await waitFor(() => expect(result.current.isLoading).toBe(true))
+    await waitFor(() => expect(result.current.editor).toBeNull())
     expect(result.current.rows).toEqual([updatedFacts])
 
     await act(async () => {
@@ -2941,7 +3029,7 @@ describe("useAccountKeyResourceController", () => {
       "scope-native",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     )
-    expect(collection.list).toHaveBeenCalledTimes(2)
+    expect(collection.list).toHaveBeenCalledOnce()
     expect(result.current.mode).toBe(controllerModes.All)
     expect(trackCompleteMock).toHaveBeenCalledWith(
       PRODUCT_ANALYTICS_RESULTS.Success,
@@ -3058,7 +3146,8 @@ describe("useAccountKeyResourceController", () => {
         facts.ref,
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       )
-      expect(collection.list).toHaveBeenCalledTimes(2)
+      expect(collection.list).toHaveBeenCalledTimes(1)
+      expect(result.current.rows).toEqual([])
       expect(result.current.mode).toBe(controllerModes.All)
       expect(trackCompleteMock).toHaveBeenCalledWith(
         PRODUCT_ANALYTICS_RESULTS.Success,
@@ -3376,7 +3465,7 @@ describe("useAccountKeyResourceController", () => {
     const createdFacts = createFacts("workspace-second-id", "key-created")
     const createdSecret = {
       correlation: {
-        kind: "account-key-resource" as const,
+        kind: correlationKinds.AccountKeyResource,
         ref: createdFacts.ref,
       },
       displayName: "Created key",
@@ -3482,7 +3571,7 @@ describe("useAccountKeyResourceController", () => {
     const createdFacts = createFacts("workspace-second-id", "key-created")
     const createdSecret = {
       correlation: {
-        kind: "account-key-resource" as const,
+        kind: correlationKinds.AccountKeyResource,
         ref: createdFacts.ref,
       },
       displayName: "Created key",
@@ -3600,7 +3689,7 @@ describe("useAccountKeyResourceController", () => {
         facts,
         createdSecret: {
           correlation: {
-            kind: "account-key-resource" as const,
+            kind: correlationKinds.AccountKeyResource,
             ref: facts.ref,
           },
           displayName: "Created key",
@@ -3693,7 +3782,10 @@ describe("useAccountKeyResourceController", () => {
     ]
     const facts = createFacts("workspace-second-id", "key-created")
     const createdSecret = {
-      correlation: { kind: "account-key-resource" as const, ref: facts.ref },
+      correlation: {
+        kind: correlationKinds.AccountKeyResource,
+        ref: facts.ref,
+      },
       displayName: "Created key",
       secret: "secret-created",
       secretAvailability: "create-response-only" as const,
@@ -3766,8 +3858,11 @@ describe("useAccountKeyResourceController", () => {
       const facts = createFacts(scope.scopeKey, "key-created")
       const createdSecret = {
         correlation: attributed
-          ? { kind: "account-key-resource" as const, ref: facts.ref }
-          : { kind: "account-create" as const, accountId: "account-example" },
+          ? { kind: correlationKinds.AccountKeyResource, ref: facts.ref }
+          : {
+              kind: correlationKinds.AccountCreate,
+              accountId: "account-example",
+            },
         displayName: "Created key",
         secret: "one-time-secret-example",
         secretAvailability: "create-response-only" as const,
@@ -3782,7 +3877,7 @@ describe("useAccountKeyResourceController", () => {
         validate: vi.fn().mockReturnValue({ valid: true }),
         resolveDestinationScopeKey: () => scope.scopeKey,
         submit: vi.fn().mockResolvedValue({
-          facts: attributed ? facts : null,
+          facts: null,
           createdSecret,
         }),
       }
@@ -3933,7 +4028,10 @@ describe("useAccountKeyResourceController", () => {
     }
     const facts = createFacts(scope.scopeKey, "key-created")
     const createdSecret = {
-      correlation: { kind: "account-key-resource" as const, ref: facts.ref },
+      correlation: {
+        kind: correlationKinds.AccountKeyResource,
+        ref: facts.ref,
+      },
       displayName: "Created key",
       secret: "one-time-secret-example",
       secretAvailability: "create-response-only" as const,
@@ -4045,7 +4143,10 @@ describe("useAccountKeyResourceController", () => {
     ]
     const facts = createFacts(atIndex(scopes, 0).scopeKey, "key-created")
     const createdSecret = {
-      correlation: { kind: "account-key-resource" as const, ref: facts.ref },
+      correlation: {
+        kind: correlationKinds.AccountKeyResource,
+        ref: facts.ref,
+      },
       displayName: "Created key",
       secret: "secret-created",
       secretAvailability: "create-response-only" as const,
@@ -4092,6 +4193,7 @@ describe("useAccountKeyResourceController", () => {
       result.current.submitEditor(result.current.editor!.editorId, {}),
     )
 
+    expect(collection.list).toHaveBeenCalledTimes(1)
     expect(result.current.createdSecret).toBe(createdSecret)
     expect(result.current.selectScope(atIndex(scopes, 1).scopeKey)).toBe(false)
     await act(async () => result.current.openCreate())
@@ -4202,7 +4304,7 @@ describe("useAccountKeyResourceController", () => {
     expect(editor.submit).toHaveBeenCalledTimes(1)
   })
 
-  it("locks mutations after an uncertain result until a fresh read completes", async () => {
+  it("locks mutations after an uncertain result until a fresh inventory read completes", async () => {
     const refreshedList = deferred<any>()
     const editor = {
       fields: [],
@@ -4215,10 +4317,8 @@ describe("useAccountKeyResourceController", () => {
         }),
       ),
     }
-    const list = vi
-      .fn()
-      .mockResolvedValueOnce({ items: [] })
-      .mockImplementationOnce(() => refreshedList.promise)
+    const list = vi.fn(() => refreshedList.promise)
+    list.mockResolvedValueOnce({ items: [] })
     mockNativeResourceSession(
       vi.fn().mockResolvedValue({
         resolveDefaultScope: vi.fn().mockResolvedValue({
@@ -4854,7 +4954,7 @@ describe("useAccountKeyResourceController", () => {
     expect(collection.delete).toHaveBeenCalledTimes(1)
     await act(async () => remove.resolve())
     await waitFor(() => expect(result.current.deleteState.isOpen).toBe(false))
-    expect(collection.list).toHaveBeenCalledTimes(2)
+    expect(collection.list).toHaveBeenCalledTimes(1)
     expect(startProductAnalyticsActionMock).toHaveBeenCalledWith(
       expect.objectContaining({
         actionId: PRODUCT_ANALYTICS_ACTION_IDS.DeleteAccountToken,
@@ -4869,89 +4969,74 @@ describe("useAccountKeyResourceController", () => {
     }
   })
 
-  it.each(["success", "failure"])(
-    "returns deletion success before background refresh %s",
-    async (refreshOutcome) => {
-      const remove = deferred<void>()
-      const deferredList = deferred<any>()
-      const facts = createFacts("workspace-example", "key-to-delete")
-      const siblingFacts = createFacts("workspace-example", "key-to-keep")
-      const collection = {
-        list: vi
-          .fn()
-          .mockResolvedValueOnce({ items: [facts, siblingFacts] })
-          .mockImplementationOnce(() => deferredList.promise),
-        get: vi.fn(),
-        delete: vi.fn().mockImplementation(() => remove.promise),
-        create: vi.fn(),
-        update: vi.fn(),
-      }
-      const session = {
-        resolveDefaultScope: vi.fn().mockResolvedValue({
-          scopeKey: "workspace-example",
-          routeKey: "workspace-example",
-          displayName: "Workspace",
-          isDefault: true,
-        }),
-        listScopes: vi.fn().mockResolvedValue([]),
-        openCollection: vi.fn().mockResolvedValue(collection),
-        openCreateEditor: vi.fn(),
-      }
-      mockNativeResourceSession(vi.fn().mockResolvedValue(session))
+  it("removes only the acknowledged key without reloading inventory or scopes", async () => {
+    const remove = deferred<void>()
+    const facts = createFacts("workspace-example", "key-to-delete")
+    const siblingFacts = createFacts("workspace-example", "key-to-keep")
+    const collection = {
+      list: vi.fn().mockResolvedValue({ items: [facts, siblingFacts] }),
+      get: vi.fn(),
+      delete: vi.fn().mockImplementation(() => remove.promise),
+      create: vi.fn(),
+      update: vi.fn(),
+    }
+    const session = {
+      resolveDefaultScope: vi.fn().mockResolvedValue({
+        scopeKey: "workspace-example",
+        routeKey: "workspace-example",
+        displayName: "Workspace",
+        isDefault: true,
+      }),
+      listScopes: vi.fn().mockResolvedValue([]),
+      openCollection: vi.fn().mockResolvedValue(collection),
+      openCreateEditor: vi.fn(),
+    }
+    mockNativeResourceSession(vi.fn().mockResolvedValue(session))
 
-      const account = createAccount("account-example")
-      const { result } = renderHook(() =>
-        useAccountKeyResourceController({
-          accounts: [account],
-          selectedAccount: account.id,
-        }),
-      )
+    const account = createAccount("account-example")
+    const { result } = renderHook(() =>
+      useAccountKeyResourceController({
+        accounts: [account],
+        selectedAccount: account.id,
+      }),
+    )
 
-      await waitFor(() =>
-        expect(result.current.rows).toEqual([facts, siblingFacts]),
-      )
+    await waitFor(() =>
+      expect(result.current.rows).toEqual([facts, siblingFacts]),
+    )
 
-      act(() => {
-        result.current.openDelete(facts.ref)
-      })
-      await waitFor(() => expect(result.current.deleteState.isOpen).toBe(true))
+    act(() => {
+      result.current.openDelete(facts.ref)
+    })
+    await waitFor(() => expect(result.current.deleteState.isOpen).toBe(true))
 
-      let deletePromise!: Promise<boolean>
-      const onDeleted = vi.fn()
-      act(() => {
-        deletePromise = result.current.confirmDelete()
-        void deletePromise.then(onDeleted)
-      })
+    let deletePromise!: Promise<boolean>
+    const onDeleted = vi.fn()
+    act(() => {
+      deletePromise = result.current.confirmDelete()
+      void deletePromise.then(onDeleted)
+    })
 
-      await waitFor(() => expect(collection.delete).toHaveBeenCalledTimes(1))
-      expect(result.current.rows).toEqual([facts, siblingFacts])
+    await waitFor(() => expect(collection.delete).toHaveBeenCalledTimes(1))
+    expect(result.current.rows).toEqual([facts, siblingFacts])
 
-      await act(async () => remove.resolve())
+    await act(async () => remove.resolve())
 
-      await waitFor(() => expect(result.current.rows).toEqual([siblingFacts]))
-      expect(result.current.deleteState.isOpen).toBe(false)
+    await waitFor(() => expect(result.current.rows).toEqual([siblingFacts]))
+    expect(result.current.deleteState.isOpen).toBe(false)
 
-      expect(onDeleted).toHaveBeenCalledWith(true)
-      await act(async () => {
-        if (refreshOutcome === "success")
-          deferredList.resolve({ items: [siblingFacts] })
-        else deferredList.reject(new Error("Inventory unavailable"))
-      })
-      const success = await deletePromise
-      expect(success).toBe(true)
-      expect(result.current.rows).toEqual([siblingFacts])
-      if (refreshOutcome === "failure") {
-        expect(result.current.failures[account.id]).toBeDefined()
-        expect(result.current.openDelete(siblingFacts.ref)).toBe(false)
-        collection.list.mockResolvedValue({ items: [siblingFacts] })
-        await act(async () => result.current.refresh())
-        expect(result.current.freshReadRequired).toBe(false)
-        act(() =>
-          expect(result.current.openDelete(siblingFacts.ref)).toBe(true),
-        )
-      }
-    },
-  )
+    expect(onDeleted).toHaveBeenCalledWith(true)
+    expect(await deletePromise).toBe(true)
+    expect(collection.list).toHaveBeenCalledTimes(1)
+    expect(session.listScopes).toHaveBeenCalledTimes(1)
+    expect(session.resolveDefaultScope).toHaveBeenCalledTimes(1)
+    expect(result.current.freshReadRequired).toBe(false)
+    act(() => expect(result.current.openDelete(siblingFacts.ref)).toBe(true))
+    collection.list.mockResolvedValue({ items: [siblingFacts] })
+    await act(async () => result.current.refresh())
+    expect(collection.list).toHaveBeenCalledTimes(2)
+    expect(result.current.rows).toEqual([siblingFacts])
+  })
 
   it("rejects foreign account, site, and scope refs for every resource command", async () => {
     const collection = {
@@ -5057,7 +5142,7 @@ describe("useAccountKeyResourceController", () => {
       })
     })
     expect(editor.submit).toHaveBeenCalledTimes(1)
-    expect(collection.list).toHaveBeenCalledTimes(2)
+    expect(collection.list).toHaveBeenCalledTimes(1)
     expect(startProductAnalyticsActionMock).toHaveBeenCalledWith(
       expect.objectContaining({
         actionId: PRODUCT_ANALYTICS_ACTION_IDS.UpdateAccountToken,
@@ -5260,7 +5345,10 @@ describe("useAccountKeyResourceController", () => {
       editResult.resolve({
         facts: firstFacts,
         createdSecret: {
-          correlation: { kind: "account-key-resource", ref: firstFacts.ref },
+          correlation: {
+            kind: correlationKinds.AccountKeyResource,
+            ref: firstFacts.ref,
+          },
           displayName: "Late secret",
           secret: "secret-late-example",
           secretAvailability: "create-response-only",
@@ -5336,7 +5424,10 @@ describe("useAccountKeyResourceController", () => {
       submitted.resolve({
         facts,
         createdSecret: {
-          correlation: { kind: "account-key-resource", ref: facts.ref },
+          correlation: {
+            kind: correlationKinds.AccountKeyResource,
+            ref: facts.ref,
+          },
           displayName: "Example key",
           secret: "secret-example",
           secretAvailability: "create-response-only",
@@ -5374,10 +5465,10 @@ describe("useAccountKeyResourceController", () => {
       validate: vi.fn().mockReturnValue({ valid: true }),
       resolveDestinationScopeKey: () => scopeOne.scopeKey,
       submit: vi.fn().mockResolvedValue({
-        facts,
+        facts: null,
         createdSecret: {
           correlation: {
-            kind: "account-key-resource" as const,
+            kind: correlationKinds.AccountKeyResource,
             ref: facts.ref,
           },
           displayName: "Created key",
@@ -5544,7 +5635,10 @@ describe("useAccountKeyResourceController", () => {
   it("keeps settled secrets local to their mounted controller instance", async () => {
     const facts = createFacts("workspace-default-id", "key-example")
     const createdSecret = {
-      correlation: { kind: "account-key-resource" as const, ref: facts.ref },
+      correlation: {
+        kind: correlationKinds.AccountKeyResource,
+        ref: facts.ref,
+      },
       displayName: "Example key",
       secret: "secret-example",
       secretAvailability: "create-response-only" as const,
@@ -5608,7 +5702,10 @@ describe("useAccountKeyResourceController", () => {
   it("keeps a created secret through same-turn search and public refresh commands", async () => {
     const facts = createFacts("workspace-default-id", "key-example")
     const createdSecret = {
-      correlation: { kind: "account-key-resource" as const, ref: facts.ref },
+      correlation: {
+        kind: correlationKinds.AccountKeyResource,
+        ref: facts.ref,
+      },
       displayName: "Example key",
       secret: "secret-example",
       secretAvailability: "create-response-only" as const,
@@ -5733,7 +5830,10 @@ describe("useAccountKeyResourceController", () => {
       submit.resolve({
         facts,
         createdSecret: {
-          correlation: { kind: "account-key-resource", ref: facts.ref },
+          correlation: {
+            kind: correlationKinds.AccountKeyResource,
+            ref: facts.ref,
+          },
           displayName: "Example key",
           secret: "secret-example",
           secretAvailability: "create-response-only",

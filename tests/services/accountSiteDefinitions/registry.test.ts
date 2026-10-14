@@ -140,6 +140,9 @@ type ExpectedAccountSiteType =
   | typeof SITE_TYPES.AIHUBMIX
   | typeof SITE_TYPES.SHAREDCHAT
   | typeof SITE_TYPES.FREEMODEL
+  | typeof SITE_TYPES.DAHL
+  | typeof SITE_TYPES.FOXCODE
+  | typeof SITE_TYPES.CUBENCE
   | typeof SITE_TYPES.RIGHT_CODE
   | typeof SITE_TYPES.OPENROUTER
   | typeof SITE_TYPES.KIMI
@@ -168,6 +171,7 @@ type ExpectedManagedSiteType =
   | typeof SITE_TYPES.SUB2API
   | typeof SITE_TYPES.OMNIROUTE
   | typeof SITE_TYPES.GPT_LOAD
+  | typeof SITE_TYPES.MAGPIE
 
 const accountSiteTypeIsExact: ExpectExact<
   AccountSiteType,
@@ -298,7 +302,7 @@ describe("account site definition registry", () => {
       expect(
         getAccountSiteDefinition(siteType)?.managedResource
           ?.legacyNumericChannelConfig,
-      ).toBe(siteType !== SITE_TYPES.AXON_HUB)
+      ).toBe(siteType !== SITE_TYPES.AXON_HUB && siteType !== SITE_TYPES.MAGPIE)
     }
   })
 
@@ -441,6 +445,9 @@ describe("account site definition registry", () => {
       SITE_TYPES.AIHUBMIX,
       SITE_TYPES.SHAREDCHAT,
       SITE_TYPES.FREEMODEL,
+      SITE_TYPES.DAHL,
+      SITE_TYPES.FOXCODE,
+      SITE_TYPES.CUBENCE,
       SITE_TYPES.RIGHT_CODE,
       SITE_TYPES.OPENROUTER,
       SITE_TYPES.KIMI,
@@ -458,6 +465,7 @@ describe("account site definition registry", () => {
       SITE_TYPES.NEW_API,
       SITE_TYPES.SUB2API,
       SITE_TYPES.GPT_LOAD,
+      SITE_TYPES.MAGPIE,
       SITE_TYPES.AXON_HUB,
       SITE_TYPES.CLAUDE_CODE_HUB,
       SITE_TYPES.OCTOPUS,

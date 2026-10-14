@@ -75,7 +75,6 @@
     "updateSuccess": "Claude Code Router のプロバイダー {{name}} を正常に更新しました"
   },
   "cliProxyApi": {
-    "managementApiConnectionSuccess": "接続に成功しました",
     "managementApiForbidden": "CLIProxyAPI がリクエストを拒否しました。管理キーの誤入力が多すぎないか、またはサーバー側でアクセス制限されていないか確認してください。",
     "managementApiHttpError": "CLIProxyAPI Management API が想定外のステータスコードを返しました（HTTP {{status}}）",
     "managementApiInvalidKey": "CLIProxyAPI の管理キーが無効です。設定内の管理キーを確認してください。",
@@ -85,6 +84,13 @@
   "content": {
     "userInfoNotFound": "ユーザー情報が見つかりません。ログイン済みか確認してください",
     "waitUserInfoTimeout": "ユーザー情報待機がタイムアウトしました。ログイン済みか確認してください"
+  },
+  "cookieTransport": {
+    "browserUnsupported": "このアカウントの Cookie を分離したリクエストは、Safari ではまだサポートされていません。Chrome または Edge で再試行してください。",
+    "permissionRequired": "このブラウザでは、このアカウントの Cookie を使用してリクエストを送信できません。拡張機能の権限を確認するか、ブラウザを更新してから再試行してください。",
+    "requestUnavailable": "リクエストを準備できませんでした。再試行しても失敗する場合は、拡張機能を再読み込みしてください。",
+    "scopeUnavailable": "選択した Cookie の範囲ではリクエストを実行できません。対象アカウントの Cookie をインポートするか、通常のブラウザーセッションを使用してください。",
+    "sessionUnavailable": "ログインセッションを利用できません。同じアカウントに再ログインしてください。インポートした Cookie を使用している場合は、再インポートしてください。"
   },
   "donehub": {
     "configMissing": "先に設定で Done Hub のアドレス、管理者トークン、ユーザー ID を設定してください",
@@ -128,6 +134,10 @@
     "invalidBaseUrl": "Base URL には有効な HTTP または HTTPS アドレスを指定してください。",
     "missingCredentials": "プロバイダー名と完全な API キーが必要です。",
     "unsupportedApiType": "この API プロトコルは Kelivo にエクスポートできません。"
+  },
+  "magpie": {
+    "configMissing": "設定で Magpie Web URL と Web 管理キーを設定してください。",
+    "noChannelsToSync": "同期するチャンネルがありません"
   },
   "managedSite": {
     "unsupportedModelSync": "このバージョンでは {{siteName}} の管理サイトモデル同期はサポートされていません"

@@ -4,9 +4,17 @@ import { SITE_TYPES, type AccountSiteType } from "~/constants/siteType"
 import { AGENT_ROUTER_ORIGINS } from "~/services/accountLogin/providers/agentrouter/config"
 import { createAiRouterCheckInStatusEndpoint } from "~/services/apiService/sub2api/checkin/aiRouterCheckInProtocol"
 import {
+  createHiyoCheckInStatusEndpoint,
+  resolveHiyoCheckInTimezone,
+} from "~/services/apiService/sub2api/checkin/hiyoCheckInProtocol"
+import {
   createToolcodeCheckInStatusEndpoint,
   resolveToolcodeCheckInTimezone,
 } from "~/services/apiService/sub2api/checkin/toolcodeCheckInProtocol"
+import {
+  createUserCheckInStatusEndpoint,
+  resolveUserCheckInTimezone,
+} from "~/services/apiService/sub2api/checkin/userCheckInProtocol"
 import type { CheckInMethodId, PersistedCheckInMethodId } from "~/types/checkIn"
 
 import type { AutoCheckinProvider } from "./contracts"
@@ -70,6 +78,7 @@ interface AutoCheckinMethodDefinitionBase {
 /** Browser actions and free draws must not be replayed after an uncertain POST. */
 export const NON_REPEAT_SAFE_CHECKIN_METHOD_IDS: ReadonlySet<CheckInMethodId> =
   new Set([
+    AUTO_CHECKIN_METHOD_IDS.HiyoDailyCheckIn,
     AUTO_CHECKIN_METHOD_IDS.WongGongyiDailyCheckIn,
     AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn,
     AUTO_CHECKIN_METHOD_IDS.WisArtBrowserCheckIn,
@@ -298,7 +307,9 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
       sourceName: "天才程序员中转站",
     },
     supportsStatusReadback: true,
-    feedbackStatusRoutes: [{ path: "/api/v1/user/checkin/status" }],
+    feedbackStatusRoutes: (): FeedbackStatusRoutes => [
+      { path: createUserCheckInStatusEndpoint(resolveUserCheckInTimezone()) },
+    ],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -330,6 +341,20 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     },
     supportsStatusReadback: true,
     feedbackStatusRoutes: [{ path: "/api/v1/tbe-sponsor-checkin/status" }],
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.HiyoDailyCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.HiyoDailyCheckIn,
+    siteTypes: [SITE_TYPES.SUB2API],
+    source: {
+      kind: AUTO_CHECKIN_METHOD_SOURCE_KINDS.ThirdParty,
+      sourceName: "Hiyo Free",
+    },
+    supportsStatusReadback: true,
+    feedbackStatusRoutes: (): FeedbackStatusRoutes => [
+      { path: createHiyoCheckInStatusEndpoint(resolveHiyoCheckInTimezone()) },
+    ],
     legacy: false,
     newAccountCompatibility: false,
   },
@@ -460,6 +485,22 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: true,
     feedbackStatusRoutes: [{ path: "/api/me" }],
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.ClawhudDailyCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.ClawhudDailyCheckIn,
+    siteTypes: [SITE_TYPES.SUB2API],
+    source: {
+      kind: AUTO_CHECKIN_METHOD_SOURCE_KINDS.ThirdParty,
+      sourceName: "詞元公益站",
+    },
+    supportsStatusReadback: true,
+    // Shares the status path with Genius Programmer but a distinct response
+    // DTO; verified at https://api.clawhud.com, 2026-10-11.
+    feedbackStatusRoutes: (): FeedbackStatusRoutes => [
+      { path: createUserCheckInStatusEndpoint(resolveUserCheckInTimezone()) },
+    ],
     legacy: false,
     newAccountCompatibility: false,
   },

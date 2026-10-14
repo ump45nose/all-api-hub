@@ -75,7 +75,6 @@
     "updateSuccess": "Đã cập nhật thành công nhà cung cấp Claude Code Router {{name}}"
   },
   "cliProxyApi": {
-    "managementApiConnectionSuccess": "Kết nối thành công",
     "managementApiForbidden": "CLIProxyAPI đã từ chối yêu cầu hiện tại. Vui lòng kiểm tra xem khóa quản lý có bị nhập sai nhiều lần hay không, hoặc truy cập hiện tại có bị máy chủ giới hạn hay không.",
     "managementApiHttpError": "CLIProxyAPI Management API trả về mã trạng thái bất thường (HTTP {{status}})",
     "managementApiInvalidKey": "Khóa quản lý (Management Key) của CLIProxyAPI không hợp lệ, vui lòng kiểm tra xem khóa quản lý trong phần cài đặt có chính xác không.",
@@ -85,6 +84,13 @@
   "content": {
     "userInfoNotFound": "Không tìm thấy thông tin người dùng, vui lòng đảm bảo đã đăng nhập",
     "waitUserInfoTimeout": "Đợi thông tin người dùng quá thời gian, vui lòng đảm bảo đã đăng nhập"
+  },
+  "cookieTransport": {
+    "browserUnsupported": "Safari chưa hỗ trợ yêu cầu bằng Cookie riêng biệt cho tài khoản này. Hãy thử lại trên Chrome hoặc Edge.",
+    "permissionRequired": "Trình duyệt này không thể gửi yêu cầu bằng Cookie của tài khoản này. Hãy kiểm tra quyền của tiện ích hoặc cập nhật trình duyệt rồi thử lại.",
+    "requestUnavailable": "Không thể chuẩn bị yêu cầu. Hãy thử lại; nếu vẫn lỗi, hãy tải lại tiện ích.",
+    "scopeUnavailable": "Yêu cầu này không thể dùng phạm vi Cookie đã chọn. Hãy nhập Cookie của tài khoản mong muốn hoặc dùng phiên trình duyệt thông thường của tài khoản đó.",
+    "sessionUnavailable": "Phiên đăng nhập không khả dụng. Hãy đăng nhập lại cùng tài khoản; nếu dùng Cookie đã nhập, hãy nhập lại."
   },
   "donehub": {
     "configMissing": "Vui lòng cấu hình địa chỉ Done Hub, token quản trị viên và ID người dùng trong phần Cài đặt trước",
@@ -128,6 +134,10 @@
     "invalidBaseUrl": "Base URL phải là địa chỉ HTTP hoặc HTTPS hợp lệ.",
     "missingCredentials": "Cần có tên nhà cung cấp và khóa API đầy đủ.",
     "unsupportedApiType": "Không thể xuất giao thức API này sang Kelivo."
+  },
+  "magpie": {
+    "configMissing": "Trước tiên hãy cấu hình địa chỉ Magpie Web và khóa quản trị Web trong cài đặt.",
+    "noChannelsToSync": "Không có kênh nào để đồng bộ"
   },
   "managedSite": {
     "unsupportedModelSync": "Phiên bản hiện tại không hỗ trợ đồng bộ mô hình trạm quản lý {{siteName}}"

@@ -10,6 +10,7 @@ import { isRecord } from "~/utils/core/object"
 import { trimToNull } from "~/utils/core/string"
 
 import {
+  ContentSessionProtocolError,
   NEW_API_DASHBOARD_TRANSIENT_AUTH_KIND,
   type ContentSessionExtractionContext,
   type ContentSessionExtractionResult,
@@ -50,7 +51,6 @@ async function createControlledRefreshError(
  * https://github.com/QuantumNous/new-api/blob/v1.0.0-rc.22/controller/user.go
  */
 async function extractNewApiAuthBundle(
-  signal: AbortSignal,
   context: ContentSessionExtractionContext,
 ): Promise<ContentSessionExtractionResult | null> {
   const origin = location.origin
@@ -62,7 +62,6 @@ async function extractNewApiAuthBundle(
     response = await fetch(`${origin}${NEW_API_DASHBOARD_AUTH_REFRESH_PATH}`, {
       credentials: "include",
       method: "POST",
-      signal,
     })
   } catch (error) {
     diagnostics?.record("refresh_failed", {
@@ -105,7 +104,9 @@ async function extractNewApiAuthBundle(
   const parsed = parseNewApiDashboardAuthBundleResponse(body)
   diagnostics?.record("refresh_body_parsed", { kind: parsed.kind })
   if (parsed.kind === "malformed") {
-    throw new Error(NEW_API_DASHBOARD_AUTH_INVALID_RESPONSE)
+    throw new ContentSessionProtocolError(
+      NEW_API_DASHBOARD_AUTH_INVALID_RESPONSE,
+    )
   }
   if (parsed.kind === "unrelated") return null
 
@@ -115,7 +116,9 @@ async function extractNewApiAuthBundle(
   )
   if (!identity) {
     diagnostics?.record("refresh_invalid", { reason: "user_id_missing" })
-    throw new Error(NEW_API_DASHBOARD_AUTH_INVALID_RESPONSE)
+    throw new ContentSessionProtocolError(
+      NEW_API_DASHBOARD_AUTH_INVALID_RESPONSE,
+    )
   }
 
   return {
@@ -132,41 +135,23 @@ async function extractNewApiAuthBundle(
   }
 }
 
-/**
- * Share the dashboard's refresh lock so rotating its HttpOnly refresh cookie
- * cannot race the page's own refresh. Bound both lock acquisition and fetch.
- */
+/** Share the dashboard refresh lock while rotating its session cookie. */
 async function extractWithRefreshLock(
   context: ContentSessionExtractionContext,
 ): Promise<ContentSessionExtractionResult | null> {
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 8_000)
-  const extract = () =>
-    new Promise<ContentSessionExtractionResult | null>((resolve, reject) => {
-      const onAbort = () => reject(new Error(AUTH_REFRESH_REQUEST_ERROR))
-      controller.signal.addEventListener("abort", onAbort, { once: true })
-      void extractNewApiAuthBundle(controller.signal, context)
-        .then(resolve, reject)
-        .finally(() => controller.signal.removeEventListener("abort", onAbort))
-    })
-  try {
-    return navigator.locks?.request
-      ? await navigator.locks.request(
-          "new-api:auth-refresh",
-          { mode: "exclusive", signal: controller.signal },
-          extract,
-        )
-      : await extract()
-  } finally {
-    clearTimeout(timeout)
-  }
+  return navigator.locks?.request
+    ? navigator.locks.request(
+        "new-api:auth-refresh",
+        { mode: "exclusive" },
+        () => extractNewApiAuthBundle(context),
+      )
+    : extractNewApiAuthBundle(context)
 }
 
 export const newApiAuthBundleContentSessionExtractor: ContentSessionExtractor =
   {
     id: "new-api-auth-bundle",
-    canExtract: (context) =>
-      context.siteTypeHint === SITE_TYPES.NEW_API ||
-      context.allowNewApiAuthProbe === true,
+    canExtract: (context) => context.siteTypeHint === SITE_TYPES.NEW_API,
+    probe: extractWithRefreshLock,
     extract: extractWithRefreshLock,
   }

@@ -79,7 +79,6 @@
     "updateSuccess": "Provedor {{name}} do Claude Code Router atualizado com sucesso"
   },
   "cliProxyApi": {
-    "managementApiConnectionSuccess": "Conexão bem-sucedida",
     "managementApiForbidden": "CLIProxyAPI rejeitou a requisição. Verifique se a chave de gerenciamento foi digitada incorretamente muitas vezes ou se o acesso está restrito no servidor.",
     "managementApiHttpError": "A Management API do CLIProxyAPI retornou um código de status inesperado (HTTP {{status}})",
     "managementApiInvalidKey": "A Management Key do CLIProxyAPI é inválida. Verifique a chave nas configurações.",
@@ -89,6 +88,13 @@
   "content": {
     "userInfoNotFound": "Informações do usuário não encontradas. Certifique-se de estar logado",
     "waitUserInfoTimeout": "Tempo limite esgotado aguardando informações do usuário. Certifique-se de estar logado"
+  },
+  "cookieTransport": {
+    "browserUnsupported": "Solicitações com Cookies isolados para esta conta ainda não são compatíveis com o Safari. Tente novamente no Chrome ou Edge.",
+    "permissionRequired": "Este navegador não pode enviar uma solicitação usando o Cookie desta conta. Verifique as permissões da extensão ou atualize o navegador e tente novamente.",
+    "requestUnavailable": "Não foi possível preparar a solicitação. Tente novamente; se o erro persistir, recarregue a extensão.",
+    "scopeUnavailable": "Esta solicitação não pode usar o escopo de cookies selecionado. Importe o cookie da conta desejada ou use sua sessão normal do navegador.",
+    "sessionUnavailable": "A sessão não está disponível. Entre novamente na mesma conta; se estiver usando um cookie importado, importe-o novamente."
   },
   "donehub": {
     "configMissing": "Configure o endereço do Done Hub, token do administrador e ID do usuário nas configurações básicas primeiro",
@@ -132,6 +138,10 @@
     "invalidBaseUrl": "A Base URL deve ser um endereço HTTP ou HTTPS válido.",
     "missingCredentials": "É necessário informar o nome do provedor e uma chave de API completa.",
     "unsupportedApiType": "Este protocolo de API não pode ser exportado para o Kelivo."
+  },
+  "magpie": {
+    "configMissing": "Configure primeiro o endereço Magpie Web e a chave de administração Web nas configurações.",
+    "noChannelsToSync": "Nenhum canal para sincronizar"
   },
   "managedSite": {
     "unsupportedModelSync": "{{siteName}} não oferece suporte à sincronização de modelos de sites gerenciados nesta versão"

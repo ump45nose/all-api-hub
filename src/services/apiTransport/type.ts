@@ -1,4 +1,5 @@
 import type { DeferredAbortDeadline } from "~/services/apiTransport/abortableTask"
+import type { CookieRequestSession } from "~/services/apiTransport/headerOverrides"
 import type { RequestScheduling } from "~/services/apiTransport/requestScheduling"
 import type { ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
 import { type AuthTypeEnum } from "~/types"
@@ -70,7 +71,8 @@ export const API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES = {
 export type ApiTransportCurrentTabFallbackMode =
   (typeof API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES)[keyof typeof API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES]
 
-type ApiTransportBrowserFetchContext = {
+/** Browser session partition shared by tab reads and temporary contexts. */
+export type ApiTransportBrowserFetchContext = {
   incognito?: boolean
   cookieStoreId?: string
 }
@@ -127,6 +129,8 @@ export interface ApiTransportRequestObserver {
 }
 
 export interface ApiTransportRequest {
+  /** Explicit private credentials: direct transport only, with no ambient Cookie fallback. */
+  cookieSession?: CookieRequestSession
   /** Credential-owned headers applied last by the extension transport. */
   requestHeaders?: Record<string, string>
   requestScheduling?: RequestScheduling

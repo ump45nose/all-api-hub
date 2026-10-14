@@ -170,6 +170,7 @@ export function ChannelTypeField({
 /** Shared secret control that accepts only the binder-provided safe input value. */
 export function ChannelSecretField({
   t,
+  label,
   value,
   onChange,
   disabled,
@@ -193,6 +194,7 @@ export function ChannelSecretField({
   actions,
 }: {
   t: TFunction
+  label?: string
   value: string
   onChange: (value: string) => void
   disabled: boolean
@@ -228,7 +230,7 @@ export function ChannelSecretField({
   return (
     <div>
       <ResourceFieldLabel htmlFor="channel-key" required={required}>
-        {t("channelDialog:fields.key.label")}
+        {label ?? t("channelDialog:fields.key.label")}
       </ResourceFieldLabel>
       <Input
         id="channel-key"
@@ -472,11 +474,8 @@ export function ChannelModelsField({
         onChange={onChange}
         size="default"
         inputTestId={CHANNEL_DIALOG_TEST_IDS.modelsInput}
-        placeholder={
-          isLoading
-            ? t("channelDialog:fields.models.loading")
-            : t("channelDialog:fields.models.placeholder")
-        }
+        placeholder={t("channelDialog:fields.models.placeholder")}
+        loading={isLoading}
         disabled={disabled || isLoading}
         allowCustom
         bulkActionsMinOptions={

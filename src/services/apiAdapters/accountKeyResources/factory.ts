@@ -1,3 +1,5 @@
+import { CREATED_RUNTIME_SECRET_CORRELATION_KINDS as correlationKinds } from "~/services/accounts/keys/createdRuntimeSecret"
+import { hasUsableApiTokenKey } from "~/services/accountTokens/apiTokenKey"
 import type {
   AccountKeyProvisionedResource,
   AccountKeyResourceCapability,
@@ -11,7 +13,10 @@ import {
 } from "~/services/apiAdapters/nativeResources/factory"
 
 import { createAccountKeyResourceCollection } from "./collection"
-import type { AccountKeyResourceDefinition } from "./definition"
+import type {
+  AccountKeyResourceDefinition,
+  AccountKeyResourceProviderFacts,
+} from "./definition"
 import { createAccountKeyResourceEditor } from "./editor"
 import {
   mapOperation,
@@ -32,7 +37,7 @@ export function defineAccountKeyResourceCapability<
   TUpdateCommand,
   TFailure,
 >(
-  definition: AccountKeyResourceDefinition<
+  source: AccountKeyResourceDefinition<
     TConfig,
     TLocator,
     TListItem,
@@ -42,6 +47,23 @@ export function defineAccountKeyResourceCapability<
     TFailure
   >,
 ): AccountKeyResourceCapability {
+  const projectSecret = (
+    facts: AccountKeyResourceProviderFacts,
+  ): AccountKeyResourceProviderFacts => {
+    const secret = facts.runtimeSecret
+    return {
+      ...facts,
+      runtimeSecret:
+        secret && hasUsableApiTokenKey(secret) ? secret : undefined,
+    }
+  }
+  const definition = {
+    ...source,
+    toListFacts: (item: TListItem, ref: AccountKeyResourceRef) =>
+      projectSecret(source.toListFacts(item, ref)),
+    toDetailFacts: (detail: TDetail, ref: AccountKeyResourceRef) =>
+      projectSecret(source.toDetailFacts(detail, ref)),
+  }
   const mapFailure = (error: unknown) => definition.mapFailure(error)
   const siteType = definition.siteType
 
@@ -70,7 +92,8 @@ export function defineAccountKeyResourceCapability<
           const createdSecret = value.createdSecret
           if (
             createdSecret &&
-            (createdSecret.correlation.kind !== "account-key-resource" ||
+            (createdSecret.correlation.kind !==
+              correlationKinds.AccountKeyResource ||
               !isSessionRef(createdSecret.correlation.ref) ||
               createdSecret.correlation.ref.scopeKey !== value.ref.scopeKey ||
               createdSecret.correlation.ref.resourceId !== value.ref.resourceId)
@@ -258,7 +281,8 @@ export function defineAccountKeyResourceCapability<
                   const secret = result.createdSecret
                   if (
                     !secret ||
-                    secret.correlation.kind !== "account-create" ||
+                    secret.correlation.kind !==
+                      correlationKinds.AccountCreate ||
                     secret.correlation.accountId !== accountId
                   )
                     throw unexpectedFailure()
@@ -299,7 +323,8 @@ export function defineAccountKeyResourceCapability<
                 const createdSecret = result.createdSecret
                 if (
                   createdSecret &&
-                  (createdSecret.correlation.kind !== "account-key-resource" ||
+                  (createdSecret.correlation.kind !==
+                    correlationKinds.AccountKeyResource ||
                     !refBoundary.refsMatch(createdSecret.correlation.ref, ref))
                 ) {
                   throw unexpectedFailure()

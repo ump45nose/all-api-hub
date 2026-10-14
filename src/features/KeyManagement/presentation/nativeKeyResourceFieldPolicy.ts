@@ -4,15 +4,24 @@ import {
   ACCOUNT_KEY_RESOURCE_EDITOR_MODES as editorModes,
   type AccountKeyResourceEditorMode,
 } from "~/features/KeyManagement/constants"
+import { ACCOUNT_KEY_AUTOMATIC_NAME_KINDS } from "~/features/KeyManagement/presentation/accountKeyResourceEditorPresentation"
 import {
   defineResourceEditorFieldPolicy,
   type ResourceFieldPresentation,
 } from "~/features/ResourceEditor/model/resourceFieldPolicy"
-import { getDefaultAccountKeyName } from "~/services/accounts/keys/accountKeyNames"
+import {
+  DEFAULT_AUTO_PROVISION_KEY_NAME,
+  getDefaultAccountKeyName,
+} from "~/services/accounts/keys/accountKeyNames"
 import type { ResourceFieldDescriptor } from "~/services/apiAdapters/contracts/resourceNative"
+import { FOXCODE_KEY_EDITOR_FIELDS as foxCodeFields } from "~/services/apiAdapters/foxcode/keyEditorFields"
 
 import type { AccountKeyResourceEditorPresentation as EditorPresentation } from "./accountKeyResourceEditorPresentation"
-import { getKeyResourcePresentationPolicy } from "./keyResourcePresentationPolicy"
+import { getDahlKeyResourceEditorPresentation } from "./dahlKeyResourceEditorPresentation"
+import {
+  KEY_RESOURCE_EDITOR_KINDS as editorKinds,
+  getKeyResourcePresentationPolicy,
+} from "./keyResourcePresentationPolicy"
 import { laozhangDeploymentFields } from "./laozhangKeyResourceFieldPolicy"
 import { getOpenRouterKeyResourceEditorPresentation } from "./openRouterKeyResourceFieldPolicy"
 import { rixApiDeploymentFields } from "./rixApiKeyResourceFieldPolicy"
@@ -141,37 +150,24 @@ const enabled = (fieldId: string): ResourceFieldPresentation => ({
   issueLabelResolvers: issues,
 })
 
-/** Uses visible group names; multiple groups retain the generic generated name. */
-const groupAutomaticName =
-  (
-    fieldId: string,
-    useOptionLabels = false,
-  ): NonNullable<EditorPresentation["getAutomaticName"]> =>
-  (values, optionsByField) => {
-    const value = values[fieldId]
-    const selected = Array.isArray(value)
-      ? value.length === 1
-        ? value[0]
-        : null
-      : value
-    if (selected == null || selected === "") return getDefaultAccountKeyName()
-    if (typeof selected !== "string") return undefined
-    const groupName = useOptionLabels
-      ? optionsByField?.[fieldId]?.find((option) => option.value === selected)
-          ?.displayLabel
-      : selected
-    return groupName === undefined
-      ? undefined
-      : getDefaultAccountKeyName(groupName)
-  }
+const groupNamePolicy = (
+  fieldId: string,
+  useOptionLabels = false,
+  unselectedName = getDefaultAccountKeyName(),
+): EditorPresentation["automaticName"] => ({
+  kind: ACCOUNT_KEY_AUTOMATIC_NAME_KINDS.Group,
+  fieldId,
+  useOptionLabels,
+  unselectedName,
+})
 
 const buildSub2ApiFields = (
   mode: AccountKeyResourceEditorMode,
 ): {
   fields: ResourceFieldPresentation[]
-  getAutomaticName: EditorPresentation["getAutomaticName"]
+  automaticName: EditorPresentation["automaticName"]
 } => ({
-  getAutomaticName: groupAutomaticName("group_id", true),
+  automaticName: groupNamePolicy("group_id", true),
   fields: [
     name,
     group("group_id"),
@@ -194,9 +190,9 @@ const buildSub2ApiFields = (
 
 const buildVoApiV2Fields = (): {
   fields: ResourceFieldPresentation[]
-  getAutomaticName: EditorPresentation["getAutomaticName"]
+  automaticName: EditorPresentation["automaticName"]
 } => ({
-  getAutomaticName: groupAutomaticName("groups", true),
+  automaticName: groupNamePolicy("groups", true),
   fields: [
     name,
     group("groups", true),
@@ -218,9 +214,9 @@ const buildRightCodeFields = (
   mode: AccountKeyResourceEditorMode,
 ): {
   fields: ResourceFieldPresentation[]
-  getAutomaticName: EditorPresentation["getAutomaticName"]
+  automaticName: EditorPresentation["automaticName"]
 } => ({
-  getAutomaticName: groupAutomaticName("channel", true),
+  automaticName: groupNamePolicy("channel", true),
   fields: [
     name,
     {
@@ -253,8 +249,9 @@ const buildRightCodeFields = (
  */
 const buildGrsaiFields = (): {
   fields: ResourceFieldPresentation[]
-  getAutomaticName?: EditorPresentation["getAutomaticName"]
+  automaticName: EditorPresentation["automaticName"]
 } => ({
+  automaticName: { kind: ACCOUNT_KEY_AUTOMATIC_NAME_KINDS.Fixed },
   fields: [
     name,
     ...quotaField(
@@ -269,8 +266,9 @@ const buildGrsaiFields = (): {
 
 const buildAiHubMixFields = (): {
   fields: ResourceFieldPresentation[]
-  getAutomaticName?: EditorPresentation["getAutomaticName"]
+  automaticName: EditorPresentation["automaticName"]
 } => ({
+  automaticName: { kind: ACCOUNT_KEY_AUTOMATIC_NAME_KINDS.Fixed },
   fields: [
     name,
     ...quota("quotaUsd", "unlimited_quota"),
@@ -292,7 +290,7 @@ const buildNewApiFamilyFields = (
   descriptors: readonly ResourceFieldDescriptor[],
 ): {
   fields: ResourceFieldPresentation[]
-  getAutomaticName: EditorPresentation["getAutomaticName"]
+  automaticName: EditorPresentation["automaticName"]
 } => {
   const descriptorsById = new Map(
     descriptors.map((descriptor) => [descriptor.fieldId, descriptor]),
@@ -335,7 +333,7 @@ const buildNewApiFamilyFields = (
     )
 
   return {
-    getAutomaticName: groupAutomaticName("group"),
+    automaticName: groupNamePolicy("group"),
     fields,
   }
 }
@@ -346,19 +344,87 @@ const resolveSiteFields = (
   descriptors?: readonly ResourceFieldDescriptor[],
 ): {
   fields: ResourceFieldPresentation[]
-  getAutomaticName?: EditorPresentation["getAutomaticName"]
+  automaticName: EditorPresentation["automaticName"]
+  requireFreshOptions?: EditorPresentation["requireFreshOptions"]
 } => {
   const builders = {
-    sub2api: () => buildSub2ApiFields(mode),
-    "voapi-v2": buildVoApiV2Fields,
-    rightcode: () => buildRightCodeFields(mode),
-    "name-only": () => ({ fields: [name] }),
-    grsai: buildGrsaiFields,
-    aihubmix: buildAiHubMixFields,
-    "new-api": () => buildNewApiFamilyFields(descriptors ?? []),
-    empty: () => ({ fields: [] }),
+    [editorKinds.Sub2Api]: () => buildSub2ApiFields(mode),
+    [editorKinds.VoApiV2]: buildVoApiV2Fields,
+    [editorKinds.RightCode]: () => buildRightCodeFields(mode),
+    [editorKinds.NameOnly]: () => ({
+      fields: [name],
+      automaticName: { kind: ACCOUNT_KEY_AUTOMATIC_NAME_KINDS.Fixed } as const,
+    }),
+    [editorKinds.Grsai]: buildGrsaiFields,
+    [editorKinds.FoxCode]: (): {
+      fields: ResourceFieldPresentation[]
+      requireFreshOptions: boolean
+      automaticName: EditorPresentation["automaticName"]
+    } => ({
+      requireFreshOptions: true,
+      automaticName: groupNamePolicy(
+        foxCodeFields.Channel,
+        true,
+        DEFAULT_AUTO_PROVISION_KEY_NAME,
+      ),
+      fields: [
+        name,
+        {
+          fieldId: foxCodeFields.Description,
+          section: "basic",
+          order: 5,
+          renderer: "textarea",
+          resolveLabel: (t: TFunction) =>
+            t("keyManagement:native.editor.description"),
+          issueLabelResolvers: issues,
+        },
+        {
+          fieldId: foxCodeFields.Channel,
+          section: "basic",
+          order: 10,
+          renderer: "select",
+          resolveLabel: (t: TFunction) =>
+            t("keyManagement:native.editor.channel"),
+          issueLabelResolvers: issues,
+        },
+        ...quota(foxCodeFields.Quota, foxCodeFields.Unlimited, true),
+        ...(mode === editorModes.Edit
+          ? [{ ...enabled(foxCodeFields.Enabled), section: "basic", order: 30 }]
+          : []),
+      ],
+    }),
+    // Dahl's transfer editor is selected before this generic field-only builder.
+    [editorKinds.Dahl]: () => ({
+      fields: [],
+      automaticName: { kind: ACCOUNT_KEY_AUTOMATIC_NAME_KINDS.Fixed } as const,
+    }),
+    [editorKinds.Cubence]: () => ({
+      requireFreshOptions: true,
+      automaticName: groupNamePolicy(
+        "group",
+        true,
+        DEFAULT_AUTO_PROVISION_KEY_NAME,
+      ),
+      fields: [
+        ...(mode === editorModes.Edit ? [] : [name]),
+        group("group", false, false, false),
+        ...quota("quota", "unlimited", true),
+        ...(mode === editorModes.Edit
+          ? [{ ...enabled("enabled"), section: "basic", order: 30 }]
+          : []),
+      ],
+    }),
+    [editorKinds.AiHubMix]: buildAiHubMixFields,
+    [editorKinds.NewApi]: () => buildNewApiFamilyFields(descriptors ?? []),
+    [editorKinds.Empty]: () => ({
+      fields: [],
+      automaticName: { kind: ACCOUNT_KEY_AUTOMATIC_NAME_KINDS.Fixed } as const,
+    }),
     // The full workspace editor is handled before selecting native fields.
-    openrouter: () => ({ fields: [] }),
+    [editorKinds.OpenRouter]: () => ({
+      fields: [],
+      automaticName: { kind: ACCOUNT_KEY_AUTOMATIC_NAME_KINDS.Fixed } as const,
+    }),
   }
   return builders[getKeyResourcePresentationPolicy(siteType).editor]()
 }
@@ -369,18 +435,24 @@ export function getNativeKeyResourceEditorPresentation(
   mode: AccountKeyResourceEditorMode,
   options?: { readonly fields?: readonly ResourceFieldDescriptor[] },
 ): EditorPresentation {
-  if (getKeyResourcePresentationPolicy(siteType).editor === "openrouter") {
+  if (getKeyResourcePresentationPolicy(siteType).editor === editorKinds.Dahl) {
+    return getDahlKeyResourceEditorPresentation(mode, options?.fields)
+  }
+  if (
+    getKeyResourcePresentationPolicy(siteType).editor === editorKinds.OpenRouter
+  ) {
     return getOpenRouterKeyResourceEditorPresentation(mode)
   }
 
-  const { fields, getAutomaticName } = resolveSiteFields(
+  const { fields, automaticName, requireFreshOptions } = resolveSiteFields(
     siteType,
     mode,
     options?.fields,
   )
 
   return {
-    getAutomaticName,
+    automaticName,
+    requireFreshOptions,
     policy: defineResourceEditorFieldPolicy({ fields, hiddenFields: [] }),
     sectionOrder: { basic: 0, spending: 1, lifecycle: 2, advanced: 3 },
     sectionLabelResolvers: {

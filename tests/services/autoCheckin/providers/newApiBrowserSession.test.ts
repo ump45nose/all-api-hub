@@ -122,7 +122,7 @@ describe("New API browser session check-in", () => {
       101,
       expect.objectContaining({
         action: "getUserFromLocalStorage",
-        allowNewApiAuthProbe: true,
+        allowSessionProbe: true,
         expectedOrigin: "https://seekai.cc",
       }),
       { maxAttempts: 1, frameId: 0 },

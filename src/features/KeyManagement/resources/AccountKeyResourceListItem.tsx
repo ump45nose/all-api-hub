@@ -18,6 +18,7 @@ import type {
 } from "~/features/KeyManagement/types"
 import { buildAccountKeyResourceRuntimeKeyFromFacts } from "~/services/accounts/keys/accountRuntimeKeys"
 import { supportsRecoverableAccountRuntimeKeySecrets } from "~/services/accounts/keys/keyProductCapabilities"
+import { ACCOUNT_KEY_DETAIL_AVAILABILITIES } from "~/services/apiAdapters/contracts/accountKeyResource"
 import type {
   AccountKeyResourceFacts,
   ResourceFailure,
@@ -105,21 +106,25 @@ export function AccountKeyResourceListItem({
   const presentation = cardAdapter.buildPresentation(row, t, {
     hasAssociatedSecret,
   })
+  const completeInventory =
+    row.facts.detailAvailability === ACCOUNT_KEY_DETAIL_AVAILABILITIES.Complete
   const visibleDetail = detail ?? (detailsFromRow ? row.facts : null)
-  const detailState: KeyResourceDetailState = isDetailLoading
-    ? { status: "loading" }
-    : detailFailure
-      ? {
-          status: "error",
-          message: cardAdapter.getDetailsLoadFailedMessage(t),
-          onRetry: () => onExpandedChange(true),
-        }
-      : {
-          status: "ready",
-          facts: visibleDetail
-            ? cardAdapter.buildDetailFacts(visibleDetail, t)
-            : [],
-        }
+  const detailState: KeyResourceDetailState = completeInventory
+    ? { status: "ready", facts: presentation.detailFacts }
+    : isDetailLoading
+      ? { status: "loading" }
+      : detailFailure
+        ? {
+            status: "error",
+            message: cardAdapter.getDetailsLoadFailedMessage(t),
+            onRetry: () => onExpandedChange(true),
+          }
+        : {
+            status: "ready",
+            facts: visibleDetail
+              ? cardAdapter.buildDetailFacts(visibleDetail, t)
+              : [],
+          }
   const managementActions =
     presentation.actions.edit || presentation.actions.delete ? (
       <>
@@ -175,7 +180,7 @@ export function AccountKeyResourceListItem({
                 actionPolicy={presentation.actions}
                 association={association}
                 copyKey={copyDisclosedKey}
-                handleEditKey={() => onEdit(row.facts.ref)}
+                handleEditKey={(_key, intent) => onEdit(row.facts.ref, intent)}
                 handleDeleteKey={() => onDelete(row.facts.ref)}
                 onOpenDeeplinkExport={onOpenDeeplinkExport}
                 managedSiteStatus={managedSiteStatus}
@@ -192,6 +197,7 @@ export function AccountKeyResourceListItem({
           : undefined
       }
       details={detailState}
+      showDetails={!completeInventory || presentation.detailFacts.length > 0}
       isDetailsExpanded={expanded}
       onDetailsExpandedChange={onExpandedChange}
       selectionDisabledReason={selectionDisabledReason}

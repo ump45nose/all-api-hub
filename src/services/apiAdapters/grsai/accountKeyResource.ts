@@ -1,11 +1,13 @@
 import { SITE_TYPES } from "~/constants/siteType"
 import { UNRESTRICTED_RUNTIME_KEY_MODEL_ACCESS } from "~/services/accounts/keys/runtimeKeyModelAccess"
+import type { AccountKeyResourceProviderFacts } from "~/services/apiAdapters/accountKeyResources/definition"
 import { keyExpiryDisplayFact } from "~/services/apiAdapters/accountKeyResources/displayFacts"
 import { defineAccountKeyResourceCapability } from "~/services/apiAdapters/accountKeyResources/factory"
 import {
   mapAccountKeyResourceFailure,
   mapAccountKeyResourceUncertainFailure,
 } from "~/services/apiAdapters/accountKeyResources/failure"
+import { ACCOUNT_KEY_DEFAULT_CREATION_POLICIES as creationPolicies } from "~/services/apiAdapters/contracts/accountKeyResource"
 import type {
   AccountKeyResourceFacts,
   AccountKeyResourceOpenInput,
@@ -83,7 +85,7 @@ const keyStatus = (key: GrsaiApiKey): AccountKeyResourceFacts["status"] => {
 const toFacts = (
   key: GrsaiApiKey,
   ref: AccountKeyResourceRef,
-): AccountKeyResourceFacts => {
+): AccountKeyResourceProviderFacts => {
   const snapshot = toGrsaiKeySnapshot(key)
   const createdAt = Date.parse(key.createTime ?? "")
 
@@ -91,6 +93,7 @@ const toFacts = (
     ref,
     displayName: snapshot.name || `Key ${key.id}`,
     maskedLabel: maskSecretForDisplay(key.key),
+    runtimeSecret: key.key,
     status: keyStatus(key),
     runtimeKey: {
       // Keys are addressed by the deployment's own OpenAI-compatible endpoint
@@ -161,8 +164,10 @@ const changedKeys = (
  */
 export const grsaiAccountKeyResources = defineAccountKeyResourceCapability({
   siteType: SITE_TYPES.GRSAI,
+  requiresFreshUpdateDetail: (command: GrsaiKeyEditCommand) =>
+    !resourceValuesEqual(command.baseline, command.values),
   inventorySecretAvailability: INVENTORY_SECRET_AVAILABILITIES.Recoverable,
-  defaultCreation: "editor-defaults",
+  defaultCreation: creationPolicies.EditorDefaults,
   openConfig: async (input): Promise<Config> => ({
     account: input.account,
     request: input.request,
@@ -243,7 +248,7 @@ export const grsaiAccountKeyResources = defineAccountKeyResourceCapability({
   update: async (
     config,
     _scope,
-    detail: GrsaiApiKey,
+    { current: detail },
     command: GrsaiKeyEditCommand,
     options,
   ) => {

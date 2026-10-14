@@ -19,6 +19,7 @@ import {
   GPT_LOAD_MANAGED_RESOURCE_DETAIL_FIELD_IDS,
   GPT_LOAD_MANAGED_RESOURCE_TABLE_FIELD_IDS,
 } from "~/constants/gptLoad"
+import { MAGPIE_DETAIL_FIELDS, MAGPIE_TABLE_FIELDS } from "~/constants/magpie"
 import {
   NEW_API_MANAGED_RESOURCE_DETAIL_FIELD_IDS,
   NEW_API_MANAGED_RESOURCE_TABLE_FIELD_IDS,
@@ -72,6 +73,14 @@ import {
   AIHUBMIX_LOGIN_PATH,
   AIHUBMIX_WEB_ORIGIN,
   APIYI_HOSTNAME,
+  CUBENCE_API_ORIGIN,
+  CUBENCE_HOSTNAMES,
+  CUBENCE_WEB_ORIGIN,
+  DAHL_HOSTNAMES,
+  DAHL_WEB_ORIGIN,
+  FOXCODE_HOSTNAMES,
+  FOXCODE_INFERENCE_ORIGIN,
+  FOXCODE_WEB_ORIGIN,
   FREEMODEL_ANTHROPIC_BASE_URL,
   FREEMODEL_HOSTNAMES,
   FREEMODEL_OPENAI_BASE_URL,
@@ -223,6 +232,9 @@ export const ACCOUNT_SITE_TYPE_ORDER = [
   SITE_TYPES.AIHUBMIX,
   SITE_TYPES.SHAREDCHAT,
   SITE_TYPES.FREEMODEL,
+  SITE_TYPES.DAHL,
+  SITE_TYPES.FOXCODE,
+  SITE_TYPES.CUBENCE,
   SITE_TYPES.RIGHT_CODE,
   SITE_TYPES.OPENROUTER,
   SITE_TYPES.KIMI,
@@ -233,18 +245,19 @@ export const ACCOUNT_SITE_TYPE_ORDER = [
 
 export type AccountSiteDefinitionType = (typeof ACCOUNT_SITE_TYPE_ORDER)[number]
 
-// GitHub stars snapshot (2026-10-04), descending; refresh deliberately rather
+// GitHub stars snapshot (2026-10-09), descending; refresh deliberately rather
 // than fetching popularity during UI rendering. Sources: github.com/<repo>:
-// diegosouzapw/OmniRoute 72850, router-for-me/CLIProxyAPI 54110,
-// QuantumNous/new-api 49256, Wei-Shaw/sub2api 43283, tbphp/gpt-load 7044,
-// looplj/axonhub 5334, ding113/claude-code-hub 3390,
-// bestruirui/octopus 2668, Veloera/Veloera 1633, deanxv/done-hub 808.
+// diegosouzapw/OmniRoute 74257, router-for-me/CLIProxyAPI 54503,
+// QuantumNous/new-api 49434, Wei-Shaw/sub2api 43500, tbphp/gpt-load 7055,
+// yetone/magpie 6725, looplj/axonhub 5343, ding113/claude-code-hub 3395,
+// bestruirui/octopus 2686, Veloera/Veloera 1633, deanxv/done-hub 809.
 export const MANAGED_SITE_TYPE_ORDER = [
   SITE_TYPES.OMNIROUTE,
   SITE_TYPES.CLI_PROXY_API,
   SITE_TYPES.NEW_API,
   SITE_TYPES.SUB2API,
   SITE_TYPES.GPT_LOAD,
+  SITE_TYPES.MAGPIE,
   SITE_TYPES.AXON_HUB,
   SITE_TYPES.CLAUDE_CODE_HUB,
   SITE_TYPES.OCTOPUS,
@@ -255,6 +268,49 @@ export const MANAGED_SITE_TYPE_ORDER = [
 export type ManagedSiteDefinitionType = (typeof MANAGED_SITE_TYPE_ORDER)[number]
 
 const ACCOUNT_SITE_DEFINITIONS = [
+  {
+    siteType: SITE_TYPES.CUBENCE,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Cubence,
+    onboarding: {
+      displayName: "Cubence",
+      detection: { hostnames: CUBENCE_HOSTNAMES },
+      routes: {
+        pricingPath: "/dashboard/model-plaza",
+        loginPath: "/auth/login",
+        usagePath: "/dashboard/analytics",
+        adminCredentialsPath: "/dashboard/keys",
+        checkInPath: null,
+        accessTokenPath: null,
+        redeemPath: "/dashboard/subscription",
+        siteAnnouncementsPath: "/dashboard",
+      },
+    },
+    productProfile: {
+      auth: {
+        // https://cubence.com/dashboard: only a console cookie session is verified.
+        usesBrowserCookieSession: true,
+        allowedAuthTypes: [ACCOUNT_SITE_AUTH_TYPES.Cookie],
+        defaultAuthType: ACCOUNT_SITE_AUTH_TYPES.Cookie,
+        defaultAuthHostnames: CUBENCE_HOSTNAMES,
+      },
+      identity: {
+        usernameRequired: false,
+        storedUserIdentityFields: ["id", "username"],
+      },
+      urls: {
+        recognizedHostnames: CUBENCE_HOSTNAMES,
+        inferFromHostname: true,
+        storageOrigin: CUBENCE_WEB_ORIGIN,
+        managedChannelOrigin: CUBENCE_API_ORIGIN,
+        duplicateOrigin: CUBENCE_WEB_ORIGIN,
+        inferenceApiBaseUrls: {
+          openAiCompatible: `${CUBENCE_API_ORIGIN}/v1`,
+          anthropic: CUBENCE_API_ORIGIN,
+        },
+      },
+    },
+  },
   {
     siteType: SITE_TYPES.FREEMODEL,
     scopes: ACCOUNT_SCOPE,
@@ -305,6 +361,105 @@ const ACCOUNT_SITE_DEFINITIONS = [
           openAiCompatible: FREEMODEL_OPENAI_BASE_URL,
           anthropic: FREEMODEL_ANTHROPIC_BASE_URL,
         },
+      },
+    },
+  },
+  {
+    siteType: SITE_TYPES.FOXCODE,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.FoxCode,
+    onboarding: {
+      displayName: "FoxCode",
+      detection: { hostnames: FOXCODE_HOSTNAMES },
+      routes: {
+        loginPath: "/auth/login",
+        usagePath: "/usage",
+        adminCredentialsPath: "/api-keys",
+        pricingPath: "/model-square",
+        checkInPath: null,
+        accessTokenPath: null,
+        redeemPath: "/redeem",
+        siteAnnouncementsPath: "/dashboard",
+      },
+    },
+    productProfile: {
+      auth: {
+        usesBrowserCookieSession: true,
+        allowedAuthTypes: [ACCOUNT_SITE_AUTH_TYPES.Cookie],
+        defaultAuthType: ACCOUNT_SITE_AUTH_TYPES.Cookie,
+        defaultAuthHostnames: FOXCODE_HOSTNAMES,
+      },
+      identity: {
+        usernameRequired: false,
+        storedUserIdentityFields: ["id", "username"],
+      },
+      modelList: {
+        statusScope: ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES.Account,
+        displayCapabilitiesSource:
+          ACCOUNT_SITE_MODEL_LIST_DISPLAY_CAPABILITY_SOURCES.Profile,
+        groupSemantics:
+          ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
+      },
+      urls: {
+        recognizedHostnames: FOXCODE_HOSTNAMES,
+        inferFromHostname: true,
+        storageOrigin: FOXCODE_WEB_ORIGIN,
+        duplicateOrigin: FOXCODE_WEB_ORIGIN,
+        managedChannelOrigin: FOXCODE_INFERENCE_ORIGIN,
+        inferenceApiBaseUrls: {
+          openAiCompatible: `${FOXCODE_INFERENCE_ORIGIN}/v1`,
+          anthropic: FOXCODE_INFERENCE_ORIGIN,
+        },
+      },
+    },
+  },
+  {
+    siteType: SITE_TYPES.DAHL,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Dahl,
+    onboarding: {
+      displayName: "Dahl",
+      detection: { hostnames: DAHL_HOSTNAMES },
+      routes: {
+        loginPath: "/account",
+        usagePath: "/account#profile",
+        adminCredentialsPath: "/account",
+        pricingPath: "/pricing/",
+        checkInPath: null,
+        accessTokenPath: null,
+        redeemPath: null,
+        siteAnnouncementsPath: null,
+      },
+    },
+    productProfile: {
+      metrics: {
+        deferredTodayStatsAvailability:
+          createUnsupportedTodayStatsAvailability(),
+        legacyTodayStatsAvailability: createUnsupportedTodayStatsAvailability(),
+      },
+      auth: {
+        usesBrowserCookieSession: true,
+        allowedAuthTypes: [ACCOUNT_SITE_AUTH_TYPES.Cookie],
+        defaultAuthType: ACCOUNT_SITE_AUTH_TYPES.Cookie,
+        defaultAuthHostnames: DAHL_HOSTNAMES,
+      },
+      identity: {
+        usernameRequired: false,
+        storedUserIdentityFields: ["id", "username"],
+      },
+      modelList: {
+        statusScope: ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES.Account,
+        displayCapabilitiesSource:
+          ACCOUNT_SITE_MODEL_LIST_DISPLAY_CAPABILITY_SOURCES.Profile,
+        groupSemantics: ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS.NOT_APPLICABLE,
+      },
+      urls: {
+        recognizedHostnames: DAHL_HOSTNAMES,
+        inferFromHostname: true,
+        storageOrigin: DAHL_WEB_ORIGIN,
+        duplicateOrigin: DAHL_WEB_ORIGIN,
+        managedChannelOrigin: `${DAHL_WEB_ORIGIN}/v1`,
+        inferenceApiBaseUrls: { openAiCompatible: `${DAHL_WEB_ORIGIN}/v1` },
       },
     },
   },
@@ -1149,6 +1304,27 @@ const MANAGED_ONLY_SITE_DEFINITIONS = [
       settingsTarget: {
         ...LEGACY_MANAGED_CHANNEL_POLICY.settingsTarget,
         anchor: SETTINGS_ANCHORS.GPT_LOAD,
+      },
+    },
+  },
+  {
+    // Magpie Web owns native providers; desktop sign-ins do not give this
+    // managed-only integration a saved-account capability.
+    siteType: SITE_TYPES.MAGPIE,
+    scopes: MANAGED_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
+    managedResource: {
+      ...LEGACY_MANAGED_CHANNEL_POLICY,
+      legacyNumericChannelConfig: false,
+      consoleRoutes: { channels: "/?view=providers", tokens: "/?view=gateway" },
+      labelKey: "settings:managedSite.magpie",
+      getStartedUrl: "https://usemagpie.ai/docs/start",
+      messagesKey: "magpie",
+      tableFieldIds: MAGPIE_TABLE_FIELDS,
+      detailFieldIds: MAGPIE_DETAIL_FIELDS,
+      settingsTarget: {
+        ...LEGACY_MANAGED_CHANNEL_POLICY.settingsTarget,
+        anchor: SETTINGS_ANCHORS.MAGPIE,
       },
     },
   },

@@ -57,7 +57,7 @@ describe("autoCheckinMethodRegistry", () => {
       }),
     )
 
-    expect(registrationContracts).toHaveLength(22)
+    expect(registrationContracts).toHaveLength(24)
     expect(registrationContracts).toEqual(
       expect.arrayContaining([
         {
@@ -302,7 +302,9 @@ describe("autoCheckinMethodRegistry", () => {
       AUTO_CHECKIN_METHOD_IDS.GeniusProgrammerDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.ToolcodeDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.DenxioDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.HiyoDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.XiaobaiCodeDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.ClawhudDailyCheckIn,
     ])
     expect(
       autoCheckinMethodRegistry

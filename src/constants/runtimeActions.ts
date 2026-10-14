@@ -47,6 +47,7 @@ export const RuntimeActionIds = {
   ContentInspectImageReward: "content:inspect-image-reward",
   ContentClaimImageReward: "content:claim-image-reward",
   ContentImportImageRewardSession: "content:import-image-reward-session",
+  ContentSyncDahlKeyNames: "contentSyncDahlKeyNames",
   ContentPrepareNewApiOAuth: "prepareNewApiOAuth",
   ContentCompleteNewApiOAuth: "completeNewApiOAuth",
   ContentClearNewApiOAuthEvidence: "clearNewApiOAuthEvidence",

@@ -8,6 +8,7 @@ import {
 } from "~/services/accountSiteDefinitions"
 import { claudeCodeHubManagedSiteCapabilities } from "~/services/apiAdapters/managedSites/claudeCodeHub"
 import { gptLoadManagedSiteCapabilities } from "~/services/apiAdapters/managedSites/gptLoad"
+import { magpieManagedSiteCapabilities } from "~/services/apiAdapters/managedSites/magpie"
 import { newApiManagedSiteCapabilities } from "~/services/apiAdapters/managedSites/newApi"
 import { octopusManagedSiteCapabilities } from "~/services/apiAdapters/managedSites/octopus"
 import { omniRouteManagedSiteCapabilities } from "~/services/apiAdapters/managedSites/omniroute"
@@ -25,6 +26,9 @@ import type {
   SiteType,
   SiteTypeCapabilities,
 } from "./contracts/siteTypeCapabilities"
+import { cubenceCapabilities } from "./cubence"
+import { dahlCapabilities } from "./dahl"
+import { foxCodeCapabilities } from "./foxcode"
 import { freeModelCapabilities } from "./freemodel"
 import { grsaiCapabilities } from "./grsai"
 import { createImageRewardCapabilities } from "./imageRewards"
@@ -51,6 +55,7 @@ const managedSitesBySiteType = {
   [SITE_TYPES.CLAUDE_CODE_HUB]: claudeCodeHubManagedSiteCapabilities,
   [SITE_TYPES.SUB2API]: sub2ApiManagedSiteCapabilities,
   [SITE_TYPES.OMNIROUTE]: omniRouteManagedSiteCapabilities,
+  [SITE_TYPES.MAGPIE]: magpieManagedSiteCapabilities,
   [SITE_TYPES.GPT_LOAD]: gptLoadManagedSiteCapabilities,
 } satisfies Record<ManagedSiteType, ManagedSiteCapabilities>
 
@@ -85,6 +90,9 @@ const accountCapabilityFactories = {
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Aihubmix]: () => aihubmixCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.SharedChat]: () => sharedChatCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.FreeModel]: () => freeModelCapabilities,
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Dahl]: () => dahlCapabilities,
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.FoxCode]: () => foxCodeCapabilities,
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Cubence]: () => cubenceCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.RightCode]: () => rightCodeCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.OpenRouter]: () => openRouterCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.KimiOpenPlatform]: (siteType) =>

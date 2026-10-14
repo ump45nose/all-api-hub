@@ -77,7 +77,6 @@
     "updateSuccess": "Claude-Code-Router-Anbieter {{name}} erfolgreich aktualisiert"
   },
   "cliProxyApi": {
-    "managementApiConnectionSuccess": "Verbindung erfolgreich",
     "managementApiForbidden": "CLIProxyAPI hat die Anfrage abgelehnt. Überprüfen Sie, ob der Verwaltungsschlüssel zu oft falsch eingegeben wurde oder ob der Zugriff auf den Server eingeschränkt ist.",
     "managementApiHttpError": "Die CLIProxyAPI-Verwaltungs-API hat einen unerwarteten Statuscode zurückgegeben (HTTP {{status}})",
     "managementApiInvalidKey": "Der Verwaltungsschlüssel CLIProxyAPI ist ungültig. Bitte überprüfen Sie den Schlüssel in den Einstellungen.",
@@ -87,6 +86,13 @@
   "content": {
     "userInfoNotFound": "Benutzerinformationen nicht gefunden, bitte stellen Sie sicher, dass Sie angemeldet sind",
     "waitUserInfoTimeout": "Zeitüberschreitung beim Warten auf Benutzerinformationen. Bitte stellen Sie sicher, dass Sie angemeldet sind"
+  },
+  "cookieTransport": {
+    "browserUnsupported": "Isolierte Cookie-Anfragen für dieses Konto werden in Safari noch nicht unterstützt. Versuchen Sie es in Chrome oder Edge erneut.",
+    "permissionRequired": "Dieser Browser kann keine Anfrage mit dem Cookie dieses Kontos senden. Prüfen Sie die Erweiterungsberechtigungen oder aktualisieren Sie den Browser und versuchen Sie es erneut.",
+    "requestUnavailable": "Die Anfrage konnte nicht vorbereitet werden. Versuche es erneut. Lade die Erweiterung neu, falls der Fehler weiterhin auftritt.",
+    "scopeUnavailable": "Die Anfrage kann den ausgewählten Cookie-Bereich nicht verwenden. Importiere das Cookie des gewünschten Kontos oder nutze dessen reguläre Browsersitzung.",
+    "sessionUnavailable": "Die Anmeldesitzung ist nicht verfügbar. Melde dich erneut beim selben Konto an. Importiere ein zuvor importiertes Cookie erneut."
   },
   "donehub": {
     "configMissing": "Bitte konfigurieren Sie zuerst die Done Hub-Adresse, das Admin-Token und die Benutzer-ID in den Grundeinstellungen",
@@ -130,6 +136,10 @@
     "invalidBaseUrl": "Die Base URL muss eine gültige HTTP- oder HTTPS-Adresse sein.",
     "missingCredentials": "Ein Anbietername und ein vollständiger API-Schlüssel sind erforderlich.",
     "unsupportedApiType": "Dieses API-Protokoll kann nicht nach Kelivo exportiert werden."
+  },
+  "magpie": {
+    "configMissing": "Konfigurieren Sie zuerst die Magpie-Web-Adresse und den Web-Verwaltungsschlüssel.",
+    "noChannelsToSync": "Keine Kanäle zum Synchronisieren"
   },
   "managedSite": {
     "unsupportedModelSync": "{{siteName}} unterstützt in dieser Version keine Modellsynchronisierung für verwaltete Websites"

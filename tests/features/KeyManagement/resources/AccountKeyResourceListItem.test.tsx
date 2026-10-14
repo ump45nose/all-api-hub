@@ -1,7 +1,10 @@
 import userEvent from "@testing-library/user-event"
+import { Tag } from "lucide-react"
 import { http, HttpResponse } from "msw"
 import { describe, expect, it, vi } from "vitest"
 
+import { getAccountKeyResourceCardAdapter } from "~/features/KeyManagement/presentation/accountKeyResourcePresentation"
+import * as presentationPolicy from "~/features/KeyManagement/presentation/keyResourcePresentationPolicy"
 import { openRouterKeyResourceCardAdapter } from "~/features/KeyManagement/presentation/openRouterKeyResourceCard"
 import { AccountKeyResourceListItem as NativeAccountKeyResourceListItem } from "~/features/KeyManagement/resources/AccountKeyResourceListItem"
 import { useAccountKeySecretDisclosure } from "~/features/KeyManagement/resources/useAccountKeySecretDisclosure"
@@ -9,6 +12,10 @@ import { KEY_MANAGEMENT_TEST_IDS } from "~/features/KeyManagement/testIds"
 import type { NativeKeyManagementRow } from "~/features/KeyManagement/types"
 import toast from "~/lib/notify"
 import { buildAccountKeyResourceRuntimeKeyFromFacts } from "~/services/accounts/keys/accountRuntimeKeys"
+import {
+  ACCOUNT_KEY_DETAIL_AVAILABILITIES,
+  ACCOUNT_KEY_RESOURCE_EDIT_ACTIONS as editActions,
+} from "~/services/apiAdapters/contracts/accountKeyResource"
 import { server } from "~~/tests/msw/server"
 import { render, screen, waitFor } from "~~/tests/test-utils/render"
 import { createAccount } from "~~/tests/utils/keyManagementFactories"
@@ -56,6 +63,111 @@ const row: NativeKeyManagementRow = {
 }
 
 describe("AccountKeyResourceListItem", () => {
+  it("dispatches a provider-declared action independently of its label and other actions", async () => {
+    const policy = presentationPolicy.getKeyResourcePresentationPolicy("dahl")
+    const declaration = vi
+      .spyOn(presentationPolicy, "getKeyResourcePresentationPolicy")
+      .mockReturnValue({
+        ...policy,
+        actions: {
+          ...policy.actions!,
+          editActions: [
+            {
+              intent: editActions.Rename,
+              label: () => "Custom provider action",
+              icon: Tag,
+            },
+          ],
+        },
+      })
+    try {
+      const edit = vi.fn()
+      const declaredRow = {
+        ...row,
+        facts: {
+          ...row.facts,
+          ref: { ...row.facts.ref, siteType: "cubence" as const },
+        },
+      }
+      render(
+        <AccountKeyResourceListItem
+          row={declaredRow}
+          onExpandedChange={vi.fn()}
+          onEdit={edit}
+          onDelete={vi.fn()}
+        />,
+        { withThemeProvider: false },
+      )
+      await userEvent
+        .setup()
+        .click(
+          await screen.findByRole("button", { name: "Custom provider action" }),
+        )
+      expect(edit).toHaveBeenCalledWith(
+        declaredRow.facts.ref,
+        editActions.Rename,
+      )
+      expect(
+        screen.queryByRole("button", {
+          name: "keyManagement:native.editor.dahl.allocate",
+        }),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", {
+          name: "keyManagement:native.editor.dahl.return",
+        }),
+      ).not.toBeInTheDocument()
+    } finally {
+      declaration.mockRestore()
+    }
+  })
+  it("offers a direct Dahl rename action separately from token allocation", async () => {
+    const dahl = {
+      ...row,
+      facts: {
+        ...row.facts,
+        detailAvailability: ACCOUNT_KEY_DETAIL_AVAILABILITIES.Complete,
+        ref: {
+          ...row.facts.ref,
+          siteType: "dahl" as const,
+          scopeKey: "default",
+          resourceId: "7",
+        },
+      },
+    }
+    const edit = vi.fn()
+    render(
+      <AccountKeyResourceListItem
+        row={dahl}
+        cardAdapter={getAccountKeyResourceCardAdapter("dahl")}
+        onExpandedChange={vi.fn()}
+        onEdit={edit}
+        onDelete={vi.fn()}
+      />,
+      { withThemeProvider: false },
+    )
+    await userEvent.setup().click(
+      await screen.findByRole("button", {
+        name: "keyManagement:native.editor.dahl.rename",
+      }),
+    )
+    expect(edit).toHaveBeenCalledWith(dahl.facts.ref, editActions.Rename)
+    await userEvent.setup().click(
+      screen.getByRole("button", {
+        name: "keyManagement:native.editor.dahl.allocate",
+      }),
+    )
+    expect(edit).toHaveBeenLastCalledWith(dahl.facts.ref, editActions.Allocate)
+    await userEvent.setup().click(
+      screen.getByRole("button", {
+        name: "keyManagement:native.editor.dahl.return",
+      }),
+    )
+    expect(edit).toHaveBeenLastCalledWith(dahl.facts.ref, editActions.Return)
+    expect(
+      screen.queryByRole("button", { name: /details/i }),
+    ).not.toBeInTheDocument()
+  })
   it("reveals and hides a recoverable provider key through the shared controls", async () => {
     const user = userEvent.setup()
     const account = createAccount({
@@ -86,7 +198,7 @@ describe("AccountKeyResourceListItem", () => {
       withUserPreferencesProvider: false,
       withThemeProvider: false,
     })
-    expect(screen.getByText("masked")).toBeVisible()
+    expect(screen.getByText("••••••")).toBeVisible()
     await user.click(
       screen.getByRole("button", { name: "keyManagement:actions.showKey" }),
     )
@@ -95,7 +207,7 @@ describe("AccountKeyResourceListItem", () => {
       screen.getByRole("button", { name: "keyManagement:actions.hideKey" }),
     )
     expect(screen.queryByText("sk-recoverable-example")).not.toBeInTheDocument()
-    expect(screen.getByText("masked")).toBeVisible()
+    expect(screen.getByText("••••••")).toBeVisible()
   })
 
   it("renders a native key with only detail, edit, and delete actions", async () => {
@@ -117,7 +229,7 @@ describe("AccountKeyResourceListItem", () => {
     expect(
       screen.getByTestId(KEY_MANAGEMENT_TEST_IDS.nativeKeyRow),
     ).toBeVisible()
-    expect(screen.getByText("sk-or-v1-••••example")).toBeVisible()
+    expect(screen.getByText("sk-o••••••mple")).toBeVisible()
     expect(screen.getByText("Example account")).toBeVisible()
     expect(screen.getByText("Example workspace")).toBeVisible()
     expect(screen.getByText(/-USD\s*2/)).toBeVisible()
@@ -241,100 +353,113 @@ describe("AccountKeyResourceListItem", () => {
     ).toBeNull()
   })
 
-  it("exposes complete-key actions from a linked credential profile", async () => {
-    const user = userEvent.setup()
-    server.use(
-      http.get("https://api.example.invalid/v1/models", () =>
-        HttpResponse.json({ data: { object: "list", data: [] } }),
-      ),
-    )
-    const writeText = vi
-      .spyOn(navigator.clipboard, "writeText")
-      .mockResolvedValue(undefined)
+  it.each([true, false])(
+    "exposes complete-key actions from a linked credential profile (native mask=%s)",
+    async (nativeMask) => {
+      const user = userEvent.setup()
+      server.use(
+        http.get("https://api.example.invalid/v1/models", () =>
+          HttpResponse.json({ data: { object: "list", data: [] } }),
+        ),
+      )
+      const writeText = vi
+        .spyOn(navigator.clipboard, "writeText")
+        .mockResolvedValue(undefined)
 
-    render(
-      <AccountKeyResourceListItem
-        row={row}
-        onExpandedChange={vi.fn()}
-        onEdit={vi.fn()}
-        onDelete={vi.fn()}
-        associatedProfile={{
-          id: "profile-example",
-          name: "Example credential",
-          apiType: "openai-compatible",
-          baseUrl: "https://api.example.invalid/v1",
-          apiKey: "complete-example-secret",
-          tagIds: [],
-          notes: "",
-          createdAt: 1,
-          updatedAt: 1,
-        }}
-      />,
-      { withUserPreferencesProvider: true, withThemeProvider: false },
-    )
+      render(
+        <AccountKeyResourceListItem
+          row={{
+            ...row,
+            facts: {
+              ...row.facts,
+              maskedLabel: nativeMask ? row.facts.maskedLabel : undefined,
+            },
+          }}
+          onExpandedChange={vi.fn()}
+          onEdit={vi.fn()}
+          onDelete={vi.fn()}
+          associatedProfile={{
+            id: "profile-example",
+            name: "Example credential",
+            apiType: "openai-compatible",
+            baseUrl: "https://api.example.invalid/v1",
+            apiKey: "complete-example-secret",
+            tagIds: [],
+            notes: "",
+            createdAt: 1,
+            updatedAt: 1,
+          }}
+        />,
+        { withUserPreferencesProvider: true, withThemeProvider: false },
+      )
 
-    expect(await screen.findByText(row.facts.maskedLabel!)).toBeVisible()
-    const showButton = await screen.findByRole("button", {
-      name: "keyManagement:actions.showKey",
-    })
-    expect(showButton).toBeVisible()
-    expect(
-      await screen.findByRole("button", { name: "common:actions.copyKey" }),
-    ).toBeVisible()
-    const exportButton = await screen.findByRole("button", {
-      name: "common:actions.export",
-    })
-    expect(exportButton).toBeVisible()
-    expect(
-      screen.getByTestId(KEY_MANAGEMENT_TEST_IDS.importToManagedSiteButton),
-    ).toBeVisible()
-    const verifyApiButton = await screen.findByRole("button", {
-      name: "keyManagement:actions.verifyApi",
-    })
-    expect(verifyApiButton).toBeVisible()
-    expect(
-      await screen.findByRole("button", {
-        name: "keyManagement:actions.verifyCliSupport",
-      }),
-    ).toBeVisible()
+      expect(
+        await screen.findByText(
+          nativeMask ? "sk-o••••••mple" : "comp••••••cret",
+        ),
+      ).toBeVisible()
+      const showButton = await screen.findByRole("button", {
+        name: "keyManagement:actions.showKey",
+      })
+      expect(showButton).toBeVisible()
+      expect(
+        await screen.findByRole("button", { name: "common:actions.copyKey" }),
+      ).toBeVisible()
+      const exportButton = await screen.findByRole("button", {
+        name: "common:actions.export",
+      })
+      expect(exportButton).toBeVisible()
+      expect(
+        screen.getByTestId(KEY_MANAGEMENT_TEST_IDS.importToManagedSiteButton),
+      ).toBeVisible()
+      const verifyApiButton = await screen.findByRole("button", {
+        name: "keyManagement:actions.verifyApi",
+      })
+      expect(verifyApiButton).toBeVisible()
+      expect(
+        await screen.findByRole("button", {
+          name: "keyManagement:actions.verifyCliSupport",
+        }),
+      ).toBeVisible()
 
-    await user.click(showButton)
-    expect(screen.getByText("complete-example-secret")).toBeVisible()
+      await user.click(showButton)
+      expect(screen.getByText("complete-example-secret")).toBeVisible()
 
-    await user.click(
-      screen.getByRole("button", { name: "keyManagement:actions.hideKey" }),
-    )
-    expect(
-      screen.queryByText("complete-example-secret"),
-    ).not.toBeInTheDocument()
+      await user.click(
+        screen.getByRole("button", { name: "keyManagement:actions.hideKey" }),
+      )
+      expect(
+        screen.queryByText("complete-example-secret"),
+      ).not.toBeInTheDocument()
 
-    await user.click(
-      screen.getByRole("button", { name: "common:actions.copyKey" }),
-    )
-    await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith("complete-example-secret"),
-    )
+      await user.click(
+        screen.getByRole("button", { name: "common:actions.copyKey" }),
+      )
+      await waitFor(() =>
+        expect(writeText).toHaveBeenCalledWith("complete-example-secret"),
+      )
 
-    const errorToast = vi.spyOn(toast, "error")
-    writeText.mockRejectedValueOnce(new Error("clipboard denied"))
-    await user.click(
-      screen.getByRole("button", { name: "common:actions.copyKey" }),
-    )
-    await waitFor(() =>
-      expect(errorToast).toHaveBeenCalledWith(
-        "keyManagement:messages.copyFailed",
-      ),
-    )
+      const errorToast = vi.spyOn(toast, "error")
+      writeText.mockRejectedValueOnce(new Error("clipboard denied"))
+      await user.click(
+        screen.getByRole("button", { name: "common:actions.copyKey" }),
+      )
+      await waitFor(() =>
+        expect(errorToast).toHaveBeenCalledWith(
+          "keyManagement:messages.copyFailed",
+        ),
+      )
 
-    await user.click(exportButton)
-    expect(
-      await screen.findByText("keyManagement:actions.useInCherry"),
-    ).toBeVisible()
-    await user.keyboard("{Escape}")
+      await user.click(exportButton)
+      expect(
+        await screen.findByText("keyManagement:actions.useInCherry"),
+      ).toBeVisible()
+      await user.keyboard("{Escape}")
 
-    await user.click(verifyApiButton)
-    expect(await screen.findByRole("dialog")).toBeVisible()
-  })
+      await user.click(verifyApiButton)
+      expect(await screen.findByRole("dialog")).toBeVisible()
+    },
+  )
 
   it("hides a newly linked profile secret until the user reveals it", async () => {
     const user = userEvent.setup()
@@ -384,7 +509,7 @@ describe("AccountKeyResourceListItem", () => {
     )
 
     expect(screen.queryByText(nextProfile.apiKey)).not.toBeInTheDocument()
-    expect(screen.getByText(row.facts.maskedLabel!)).toBeVisible()
+    expect(screen.getByText("sk-o••••••mple")).toBeVisible()
     expect(
       screen.getByRole("button", { name: "keyManagement:actions.showKey" }),
     ).toBeVisible()
@@ -507,3 +632,71 @@ describe("AccountKeyResourceListItem", () => {
     expect(retry).toHaveBeenCalledWith(true)
   })
 })
+
+it.each(["foxcode", "dahl", "new-api", "sub2api"] as const)(
+  "shows details only for additional information in a complete %s inventory row",
+  async (siteType) => {
+    const completeRow: NativeKeyManagementRow = {
+      ...row,
+      facts: {
+        ...row.facts,
+        ref: { ...row.facts.ref, siteType },
+        detailAvailability: ACCOUNT_KEY_DETAIL_AVAILABILITIES.Complete,
+        displayFacts: [
+          {
+            fieldId: "channel",
+            kind: "group",
+            value: "Official",
+            emptyValue: "ungrouped",
+          },
+          { fieldId: "quota", kind: "money", role: "total", amountUsd: 1 },
+          { fieldId: "used", kind: "money", role: "used", amountUsd: 0.1 },
+        ],
+        runtimeKey: {
+          createdAt: Date.parse("2026-10-01T00:00:00Z"),
+          modelAccess: {
+            groups: ["Official"],
+            allowedModelIds: null,
+            suggestedModelIds: [],
+          },
+        },
+      },
+    }
+    const props = {
+      row: completeRow,
+      cardAdapter: getAccountKeyResourceCardAdapter(siteType),
+      onExpandedChange: vi.fn(),
+      onEdit: vi.fn(),
+      onDelete: vi.fn(),
+    }
+    const { rerender } = render(<AccountKeyResourceListItem {...props} />, {
+      withThemeProvider: false,
+    })
+    expect(
+      await screen.findByTestId(
+        KEY_MANAGEMENT_TEST_IDS.keyResourceSummaryFacts,
+      ),
+    ).toHaveTextContent("Official")
+    expect(
+      screen.queryByRole("button", {
+        name: "keyManagement:actions.detailsFor",
+      }),
+    ).toBeNull()
+    const extraRow = {
+      ...completeRow,
+      facts: {
+        ...completeRow.facts,
+        runtimeKey: { ...completeRow.facts.runtimeKey!, notes: "Extra note" },
+      },
+    }
+    rerender(<AccountKeyResourceListItem {...props} row={extraRow} expanded />)
+    expect(
+      screen.getByRole("button", { name: "keyManagement:actions.detailsFor" }),
+    ).toBeInTheDocument()
+    const details = screen.getByRole("region", {
+      name: "keyManagement:actions.detailsFor",
+    })
+    expect(details).toHaveTextContent("Extra note")
+    expect(details).not.toHaveTextContent("keyManagement:keyDetails.usedQuota")
+  },
+)

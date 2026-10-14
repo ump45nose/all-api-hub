@@ -156,7 +156,10 @@ describe("account site onboarding registry", () => {
     expect(
       getContentSessionExtractors().map((extractor) => extractor.id),
     ).toEqual([
+      "foxcode",
+      "cubence",
       "freemodel",
+      "dahl",
       "sub2api",
       "sharedchat",
       "voapi-v2",

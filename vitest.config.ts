@@ -30,6 +30,10 @@ export default defineConfig({
   test: {
     dir: "tests",
     pool: "threads",
+    // Limit local concurrency when other desktop workloads delay UI interactions.
+    maxWorkers: process.env.AAH_TEST_MAX_WORKERS
+      ? Number(process.env.AAH_TEST_MAX_WORKERS)
+      : undefined,
 
     // Shard by measured file cost instead of by file count; see vitest.shardSequencer.ts.
     // Only consulted when `--shard` is passed, so unsharded runs are unaffected.
