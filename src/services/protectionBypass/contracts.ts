@@ -786,6 +786,9 @@ export function isTempContextTask(value: unknown): value is TempContextTask {
           ? true
           : isNonEmptyString(params.expectedUserId) &&
             isAccountSiteType(params.siteType)) &&
+        (params.turnstileTokenPlacement === undefined ||
+          params.turnstileTokenPlacement === "query" ||
+          params.turnstileTokenPlacement === "json-body") &&
         (params.turnstilePreTrigger === undefined ||
           isPlainObject(params.turnstilePreTrigger))
       )
