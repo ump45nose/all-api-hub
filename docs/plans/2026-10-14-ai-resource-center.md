@@ -6,4 +6,4 @@
 
 工作区从个人 refresh 分支创建；已合入 origin/main 并保留个人 provider、执行租约和 DaiGua 的不可重复签到策略。个人原工作树与 Chrome 扩展账号存储未修改。
 
-验证：TypeScript、Chrome 构建、队列离线重交/并发追加/凭据排除、provider 注册与搜索键检查通过。实际浏览器安装后的签到上报尚待联调，不能将合成事件的接口接收当作真实签到。
+验证：TypeScript、Chrome 构建、队列离线重交/并发追加/凭据排除、provider 注册与搜索键检查通过。隔离真实 MV3 浏览器完成断网保留、恢复交付和确认后移除。2026-10-15，生产 Chrome 启用实例 fgdeelmeoibjlbipifgkblbklhlnhkmh 实际显示 77 账号；配置 fn 上报后，77 条原始账号观察获得确认，待交为 0。账号观察保留原时间，未为验收执行额外签到，不能把观察交付当作新增真实签到。
