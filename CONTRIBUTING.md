@@ -171,6 +171,9 @@ pnpm exec vitest related --run path/to/changed-file.ts
 # Run one or more focused test files
 pnpm exec vitest run tests/path/to/feature.test.ts
 
+# Limit local workers when desktop workloads delay component interactions
+AAH_TEST_MAX_WORKERS=2 pnpm exec vitest run tests/path/to/feature.test.ts
+
 # Run tests in watch mode (useful during development)
 pnpm test:watch
 

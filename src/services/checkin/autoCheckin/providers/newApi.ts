@@ -55,6 +55,11 @@ import {
 import type { TempWindowRequestSource } from "~/types/tempWindowFetch"
 import { normalizeTempWindowRequestSource } from "~/utils/browser/tempWindowRequestSource"
 
+import {
+  newApiProvider as personalNewApiProvider,
+  requiresAuthenticatedTurnstilePage,
+} from "./personalNewApi"
+
 type CheckinResult = AutoCheckinProviderOutcome
 /**
  * Extract a numeric HTTP status code from provider errors when present.
@@ -378,7 +383,16 @@ const getStatus: NonNullable<AutoCheckinProvider["getStatus"]> = async ({
   request,
   observedAt,
   signal,
+  forCheckInExecution,
 }) => {
+  if (account && requiresAuthenticatedTurnstilePage(account))
+    return personalNewApiProvider.getStatus!({
+      account,
+      request,
+      observedAt,
+      signal,
+      forCheckInExecution,
+    })
   const observation = await fetchCheckedInTodayStatus(
     account,
     undefined,
@@ -444,8 +458,21 @@ export const newApiProvider: AutoCheckinProvider = {
     }),
   classifyStatusError,
   getReadiness,
+  prepareExecution: (account) =>
+    requiresAuthenticatedTurnstilePage(account)
+      ? personalNewApiProvider.prepareExecution?.(account) ??
+        Promise.resolve(undefined)
+      : Promise.resolve(undefined),
   detect: (context) =>
     detectWithStatusReadback(context, getStatus, classifyStatusError),
   getStatus,
-  checkIn: checkinNewApi,
+  checkIn: (account, context) =>
+    "site_type" in account && requiresAuthenticatedTurnstilePage(account)
+      ? personalNewApiProvider.checkIn(account, context)
+      : "site_type" in account
+        ? checkinNewApi(account, context)
+        : Promise.resolve({
+            status: CHECKIN_RESULT_STATUS.FAILED,
+            reasonCode: AUTO_CHECKIN_SKIP_REASON.ACCOUNT_DATA_MISSING,
+          }),
 }

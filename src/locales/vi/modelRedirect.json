@@ -11,12 +11,15 @@
       "selectNone": "Bỏ chọn tất cả"
     },
     "confirm": {
+      "description_one": "Sắp xóa toàn bộ ánh xạ chuyển hướng mô hình (model_mapping) của {{count}} kênh. Thao tác này không thể hoàn tác.",
       "description_other": "Sắp xóa toàn bộ ánh xạ chuyển hướng mô hình (model_mapping) của {{count}} kênh. Thao tác này không thể hoàn tác.",
+      "details_one": "Số kênh đã chọn: {{count}}",
       "details_other": "Số kênh đã chọn: {{count}}",
       "title": "Xác nhận xóa toàn bộ ánh xạ chuyển hướng mô hình?",
       "warningTitle": "Thao tác nguy hiểm"
     },
     "messages": {
+      "allSuccess_one": "Đã xóa thành công ánh xạ chuyển hướng mô hình của {{count}} kênh",
       "allSuccess_other": "Đã xóa thành công ánh xạ chuyển hướng mô hình của {{count}} kênh",
       "failed": "Không thể xóa ánh xạ chuyển hướng mô hình: {{error}}",
       "nothingToClear": "Không cần xóa (model_mapping của các kênh đã chọn hiện đang trống)",
@@ -26,6 +29,7 @@
     "preview": {
       "channelListLabel": "Danh sách kênh",
       "description": "Vui lòng chọn các kênh cần xóa. Các kênh không được chọn sẽ không bị sửa đổi.",
+      "mappingCount_one": "Số ánh xạ: {{count}}",
       "mappingCount_other": "Số ánh xạ: {{count}}",
       "mappingEmptyInline": "model_mapping hiện tại đang trống ({})",
       "mappingInvalid": "model_mapping hiện tại không phải là JSON hợp lệ, sẽ hiển thị văn bản gốc.",

@@ -96,3 +96,10 @@ export async function removeSessionStorageValues(
   if (!hasSessionStorageArea()) return
   await (globalThis as any).browser.storage.session.remove(keys)
 }
+
+/** Reads persistent local values through the browser adapter; failures propagate. */
+export async function getLocalStorageValues(
+  keys?: string | string[] | Record<string, unknown> | null,
+): Promise<Record<string, unknown>> {
+  return await browser.storage.local.get(keys)
+}

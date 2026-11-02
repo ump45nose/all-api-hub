@@ -150,13 +150,11 @@ describe("voApiV2ContentSessionExtractor", () => {
       JSON.stringify({ auth: { token: jwtWithUserId } }),
     )
     localStorage.setItem("user", JSON.stringify({ id: 42 }))
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ code: 0, data: { id: 42 } }),
-      })
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ code: 0, data: { id: 42 } }),
+    })
     vi.stubGlobal("fetch", fetchMock)
 
     await expect(

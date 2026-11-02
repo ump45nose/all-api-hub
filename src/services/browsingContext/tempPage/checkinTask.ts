@@ -41,7 +41,7 @@ interface TempPageAccountIdentityContentResponse {
 /**
  * Resolves the logged-in account identity from a temporary page tab.
  */
-async function resolveTempPageAccountIdentity(params: {
+export async function resolveTempPageAccountIdentity(params: {
   tabId: number
   url: string
   siteType: AccountSiteType

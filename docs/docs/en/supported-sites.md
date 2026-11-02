@@ -198,3 +198,9 @@ Magpie also supports “Prefer adding to an existing channel”. A single channe
 - [Quick Export Site Configuration](./quick-export.md)
 - [Self-Hosted Site Management](./self-hosted-site-management.md)
 - [Managed Site Model Sync](./managed-site-model-sync.md)
+
+## Local customization: daily image-site rewards
+
+Songbey, FlowRealm and Lupi are separate site types in automatic check-in. The first reload imports identities from their signed-in pages without replacing existing accounts or settings. Native points are excluded from USD balances.
+
+Songbey and Lupi use browser sessions. FlowRealm stores its existing account session token locally. Scheduled execution prepares pages automatically; an expired login requires signing in again, and recovery verifies the same account identity.

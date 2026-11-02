@@ -45,7 +45,9 @@
       "reasonLabel": "Lọc theo lý do",
       "searchLabel": "Tìm kiếm kết quả thực hiện",
       "searchPlaceholder": "Tìm theo tên tài khoản, ID hoặc tin nhắn...",
+      "selectedReasons_one": "Đã chọn {{count}} lý do",
       "selectedReasons_other": "Đã chọn {{count}} lý do",
+      "selectedStatuses_one": "Đã chọn {{count}} trạng thái",
       "selectedStatuses_other": "Đã chọn {{count}} trạng thái",
       "skipCategoryAccountDisabled": "Tài khoản bị vô hiệu hóa",
       "skipCategoryActionRequired": "Cần bạn xử lý",
@@ -128,6 +130,7 @@
     },
     "loading": {
       "evaluatingUiOpenPretrigger": "Đang đánh giá kích hoạt trước khi mở giao diện...",
+      "openingFailedManual_one": "Đang mở trang điểm danh trên trang web cho {{count}} tài khoản thất bại...",
       "openingFailedManual_other": "Đang mở trang điểm danh trên trang web cho {{count}} tài khoản thất bại...",
       "resettingLastDailyRunDay": "Đang đặt lại dấu thực hiện hàng ngày...",
       "running": "Đang thực hiện điểm danh tự động...",
@@ -140,6 +143,7 @@
       "dailyAlarmScheduledForToday": "Đã lên lịch báo thức hàng ngày cho hôm nay.",
       "dailyAlarmTriggered": "Đã kích hoạt thực hiện báo thức hàng ngày.",
       "lastDailyRunDayReset": "Đã đặt lại dấu thực hiện hàng ngày.",
+      "openFailedManualCompleted_one": "Đã mở trang điểm danh trên trang web cho {{count}} tài khoản thất bại.",
       "openFailedManualCompleted_other": "Đã mở trang điểm danh trên trang web cho {{count}} tài khoản thất bại.",
       "pretriggerStarted": "Đã kích hoạt điểm danh tự động sớm.",
       "retryAlarmTriggered": "Đã kích hoạt thực hiện báo thức thử lại.",
@@ -149,6 +153,20 @@
       "statusVerified": "Đã xác minh trạng thái điểm danh đã chọn.",
       "uiOpenPretriggerEligible": "Điều kiện kích hoạt trước khi mở giao diện đã được đáp ứng."
     }
+  },
+  "personalGroup": {
+    "description": "Đã thêm vào lịch hằng ngày. Nếu Cloudflare yêu cầu xác minh, trang xác minh sẽ được mở.",
+    "lastRun": "Lần chạy gần nhất: {{time}}",
+    "notRun": "Chưa chạy. “Chạy ngay” cũng kiểm tra các trang này.",
+    "outcomes": {
+      "already_checked": "Hôm nay đã điểm danh",
+      "authentication_required": "Cần đăng nhập",
+      "success": "Điểm danh thành công",
+      "unavailable": "Hôm nay không khả dụng",
+      "uncertain": "Chưa xác nhận; hôm nay sẽ không tự động thử lại",
+      "verification_required": "Cần xác minh trang web"
+    },
+    "title": "Các trang trong nhóm điểm danh"
   },
   "providerFallback": {
     "alreadyCheckedToday": "Hôm nay đã điểm danh",
@@ -166,7 +184,11 @@
     "relayForMakeup": "Hôm nay không có phần thưởng. Chọn ngày nhận bù trên lịch chính thức: {{url}}",
     "relayForPartial": "Đã nhận {{completed}} / {{total}} chương trình. Kết quả còn lại: {{error}}",
     "sessionBusy": "Một quy trình đăng nhập khác đang diễn ra. Vui lòng thử lại sau.",
+    "turnstileActionUnconfirmed": "Đã thực hiện thao tác trên trang hoặc chưa rõ kết quả, nhưng máy chủ chưa xác nhận điểm danh hôm nay. Không gửi lại yêu cầu. Các bước: {{diagnostic}}. Trang: {{checkInUrl}}",
+    "turnstileAutomationStopped": "Tự động xác minh Turnstile đã dừng; chưa xác nhận điểm danh. Các bước: {{diagnostic}}. Trang: {{checkInUrl}}",
+    "turnstileBrowserRelayUnavailable": "Xác minh Turnstile tự động cần dịch vụ Browser Relay cục bộ, hiện không thể kết nối. Lần điểm danh này chưa được xác nhận: {{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "Site này đã có tài khoản khác đăng nhập, nên tiện ích cần cửa sổ ẩn danh để mở trang điểm danh của tài khoản này, nhưng tiện ích chưa được phép chạy ở chế độ ẩn danh. Hãy cho phép tiện ích chạy ẩn danh trong phần cài đặt tiện ích của trình duyệt rồi thử lại, hoặc tự mở trang điểm danh để hoàn tất xác minh: {{checkInUrl}}",
+    "turnstileManualRequired": "Tiện ích đã thử xác minh Cloudflare Turnstile trên trang đang đăng nhập nhưng site không trả về kết quả hợp lệ. Lần điểm danh này chưa được xác nhận: {{checkInUrl}}",
     "unknownError": "Đã xảy ra lỗi không xác định. Hãy thử lại sau."
   },
   "providerWong": {

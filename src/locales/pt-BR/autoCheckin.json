@@ -158,6 +158,20 @@
       "uiOpenPretriggerEligible": "O pré-acionamento de abertura da UI é elegível."
     }
   },
+  "personalGroup": {
+    "description": "Incluídos na programação diária. Um desafio do Cloudflare abrirá a página de verificação.",
+    "lastRun": "Última execução: {{time}}",
+    "notRun": "Ainda não executado. “Executar agora” também verifica estes sites.",
+    "outcomes": {
+      "already_checked": "Check-in de hoje já feito",
+      "authentication_required": "É necessário entrar na conta",
+      "success": "Check-in realizado",
+      "unavailable": "Indisponível hoje",
+      "uncertain": "Não confirmado; sem nova tentativa automática hoje",
+      "verification_required": "Verificação do site necessária"
+    },
+    "title": "Sites do grupo de check-in"
+  },
   "providerFallback": {
     "alreadyCheckedToday": "Check-in já realizado hoje",
     "checkinFailed": "O check-in falhou e o site não informou o motivo. Tente novamente mais tarde ou faça o check-in manual.",
@@ -174,7 +188,11 @@
     "relayForMakeup": "Nada disponível hoje. Escolha datas anteriores no calendário oficial: {{url}}",
     "relayForPartial": "Recebidas {{completed}} de {{total}} campanhas. Resultado restante: {{error}}",
     "sessionBusy": "Outro login já está em andamento. Tente novamente mais tarde.",
+    "turnstileActionUnconfirmed": "Uma ação na página foi executada ou seu resultado é desconhecido, mas o servidor não confirmou o check-in de hoje. Nenhum envio foi repetido. Etapas: {{diagnostic}}. Página: {{checkInUrl}}",
+    "turnstileAutomationStopped": "A automação do Turnstile parou; o check-in não foi confirmado. Etapas: {{diagnostic}}. Página: {{checkInUrl}}",
+    "turnstileBrowserRelayUnavailable": "A verificação automática do Turnstile precisa do serviço local Browser Relay, que não está disponível. Este check-in não foi confirmado: {{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "Já há outra conta conectada a este site, então a extensão precisa de uma janela anônima para abrir a página de check-in desta conta, mas não tem permissão para rodar em modo anônimo. Permita a extensão em modo anônimo nas configurações de extensões do navegador e tente novamente, ou conclua você mesmo a verificação na página de check-in: {{checkInUrl}}",
+    "turnstileManualRequired": "A extensão tentou o Cloudflare Turnstile na página com sessão iniciada, mas o site não retornou um resultado válido. Este check-in não foi confirmado: {{checkInUrl}}",
     "unknownError": "Ocorreu um erro desconhecido. Tente novamente mais tarde."
   },
   "providerWong": {

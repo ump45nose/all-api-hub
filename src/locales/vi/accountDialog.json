@@ -234,6 +234,7 @@
     "tagsRenameCancel": "Hủy",
     "tagsRenameSave": "Lưu",
     "tagsSearchPlaceholder": "Tìm kiếm thẻ…",
+    "tagsSelectedCount_one": "Đã chọn {{count}} thẻ",
     "tagsSelectedCount_other": "Đã chọn {{count}} thẻ",
     "thirdPartyCheckInMethodDesc": "Phương thức này dùng giao thức điểm danh của bên thứ ba {{source}} và chỉ hoạt động trên các bản triển khai có hỗ trợ giao thức đó.",
     "thirdPartyDailyCheckInMethod": "Điểm danh hằng ngày qua {{source}}",
@@ -414,6 +415,7 @@
         "continue": "Tiếp tục",
         "disableAndContinue": "Không nhắc lại và tiếp tục"
       },
+      "description_one": "Management Key này của {{siteUrl}} đã được lưu trong {{count}} tài khoản. Bạn có muốn thêm lại không?",
       "description_other": "Management Key này của {{siteUrl}} đã được lưu trong {{count}} tài khoản. Bạn có muốn thêm lại không?",
       "descriptionExact": "Tài khoản của {{siteUrl}} với ID người dùng {{userId}} đã được lưu ({{username}}). Bạn có muốn thêm lại không?",
       "title": "Tài khoản trùng lặp",

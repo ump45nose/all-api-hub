@@ -61,6 +61,16 @@ export function handleGetUserFromLocalStorage(
   ;(async () => {
     let diagnostics: AccountDetectionDiagnostics | undefined
     try {
+      if (
+        typeof request?.expectedOrigin === "string" &&
+        new URL(request.expectedOrigin).origin !== globalThis.location.origin
+      ) {
+        sendResponse({
+          success: false,
+          error: t("messages:content.userInfoNotFound"),
+        })
+        return
+      }
       const context = {
         url: typeof request?.url === "string" ? request.url : undefined,
         siteTypeHint: isAccountSiteType(request?.siteType)

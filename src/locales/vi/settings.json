@@ -669,6 +669,7 @@
     "shieldDevFocusTransitionRemainedUnfocused": "trình duyệt vẫn ở nền",
     "shieldDevFocusTransitionUnknown": "không thể xác định",
     "shieldDevTriggerCancel": "Hủy",
+    "shieldDevTriggerCountdown_one": "Sẽ kích hoạt sau {{count}} giây",
     "shieldDevTriggerCountdown_other": "Sẽ kích hoạt sau {{count}} giây",
     "shieldDevTriggerDelayLabel": "Độ trễ (giây)",
     "shieldDevTriggerDescription": "Sau một khoảng trễ, mô phỏng một hành vi tự động hiện có và gửi yêu cầu đến URL đã chỉ định thông qua hỗ trợ xác minh trang web. Chỉ khả dụng ở chế độ phát triển.",
@@ -768,6 +769,21 @@
       "updateAvailableAriaLabel": "Phiên bản {{version}} có bản cập nhật khả dụng"
     },
     "viewReleaseNotes": "Xem ghi chú phát hành"
+  },
+  "resourceCenter": {
+    "deliver": "Gửi sự kiện đang chờ",
+    "description": "Quan sát tài khoản và kết quả điểm danh từng tài khoản nằm trong hàng đợi cho đến khi được xác nhận. Việc gửi không chạy lại điểm danh.",
+    "enabled": "Bật gửi",
+    "lastAck": "Xác nhận gần nhất {{time}}",
+    "never": "Chưa nhận",
+    "pending_one": "{{count}} sự kiện đang chờ",
+    "pending_other": "{{count}} sự kiện đang chờ",
+    "queueFailed": "Không thể xếp kết quả vào hàng đợi của trung tâm. Kiểm tra bộ nhớ tiện ích; đừng chạy lại điểm danh.",
+    "refresh": "Tải lại",
+    "save": "Lưu",
+    "title": "Gửi tới trung tâm tài nguyên AI",
+    "token": "Thông tin xác thực chỉ để gửi",
+    "url": "Địa chỉ trung tâm"
   },
   "siteAnnouncementNotifications": {
     "description": "Kiểm soát việc nền có định kỳ lấy thông báo website của các trang thuộc tài khoản đã bật hay không.",

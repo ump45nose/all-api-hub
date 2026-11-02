@@ -150,6 +150,20 @@
       "uiOpenPretriggerEligible": "界面打开预触发条件满足。"
     }
   },
+  "personalGroup": {
+    "description": "已接入每日定时签到；遇到 Cloudflare 验证时会打开验证页，完成后继续。",
+    "lastRun": "最近运行：{{time}}",
+    "notRun": "尚未运行；点击“立即执行”可同时运行这些站点。",
+    "outcomes": {
+      "already_checked": "今日已签到",
+      "authentication_required": "需要重新登录",
+      "success": "签到成功",
+      "unavailable": "当前不可签到",
+      "uncertain": "结果待确认，今日不会自动重试",
+      "verification_required": "需要完成网站验证"
+    },
+    "title": "签到分组站点"
+  },
   "providerFallback": {
     "alreadyCheckedToday": "今日已签到",
     "checkinFailed": "签到失败，站点没有返回具体原因。可稍后重试，或手动签到。",
@@ -166,7 +180,11 @@
     "relayForMakeup": "今日没有可领取奖励。补签请前往官网日历主动选择日期：{{url}}",
     "relayForPartial": "已领取 {{completed}} / {{total}} 个活动，剩余结果：{{error}}",
     "sessionBusy": "另一个登录流程正在进行中，请稍后重试。",
+    "turnstileActionUnconfirmed": "页面动作已触发或结果未知，但服务器尚未确认今日签到，未重复提交。阶段：{{diagnostic}}。页面：{{checkInUrl}}",
+    "turnstileAutomationStopped": "Turnstile 自动验证停止，未确认签到。阶段：{{diagnostic}}。页面：{{checkInUrl}}",
+    "turnstileBrowserRelayUnavailable": "自动验证需要本机 Browser Relay，当前无法连接，未完成 Turnstile 验证：{{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "该站点有其他账号已登录，扩展需要用无痕窗口单独打开这个账号的签到页面，但当前未获准在无痕模式运行。请在浏览器扩展管理页开启“允许在无痕模式运行”后重试，或自行打开签到页面完成验证：{{checkInUrl}}",
+    "turnstileManualRequired": "扩展已在登录页面尝试 Cloudflare Turnstile 自动验证，但站点未返回有效验证结果，本次签到未确认：{{checkInUrl}}",
     "unknownError": "发生未知错误。可稍后重试。"
   },
   "providerWong": {

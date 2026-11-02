@@ -41,6 +41,7 @@ import { emRankContentSessionExtractor } from "./contentSession/emrank"
 import { foxCodeContentSessionExtractor } from "./contentSession/foxcode"
 import { freeModelContentSessionExtractor } from "./contentSession/freemodel"
 import { grsaiContentSessionExtractor } from "./contentSession/grsai"
+import { imageRewardContentSessionExtractor } from "./contentSession/imageRewards"
 import { kimiOpenPlatformContentSessionExtractor } from "./contentSession/kimiOpenPlatform"
 import { krillContentSessionExtractor } from "./contentSession/krill"
 import { newApiAuthBundleContentSessionExtractor } from "./contentSession/newApiAuthBundle"
@@ -126,6 +127,7 @@ const siteBrowserAdapters: readonly {
     sessionExtractor: relayForContentSessionExtractor,
     identity: relayForBrowserIdentity,
   },
+  { sessionExtractor: imageRewardContentSessionExtractor },
   {
     sessionExtractor: grsaiContentSessionExtractor,
   },

@@ -1,10 +1,12 @@
 {
   "accountSummary": {
+    "keys_one": "{{count}} key",
     "keys_other": "{{count}} key",
     "loadFailed": "Tải thất bại",
     "loading": "Đang tải",
     "partialLoadFailed": "Tải một phần",
     "title": "Tổng quan tài khoản",
+    "unavailableAccounts_one": "Không thể tải khóa · {{count}}",
     "unavailableAccounts_other": "Không thể tải khóa · {{count}}",
     "unsupported": "chưa hỗ trợ"
   },
@@ -41,7 +43,9 @@
     "quickActions": "Thao tác nhanh"
   },
   "allAccounts": "Tất cả tài khoản",
+  "allAccountsFailed_one": "allAccountsFailed",
   "allAccountsFailed_other": "Không thể tải {{count}} tài khoản; kết quả chưa đầy đủ",
+  "allAccountsLoading_one": "allAccountsLoading",
   "allAccountsLoading_other": "{{count}} đang tải",
   "allAccountsProgress": "Đã xử lý {{completed}}/{{total}} tài khoản",
   "batchApiCredentialProfiles": {
@@ -99,6 +103,7 @@
       "createNew": "Tạo kênh mới",
       "grouped": "Gộp khóa cùng trang vào một kênh mới",
       "independent": "Tạo một kênh mới cho mỗi khóa",
+      "keyCount_one": "{{count}} khóa",
       "keyCount_other": "{{count}} khóa",
       "label": "Cách nhập khóa",
       "modelDifferences": "Danh sách mô hình của các khóa khác nhau. Tài nguyên gộp sử dụng hợp của các danh sách; cổng đích xử lý định tuyến.",
@@ -127,6 +132,7 @@
     "preview": {
       "loadFailed": "Tải bản xem trước thất bại: {{error}}",
       "loading": "Đang chuẩn bị xem trước kênh...",
+      "selected_one": "Đã chọn {{count}} khóa",
       "selected_other": "Đã chọn {{count}} khóa",
       "summary": "Xem trước: Có thể tạo {{ready}}, cảnh báo {{warning}}, đã bỏ qua {{skipped}}, bị chặn {{blocked}}, tổng cộng {{total}}."
     },
@@ -227,6 +233,7 @@
     "warningText": "Vui lòng bảo quản an toàn khóa API, tránh để lộ",
     "warningTitle": "Lưu ý"
   },
+  "enabledCount_one": "enabledCount",
   "enabledCount_other": "Đã bật {{count}}",
   "exportMenu": {
     "groups": {
@@ -254,10 +261,12 @@
     "ungrouped": "Chưa phân nhóm",
     "usedQuota": "Hạn ngạch đã dùng:"
   },
+  "knownTotalKeys_one": "knownTotalKeys",
   "knownTotalKeys_other": "Đã đọc {{count}} khóa",
   "linkedCleanup": {
     "description": "Kiểm tra mọi kênh dùng khóa này. Chỉ xóa thông tin xác thực tương ứng; chỉ xóa kênh khi không còn khóa. Nếu kiểm tra thất bại, giữ lại khóa nguồn.",
     "option": "Dọn cả các kênh liên quan trên trang quản lý hiện tại",
+    "pending_one": "{{count}} kênh đang chờ dọn",
     "pending_other": "{{count}} kênh đang chờ dọn",
     "retry": "Thử dọn lại",
     "retryDescription": "Các tác vụ chưa hoàn tất được lưu. Chỉ tiếp tục dọn sau khi xác nhận khóa nguồn đã bị xóa."
@@ -330,6 +339,7 @@
       "url": {
         "matched": "Đã khớp URL",
         "noMatch": "Không tìm thấy URL",
+        "tooltipMatched_one": "Đã tìm thấy {{count}} kênh ứng viên trong cùng phạm vi URL đã chuẩn hóa. Ví dụ ứng viên: {{channelName}}.",
         "tooltipMatched_other": "Đã tìm thấy {{count}} kênh ứng viên trong cùng phạm vi URL đã chuẩn hóa. Ví dụ ứng viên: {{channelName}}.",
         "tooltipNoMatch": "Không tìm thấy kênh nào trong cùng một phạm vi URL được chuẩn hóa."
       }
@@ -854,7 +864,9 @@
     "deleteConfirm": {
       "confirm": "Xóa khóa đã chọn",
       "description": "Các khóa này cũng sẽ bị xóa khỏi trang web tương ứng và không thể khôi phục bằng tiện ích. Hãy xác nhận rằng chúng không còn cần thiết.",
+      "more_one": "Và {{count}} mục khác",
       "more_other": "Và {{count}} mục khác",
+      "title_one": "Xóa {{count}} khóa bất thường?",
       "title_other": "Xóa {{count}} khóa bất thường?"
     },
     "description": "Kiểm tra tất cả nhóm khả dụng của các tài khoản đã chọn và tạo khóa còn thiếu khi hỗ trợ tạo tự động. Các vấn đề khác được liệt kê bên dưới.",
@@ -878,6 +890,7 @@
       "deleteFailed": "Xóa khóa bất thường thất bại",
       "deleteNeedsAttention": "Đã xóa {{applied}}; {{rejected}} bị từ chối và {{uncertain}} cần xác minh",
       "deleteSelected": "Xóa mục đã chọn",
+      "deleteSuccess_one": "Đã xóa {{count}} khóa bất thường",
       "deleteSuccess_other": "Đã xóa {{count}} khóa bất thường",
       "emptyDescription": "Lần kiểm tra này không phát hiện khóa không hợp lệ.",
       "emptyTitle": "Không có khóa bất thường",
@@ -887,19 +900,26 @@
         "orphanedPlacement": "Lý do: Khóa này thuộc một nhóm không còn khả dụng. Hãy xóa khóa nếu bạn không còn cần đến."
       },
       "selectAll": "Chọn tất cả kết quả hiện tại",
+      "selectedCount_one": "Đã chọn {{count}} khóa bất thường",
       "selectedCount_other": "Đã chọn {{count}} khóa bất thường",
       "unnamed": "Khóa chưa đặt tên"
     },
     "inventoryIssues": {
+      "duplicateResourceRefs_one": "Phát hiện {{count}} bản ghi khóa bị trùng nên không thể xác nhận an toàn khóa tương ứng.",
       "duplicateResourceRefs_other": "Phát hiện {{count}} bản ghi khóa bị trùng nên không thể xác nhận an toàn khóa tương ứng.",
+      "inheritedAccountGroupUnavailable_one": "Có {{count}} khóa dùng nhóm của tài khoản nhưng không thể xác nhận nhóm hiện tại của tài khoản.",
       "inheritedAccountGroupUnavailable_other": "Có {{count}} khóa dùng nhóm của tài khoản nhưng không thể xác nhận nhóm hiện tại của tài khoản.",
+      "invalidRequirementPlacement_one": "Có {{count}} khóa có dữ liệu nhóm không khớp với các nhóm hiện đang khả dụng.",
       "invalidRequirementPlacement_other": "Có {{count}} khóa có dữ liệu nhóm không khớp với các nhóm hiện đang khả dụng.",
       "partialFailure": "Không thể tải tất cả khóa nên quá trình tự động đã dừng. Hãy xem phản hồi của trang web bên cạnh tài khoản rồi thử lại.",
       "refreshFailed": "Không thể xác nhận kết quả mới nhất sau khi thay đổi khóa. Hãy làm mới danh sách rồi thử lại.",
+      "unknownCoverage_one": "Có {{count}} khóa có trạng thái hoặc thời hạn không nhận dạng được.",
       "unknownCoverage_other": "Có {{count}} khóa có trạng thái hoặc thời hạn không nhận dạng được.",
+      "unknownPlacement_one": "Không thể xác định nhóm của {{count}} khóa.",
       "unknownPlacement_other": "Không thể xác định nhóm của {{count}} khóa."
     },
     "managedSiteImport": {
+      "action_one": "Xem lại {{count}} khóa đã tạo khi sửa chữa",
       "action_other": "Xem lại {{count}} khóa đã tạo khi sửa chữa",
       "changeTarget": "Đổi đích",
       "configMissing": "Trang được quản lý hiện tại chưa được cấu hình. Hãy mở trang cấu hình, sau đó quay lại đây và nhập lại.",
@@ -908,6 +928,7 @@
       "nothingPending": "Các khóa này đã được xử lý cho đích hiện tại: kênh tương ứng đã được tạo hoặc đã tồn tại khớp chính xác. Để kiểm tra lại, hãy dùng nhập thông thường với xác minh đầy đủ.",
       "openConfiguration": "Mở cấu hình trang được quản lý",
       "receiptFailed": "Đã nhập xong nhưng không thể cập nhật kết quả sửa chữa. Hãy làm mới kết quả để xác nhận trạng thái hiện tại.",
+      "target_one": "Đã tìm thấy {{count}} khóa được tạo khi sửa chữa cho {{site}}; hệ thống sẽ kiểm tra khả dụng và các lần nhập trước trước khi xem lại.",
       "target_other": "Đã tìm thấy {{count}} khóa được tạo khi sửa chữa cho {{site}}; hệ thống sẽ kiểm tra khả dụng và các lần nhập trước trước khi xem lại.",
       "title": "Nhập các khóa đã tạo khi sửa chữa",
       "unavailable": "Các khóa đã tạo khi sửa chữa không còn sẵn sàng để nhập. Hãy làm mới kết quả sửa chữa rồi thử lại.",
@@ -943,8 +964,11 @@
       "tooltip": "Chỉ xử lý các khóa có kiểu tên tự động tạo, ví dụ “user group (auto)” hoặc “vip group (auto)”. Sau khi sửa, tên sẽ theo nhóm hiện tại của khóa. Các tên khác sẽ không bị thay đổi."
     },
     "renameSummary": {
+      "accountApplied_one": "{{count}} tên đã đồng bộ",
       "accountApplied_other": "{{count}} tên đã đồng bộ",
+      "accountRejected_one": "{{count}} lần đổi tên bị từ chối",
       "accountRejected_other": "{{count}} lần đổi tên bị từ chối",
+      "accountUncertain_one": "{{count}} lần đổi tên cần xác minh",
       "accountUncertain_other": "{{count}} lần đổi tên cần xác minh"
     },
     "requirements": {
@@ -998,11 +1022,13 @@
     "rotating": "Đang đặt lại...",
     "singleton": "Khóa dịch vụ"
   },
+  "showingCount_one": "showingCount",
   "showingCount_other": "Đang hiển thị {{count}}",
   "title": "Quản lý khóa",
   "tools": {
     "title": "Công cụ khóa"
   },
+  "totalKeys_one": "totalKeys",
   "totalKeys_other": "Tổng cộng {{count}} key",
   "unifiedApiGuidance": {
     "headerBridge": "Nhập khóa vào cổng API tự triển khai hoặc xuất sang ứng dụng khách."

@@ -1,5 +1,6 @@
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { TURNSTILE_DEFAULT_QUERY_PARAM_NAME } from "~/constants/turnstile"
+import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
 import { type ApiErrorCode } from "~/services/apiTransport/errors"
 import { applyLocalRemoteFetchResultEvidence } from "~/services/apiTransport/remoteLifecycle"
 import {
@@ -23,6 +24,7 @@ import { sanitizeUrlForLog } from "~/utils/core/sanitizeUrlForLog"
 import { appendQueryParam } from "~/utils/core/url"
 import { t } from "~/utils/i18n/core"
 
+import { resolveTempPageAccountIdentity } from "./checkinTask"
 import {
   type AuthorizeTempContextAtAcquire,
   type TaskParams,
@@ -257,6 +259,8 @@ export async function executeTempWindowTurnstileFetch(
     turnstileParamName,
     turnstileTokenPlacement,
     turnstilePreTrigger,
+    siteType,
+    expectedUserId,
   } = request
   const turnstile: TempWindowTurnstileMeta = {
     status: TEMP_WINDOW_TURNSTILE_STATUSES.Error,
@@ -337,6 +341,23 @@ export async function executeTempWindowTurnstileFetch(
       requestId: tempRequestId,
       origin: normalizeOrigin(originUrl),
     })
+
+    if (siteType && expectedUserId) {
+      const identity = await resolveTempPageAccountIdentity({
+        tabId,
+        url: pageUrl,
+        siteType,
+      })
+      if (
+        !identity ||
+        identity.userId !== normalizeAccountIdentity(expectedUserId)
+      ) {
+        turnstile.identityStatus = identity ? "mismatch" : "missing"
+        sendResponse({ success: false, turnstile })
+        return
+      }
+      turnstile.identityStatus = "verified"
+    }
 
     const turnstileResponse = await sendTabMessageWithRetry(tabId, {
       action: RuntimeActionIds.ContentWaitForTurnstileToken,

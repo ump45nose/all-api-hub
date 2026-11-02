@@ -150,6 +150,20 @@
       "uiOpenPretriggerEligible": "介面開啟預觸發條件滿足。"
     }
   },
+  "personalGroup": {
+    "description": "已納入每日排程；遇到 Cloudflare 驗證時會開啟驗證頁面。",
+    "lastRun": "最近執行：{{time}}",
+    "notRun": "尚未執行；點擊「立即執行」也會檢查這些站點。",
+    "outcomes": {
+      "already_checked": "今日已簽到",
+      "authentication_required": "需要重新登入",
+      "success": "簽到成功",
+      "unavailable": "目前無法簽到",
+      "uncertain": "結果尚未確認，今日不會自動重試",
+      "verification_required": "需要完成網站驗證"
+    },
+    "title": "簽到分組站點"
+  },
   "providerFallback": {
     "alreadyCheckedToday": "今日已簽到",
     "checkinFailed": "簽到失敗，站點沒有回報具體原因。可稍後重試，或手動簽到。",
@@ -166,7 +180,11 @@
     "relayForMakeup": "今日沒有可領取獎勵。補簽請前往官網日曆主動選擇日期：{{url}}",
     "relayForPartial": "已領取 {{completed}} / {{total}} 個活動，剩餘結果：{{error}}",
     "sessionBusy": "另一個登入流程正在進行中，請稍後重試。",
+    "turnstileActionUnconfirmed": "頁面動作已觸發或結果未知，但伺服器尚未確認今日簽到，未重複提交。階段：{{diagnostic}}。頁面：{{checkInUrl}}",
+    "turnstileAutomationStopped": "Turnstile 自動驗證停止，未確認簽到。階段：{{diagnostic}}。頁面：{{checkInUrl}}",
+    "turnstileBrowserRelayUnavailable": "自動驗證需要本機 Browser Relay，目前無法連線，未完成 Turnstile 驗證：{{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "該站點有其他帳號已登入，擴充套件需要用無痕視窗單獨開啟這個帳號的簽到頁面，但目前未獲准在無痕模式執行。請在瀏覽器擴充套件管理頁開啟「允許在無痕模式執行」後重試，或自行開啟簽到頁面完成驗證：{{checkInUrl}}",
+    "turnstileManualRequired": "擴充套件已在登入頁面嘗試 Cloudflare Turnstile 自動驗證，但站點未回傳有效驗證結果，本次簽到未確認：{{checkInUrl}}",
     "unknownError": "發生未知錯誤。可稍後重試。"
   },
   "providerWong": {

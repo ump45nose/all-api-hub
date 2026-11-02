@@ -1,3 +1,4 @@
+import ResourceCenterSettings from "./ResourceCenterSettings"
 import TaskNotificationSettings from "./TaskNotificationSettings"
 
 /**
@@ -7,6 +8,7 @@ export default function NotificationsTab() {
   return (
     <div className="space-y-density-6">
       <TaskNotificationSettings />
+      <ResourceCenterSettings />
     </div>
   )
 }

@@ -150,6 +150,20 @@
       "uiOpenPretriggerEligible": "UI 起動時の事前起動条件を満たしています。"
     }
   },
+  "personalGroup": {
+    "description": "毎日の予定に含まれます。Cloudflare の確認が必要な場合は認証ページを開きます。",
+    "lastRun": "最終実行：{{time}}",
+    "notRun": "まだ実行されていません。「今すぐ実行」でこれらのサイトも確認します。",
+    "outcomes": {
+      "already_checked": "本日はチェックイン済み",
+      "authentication_required": "ログインが必要です",
+      "success": "チェックイン成功",
+      "unavailable": "本日は利用できません",
+      "uncertain": "未確認。本日の自動再試行は行いません",
+      "verification_required": "サイトの認証が必要です"
+    },
+    "title": "チェックイン対象サイト"
+  },
   "providerFallback": {
     "alreadyCheckedToday": "本日はすでにチェックイン済みです",
     "checkinFailed": "チェックインに失敗しました。サイトから理由は返っていません。しばらくして再試行するか、手動でチェックインしてください。",
@@ -166,7 +180,11 @@
     "relayForMakeup": "本日の受取はありません。補填日は公式カレンダーで選択：{{url}}",
     "relayForPartial": "{{completed}} / {{total}} 件受取済み。残りの結果：{{error}}",
     "sessionBusy": "別のログイン処理が進行中です。しばらくしてから再試行してください。",
+    "turnstileActionUnconfirmed": "ページ操作を実行したか結果が不明ですが、サーバーは本日のチェックインを確認していません。再送信はしていません。段階：{{diagnostic}}。ページ：{{checkInUrl}}",
+    "turnstileAutomationStopped": "Turnstile の自動検証が停止し、チェックインを確認できませんでした。段階：{{diagnostic}}。ページ：{{checkInUrl}}",
+    "turnstileBrowserRelayUnavailable": "Turnstile の自動認証に必要なローカル Browser Relay に接続できません。チェックインは未確認です: {{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "このサイトには別のアカウントがログイン済みのため、拡張機能はシークレットウィンドウでこのアカウントのチェックインページを開く必要がありますが、シークレットモードでの実行が許可されていません。ブラウザの拡張機能設定で「シークレットモードでの実行を許可」を有効にして再試行するか、ご自身でチェックインページを開いて認証を完了してください: {{checkInUrl}}",
+    "turnstileManualRequired": "拡張機能はログイン済みページで Cloudflare Turnstile の自動認証を試みましたが、サイトから有効な結果が返されませんでした。今回のチェックインは未確認です: {{checkInUrl}}",
     "unknownError": "不明なエラーが発生しました。しばらくして再試行してください。"
   },
   "providerWong": {

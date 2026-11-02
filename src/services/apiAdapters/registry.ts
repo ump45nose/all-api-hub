@@ -13,6 +13,7 @@ import { newApiManagedSiteCapabilities } from "~/services/apiAdapters/managedSit
 import { octopusManagedSiteCapabilities } from "~/services/apiAdapters/managedSites/octopus"
 import { omniRouteManagedSiteCapabilities } from "~/services/apiAdapters/managedSites/omniroute"
 import { agentRouterAccountLogin } from "~/services/apiAdapters/newApi/account/agentRouterAccountLogin"
+import { isImageRewardSite } from "~/services/checkin/imageRewards/protocol"
 import type { ManagedSiteRuntimeConfigValueForType } from "~/services/managedSites/configuration/runtimeConfig"
 
 import { aihubmixCapabilities } from "./aihubmix"
@@ -32,6 +33,7 @@ import { emRankCapabilities } from "./emrank"
 import { foxCodeCapabilities } from "./foxcode"
 import { freeModelCapabilities } from "./freemodel"
 import { grsaiCapabilities } from "./grsai"
+import { createImageRewardCapabilities } from "./imageRewards"
 import { createKimiOpenPlatformCapabilities } from "./kimiOpenPlatform"
 import { krillCapabilities } from "./krill"
 import { axonHubManagedSiteCapabilities } from "./managedSites/axonHub"
@@ -115,7 +117,17 @@ const accountCapabilityFactories = {
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Emrank]: () => emRankCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.VercelAiGateway]: () =>
     vercelAiGatewayCapabilities,
-  [ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported]: (siteType) => ({ siteType }),
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.ImageRewards]: (siteType) => {
+    if (!isImageRewardSite(siteType))
+      throw new Error("Invalid image reward type")
+    return createImageRewardCapabilities(siteType)
+  },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported]: (siteType) => ({
+    siteType,
+    ...(getAccountSiteDefinition(siteType)
+      ? { family: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported }
+      : {}),
+  }),
 } satisfies Record<
   AccountSiteBackendFamily,
   (siteType: SiteType) => SiteTypeCapabilities

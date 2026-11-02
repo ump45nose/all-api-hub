@@ -90,6 +90,7 @@
       "dispatched_unconfirmed": "Đã gửi yêu cầu, chưa xác nhận kết quả; hãy kiểm tra trạng thái trang web trước",
       "not_dispatched": "Chưa gửi yêu cầu tạo"
     },
+    "newRecords_one": "Xem {{count}} bản ghi mới",
     "newRecords_other": "Xem {{count}} bản ghi mới",
     "noMatches": "Không có bản ghi phù hợp với bộ lọc",
     "noOriginalError": "Trang tạm đã được yêu cầu; bên gọi không cung cấp chi tiết lỗi trước đó.",

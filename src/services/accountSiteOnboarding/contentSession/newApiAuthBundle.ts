@@ -135,10 +135,23 @@ async function extractNewApiAuthBundle(
   }
 }
 
+/** Share the dashboard refresh lock while rotating its session cookie. */
+async function extractWithRefreshLock(
+  context: ContentSessionExtractionContext,
+): Promise<ContentSessionExtractionResult | null> {
+  return navigator.locks?.request
+    ? navigator.locks.request(
+        "new-api:auth-refresh",
+        { mode: "exclusive" },
+        () => extractNewApiAuthBundle(context),
+      )
+    : extractNewApiAuthBundle(context)
+}
+
 export const newApiAuthBundleContentSessionExtractor: ContentSessionExtractor =
   {
     id: "new-api-auth-bundle",
     canExtract: (context) => context.siteTypeHint === SITE_TYPES.NEW_API,
-    probe: extractNewApiAuthBundle,
-    extract: extractNewApiAuthBundle,
+    probe: extractWithRefreshLock,
+    extract: extractWithRefreshLock,
   }

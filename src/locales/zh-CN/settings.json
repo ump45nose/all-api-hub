@@ -769,6 +769,20 @@
     },
     "viewReleaseNotes": "查看更新说明"
   },
+  "resourceCenter": {
+    "deliver": "交付待交事件",
+    "description": "账号观察和逐账号签到结果持久排队；中心确认后移除。上报失败不会重复签到。",
+    "enabled": "启用上报",
+    "lastAck": "最近确认 {{time}}",
+    "never": "尚未接收",
+    "pending": "待交事件 {{count}} 条",
+    "queueFailed": "签到结果未能写入中心上报队列；签到结果保留，请检查扩展存储，不要重新签到。",
+    "refresh": "重新读取",
+    "save": "保存",
+    "title": "AI 资源中心上报",
+    "token": "仅上报凭据",
+    "url": "中心地址"
+  },
   "siteAnnouncementNotifications": {
     "description": "控制是否在后台定时抓取已启用账号所属站点的网站公告。",
     "page": {

@@ -1,5 +1,6 @@
 export const SETTINGS_ANCHORS = {
   INCOGNITO_ACCESS: "permissions-incognito",
+  AI_RESOURCE_CENTER: "ai-resource-center",
   LOGGING: "logging",
   LOGGING_ENABLED: "logging-console-enabled",
   LOGGING_LEVEL: "logging-min-level",

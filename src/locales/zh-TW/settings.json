@@ -769,6 +769,20 @@
     },
     "viewReleaseNotes": "查看更新說明"
   },
+  "resourceCenter": {
+    "deliver": "交付待交事件",
+    "description": "帳號觀察和逐帳號簽到結果會持續排隊，中心確認後移除。上報失敗不會重複簽到。",
+    "enabled": "啟用上報",
+    "lastAck": "最近確認 {{time}}",
+    "never": "尚未接收",
+    "pending_other": "待交事件 {{count}} 條",
+    "queueFailed": "簽到結果未能寫入中心上報佇列；簽到結果保留，請檢查擴充功能儲存，不要重新簽到。",
+    "refresh": "重新讀取",
+    "save": "儲存",
+    "title": "AI 資源中心上報",
+    "token": "僅上報憑據",
+    "url": "中心地址"
+  },
   "siteAnnouncementNotifications": {
     "description": "控制是否在背景定時抓取已啟用帳號所屬站點的網站公告。",
     "page": {

@@ -685,6 +685,7 @@
   "title": "Quản lý kênh",
   "toasts": {
     "channelSaved": "Đã lưu kênh",
+    "channelsDeleted_one": "Đã xóa {{count}} kênh",
     "channelsDeleted_other": "Đã xóa {{count}} kênh",
     "channelUpdated": "Đã cập nhật kênh",
     "syncCompleted": "Đồng bộ mô hình hoàn tất ({{success}}/{{total}})",

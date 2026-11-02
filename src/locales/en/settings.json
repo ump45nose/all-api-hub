@@ -770,6 +770,21 @@
     },
     "viewReleaseNotes": "View release notes"
   },
+  "resourceCenter": {
+    "deliver": "Deliver pending events",
+    "description": "Account observations and individual check-in results stay in a persistent outbox until acknowledged. Delivery does not retry check-in.",
+    "enabled": "Enable delivery",
+    "lastAck": "Last acknowledgement {{time}}",
+    "never": "Not received",
+    "pending_one": "{{count}} pending event",
+    "pending_other": "{{count}} pending events",
+    "queueFailed": "The result could not be queued for the center. Check extension storage; do not run check-in again.",
+    "refresh": "Reload",
+    "save": "Save",
+    "title": "AI resource center delivery",
+    "token": "Ingest-only credential",
+    "url": "Center address"
+  },
   "siteAnnouncementNotifications": {
     "description": "Controls whether enabled account sites are checked for site announcements in the background.",
     "page": {

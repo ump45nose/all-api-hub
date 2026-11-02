@@ -23,6 +23,11 @@ export interface AutoCheckinProviderReadContext {
   request?: ApiServiceRequest
   signal?: AbortSignal
   observedAt: number
+  /**
+   * The execution module permits using the logged-in page for status proof.
+   * Passive discovery/refresh must not activate tabs or refresh credentials.
+   */
+  forCheckInExecution?: boolean
 }
 
 export type AutoCheckinProviderDetectResult =
@@ -99,6 +104,13 @@ export interface AutoCheckinProvider {
     signal?: AbortSignal
   }) => Promise<CheckInMethodStatus | undefined>
   getReadiness(account: SiteAccount): AutoCheckinProviderReadiness
+  /**
+   * Execution-only resources shared by the status gate, mutation and readback.
+   * The Module releases them on every exit. Passive refresh never calls this.
+   */
+  prepareExecution?: (
+    account: SiteAccount,
+  ) => Promise<{ release: () => Promise<void> } | undefined>
   /** Optional read-only protocol probe used by full discovery. */
   detect?: (
     context: AutoCheckinProviderReadContext,

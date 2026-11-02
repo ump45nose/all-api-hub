@@ -321,3 +321,26 @@ Source: upstream GitHub repository API `stargazers_count`, retrieved together on
 APIyi, ModelFlare and v-api have no comparable repository identified in the curated catalog. Cursor++ likewise has a curated website but no comparable repository identified there; it follows the ranked editor tools. These entries retain their existing relative order after ranked entries.
 
 Independent platforms and commercial relays have no complete, same-period traffic/adoption comparison in this snapshot. Their existing relative order is retained provisionally; the new unranked Krill AI entry follows that remainder. A single provider's traffic estimate or its parent chatbot's traffic is insufficient to rank the whole category. Refresh the cohort together when comparable evidence becomes available.
+
+## Local image reward account types (2026-10-10)
+
+`songbey`, `flowrealm`, and `lupi` are independent account-only integrations
+for `draw.songbey.com`, `images.aihappy.indevs.in`, and `image.mlgb7.com`.
+Their ordinary account completion/data adapters verify identity and provide
+check-in configuration; points and daily expiring quota are not USD balances.
+No managed-site, key, inference, payment or redemption adapters are provided.
+
+Songbey/Lupi use the existing browser cookie; FlowRealm uses its existing
+`flowrealm-go.authToken` bearer and `X-FlowRealm-Console: 1`. Cookie alone is
+insufficient for FlowRealm. Save its verified existing token locally; expiry is
+unknown. Re-login on expiry, then recover only a matching origin/user during
+execution, with an atomic account-store update. Do not create or rotate tokens.
+
+GET-only status sources: Songbey `/auth/status`; FlowRealm `/auth/status` plus
+`/api/me/checkin`; Lupi `/api/me`. Claim once through `/api/checkin` (Songbey)
+or `/api/me/checkin` (others), then independently confirm via GET. Unknown or
+identity mismatch blocks mutation; uncertain POST never replays automatically.
+The existing scheduler prepares normal-profile pages and releases only unchanged
+owned pages. User tabs remain open. Initial import is read-only and preserves
+existing accounts. All three were already checked on 2026-10-10; real fresh
+grant and closed-tab cookie continuity remain unverified until a later daily run.

@@ -206,6 +206,7 @@
       "noMessage": "—",
       "rowActions": "Hành động hàng",
       "selectAll": "Chọn tất cả tài khoản",
+      "selectedCount_one": "Đã chọn: {{count}}",
       "selectedCount_other": "Đã chọn: {{count}}",
       "selectRow": "Chọn tài khoản: {{name}}"
     }

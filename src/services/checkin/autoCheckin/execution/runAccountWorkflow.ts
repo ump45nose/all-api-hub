@@ -12,6 +12,7 @@ import {
 import { canAutomaticallyRetryCheckinResult } from "~/services/checkin/autoCheckin/execution/resultPolicy"
 import { resolveProviderErrorResult } from "~/services/checkin/autoCheckin/providers/shared"
 import { type ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
+import { queueCheckin } from "~/services/resourceCenter/outbox"
 import { starPromotionState } from "~/services/starPromotion/state"
 import { type SiteAccount } from "~/types"
 import {
@@ -151,6 +152,16 @@ class AccountCheckinRunWorkflow {
       options,
     )
 
+    try {
+      await queueCheckin(
+        account,
+        outcome.result,
+        options.deliveryMethod || "快速签到",
+      )
+    } catch {
+      outcome.result.deliveryWarning = "resourceCenter.queueFailed"
+    }
+
     await recordSiteTypeObservationForResult(account, outcome.result, {
       protectionBypassExecution,
     })
@@ -165,6 +176,7 @@ class AccountCheckinRunWorkflow {
     protectionBypassExecution: ProtectionBypassExecution
     loginProviderOwners: ReadonlyMap<AccountLoginProvider, SiteAccount>
     allowAutomaticDiscovery?: boolean
+    deliveryMethod?: string
   }): Promise<
     Array<{
       result: CheckinAccountResult
@@ -182,6 +194,7 @@ class AccountCheckinRunWorkflow {
             params.protectionBypassExecution,
             {
               allowAutomaticDiscovery: params.allowAutomaticDiscovery,
+              deliveryMethod: params.deliveryMethod,
               loginProviderOwners: params.loginProviderOwners,
             },
           )

@@ -771,6 +771,22 @@
     },
     "viewReleaseNotes": "Ver notas da versão"
   },
+  "resourceCenter": {
+    "deliver": "Entregar eventos pendentes",
+    "description": "Observações de contas e resultados individuais de check-in permanecem em uma fila até serem confirmados. A entrega não repete o check-in.",
+    "enabled": "Ativar entrega",
+    "lastAck": "Última confirmação {{time}}",
+    "never": "Ainda não recebido",
+    "pending_one": "{{count}} evento pendente",
+    "pending_many": "{{count}} eventos pendentes",
+    "pending_other": "{{count}} eventos pendentes",
+    "queueFailed": "O resultado não pôde entrar na fila do centro. Verifique o armazenamento da extensão; não execute o check-in novamente.",
+    "refresh": "Recarregar",
+    "save": "Salvar",
+    "title": "Entrega ao centro de recursos de IA",
+    "token": "Credencial somente de envio",
+    "url": "Endereço do centro"
+  },
   "siteAnnouncementNotifications": {
     "description": "Controla se sites de contas ativadas são verificados quanto a anúncios de sites em segundo plano.",
     "page": {

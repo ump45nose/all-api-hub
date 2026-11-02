@@ -23,6 +23,7 @@ export const INTERNAL_TAB_BROWSER_SESSION_STORAGE_KEY =
 export const STORAGE_LOCKS = {
   /** Serializes sponsor creation handoffs between popup and side panels. */
   SPONSOR_WORKFLOW: "all-api-hub:sponsor-workflow",
+  AI_RESOURCE_CENTER: "all-api-hub:ai-resource-center",
   /** Serializes local Dahl key names and website-sync acknowledgements. */
   DAHL_KEY_NAMES: "all-api-hub:dahl-key-names",
   /** Orders website acknowledgements while local names remain independently writable. */

@@ -1,0 +1,58 @@
+import { RuntimeActionIds } from "~/constants/runtimeActions"
+import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
+import { getAllTabs } from "~/utils/browser/tabs"
+
+import {
+  IMAGE_REWARD_SITES,
+  inspectImageReward,
+  type ImageRewardObservation,
+  type ImageRewardSite,
+} from "./protocol"
+
+/** Passive reads never open/reload/focus a tab or renew a credential. */
+export async function readImageRewardSession(
+  site: ImageRewardSite,
+  expectedUserId?: string,
+  accessToken?: string,
+  signal?: AbortSignal,
+): Promise<ImageRewardObservation> {
+  if (signal?.aborted) throw new Error("status_unavailable")
+  const origin = IMAGE_REWARD_SITES[site].origin
+  const tab = (await getAllTabs()).find((tab) => {
+    try {
+      return (
+        tab.id != null &&
+        tab.incognito !== true &&
+        new URL(tab.url ?? "").origin === origin
+      )
+    } catch {
+      return false
+    }
+  })
+  if (tab?.id == null)
+    return inspectImageReward(site, {
+      origin,
+      fetcher: fetch,
+      expectedUserId,
+      accessToken,
+      signal,
+    })
+  const response = await sendTabMessageWithRetry<{
+    success?: boolean
+    observation?: ImageRewardObservation
+    error?: string
+  }>(
+    tab.id,
+    {
+      action: RuntimeActionIds.ContentInspectImageReward,
+      site,
+      expectedUserId,
+      accessToken,
+    },
+    { maxAttempts: 1 },
+  )
+  if (signal?.aborted) throw new Error("status_unavailable")
+  if (!response.success || !response.observation)
+    throw new Error(response.error ?? "status_unavailable")
+  return response.observation
+}

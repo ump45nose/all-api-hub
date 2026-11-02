@@ -1,0 +1,37 @@
+import {
+  isPersonalCheckinSite,
+  runPersonalSiteCheckin,
+} from "~/services/checkin/personalGroup/siteActions"
+
+import { detectCloudflareChallengePage } from "../utils/cloudflareGuard"
+
+/** Runs a site adapter inside the tab's existing authenticated browser session. */
+export function handleRunPersonalSiteCheckin(
+  request: { site?: unknown },
+  sendResponse: (response: unknown) => void,
+) {
+  if (!isPersonalCheckinSite(request.site)) {
+    sendResponse({ success: false, error: "Unknown personal check-in site" })
+    return true
+  }
+
+  const site = request.site
+  if (detectCloudflareChallengePage().isChallenge) {
+    sendResponse({
+      success: true,
+      result: { site, outcome: "verification_required" },
+    })
+    return true
+  }
+
+  void runPersonalSiteCheckin(site, {
+    origin: window.location.origin,
+    document,
+    fetcher: fetch,
+  })
+    .then((result) => sendResponse({ success: true, result }))
+    .catch(() =>
+      sendResponse({ success: true, result: { site, outcome: "uncertain" } }),
+    )
+  return true
+}

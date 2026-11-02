@@ -5,6 +5,7 @@ import type { RefreshAccountResult } from "~/services/accounts/accountDataModel"
 import { accountMutations } from "~/services/accounts/accountStorage/accountMutations"
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
 import { accountRefresh } from "~/services/accounts/accountStorage/accountRefresh"
+import { ACCOUNT_REFRESH_SKIP_REASONS } from "~/services/accounts/refresh/constants"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import { usageHistoryScheduler } from "~/services/history/usageHistory/scheduler"
 import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
@@ -129,6 +130,21 @@ describe("accountRefresh usage-history coordination", () => {
     expect(
       vi.mocked(usageHistoryScheduler.runAfterRefreshSync).mock.calls,
     ).toEqual([[["acc-1"]], [["acc-2"]]])
+  })
+
+  it("skips browser check-in accounts before calling a balance API", async () => {
+    vi.mocked(accountQueries.getAccountById).mockResolvedValue({
+      ...createAccount("acc-1"),
+      site_type: SITE_TYPES.WINDHUB,
+    })
+
+    const result = await accountRefresh.refreshAccount("acc-1", true)
+
+    expect(result).toMatchObject({
+      refreshed: false,
+      skippedReason: ACCOUNT_REFRESH_SKIP_REASONS.CheckinOnly,
+    })
+    expect(getSiteTypeCapabilities).not.toHaveBeenCalled()
   })
 
   it.each(["disabled", "minimum-interval"])(

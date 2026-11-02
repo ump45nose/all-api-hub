@@ -771,6 +771,22 @@
     },
     "viewReleaseNotes": "Ver notas de la versión"
   },
+  "resourceCenter": {
+    "deliver": "Entregar eventos pendientes",
+    "description": "Las observaciones de cuentas y los resultados individuales de check-in permanecen en una cola hasta que se confirman. La entrega no vuelve a ejecutar el check-in.",
+    "enabled": "Activar entrega",
+    "lastAck": "Última confirmación {{time}}",
+    "never": "Aún no recibido",
+    "pending_one": "{{count}} evento pendiente",
+    "pending_many": "{{count}} eventos pendientes",
+    "pending_other": "{{count}} eventos pendientes",
+    "queueFailed": "El resultado no se pudo poner en cola para el centro. Revise el almacenamiento de la extensión; no vuelva a ejecutar el check-in.",
+    "refresh": "Volver a cargar",
+    "save": "Guardar",
+    "title": "Entrega al centro de recursos de IA",
+    "token": "Credencial solo de envío",
+    "url": "Dirección del centro"
+  },
   "siteAnnouncementNotifications": {
     "description": "Controla si los sitios de cuenta habilitados se revisan en segundo plano para anuncios del sitio.",
     "page": {

@@ -129,4 +129,9 @@ export type TurnstileTokenWaitResult = {
   status: TurnstileTokenWaitStatus
   token: string | null
   detection: TurnstileWidgetDetection
+  /** Safe pre-trigger evidence; contains no page text or credentials. */
+  preTrigger?: Pick<
+    CheckinPageActionTriggerResult,
+    "status" | "clicked" | "reason"
+  >
 }

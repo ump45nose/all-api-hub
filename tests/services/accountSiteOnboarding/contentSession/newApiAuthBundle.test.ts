@@ -128,13 +128,11 @@ describe("newApiAuthBundleContentSessionExtractor", () => {
         const fetchMock =
           phase === "headers"
             ? vi.fn().mockReturnValue(pending)
-            : vi
-                .fn()
-                .mockResolvedValue({
-                  ok: true,
-                  status: 200,
-                  json: () => pending,
-                })
+            : vi.fn().mockResolvedValue({
+                ok: true,
+                status: 200,
+                json: () => pending,
+              })
         vi.stubGlobal("fetch", fetchMock)
         const observed = newApiAuthBundleContentSessionExtractor.probe!({
           siteTypeHint: SITE_TYPES.UNKNOWN,

@@ -9,6 +9,7 @@
   "accountGroupFilterSelectedSummary": "Đã chọn {{selected}} / {{total}}",
   "accountGroupFilterTitle": "Lọc nhóm tài khoản",
   "accountGroupFilterTrigger": "Lọc nhóm tài khoản",
+  "accountGroupFilterTriggerCount_one": "accountGroupFilterTriggerCount",
   "accountGroupFilterTriggerCount_other": "{{count}} tài khoản",
   "accountSummary": {
     "failureReasons": {
@@ -19,10 +20,12 @@
     "incompatible": "Định dạng không tương thích",
     "loadFailed": "Tải thất bại",
     "loading": "Đang tải",
+    "models_one": "{{count}} mô hình",
     "models_other": "{{count}} mô hình",
     "partialLoadFailed": "Tải một phần",
     "partialLoadFailedReason": "Một số khóa tải thất bại. Lỗi đầu tiên: {{reason}}",
     "title": "Tổng quan tài khoản",
+    "unavailableAccounts_one": "Không tải được mô hình · {{count}}",
     "unavailableAccounts_other": "Không tải được mô hình · {{count}}",
     "unsupported": "chưa hỗ trợ"
   },
@@ -69,6 +72,7 @@
       "noCompatibleRuntimeKey": "Không tìm thấy khóa khả dụng tương thích với mô hình này.",
       "notSelected": "Chưa chọn mô hình này, đã bỏ qua trong lần kiểm tra hàng loạt này.",
       "pending": "Đang chờ kiểm tra",
+      "probeSummary_one": "Đã chạy {{count}} mục, thành công {{pass}}, thất bại {{fail}}, không hỗ trợ {{unsupported}}",
       "probeSummary_other": "Đã chạy {{count}} mục, thành công {{pass}}, thất bại {{fail}}, không hỗ trợ {{unsupported}}",
       "stopped": "Đã dừng, chưa bắt đầu kiểm tra mô hình này.",
       "unexpected": "Kiểm tra thất bại"
@@ -78,6 +82,7 @@
       "label": "Mô hình thực thi",
       "noneSelected": "Vui lòng chọn ít nhất một mô hình để kiểm tra.",
       "selectAll": "Chọn tất cả mô hình",
+      "selectedSummary_one": "Đã chọn {{selected}} / {{total}}",
       "selectedSummary_other": "Đã chọn {{selected}} / {{total}}",
       "toggle": "Chọn mô hình {{model}}"
     },
@@ -93,7 +98,9 @@
       "running": "Đang kiểm tra",
       "skipped": "Bỏ qua"
     },
+    "subtitle_one": "Hiện đang lọc {{count}} mô hình",
     "subtitle_other": "Hiện đang lọc {{count}} mô hình",
+    "summary_one": "Đã hoàn thành {{completed}} / {{count}}, thành công {{pass}}, thất bại {{fail}}, bỏ qua {{skipped}}",
     "summary_other": "Đã hoàn thành {{completed}} / {{count}}, thành công {{pass}}, thất bại {{fail}}, bỏ qua {{skipped}}",
     "title": "Kiểm tra hàng loạt mô hình",
     "warning": "Kiểm tra hàng loạt sẽ thực hiện các mục đã chọn theo loại API đã phân tích cho từng mô hình; các mục không áp dụng sẽ tự động bị bỏ qua. Kết quả kiểm tra chỉ mang tính tham khảo, vui lòng dựa trên tình hình gọi thực tế của công cụ."
@@ -262,6 +269,7 @@
     "planRestricted": "Gói hiện tại của bạn không hỗ trợ mô hình này",
     "priceConditions": {
       "minimumPromptTokens": "Hơn {{formattedCount}} token đầu vào",
+      "minimumPromptTokens_one": "More than {{formattedCount}} prompt tokens",
       "minimumPromptTokens_other": "Hơn {{formattedCount}} token đầu vào",
       "utcWindow": "{{start}}–{{end}} UTC"
     },
@@ -293,6 +301,7 @@
     "subscriptionPlan": "Gói đăng ký",
     "supportedDimensions": "Số chiều hỗ trợ",
     "supportsImages": "Hỗ trợ hình ảnh",
+    "tokenCount_one": "{{formattedCount}} token",
     "tokenCount_other": "{{formattedCount}} token",
     "trainingChannels": "Có kênh huấn luyện",
     "trainingConsent": "Cần đồng ý huấn luyện",
@@ -646,6 +655,7 @@
   "searchPlaceholder": "Nhập tên hoặc mô tả mô hình...",
   "selectSource": "Chọn nguồn dữ liệu",
   "selectSourceToContinue": "Vui lòng chọn một nguồn dữ liệu ở trên trước, sau đó xem danh sách mô hình.",
+  "showing_one": "showing",
   "showing_other": "Đang hiển thị {{count}} mô hình",
   "showUnavailableModels": "Hiển thị cả mô hình tài khoản không có quyền sử dụng",
   "siteDescription": "Mô tả từ trang web:",
@@ -705,6 +715,7 @@
     "unsupportedSourceTitle": "Loại trang này chưa hỗ trợ danh sách mô hình"
   },
   "title": "Danh sách mô hình",
+  "totalModels_one": "totalModels",
   "totalModels_other": "Tổng cộng {{count}} mô hình",
   "unavailableModelsHint": "Bao gồm các mô hình đã tải không có nhóm sử dụng được cho tài khoản này. Các mô hình này bỏ qua lựa chọn nhóm nhưng vẫn tuân theo các bộ lọc khác. Không tải thêm mô hình trên toàn trang web. Chỉ áp dụng trong phiên trang hiện tại.",
   "unavailablePriceReasons": {

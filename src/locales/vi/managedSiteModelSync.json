@@ -17,6 +17,7 @@
       "noResultsDesc": "Thử sửa đổi điều kiện lọc hoặc từ khóa tìm kiếm"
     },
     "errors": {
+      "channelTimeout_one": "Xử lý kênh đã vượt quá {{count}} giây",
       "channelTimeout_other": "Xử lý kênh đã vượt quá {{count}} giây"
     },
     "exclusions": {
@@ -56,7 +57,9 @@
       "disabledHint": "Danh sách mô hình hiện chỉ đồng bộ hóa khi bạn chạy thủ công. Bật tự động đồng bộ hóa để tiện ích chạy theo lịch.",
       "enableAutoSync": "Bật tự động đồng bộ hóa",
       "enabled": "Đã bật",
+      "everyHours_one": "Mỗi {{count}} giờ",
       "everyHours_other": "Mỗi {{count}} giờ",
+      "everyMinutes_one": "Mỗi {{count}} phút",
       "everyMinutes_other": "Mỗi {{count}} phút",
       "lastRun": "Lần chạy trước",
       "never": "Không bao giờ"

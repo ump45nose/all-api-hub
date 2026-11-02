@@ -101,6 +101,7 @@ export type TempWindowTurnstileStatus =
 export interface TempWindowTurnstileMeta {
   status: TempWindowTurnstileStatus
   hasTurnstile: boolean
+  identityStatus?: "verified" | "missing" | "mismatch"
 }
 
 export interface TempWindowTurnstileFetchParams extends TempWindowFetchParams {
@@ -122,6 +123,9 @@ export interface TempWindowTurnstileFetchParams extends TempWindowFetchParams {
   turnstileTokenPlacement?: "query" | "json-body"
   /** Optional pre-trigger used to render the Turnstile widget (best-effort). */
   turnstilePreTrigger?: TurnstilePreTrigger
+  /** When supplied together, verify the signed-in page before any pre-trigger click. */
+  siteType?: AccountSiteType
+  expectedUserId?: string
 }
 
 export const TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS = {

@@ -63,6 +63,7 @@ export const ACCOUNT_SITE_ADAPTER_FAMILIES = {
   Grsai: "grsai",
   VercelAiGateway: "vercelAiGateway",
   Novita: "novita",
+  ImageRewards: "imageRewards",
   Unsupported: "unsupported",
 } as const
 

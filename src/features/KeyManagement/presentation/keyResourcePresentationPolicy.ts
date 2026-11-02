@@ -178,6 +178,7 @@ const policies = {
         t("keyManagement:native.editor.requestyMonthlyLimit"),
     },
   },
+  [families.ImageRewards]: generic,
   [families.Unsupported]: generic,
 } satisfies Record<AccountSiteBackendFamily, PresentationPolicy>
 

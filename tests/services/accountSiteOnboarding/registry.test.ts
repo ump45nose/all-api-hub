@@ -172,6 +172,7 @@ describe("account site onboarding registry", () => {
       "kimi-open-platform",
       "right-code",
       "relayfor",
+      "image-rewards",
       "grsai",
       "vercel",
       "v-api",

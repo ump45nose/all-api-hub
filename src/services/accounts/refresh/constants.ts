@@ -12,4 +12,5 @@ export const AUTO_REFRESH_UPDATE_TYPES = {
 
 export const ACCOUNT_REFRESH_SKIP_REASONS = {
   AccountDisabled: "account_disabled",
+  CheckinOnly: "checkin_only",
 } as const

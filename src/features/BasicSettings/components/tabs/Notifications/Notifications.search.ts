@@ -183,6 +183,17 @@ const TASK_NOTIFICATION_CREDENTIAL_SEARCH_CONTROLS = [
 
 export const notificationsSearchSections: OptionsSearchItemDefinition[] = [
   buildSectionDefinition(
+    "section:ai-resource-center",
+    NOTIFICATIONS_TAB_ID,
+    SETTINGS_ANCHORS.AI_RESOURCE_CENTER,
+    "settings:resourceCenter.title",
+    306,
+    {
+      descriptionKey: "settings:resourceCenter.description",
+      keywords: ["AI resource center", "签到上报", "fn", "outbox"],
+    },
+  ),
+  buildSectionDefinition(
     "section:task-notifications",
     NOTIFICATIONS_TAB_ID,
     SETTINGS_ANCHORS.TASK_NOTIFICATIONS,

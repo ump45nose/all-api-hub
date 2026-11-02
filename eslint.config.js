@@ -278,6 +278,9 @@ function restrictedImports(...patterns) {
 // Concrete site identities belong to these explicit owners. Shared business
 // code should consume metadata/capabilities; type imports stay unrestricted.
 const siteTypeImportOwners = [
+  "src/services/checkin/personalGroup/runner.ts", // Site-specific native-page execution and identity checks.
+  "src/services/checkin/imageRewards/accountMigration.ts", // Explicit identity-bound site import.
+  "src/services/checkin/personalGroup/accountMigration.ts", // Historical local site-type migration.
   "src/services/accountSiteDefinitions/**", // Site metadata and identifiers.
   "src/services/apiAdapters/**", // Capability registration and provider protocols.
   "src/services/apiService/**", // Provider transports and legacy dispatch.

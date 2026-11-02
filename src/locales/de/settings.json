@@ -770,6 +770,21 @@
     },
     "viewReleaseNotes": "Versionshinweise anzeigen"
   },
+  "resourceCenter": {
+    "deliver": "Ausstehende Ereignisse zustellen",
+    "description": "Kontobeobachtungen und einzelne Check-in-Ergebnisse bleiben in einer Warteschlange, bis sie bestätigt werden. Die Zustellung wiederholt den Check-in nicht.",
+    "enabled": "Zustellung aktivieren",
+    "lastAck": "Letzte Bestätigung {{time}}",
+    "never": "Noch nicht empfangen",
+    "pending_one": "{{count}} ausstehendes Ereignis",
+    "pending_other": "{{count}} ausstehende Ereignisse",
+    "queueFailed": "Das Ergebnis konnte nicht in die Warteschlange gestellt werden. Prüfen Sie den Erweiterungsspeicher und führen Sie den Check-in nicht erneut aus.",
+    "refresh": "Neu laden",
+    "save": "Speichern",
+    "title": "Zustellung an das AI-Ressourcenzentrum",
+    "token": "Nur-Übermittlungs-Anmeldedaten",
+    "url": "Adresse des Zentrums"
+  },
   "siteAnnouncementNotifications": {
     "description": "Steuert, ob aktivierte Kontoseiten im Hintergrund auf Seitenankündigungen überprüft werden.",
     "page": {

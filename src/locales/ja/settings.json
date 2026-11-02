@@ -769,6 +769,20 @@
     },
     "viewReleaseNotes": "リリースノートを見る"
   },
+  "resourceCenter": {
+    "deliver": "保留中のイベントを送信",
+    "description": "アカウントの観測と個別のチェックイン結果は、確認されるまでキューに残ります。送信してもチェックインは再実行されません。",
+    "enabled": "送信を有効にする",
+    "lastAck": "最終確認 {{time}}",
+    "never": "未受信",
+    "pending_other": "保留中のイベント {{count}} 件",
+    "queueFailed": "結果をセンターのキューに書き込めませんでした。拡張機能のストレージを確認し、チェックインを再実行しないでください。",
+    "refresh": "再読み込み",
+    "save": "保存",
+    "title": "AI リソースセンターへの送信",
+    "token": "送信専用の認証情報",
+    "url": "センターのアドレス"
+  },
   "siteAnnouncementNotifications": {
     "description": "有効なアカウントのサイト公告をバックグラウンドで定期取得するかどうかを制御します。",
     "page": {

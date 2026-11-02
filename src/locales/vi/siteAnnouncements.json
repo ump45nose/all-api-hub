@@ -50,6 +50,7 @@
     "markReadFailed": "Không thể đánh dấu thông báo là đã đọc"
   },
   "notification": {
+    "multipleUnread_one": "{{title}}, còn {{count}} thông báo chưa đọc",
     "multipleUnread_other": "{{title}}, còn {{count}} thông báo chưa đọc",
     "title": "{{site}} có thông báo mới"
   },
@@ -60,6 +61,7 @@
   "search": {
     "clear": "Xóa",
     "placeholder": "Tìm tiêu đề hoặc nội dung thông báo...",
+    "resultCount_one": "{{count}} kết quả",
     "resultCount_other": "{{count}} kết quả"
   },
   "status": {

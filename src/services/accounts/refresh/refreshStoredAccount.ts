@@ -10,6 +10,7 @@ import { AccountUpdateUserTimestampMode } from "~/services/accounts/editing/acco
 import { normalizeAccountTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStats"
 import { buildAccountRefreshUpdate } from "~/services/accounts/refresh/accountRefreshUpdate"
 import { ACCOUNT_REFRESH_SKIP_REASONS } from "~/services/accounts/refresh/constants"
+import { isBrowserCheckinSiteType } from "~/services/accountSiteDefinitions/siteTypes"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import { discoverSavedAccountCheckIn } from "~/services/checkin/autoCheckin/discovery/postSaveDiscovery"
 import { refreshSelectedStatus } from "~/services/checkin/autoCheckin/scheduling/refresh"
@@ -136,6 +137,19 @@ async function runRefreshAttempt(
         account,
         refreshed: false,
         skippedReason: ACCOUNT_REFRESH_SKIP_REASONS.AccountDisabled,
+      },
+      followUpAccount: null,
+    }
+  }
+
+  // Browser check-in records have no balance API or stored credential.
+  // Their daily status is owned by the check-in provider, not refresh.
+  if (isBrowserCheckinSiteType(account.site_type)) {
+    return {
+      result: {
+        account,
+        refreshed: false,
+        skippedReason: ACCOUNT_REFRESH_SKIP_REASONS.CheckinOnly,
       },
       followUpAccount: null,
     }

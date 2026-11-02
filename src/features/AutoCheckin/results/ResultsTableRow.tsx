@@ -50,7 +50,7 @@ export default function ResultsTableRow({
   exchangeRateByAccountId = {},
   ...actionProps
 }: ResultsTableRowProps) {
-  const { t } = useTranslation(["autoCheckin", "account"])
+  const { t } = useTranslation(["autoCheckin", "account", "settings"])
   const message = getAutoCheckinResultMessage(t, result)
   const exchangeRate = exchangeRateByAccountId[result.accountId]
   // Only a hint from the site itself is shown; a method without an
@@ -143,6 +143,11 @@ export default function ResultsTableRow({
               </>
             )}
           </div>
+          {result.deliveryWarning && (
+            <div className="text-destructive text-xs">
+              {t("settings:resourceCenter.queueFailed")}
+            </div>
+          )}
           {troubleshootingHintKey && (
             <div className="text-faint-foreground text-xs">
               {getTroubleshootingHintLabel(troubleshootingHintKey)}

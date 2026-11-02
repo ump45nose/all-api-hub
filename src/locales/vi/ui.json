@@ -70,6 +70,7 @@
         "collapseFolder": "Thu gọn thư mục",
         "expandAll": "Mở rộng tất cả",
         "expandFolder": "Mở rộng thư mục",
+        "importSelected_one": "Thêm các mục đã chọn ({{count}})",
         "importSelected_other": "Thêm các mục đã chọn ({{count}})",
         "invertSelected": "Đảo chọn",
         "openAddAccount": "Hoàn tất thủ công",
@@ -116,6 +117,7 @@
       "selectedBookmarkCount_one": "Đã chọn {{count}} dấu trang",
       "selectedBookmarkCount_other": "Đã chọn {{count}} dấu trang",
       "status": {
+        "duplicate_one": "Mặc định bỏ qua. Số kết quả khớp tài khoản đã lưu: {{count}}",
         "duplicate_other": "Mặc định bỏ qua. Số kết quả khớp tài khoản đã lưu: {{count}}",
         "imported": "Đã nhập",
         "ready": "Chờ thêm"
@@ -208,6 +210,7 @@
       "noKeysDescription": "Tài khoản này hiện không có API Key khả dụng, bạn có thể tạo nhanh API Key mặc định hoặc tạo tùy chỉnh rồi sao chép.",
       "retry": "Thử lại",
       "title": "Danh sách API Key",
+      "totalKeys_one": "Tổng cộng {{count}} API Key",
       "totalKeys_other": "Tổng cộng {{count}} API Key"
     },
     "cursorPlus": {
@@ -264,6 +267,7 @@
         "description": "Sẽ xóa {{deleteCount}} tài khoản (tổng cộng {{groups}} nhóm trùng lặp).",
         "title": "Xóa tài khoản trùng lặp",
         "warningOrder": "Sắp xếp tùy chỉnh sẽ được điều chỉnh tự động.",
+        "warningPinned_one": "Sẽ xóa {{count}} tài khoản đã ghim.",
         "warningPinned_other": "Sẽ xóa {{count}} tài khoản đã ghim."
       },
       "delete": "Xóa",
@@ -293,6 +297,7 @@
         "hide": "Thu gọn thông tin",
         "show": "Thêm thông tin"
       },
+      "duplicateCount_one": "{{count}} tài khoản",
       "duplicateCount_other": "{{count}} tài khoản",
       "empty": "Không tìm thấy tài khoản trùng lặp chính xác.",
       "exactTitle": "Trùng lặp chính xác",
@@ -318,6 +323,7 @@
         "title": "Tài khoản có thể trùng lặp"
       },
       "title": "Phát hiện tài khoản trùng lặp",
+      "unscannableHint_one": "{{count}} tài khoản không thể quét, đã bỏ qua.",
       "unscannableHint_other": "{{count}} tài khoản không thể quét, đã bỏ qua.",
       "userId": "ID người dùng: {{userId}}"
     },
@@ -425,6 +431,7 @@
         "loadingTokens": "Đang tải danh sách API Key...",
         "loadModelsFailed": "Tải danh sách mô hình của API Key này thất bại.",
         "loadTokensFailed": "Tải API Key thất bại.",
+        "modelIdRequiredDescription_one": "Vui lòng chọn hoặc nhập model ID cho tất cả API Key đã chọn trước khi xuất (còn thiếu {{count}}).",
         "modelIdRequiredDescription_other": "Vui lòng chọn hoặc nhập model ID cho tất cả API Key đã chọn trước khi xuất (còn thiếu {{count}}).",
         "modelIdRequiredTitle": "Yêu cầu ID mô hình",
         "modelSearchLimited": "Chỉ hiển thị {{visible}} mô hình đầu tiên trong tổng số {{count}}. Hãy tiếp tục nhập để thu hẹp danh sách.",
@@ -627,6 +634,7 @@
   },
   "resourceEditor": {
     "configured": "Đã cấu hình",
+    "items_one": "{{count}} mục",
     "items_other": "{{count}} mục",
     "optional": "Tùy chọn"
   },
