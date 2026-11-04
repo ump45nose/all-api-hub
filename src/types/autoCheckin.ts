@@ -49,6 +49,7 @@ export const AUTO_CHECKIN_SKIP_REASON = {
   DETECTION_DISABLED: "detection_disabled",
   METHOD_DISABLED: "method_disabled",
   AUTO_CHECKIN_DISABLED: "auto_checkin_disabled",
+  CENTER_ARCHIVED: "center_archived",
   ALREADY_CHECKED_TODAY: "already_checked_today",
   STATUS_UNAVAILABLE: "status_unavailable",
   NO_PROVIDER: "no_provider",
@@ -115,6 +116,8 @@ export function isSiteTypeRelatedSkipReason(
  * reason code cannot silently miss its copy.
  */
 const SKIP_REASON_TRANSLATION_KEYS: Record<AutoCheckinSkipReason, string> = {
+  [AUTO_CHECKIN_SKIP_REASON.CENTER_ARCHIVED]:
+    "autoCheckin:skipReasons.center_archived",
   [AUTO_CHECKIN_SKIP_REASON.ACCOUNT_DISABLED]:
     "autoCheckin:skipReasons.account_disabled",
   [AUTO_CHECKIN_SKIP_REASON.ACCOUNT_UNAVAILABLE]:

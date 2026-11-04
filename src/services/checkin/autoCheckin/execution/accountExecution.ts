@@ -30,6 +30,7 @@ import { getErrorMessage } from "~/utils/core/error"
 
 export interface RunAccountCheckinOptions {
   deliveryMethod?: string
+  respectCenterArchive?: boolean
   requireStatusConfirmationBeforeMutation?: boolean
   allowAutomaticDiscovery?: boolean
   /**

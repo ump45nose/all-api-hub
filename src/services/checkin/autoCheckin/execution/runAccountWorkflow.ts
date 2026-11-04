@@ -12,11 +12,16 @@ import {
 import { canAutomaticallyRetryCheckinResult } from "~/services/checkin/autoCheckin/execution/resultPolicy"
 import { resolveProviderErrorResult } from "~/services/checkin/autoCheckin/providers/shared"
 import { type ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
-import { queueCheckin } from "~/services/resourceCenter/outbox"
+import {
+  claimCenterCheckinReview,
+  queueCheckin,
+} from "~/services/resourceCenter/outbox"
 import { starPromotionState } from "~/services/starPromotion/state"
 import { type SiteAccount } from "~/types"
 import {
+  AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RESULT_STATUS,
+  getAutoCheckinSkipReasonTranslationKey,
   type CheckinAccountResult,
 } from "~/types/autoCheckin"
 import { type TempWindowRequestSource } from "~/types/tempWindowFetch"
@@ -144,6 +149,23 @@ class AccountCheckinRunWorkflow {
   ): Promise<{
     result: CheckinAccountResult
   }> {
+    if (
+      options.respectCenterArchive &&
+      !(await claimCenterCheckinReview(account.id))
+    ) {
+      return {
+        result: {
+          accountId: account.id,
+          accountName,
+          status: CHECKIN_RESULT_STATUS.SKIPPED,
+          reasonCode: AUTO_CHECKIN_SKIP_REASON.CENTER_ARCHIVED,
+          messageKey: getAutoCheckinSkipReasonTranslationKey(
+            AUTO_CHECKIN_SKIP_REASON.CENTER_ARCHIVED,
+          ),
+          timestamp: Date.now(),
+        },
+      }
+    }
     const outcome = await executeAccountCheckin(
       account,
       accountName,
@@ -177,6 +199,7 @@ class AccountCheckinRunWorkflow {
     loginProviderOwners: ReadonlyMap<AccountLoginProvider, SiteAccount>
     allowAutomaticDiscovery?: boolean
     deliveryMethod?: string
+    respectCenterArchive?: boolean
   }): Promise<
     Array<{
       result: CheckinAccountResult
@@ -195,6 +218,7 @@ class AccountCheckinRunWorkflow {
             {
               allowAutomaticDiscovery: params.allowAutomaticDiscovery,
               deliveryMethod: params.deliveryMethod,
+              respectCenterArchive: params.respectCenterArchive,
               loginProviderOwners: params.loginProviderOwners,
             },
           )

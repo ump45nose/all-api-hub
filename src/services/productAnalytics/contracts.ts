@@ -1086,6 +1086,7 @@ export const PRODUCT_ANALYTICS_AUTO_CHECKIN_SKIP_REASONS = {
   DetectionDisabled: "detection_disabled",
   MethodDisabled: "method_disabled",
   AutoCheckinDisabled: "auto_checkin_disabled",
+  CenterArchived: "center_archived",
   AlreadyCheckedToday: "already_checked_today",
   NoProvider: "no_provider",
   NoSelectedMethod: "no_selected_method",

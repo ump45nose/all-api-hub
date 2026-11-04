@@ -26,7 +26,22 @@ export interface CenterEvent {
   reason?: string
   reward?: string
 }
+export interface CenterCheckinRule {
+  accountId: string
+  reason: string
+  detail: string
+  archivedAt: string
+  reviewAt: string
+}
+interface CenterCheckinPolicy {
+  url: string
+  accounts: CenterCheckinRule[]
+  reviewHours: number
+}
 interface Outbox {
+  checkinPolicy?: CenterCheckinPolicy
+  checkinReviews?: Record<string, number>
+  policyError?: string
   config: CenterConfig
   events: CenterEvent[]
   observed: Record<string, string>
@@ -55,7 +70,20 @@ export async function configureCenter(config: CenterConfig) {
     STORAGE_LOCKS.AI_RESOURCE_CENTER,
     async () => {
       const s = await readCenterOutbox()
-      await storage.set(key, { ...s, config, error: undefined })
+      const sameDestination =
+        s.config.url === config.url && s.config.token === config.token
+      await storage.set(key, {
+        ...s,
+        config,
+        error: undefined,
+        ...(sameDestination
+          ? {}
+          : {
+              checkinPolicy: undefined,
+              checkinReviews: {},
+              policyError: undefined,
+            }),
+      })
     },
   )
   if (config.enabled)
@@ -146,11 +174,13 @@ export async function queueCheckin(
   }
   const reason = result.reasonCode
   const status =
-    reason === "authentication_required"
-      ? "需登录"
-      : reason === "manual_verification_required"
-        ? "需人工操作"
-        : statuses[result.status] || "待确认"
+    reason === "already_checked_today"
+      ? "已签到"
+      : reason === "authentication_required"
+        ? "需登录"
+        : reason === "manual_verification_required"
+          ? "需人工操作"
+          : statuses[result.status] || "待确认"
   await append([
     {
       ...accountFields(account),
@@ -170,6 +200,7 @@ export async function deliverCenterOutbox() {
   if (delivering) return
   delivering = true
   try {
+    await refreshCenterCheckinPolicy()
     const s = await readCenterOutbox()
     if (!s.config.enabled || !s.events.length) return
     const batch = s.events.slice(0, 200)
@@ -222,4 +253,147 @@ export async function deliverCenterOutbox() {
   } finally {
     delivering = false
   }
+}
+
+/** Refreshes source-scoped execution holds without changing user account settings. */
+export async function refreshCenterCheckinPolicy(): Promise<void> {
+  const before = await readCenterOutbox()
+  if (!before.config.enabled) return
+  const url = before.config.url.replace(/\/$/, "")
+  try {
+    const response = await fetch(url + "/api/v2/ingest/checkin-policy", {
+      headers: { Authorization: `Bearer ${before.config.token}` },
+      signal: AbortSignal.timeout(15000),
+    })
+    if (!response.ok) throw new Error(`Center policy HTTP ${response.status}`)
+    const data: unknown = await response.json()
+    if (!data || typeof data !== "object")
+      throw new Error("Invalid center check-in policy")
+    const policy = data as { accounts?: unknown; reviewHours?: unknown }
+    if (
+      !Array.isArray(policy.accounts) ||
+      typeof policy.reviewHours !== "number" ||
+      !Number.isFinite(policy.reviewHours) ||
+      policy.reviewHours < 24 ||
+      policy.accounts.some((row: unknown) => {
+        if (!row || typeof row !== "object") return true
+        const r = row as Record<string, unknown>
+        return (
+          typeof r.accountId !== "string" ||
+          typeof r.reason !== "string" ||
+          typeof r.detail !== "string" ||
+          typeof r.archivedAt !== "string" ||
+          typeof r.reviewAt !== "string" ||
+          !Number.isFinite(Date.parse(r.reviewAt))
+        )
+      })
+    )
+      throw new Error("Invalid center check-in policy")
+    await withExtensionStorageWriteLock(
+      STORAGE_LOCKS.AI_RESOURCE_CENTER,
+      async () => {
+        const current = await readCenterOutbox()
+        if (
+          current.config.url !== before.config.url ||
+          current.config.token !== before.config.token ||
+          !current.config.enabled
+        )
+          return
+        const accounts = policy.accounts as CenterCheckinRule[]
+        const ids = new Set(accounts.map((r) => r.accountId))
+        await storage.set(key, {
+          ...current,
+          checkinPolicy: {
+            url,
+            accounts,
+            reviewHours: policy.reviewHours as number,
+          },
+          checkinReviews: Object.fromEntries(
+            Object.entries(current.checkinReviews || {}).filter(([id]) =>
+              ids.has(id),
+            ),
+          ),
+          policyError: undefined,
+        })
+      },
+    )
+  } catch (error) {
+    await withExtensionStorageWriteLock(
+      STORAGE_LOCKS.AI_RESOURCE_CENTER,
+      async () => {
+        const current = await readCenterOutbox()
+        if (
+          current.config.url !== before.config.url ||
+          current.config.token !== before.config.token
+        )
+          return
+        await storage.set(key, {
+          ...current,
+          policyError:
+            error instanceof Error
+              ? error.message
+              : "Center policy unavailable",
+        })
+      },
+    )
+  }
+}
+
+/** Finds a hold belonging to the currently configured center. */
+function heldRule(
+  state: Outbox,
+  accountId: string,
+): CenterCheckinRule | undefined {
+  if (
+    !state.config.enabled ||
+    state.checkinPolicy?.url !== state.config.url.replace(/\/$/, "")
+  )
+    return
+  return state.checkinPolicy.accounts.find((row) => row.accountId === accountId)
+}
+
+/** Computes the next permitted review from the server and local dispatch record. */
+function reviewDue(
+  state: Outbox,
+  rule: CenterCheckinRule,
+  now: number,
+): boolean {
+  const next = Math.max(
+    Date.parse(rule.reviewAt),
+    (state.checkinReviews?.[rule.accountId] || 0) +
+      (state.checkinPolicy?.reviewHours || 168) * 3600000,
+  )
+  return now >= next
+}
+
+/** Leaves explicitly requested manual actions available. */
+export async function centerArchivedCheckinIds(): Promise<string[]> {
+  const state = await readCenterOutbox()
+  return (state.checkinPolicy?.accounts || [])
+    .filter(
+      (rule) =>
+        heldRule(state, rule.accountId) && !reviewDue(state, rule, Date.now()),
+    )
+    .map((rule) => rule.accountId)
+}
+
+/** Reserves a periodic review before dispatch, so retries and restarts cannot replay it. */
+export async function claimCenterCheckinReview(
+  accountId: string,
+): Promise<boolean> {
+  return withExtensionStorageWriteLock(
+    STORAGE_LOCKS.AI_RESOURCE_CENTER,
+    async () => {
+      const state = await readCenterOutbox()
+      const rule = heldRule(state, accountId)
+      if (!rule) return true
+      const now = Date.now()
+      if (!reviewDue(state, rule, now)) return false
+      await storage.set(key, {
+        ...state,
+        checkinReviews: { ...state.checkinReviews, [accountId]: now },
+      })
+      return true
+    },
+  )
 }

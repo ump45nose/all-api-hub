@@ -64,16 +64,20 @@ describe("center outbox", () => {
     expect((await readCenterOutbox()).events).toHaveLength(1)
     expect((await readCenterOutbox()).error).toBe("offline")
     globalThis.fetch = vi.fn(async (_url, init) => {
+      if (init?.method !== "POST")
+        return new Response(JSON.stringify({ accounts: [], reviewHours: 168 }))
       const event = JSON.parse(String(init?.body)).events[0]
       return new Response(JSON.stringify({ acknowledgedIds: [event.eventId] }))
     })
     await deliverCenterOutbox()
     expect((await readCenterOutbox()).events).toHaveLength(0)
-    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
   it("acknowledges only the sent batch and retains events appended during delivery", async () => {
     await queueCheckin(account, result, "自动签到")
     globalThis.fetch = vi.fn(async (_url, init) => {
+      if (init?.method !== "POST")
+        return new Response(JSON.stringify({ accounts: [], reviewHours: 168 }))
       await queueCheckin(account, { ...result, timestamp: 2 }, "自动重试")
       return new Response(
         JSON.stringify({

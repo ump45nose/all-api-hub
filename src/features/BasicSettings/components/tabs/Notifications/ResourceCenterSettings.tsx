@@ -30,7 +30,7 @@ export default function ResourceCenterSettings() {
     setConfig(s.config)
     setPending(s.events.length)
     setLast(s.lastAck || "")
-    setError(s.error || "")
+    setError(s.error || s.policyError || "")
   }
   useEffect(() => {
     void read().catch((e) => setError(e.message))

@@ -236,6 +236,7 @@
     "already_checked_today": "Hôm nay đã điểm danh",
     "authentication_required": "Phiên đăng nhập đã hết hạn hoặc chưa đăng nhập. Hãy đăng nhập site này bằng tài khoản đó rồi thử lại.",
     "auto_checkin_disabled": "Điểm danh tự động đang tắt (công tắc chung hoặc công tắc của tài khoản này).",
+    "center_archived": "Đã được trung tâm tài nguyên lưu trữ do lỗi kéo dài. Đang chờ kiểm tra định kỳ; vẫn có thể chạy thủ công.",
     "checkin_page_unavailable": "Không mở được trang điểm danh của site. Hãy thử lại sau hoặc điểm danh thủ công.",
     "checkin_unconfirmed": "Chưa xác nhận điểm danh. Hãy kiểm tra bản ghi hôm nay trên trang.",
     "credentials_missing": "Thiếu thông tin đăng nhập. Hãy cập nhật hoặc phát hiện lại tài khoản trong \"Chỉnh sửa tài khoản\".",

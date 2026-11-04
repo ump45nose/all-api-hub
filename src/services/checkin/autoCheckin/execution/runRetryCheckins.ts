@@ -154,6 +154,7 @@ export async function runRetryCheckins(
       {
         requireStatusConfirmationBeforeMutation: true,
         deliveryMethod: "自动重试",
+        respectCenterArchive: true,
         loginProviderOwners,
       },
     )
