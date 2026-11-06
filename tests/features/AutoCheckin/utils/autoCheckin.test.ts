@@ -18,6 +18,7 @@ import {
   type AutoCheckinReasonFilterableStatus,
   type AutoCheckinResultFilter,
 } from "~/features/AutoCheckin/utils/autoCheckin"
+import enAutoCheckin from "~/locales/en/autoCheckin.json"
 import {
   AUTO_CHECKIN_SKIP_CATEGORY,
   type AutoCheckinSkipCategory,
@@ -29,6 +30,7 @@ import {
   type CheckinAccountResult,
   type CheckinResultStatus,
 } from "~/types/autoCheckin"
+import { createResourceTestI18n } from "~~/tests/test-utils/i18n"
 
 describe("autoCheckin utils", () => {
   it("counts already-checked outcomes separately from successful check-ins", () => {
@@ -123,6 +125,10 @@ describe("autoCheckin utils", () => {
       "autoCheckin:providerFallback.nativePageTriggerFailed",
       "autoCheckin:providerFallback.sessionBusy",
       "autoCheckin:providerFallback.unknownError",
+      "autoCheckin:providerFallback.turnstileAutomationStopped",
+      "autoCheckin:providerFallback.turnstileActionUnconfirmed",
+      "autoCheckin:providerFallback.turnstileManualRequired",
+      "autoCheckin:providerFallback.turnstileBrowserRelayUnavailable",
       "autoCheckin:providerFallback.turnstileIncognitoAccessRequired",
       "autoCheckin:providerWong.checkinDisabled",
       "autoCheckin:skipReasons.account_data_missing",
@@ -149,6 +155,7 @@ describe("autoCheckin utils", () => {
       "autoCheckin:skipReasons.upstream_error",
       "autoCheckin:skipReasons.upstream_rejected",
       "autoCheckin:skipReasons.auto_checkin_disabled",
+      "autoCheckin:skipReasons.center_archived",
       "autoCheckin:skipReasons.already_checked_today",
       "autoCheckin:skipReasons.status_unavailable",
       "autoCheckin:skipReasons.no_provider",
@@ -215,25 +222,27 @@ describe("autoCheckin utils", () => {
     )
   })
 
-  it("shows generic verification copy for a persisted legacy Turnstile result", () => {
-    const t = vi.fn((key: string) => `translated:${key}`)
+  it("renders a persisted legacy Turnstile result with its localized Turnstile copy", async () => {
+    const i18n = await createResourceTestI18n({
+      en: { autoCheckin: enAutoCheckin },
+    })
+    const checkInUrl = "https://example.com/check-in"
 
     expect(
-      getAutoCheckinResultMessage(t as any, {
+      getAutoCheckinResultMessage(i18n.t, {
         accountId: "account-1",
         accountName: "Account",
         status: CHECKIN_RESULT_STATUS.FAILED,
         reasonCode: "manual_verification_required",
         messageKey: "autoCheckin:providerFallback.turnstileManualRequired",
-        messageParams: { checkInUrl: "https://example.com/check-in" },
+        messageParams: { checkInUrl },
         timestamp: 1,
       }),
     ).toBe(
-      "translated:autoCheckin:providerFallback.nativePageVerificationRequired",
-    )
-    expect(t).toHaveBeenCalledWith(
-      "autoCheckin:providerFallback.nativePageVerificationRequired",
-      { checkInUrl: "https://example.com/check-in" },
+      enAutoCheckin.providerFallback.turnstileManualRequired.replace(
+        "{{checkInUrl}}",
+        checkInUrl,
+      ),
     )
   })
 
@@ -806,6 +815,7 @@ describe("autoCheckin utils", () => {
         [AUTO_CHECKIN_SKIP_REASON.DETECTION_DISABLED]: 0,
         [AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED]: 0,
         [AUTO_CHECKIN_SKIP_REASON.AUTO_CHECKIN_DISABLED]: 0,
+        [AUTO_CHECKIN_SKIP_REASON.CENTER_ARCHIVED]: 0,
         [AUTO_CHECKIN_SKIP_REASON.ALREADY_CHECKED_TODAY]: 0,
         [AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE]: 0,
         [AUTO_CHECKIN_SKIP_REASON.NO_PROVIDER]: 0,

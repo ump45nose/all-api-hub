@@ -64,6 +64,7 @@ describe("content turnstile guard handler", () => {
         reasons: ["response-field"],
         score: 5,
       },
+      preTrigger: { status: "clicked", clicked: true, reason: "clicked" },
     }
     const preTrigger = { kind: "clickSelector", selector: "#submit" } as const
 
@@ -91,11 +92,12 @@ describe("content turnstile guard handler", () => {
         readPageToken: expect.any(Function),
       }),
     })
-    expect(loggerMocks.debug).toHaveBeenCalledWith(
+    expect(loggerMocks.info).toHaveBeenCalledWith(
       "Turnstile token wait completed",
       {
         requestId: "req-turnstile",
         status: "found",
+        trigger: "clicked",
         hasTurnstile: true,
         score: 5,
         reasons: ["response-field"],
@@ -154,11 +156,12 @@ describe("content turnstile guard handler", () => {
         readPageToken: expect.any(Function),
       }),
     })
-    expect(loggerMocks.debug).toHaveBeenCalledWith(
+    expect(loggerMocks.info).toHaveBeenCalledWith(
       "Turnstile token wait completed",
       {
         requestId: null,
         status: "not_present",
+        trigger: "not_triggered",
         hasTurnstile: false,
         score: 0,
         reasons: [],

@@ -443,6 +443,8 @@ export function translateAutoCheckinMessageKey(
       return t("autoCheckin:skipReasons.timeout", messageParams)
     case "autoCheckin:skipReasons.auto_checkin_disabled":
       return t("autoCheckin:skipReasons.auto_checkin_disabled", messageParams)
+    case "autoCheckin:skipReasons.center_archived":
+      return t("autoCheckin:skipReasons.center_archived", messageParams)
     case "autoCheckin:skipReasons.already_checked_today":
       return t("autoCheckin:skipReasons.already_checked_today", messageParams)
     case "autoCheckin:skipReasons.session_busy":

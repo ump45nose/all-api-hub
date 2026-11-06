@@ -650,6 +650,7 @@
     "fetchEmpty": "Yêu cầu thành công nhưng không trả về mô hình nào.",
     "fetchEmptyLabel": "Danh sách trống",
     "fetchFailed": "Không thể lấy danh sách.",
+    "fetchSuccess_one": "Đã lấy {{count}} mô hình.",
     "fetchSuccess_other": "Đã lấy {{count}} mô hình.",
     "manualInputHint": "Bạn có thể nhập trực tiếp ID mô hình.",
     "noOptions": "Hiện không có tùy chọn nào",

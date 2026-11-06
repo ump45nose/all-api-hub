@@ -106,7 +106,7 @@
   },
   "currentLoginAdded": "Tài khoản đăng nhập hiện tại của {{siteName}} đã có trong danh sách",
   "currentSiteAdded": "{{siteName}} đã có tài khoản",
-  "currentSiteAddedCount_one": "currentSiteAddedCount",
+  "currentSiteAddedCount_one": "Trang hiện tại đã có {{count}} tài khoản",
   "currentSiteAddedCount_other": "Trang hiện tại đã có {{count}} tài khoản",
   "currentSiteFilterAction": "Xem",
   "currentSiteFilterHint": "Nhấp để lọc các tài khoản của trang web này trong danh sách",

@@ -9,7 +9,7 @@
   "accountGroupFilterSelectedSummary": "Đã chọn {{selected}} / {{total}}",
   "accountGroupFilterTitle": "Lọc nhóm tài khoản",
   "accountGroupFilterTrigger": "Lọc nhóm tài khoản",
-  "accountGroupFilterTriggerCount_one": "accountGroupFilterTriggerCount",
+  "accountGroupFilterTriggerCount_one": "{{count}} tài khoản",
   "accountGroupFilterTriggerCount_other": "{{count}} tài khoản",
   "accountSummary": {
     "failureReasons": {
@@ -283,7 +283,7 @@
     "planRestricted": "Gói hiện tại của bạn không hỗ trợ mô hình này",
     "priceConditions": {
       "minimumPromptTokens": "Hơn {{formattedCount}} token đầu vào",
-      "minimumPromptTokens_one": "More than {{formattedCount}} prompt tokens",
+      "minimumPromptTokens_one": "Hơn {{formattedCount}} token đầu vào",
       "minimumPromptTokens_other": "Hơn {{formattedCount}} token đầu vào",
       "utcWindow": "{{start}}–{{end}} UTC"
     },
@@ -712,8 +712,9 @@
   "searchPlaceholder": "Nhập tên hoặc mô tả mô hình...",
   "selectSource": "Chọn nguồn dữ liệu",
   "selectSourceToContinue": "Vui lòng chọn một nguồn dữ liệu ở trên trước, sau đó xem danh sách mô hình.",
-  "showing_one": "showing",
+  "showing_one": "Đang hiển thị {{count}} mô hình",
   "showing_other": "Đang hiển thị {{count}} mô hình",
+  "showingGroupQuotes_one": "Đang hiển thị {{count}} báo giá",
   "showingGroupQuotes_other": "Đang hiển thị {{count}} báo giá",
   "showUnavailableModels": "Hiển thị cả mô hình tài khoản không có quyền sử dụng",
   "siteDescription": "Mô tả từ trang web:",
@@ -773,7 +774,7 @@
     "unsupportedSourceTitle": "Loại trang này chưa hỗ trợ danh sách mô hình"
   },
   "title": "Danh sách mô hình",
-  "totalModels_one": "totalModels",
+  "totalModels_one": "Tổng cộng {{count}} mô hình",
   "totalModels_other": "Tổng cộng {{count}} mô hình",
   "unavailableModelsHint": "Bao gồm các mô hình đã tải không có nhóm sử dụng được cho tài khoản này. Các mô hình này bỏ qua lựa chọn nhóm nhưng vẫn tuân theo các bộ lọc khác. Không tải thêm mô hình trên toàn trang web. Chỉ áp dụng trong phiên trang hiện tại.",
   "unavailablePriceReasons": {

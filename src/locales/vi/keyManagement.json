@@ -43,9 +43,9 @@
     "quickActions": "Thao tác nhanh"
   },
   "allAccounts": "Tất cả tài khoản",
-  "allAccountsFailed_one": "allAccountsFailed",
+  "allAccountsFailed_one": "Không thể tải {{count}} tài khoản; kết quả chưa đầy đủ",
   "allAccountsFailed_other": "Không thể tải {{count}} tài khoản; kết quả chưa đầy đủ",
-  "allAccountsLoading_one": "allAccountsLoading",
+  "allAccountsLoading_one": "{{count}} đang tải",
   "allAccountsLoading_other": "{{count}} đang tải",
   "allAccountsProgress": "Đã xử lý {{completed}}/{{total}} tài khoản",
   "batchApiCredentialProfiles": {
@@ -233,7 +233,7 @@
     "warningText": "Vui lòng bảo quản an toàn khóa API, tránh để lộ",
     "warningTitle": "Lưu ý"
   },
-  "enabledCount_one": "enabledCount",
+  "enabledCount_one": "Đã bật {{count}}",
   "enabledCount_other": "Đã bật {{count}}",
   "exportMenu": {
     "groups": {
@@ -263,7 +263,7 @@
     "usedQuota": "Hạn ngạch đã dùng:",
     "websiteVerificationSecret": "API quản lý không cung cấp khóa đầy đủ. Truy cập trang API của NanoGPT và hoàn tất xác minh đăng nhập theo yêu cầu để xem hoặc sao chép lại khóa hiện có."
   },
-  "knownTotalKeys_one": "knownTotalKeys",
+  "knownTotalKeys_one": "Đã đọc {{count}} khóa",
   "knownTotalKeys_other": "Đã đọc {{count}} khóa",
   "linkedCleanup": {
     "description": "Kiểm tra mọi kênh dùng khóa này. Chỉ xóa thông tin xác thực tương ứng; chỉ xóa kênh khi không còn khóa. Nếu kiểm tra thất bại, giữ lại khóa nguồn.",
@@ -1079,13 +1079,13 @@
     "rotating": "Đang đặt lại...",
     "singleton": "Khóa dịch vụ"
   },
-  "showingCount_one": "showingCount",
+  "showingCount_one": "Đang hiển thị {{count}}",
   "showingCount_other": "Đang hiển thị {{count}}",
   "title": "Quản lý khóa",
   "tools": {
     "title": "Công cụ khóa"
   },
-  "totalKeys_one": "totalKeys",
+  "totalKeys_one": "Tổng cộng {{count}} key",
   "totalKeys_other": "Tổng cộng {{count}} key",
   "unifiedApiGuidance": {
     "headerBridge": "Nhập khóa vào cổng API tự triển khai hoặc xuất sang ứng dụng khách."

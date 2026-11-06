@@ -240,7 +240,7 @@
     "already_checked_today": "Check-in já realizado hoje",
     "authentication_required": "Sua sessão expirou ou você não está conectado. Entre neste site com essa conta e tente novamente.",
     "auto_checkin_disabled": "O check-in automático está desligado (o interruptor geral ou o desta conta).",
-    "center_archived": "Arquivado pela central de recursos após falhas persistentes. Aguardando revisão periódica; a execução manual continua disponível.",
+    "center_archived": "Arquivado pela central de recursos após falhas persistentes. Aguardando revisão periódica; execução manual disponível.",
     "checkin_page_unavailable": "Não foi possível abrir a página de check-in do site. Tente novamente mais tarde ou faça manual.",
     "checkin_unconfirmed": "Check-in não confirmado. Confira o registro de hoje no site.",
     "credentials_missing": "Faltam credenciais de login. Atualize ou detecte a conta novamente em \"Editar conta\".",

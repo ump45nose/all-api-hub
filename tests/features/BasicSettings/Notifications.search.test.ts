@@ -11,12 +11,13 @@ describe("notifications settings search definitions", () => {
     expect(
       notificationsSearchSections.map((section) => [section.id, section.tabId]),
     ).toEqual([
+      ["section:ai-resource-center", "notifications"],
       ["section:task-notifications", "notifications"],
       ["section:task-notification-channels", "notifications"],
       ["section:task-notification-events", "notifications"],
     ])
     expect(notificationsSearchSections.map((section) => section.order)).toEqual(
-      [303, 304, 305],
+      [306, 303, 304, 305],
     )
   })
 
