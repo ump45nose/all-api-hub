@@ -13,15 +13,14 @@ import { canAutomaticallyRetryCheckinResult } from "~/services/checkin/autoCheck
 import { resolveProviderErrorResult } from "~/services/checkin/autoCheckin/providers/shared"
 import { type ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
 import {
-  claimCenterCheckinReview,
-  queueCheckin,
-} from "~/services/resourceCenter/outbox"
+  claimCenterCheckin,
+  recordCenterCheckinResult,
+} from "~/services/resourceCenter/checkinHooks"
 import { starPromotionState } from "~/services/starPromotion/state"
 import { type SiteAccount } from "~/types"
 import {
-  AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RESULT_STATUS,
-  getAutoCheckinSkipReasonTranslationKey,
+  type AutoCheckinRunKind,
   type CheckinAccountResult,
 } from "~/types/autoCheckin"
 import { type TempWindowRequestSource } from "~/types/tempWindowFetch"
@@ -145,27 +144,12 @@ class AccountCheckinRunWorkflow {
     accountName: string,
     tempWindowRequestSource: TempWindowRequestSource,
     protectionBypassExecution: ProtectionBypassExecution,
-    options: RunAccountCheckinOptions = {},
+    options: RunAccountCheckinOptions & { runKind?: AutoCheckinRunKind } = {},
   ): Promise<{
     result: CheckinAccountResult
   }> {
-    if (
-      options.respectCenterArchive &&
-      !(await claimCenterCheckinReview(account.id))
-    ) {
-      return {
-        result: {
-          accountId: account.id,
-          accountName,
-          status: CHECKIN_RESULT_STATUS.SKIPPED,
-          reasonCode: AUTO_CHECKIN_SKIP_REASON.CENTER_ARCHIVED,
-          messageKey: getAutoCheckinSkipReasonTranslationKey(
-            AUTO_CHECKIN_SKIP_REASON.CENTER_ARCHIVED,
-          ),
-          timestamp: Date.now(),
-        },
-      }
-    }
+    const centerSkip = await claimCenterCheckin(account, accountName, options)
+    if (centerSkip) return { result: centerSkip }
     const outcome = await executeAccountCheckin(
       account,
       accountName,
@@ -174,15 +158,7 @@ class AccountCheckinRunWorkflow {
       options,
     )
 
-    try {
-      await queueCheckin(
-        account,
-        outcome.result,
-        options.deliveryMethod || "快速签到",
-      )
-    } catch {
-      outcome.result.deliveryWarning = "resourceCenter.queueFailed"
-    }
+    await recordCenterCheckinResult(account, outcome.result, options)
 
     await recordSiteTypeObservationForResult(account, outcome.result, {
       protectionBypassExecution,
@@ -198,8 +174,7 @@ class AccountCheckinRunWorkflow {
     protectionBypassExecution: ProtectionBypassExecution
     loginProviderOwners: ReadonlyMap<AccountLoginProvider, SiteAccount>
     allowAutomaticDiscovery?: boolean
-    deliveryMethod?: string
-    respectCenterArchive?: boolean
+    runKind?: AutoCheckinRunKind
   }): Promise<
     Array<{
       result: CheckinAccountResult
@@ -217,8 +192,7 @@ class AccountCheckinRunWorkflow {
             params.protectionBypassExecution,
             {
               allowAutomaticDiscovery: params.allowAutomaticDiscovery,
-              deliveryMethod: params.deliveryMethod,
-              respectCenterArchive: params.respectCenterArchive,
+              runKind: params.runKind,
               loginProviderOwners: params.loginProviderOwners,
             },
           )

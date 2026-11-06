@@ -153,8 +153,7 @@ export async function runRetryCheckins(
       protectionBypassExecution,
       {
         requireStatusConfirmationBeforeMutation: true,
-        deliveryMethod: "自动重试",
-        respectCenterArchive: true,
+        runKind: "retry",
         loginProviderOwners,
       },
     )

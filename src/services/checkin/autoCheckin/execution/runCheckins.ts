@@ -27,10 +27,7 @@ import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
 import { userPreferences } from "~/services/preferences/userPreferences"
 import { PRODUCT_ANALYTICS_MODE_IDS } from "~/services/productAnalytics/contracts"
 import { type ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
-import {
-  centerArchivedCheckinIds,
-  refreshCenterCheckinPolicy,
-} from "~/services/resourceCenter/outbox"
+import { prepareCenterCheckinRun } from "~/services/resourceCenter/checkinHooks"
 import { type SiteAccount } from "~/types"
 import {
   AUTO_CHECKIN_RUN_RESULT,
@@ -196,17 +193,13 @@ export async function runCheckins(options: {
         )
       : availableAccounts
     const preparationFailedIds = new Set<string>()
-    const archivedIds = new Set<string>()
-    if (isDailyRun) {
-      await refreshCenterCheckinPolicy()
-      for (const id of await centerArchivedCheckinIds()) archivedIds.add(id)
-    }
+    const centerArchivedIds = await prepareCenterCheckinRun(runType)
     if (isDailyRun) {
       // Unselected automatic accounts must reach discovery before readiness
       // filtering. Probes retain the normal transport's per-site limits.
       allAccounts = await Promise.all(
         allAccounts.map(async (account) => {
-          if (archivedIds.has(account.id)) return account
+          if (centerArchivedIds.has(account.id)) return account
           const prepared = await prepareAutomaticCheckIn({
             account,
             context: { tempWindowRequestSource, protectionBypassExecution },
@@ -236,13 +229,13 @@ export async function runCheckins(options: {
         accountDisplayNameById.get(account.id) ?? account.id,
         loginProviderOwners,
       )
-      if (archivedIds.has(account.id)) {
-        snapshot.skipReason = AUTO_CHECKIN_SKIP_REASON.CENTER_ARCHIVED
-      } else if (!automaticExecutionEnabled) {
+      if (!automaticExecutionEnabled) {
         snapshot.skipReason = AUTO_CHECKIN_SKIP_REASON.AUTO_CHECKIN_DISABLED
       } else if (preparationFailedIds.has(account.id)) {
         snapshot.skipReason = AUTO_CHECKIN_SKIP_REASON.ACCOUNT_UNAVAILABLE
       }
+      if (centerArchivedIds.has(account.id))
+        snapshot.skipReason = AUTO_CHECKIN_SKIP_REASON.CENTER_ARCHIVED
       accountSnapshots.push(snapshot)
       if (!snapshot.skipReason) {
         runnableAccounts.push(account)
@@ -384,8 +377,7 @@ export async function runCheckins(options: {
       protectionBypassExecution,
       loginProviderOwners,
       allowAutomaticDiscovery: isDailyRun,
-      deliveryMethod: isDailyRun ? "自动签到" : "手动执行",
-      respectCenterArchive: isDailyRun,
+      runKind: runType,
     })
 
     for (const outcome of checkinOutcomes) {

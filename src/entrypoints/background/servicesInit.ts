@@ -1,7 +1,5 @@
 import { autoRefreshService } from "~/services/accounts/refresh/autoRefreshService"
 import { autoCheckinScheduler } from "~/services/checkin/autoCheckin/scheduling/schedulerCore"
-import { importImageRewardAccounts } from "~/services/checkin/imageRewards/accountMigration"
-import { seedPersonalCheckinSiteAccounts } from "~/services/checkin/personalGroup/accountMigration"
 import { dailyBalanceHistoryScheduler } from "~/services/history/dailyBalanceHistory/scheduler"
 import { usageHistoryScheduler } from "~/services/history/usageHistory/scheduler"
 import { legacyChannelConfigMigration } from "~/services/managedSites/configuration/legacyChannelConfigMigration"
@@ -11,7 +9,7 @@ import { modelSyncScheduler } from "~/services/models/modelSync"
 import { initializeTaskNotificationService } from "~/services/notifications/taskNotificationService"
 import { productAnnouncementService } from "~/services/productAnnouncements/service"
 import { redemptionAssistService } from "~/services/redemption/redemptionAssist"
-import { initializeResourceCenter } from "~/services/resourceCenter/background"
+import { personalStartup } from "~/services/resourceCenter/personalStartup"
 import { siteAnnouncementScheduler } from "~/services/siteAnnouncements/scheduler"
 import { releaseUpdateService } from "~/services/updates/releaseUpdateService"
 import { webdavAutoSyncService } from "~/services/webdav/autoSync/webdavAutoSyncService"
@@ -59,7 +57,7 @@ export async function initializeServices() {
       // during service worker startup (before any awaited work yields control).
       const alarmSchedulersInit = Promise.allSettled([
         autoRefreshService.initialize(),
-        initializeResourceCenter(),
+        personalStartup.initializeSchedulers(),
         usageHistoryScheduler.initialize(),
         webdavAutoSyncService.initialize(),
         modelSyncScheduler.initialize(),
@@ -76,10 +74,7 @@ export async function initializeServices() {
         logger.warn("Background i18n initialization failed", error)
       })
 
-      await seedPersonalCheckinSiteAccounts()
-      await importImageRewardAccounts().catch((error) => {
-        logger.warn("Personal check-in site account migration failed", error)
-      })
+      await personalStartup.migrateAccounts()
 
       const alarmResults = await alarmSchedulersInit
       const rejected = alarmResults.filter(
