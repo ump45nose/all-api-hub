@@ -206,6 +206,7 @@ const createAccount = (overrides: Partial<SiteAccount> = {}): SiteAccount => {
       todayStatsAvailability:
         overrides.account_info?.todayStatsAvailability ??
         buildCompleteTodayStatsAvailability(),
+      balanceUnavailable: overrides.account_info?.balanceUnavailable,
       usage: overrides.account_info?.usage,
       subscription: overrides.account_info?.subscription,
       recentUsageRecords: overrides.account_info?.recentUsageRecords,
@@ -219,6 +220,7 @@ const createAccount = (overrides: Partial<SiteAccount> = {}): SiteAccount => {
     login: overrides.login,
     cookieAuth: overrides.cookieAuth,
     sub2apiAuth: overrides.sub2apiAuth,
+    aimlApiAuth: overrides.aimlApiAuth,
     kimiOpenPlatformAuth: overrides.kimiOpenPlatformAuth,
     tagIds: overrides.tagIds ?? [],
     tags: overrides.tags,
@@ -855,6 +857,23 @@ describe("accountStorage core behaviors", () => {
     expect(display.created_at).toBe(1_700_000_000_000)
     expect(display).not.toHaveProperty("can_check_in")
     expect(display).not.toHaveProperty("supports_check_in")
+  })
+
+  it("preserves AIMLAPI supplemental credentials through presentation and background refresh", async () => {
+    const account = createAccount({
+      id: "aimlapi-refresh",
+      site_type: SITE_TYPES.AIMLAPI,
+      site_url: "https://aimlapi.com",
+      aimlApiAuth: { apiKey: "regular" },
+    })
+    seedStorage([account])
+    expect(accountStorage.convertToDisplayData(account)).toMatchObject({
+      aimlApiKey: "regular",
+    })
+    await accountStorage.refreshAccount(account.id, true)
+    expect(mockRefreshAccountData).toHaveBeenCalledWith(
+      expect.objectContaining({ aimlApiKey: "regular" }),
+    )
   })
 
   it("excludes native credits from monetary totals while preserving their units", () => {
@@ -1846,7 +1865,7 @@ describe("accountStorage core behaviors", () => {
           {},
           account.checkIn,
         ),
-      ).resolves.toBe(true)
+      ).resolves.toMatchObject({ id: account.id })
 
       const updated = await accountStorage.getAccountById(account.id)
       expect(updated?.checkIn.customCheckIn).toMatchObject({
@@ -2416,6 +2435,36 @@ describe("accountStorage core behaviors", () => {
     })
   })
 
+  it("retains unavailable balance facts through storage and excludes their placeholder from monetary totals", async () => {
+    const missing = createAccount({
+      id: "missing-cash",
+      account_info: {
+        ...createAccount().account_info,
+        quota: 9_000_000,
+        balanceUnavailable: true,
+      },
+    })
+    seedStorage([missing])
+    const account = await accountStorage.getAccountById("missing-cash")
+    expect(account?.account_info.balanceUnavailable).toBe(true)
+    expect((await accountStorage.getAccountStats()).total_quota).toBe(0)
+    expect(
+      accountStorage.convertToDisplayData(missing).balanceUnavailable,
+    ).toBe(true)
+    await accountStorage.updateAccount(
+      "missing-cash",
+      {
+        account_info: {
+          ...missing.account_info,
+          quota: 1_000_000,
+          balanceUnavailable: false,
+        },
+      },
+      { userTimestampMode: AccountUpdateUserTimestampMode.Touch },
+    )
+    expect((await accountStorage.getAccountStats()).total_quota).toBe(1_000_000)
+  })
+
   it("getAccountStats should exclude opted-out balances without excluding today metrics", async () => {
     const includedAccount = createAccount({
       id: "balance-included",
@@ -2897,6 +2946,43 @@ describe("accountStorage core behaviors", () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it.each([false, true])(
+    "runs provider cleanup after committed account deletion (bulk: %s)",
+    async (bulk) => {
+      const account = createAccount({ id: "provider-cleanup" })
+      seedStorage([account])
+      let accountsDuringCleanup: unknown
+      const cleanupDeletedAccount = vi.fn(async () => {
+        accountsDuringCleanup = structuredClone(
+          storageData.get(ACCOUNT_STORAGE_KEYS.ACCOUNTS).accounts,
+        )
+      })
+      mockgetSiteTypeCapabilities.mockReturnValue({
+        account: { persistence: { cleanupDeletedAccount } },
+      })
+      if (bulk) await accountStorage.deleteAccounts([account.id])
+      else await accountStorage.deleteAccount(account.id)
+      expect(cleanupDeletedAccount).toHaveBeenCalledWith(account)
+      expect(accountsDuringCleanup).toEqual([])
+    },
+  )
+
+  it("preserves successful deletion when provider credential cleanup fails", async () => {
+    const account = createAccount({ id: "cleanup-failure" })
+    seedStorage([account])
+    mockgetSiteTypeCapabilities.mockReturnValue({
+      account: {
+        persistence: {
+          cleanupDeletedAccount: vi
+            .fn()
+            .mockRejectedValue(new Error("storage unavailable")),
+        },
+      },
+    })
+    await expect(accountStorage.deleteAccount(account.id)).resolves.toBe(true)
+    expect(storageData.get(ACCOUNT_STORAGE_KEYS.ACCOUNTS).accounts).toEqual([])
   })
 
   it("deleteAccount records deletion without user timestamp and ignores async status cleanup failure", async () => {
@@ -5428,6 +5514,171 @@ describe("accountStorage core behaviors", () => {
     expect(clearedAccount?.health?.code).toBeUndefined()
   })
 
+  it.each([
+    { initial: undefined, latest: "0", providerQuota: 123, unavailable: true },
+    { initial: undefined, latest: "2", providerQuota: 123, unavailable: false },
+    { initial: "2", latest: "3", providerQuota: 123, unavailable: true },
+    { initial: "2", latest: "", providerQuota: 123, unavailable: false },
+    { initial: "0", latest: "", providerQuota: 0, unavailable: true },
+    { initial: undefined, latest: "0", providerQuota: 123, unavailable: false },
+    { initial: "2", latest: "3", providerQuota: 123, unavailable: false },
+    { initial: "0", latest: "", providerQuota: 123, unavailable: false },
+  ])(
+    "uses the manual balance saved during an in-flight refresh ($initial -> $latest, unavailable=$unavailable)",
+    async ({ initial, latest, providerQuota, unavailable }) => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      vi.setSystemTime(new Date("2026-09-04T12:00:00Z"))
+      try {
+        const account = createAccount({ manualBalanceUsd: initial })
+        account.account_info.quota =
+          initial === undefined ? 400 : Number(initial) * QUOTA_PER_USD
+        seedStorage([account])
+        storageData.set(USER_PREFERENCES_STORAGE_KEYS.USER_PREFERENCES, {
+          ...DEFAULT_PREFERENCES,
+          balanceHistory: {
+            ...DEFAULT_PREFERENCES.balanceHistory,
+            enabled: true,
+          },
+        })
+        const deferred = createDeferred<any>()
+        mockRefreshAccountData.mockReturnValueOnce(deferred.promise)
+        const pending = accountStorage.refreshAccount(account.id, true)
+        await vi.waitFor(() =>
+          expect(mockRefreshAccountData).toHaveBeenCalled(),
+        )
+        expect(
+          await accountStorage.updateAccount(
+            account.id,
+            {
+              manualBalanceUsd: latest,
+              ...(latest
+                ? {
+                    account_info: {
+                      quota: Number(latest) * QUOTA_PER_USD,
+                      balanceUnavailable: false,
+                    },
+                  }
+                : {}),
+            },
+            { userTimestampMode: AccountUpdateUserTimestampMode.Touch },
+          ),
+        ).toBe(true)
+        deferred.resolve({
+          success: true,
+          data: {
+            quota: providerQuota,
+            balanceUnavailable: unavailable,
+            today_requests_count: 7,
+          },
+          healthStatus: { status: SiteHealthStatus.Healthy, message: "ok" },
+        })
+        expect((await pending)?.refreshed).toBe(true)
+        const updated = await accountStorage.getAccountById(account.id)
+        expect(updated?.manualBalanceUsd).toBe(latest)
+        expect(updated?.account_info.quota).toBe(
+          latest ? Number(latest) * QUOTA_PER_USD : providerQuota,
+        )
+        expect(updated?.account_info.balanceUnavailable === true).toBe(
+          latest ? false : unavailable,
+        )
+        expect(updated?.account_info.today_requests_count).toBe(7)
+        const dayKey = getDayKeyFromUnixSeconds(Math.floor(Date.now() / 1000))
+        const history = storageData.get(
+          STORAGE_KEYS.DAILY_BALANCE_HISTORY_STORE,
+        )
+        const snapshot = history?.snapshotsByAccountId?.[account.id]?.[dayKey]
+        if (updated?.account_info.balanceUnavailable === true)
+          expect(snapshot).toBeUndefined()
+        else expect(snapshot?.quota).toBe(updated?.account_info.quota)
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it("captures the canonical monetary balance when a legacy native projection is removed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-09-04T12:00:00Z"))
+    try {
+      const account = createAccount({ site_type: SITE_TYPES.REQUESTY })
+      seedStorage([account])
+      storageData.set(USER_PREFERENCES_STORAGE_KEYS.USER_PREFERENCES, {
+        ...DEFAULT_PREFERENCES,
+        balanceHistory: {
+          ...DEFAULT_PREFERENCES.balanceHistory,
+          enabled: true,
+        },
+      })
+      mockRefreshAccountData.mockResolvedValueOnce({
+        success: true,
+        data: {
+          quota: 123,
+          nativeBalance: {
+            unit: "USD",
+            total: 2,
+            permanent: 2,
+            daily: 0,
+            components: [],
+          },
+        },
+        healthStatus: { status: SiteHealthStatus.Healthy, message: "ok" },
+      })
+      await accountStorage.refreshAccount(account.id, true)
+      const saved = await accountStorage.getAccountById(account.id)
+      expect(saved?.account_info.quota).toBe(123)
+      expect(saved?.account_info.nativeBalance).toBeUndefined()
+      const dayKey = getDayKeyFromUnixSeconds(Math.floor(Date.now() / 1000))
+      const history = storageData.get(STORAGE_KEYS.DAILY_BALANCE_HISTORY_STORE)
+      expect(history?.snapshotsByAccountId?.[account.id]?.[dayKey]?.quota).toBe(
+        123,
+      )
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(["storage failure", "changed identity"])(
+    "does not capture a balance snapshot for an uncommitted refresh (%s)",
+    async (reason) => {
+      const account = createAccount()
+      seedStorage([account])
+      storageData.set(USER_PREFERENCES_STORAGE_KEYS.USER_PREFERENCES, {
+        ...DEFAULT_PREFERENCES,
+        balanceHistory: {
+          ...DEFAULT_PREFERENCES.balanceHistory,
+          enabled: true,
+        },
+      })
+      const deferred = createDeferred<any>()
+      mockRefreshAccountData.mockReturnValueOnce(deferred.promise)
+      const pending = accountStorage.refreshAccount(account.id, true)
+      await vi.waitFor(() => expect(mockRefreshAccountData).toHaveBeenCalled())
+      if (reason === "changed identity") {
+        await accountStorage.updateAccount(
+          account.id,
+          {
+            site_url: "https://replacement.example",
+          },
+          { userTimestampMode: AccountUpdateUserTimestampMode.Touch },
+        )
+      } else {
+        storageHooks.beforeSet = async (key) => {
+          if (key === ACCOUNT_STORAGE_KEYS.ACCOUNTS)
+            throw new Error("write failed")
+        }
+      }
+      deferred.resolve({
+        success: true,
+        data: { quota: 123 },
+        healthStatus: { status: SiteHealthStatus.Healthy, message: "ok" },
+      })
+      await pending
+      expect(
+        storageData.get(STORAGE_KEYS.DAILY_BALANCE_HISTORY_STORE),
+      ).toBeUndefined()
+    },
+  )
+
   it("refreshAccount should preserve manual balance quota when set", async () => {
     const manualBalanceUsd = "1.23"
     const manualQuota = Math.round(
@@ -5815,9 +6066,12 @@ describe("accountStorage bookmarks", () => {
     } satisfies AccountStorageConfig)
 
     const generateBookmarkIdSpy = vi
-      .spyOn(accountStorage as never, "generateBookmarkId" as never)
-      .mockReturnValueOnce("bookmark-existing" as never)
-      .mockReturnValueOnce("bookmark-new" as never)
+      .spyOn(
+        accountStorage as unknown as { generateBookmarkId: () => string },
+        "generateBookmarkId",
+      )
+      .mockReturnValueOnce("bookmark-existing")
+      .mockReturnValueOnce("bookmark-new")
 
     try {
       const id = await accountStorage.addBookmark({

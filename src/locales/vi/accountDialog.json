@@ -1,5 +1,10 @@
 {
   "accessTokenVerification": {
+    "aimlapi": {
+      "openPage": "Mở trang khóa AI/ML API",
+      "openPageFailed": "Không thể mở trang khóa. Hãy mở https://aimlapi.com/app/keys theo cách thủ công rồi quay lại đây.",
+      "pasteStep": "Quay lại đây và dán khóa quản lý vào bên dưới. Nếu muốn xem số dư, hãy thêm khóa API thông thường rồi lưu tài khoản."
+    },
     "apiyi": {
       "generateStep": "Nếu đã có Access Token hợp lệ và đầy đủ, bạn có thể dùng ngay. Nếu chưa có, hãy mở “System token” trong hồ sơ APIyi và nhập mật khẩu trên trang web để tạo token.",
       "openProfile": "Mở hồ sơ APIyi",
@@ -17,6 +22,12 @@
       "generateStep": "Dùng System token đầy đủ hiện có hoặc mở Hồ sơ LaoZhang → System token, hoàn tất xác minh bảo mật trên trang, tạo và lưu ngay. Token chỉ hiển thị một lần; tạo lại có thể thay thế token cũ.",
       "openProfile": "Mở hồ sơ LaoZhang",
       "openProfileFailed": "Không thể mở trang. Hãy mở Hồ sơ LaoZhang → System token theo cách thủ công, hoàn tất xác minh bảo mật, sao chép token rồi quay lại đây để nhập."
+    },
+    "nanogpt": {
+      "description": "Đã nhận diện tài khoản NanoGPT và giữ lại thông tin. Thêm khóa API suy luận hoặc token quản lý để tiếp tục.",
+      "openPage": "Mở trang khóa API NanoGPT",
+      "openPageFailed": "Không thể mở trang API. Hãy tự mở https://nano-gpt.com/api, rồi quay lại đây để dán khóa suy luận.",
+      "pasteStep": "Quay lại đây, dán thông tin xác thực vào ô tương ứng bên dưới, rồi lưu tài khoản."
     },
     "novita": {
       "generateStep": "Đăng nhập cùng tài khoản Novita rồi chọn “Lấy thông tin xác thực bảng điều khiển”. Danh tính được kiểm tra và API Key được giữ lại. Cần lấy lại khi hết hạn; API Key đã lưu vẫn dùng độc lập.",
@@ -89,17 +100,19 @@
     "clues": "Thông tin bổ sung",
     "copied": "Đã sao chép. Dán vào issue hiện có hoặc gửi cho người bảo trì.",
     "copy": "Sao chép nội dung",
-    "copyAndOpen": "Sao chép và mở GitHub",
+    "copyAndOpen": "Sao chép báo cáo và mở GitHub",
     "copyFailed": "Sao chép thất bại. Thử lại hoặc mở phần nội dung để sao chép thủ công.",
     "details": "Trạng thái tiện ích và điểm danh",
     "disclosure": "Báo cáo sẽ mở trên GitHub để bạn xem lại và gửi. Hãy xóa thông tin bạn không muốn công khai.",
     "editReport": "Sửa thông tin chẩn đoán",
     "feedback": "Báo lỗi điểm danh",
     "fullReport": "Toàn bộ nội dung (chọn để sao chép)",
+    "githubHint": "Dán toàn bộ báo cáo đã sao chép vào “Problem description or extension feedback” trước khi gửi. Trang này chưa tự đính kèm báo cáo.",
+    "githubHintTitle": "All API Hub · Đã sao chép báo cáo",
     "includeAddress": "Kèm địa chỉ trang web",
     "intro": "Mô tả sự cố bạn gặp. Thông tin chẩn đoán sẽ được đính kèm tự động.",
     "issueTitle": "[Điểm danh] Yêu cầu hỗ trợ trang web",
-    "longReport": "Nội dung dài. Chúng tôi sẽ sao chép toàn bộ trước khi mở GitHub; hãy dán vào phần nội dung issue.",
+    "longReport": "Báo cáo sẽ được sao chép trước khi mở GitHub. Hãy dán vào “Problem description or extension feedback” trước khi gửi.",
     "manualCopied": "Đã sao chép — mở GitHub",
     "notes": "Đã xảy ra vấn đề gì? (không bắt buộc)",
     "open": "Tiếp tục trên GitHub",
@@ -121,6 +134,12 @@
     "accessToken": "Access Token",
     "agentRouterLoginCheckInMethod": "Đăng nhập lại và điểm danh",
     "agentRouterLoginCheckInMethodDesc": "Đăng nhập Agent Router và xác nhận kết quả điểm danh.",
+    "aimlApiKey": "Khóa API thường (tùy chọn)",
+    "aimlApiKeyHelp": "AI/ML API chỉ hiển thị số dư, hóa đơn và mức sử dụng cho khóa API thường, còn việc quản lý khóa cần khóa quản trị ở trên. Hãy thêm khóa thường để đọc số dư; nếu không có, tài khoản vẫn quản lý được khóa nhưng số dư sẽ hiển thị là không khả dụng.",
+    "aimlApiKeyPlaceholder": "Dán khóa API thường",
+    "aimlApiManagementKey": "Khóa quản trị AI/ML API",
+    "aimlApiManagementKeyGuidance": "Mở \"API keys\" của AI/ML API, chuyển sang tab \"Management keys\", tạo khóa quản trị và sao chép ngay - khóa chỉ hiển thị một lần. Khóa suy luận không thể quản lý khóa và không dùng được ở đây.",
+    "aimlApiManagementKeyGuidanceTitle": "Hãy dùng khóa quản trị AI/ML API",
     "autoCheckInEnabled": "Bật tự động điểm danh hàng ngày",
     "autoCheckInEnabledDesc": "Khi tính năng tự động điểm danh toàn cầu được bật, tài khoản này có tham gia điểm danh hàng ngày hay không",
     "autoCheckInPausedBySiteDesc": "Cài đặt này vẫn được giữ; tự động điểm danh sẽ tiếp tục khi trang web bật tính năng điểm danh.",
@@ -189,6 +208,9 @@
     "manualVerificationRequiredDesc": "Trang này yêu cầu CAPTCHA trước khi điểm danh. Hãy tự hoàn tất xác minh trên trang điểm danh và kiểm tra rằng bạn đã điểm danh hôm nay.",
     "manualVerificationRequiredSwitchOffDesc": "Điểm danh tự động mặc định tắt cho tài khoản này. Bật để chọn có tự mở trang điểm danh khi cần bạn xác minh hay không.",
     "manualVerificationRequiredTitle": "Điểm danh cần bạn tự xác minh",
+    "nanoGptApiKey": "Khóa API NanoGPT",
+    "nanoGptApiKeyGuidance": "Dùng khóa suy luận hiện có hoặc tạo trên trang API. Để theo dõi hạn mức hoặc quản lý khóa, tạo token có quyền phù hợp trong Cài đặt → Bảo mật.",
+    "nanoGptApiKeyGuidanceTitle": "Bổ sung thông tin xác thực NanoGPT",
     "notes": "Ghi chú",
     "notesPlaceholder": "Tùy chọn, nhập thông tin ghi chú",
     "novitaApiKey": "Thông tin xác thực tài khoản Novita",
@@ -250,6 +272,7 @@
     "vercelTeamPlaceholder": "Chọn nhóm"
   },
   "infoPanel": {
+    "aimlapiBootstrapInfo": "Dùng phiên AI/ML API đã đăng nhập để sử dụng lại hoặc tạo khóa quản lý và khóa API thông thường riêng, xác minh rồi tự điền tên người dùng và ID. Nếu không thể kết nối tự động, hãy làm theo hướng dẫn thủ công.",
     "autoDetect": "Tự động nhận dạng",
     "autoDetectInfo": "Vui lòng đăng nhập vào trang web đích trước, tiện ích mở rộng sẽ tự động nhận dạng và điền thông tin cần thiết để thêm tài khoản",
     "confirmAddInfo": "Vui lòng xác nhận thông tin tài khoản chính xác và nhấp vào nút \"Xác nhận thêm\"",
@@ -344,6 +367,15 @@
     "detecting": "Đang nhận dạng...",
     "manualAdd": "Thêm thủ công",
     "reDetect": "Nhận dạng lại"
+  },
+  "nanoGptCredentials": {
+    "eventHistoryUnsupported": "NanoGPT chỉ cung cấp số liệu sử dụng tổng hợp, không cung cấp từng bản ghi lịch sử sử dụng.",
+    "identityWarning": "API quản lý không thể xác nhận hai thông tin xác thực thuộc cùng tài khoản. Hãy kiểm tra trong NanoGPT trước khi lưu.",
+    "inferenceHelp": "Không bắt buộc khi có token quản lý. Số dư và mức dùng theo khóa cần khóa API suy luận. Chấp nhận khóa hiện có và khóa UUID cũ.",
+    "managementHelp": "usage:read đọc hạn mức, api_keys:read liệt kê khóa, api_keys:write quản lý khóa. Token mặc định hết hạn sau 90 ngày.",
+    "managementToken": "Token API quản lý",
+    "openManagement": "Mở cài đặt token quản lý",
+    "openManagementFailed": "Không thể mở cài đặt. Hãy mở NanoGPT Cài đặt → Bảo mật → Management API tokens."
   },
   "novitaCredentials": {
     "apiKey": "API Key",

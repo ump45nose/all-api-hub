@@ -1,5 +1,10 @@
 {
   "accessTokenVerification": {
+    "aimlapi": {
+      "openPage": "Open AI/ML API keys",
+      "openPageFailed": "Could not open the keys page. Open https://aimlapi.com/app/keys manually, then return here.",
+      "pasteStep": "Return here and paste the management key below. Add a regular API key if you also want to read the balance, then save the account."
+    },
     "apiyi": {
       "generateStep": "Use an existing valid, complete Access Token if you have one. Otherwise, open System token in your APIyi profile and enter your password on the site to generate one.",
       "openProfile": "Open APIyi profile",
@@ -17,6 +22,12 @@
       "generateStep": "Use an existing complete System token, or open LaoZhang Profile → System token, complete the site security verification, then generate and save it immediately. The token is shown once; regenerating may replace the old token.",
       "openProfile": "Open LaoZhang profile",
       "openProfileFailed": "Could not open the page. Open LaoZhang Profile → System token manually, complete security verification, then copy the token and return here to enter it."
+    },
+    "nanogpt": {
+      "description": "Your NanoGPT account has been identified. The detected fields are retained; add an inference API key or a management token to finish.",
+      "openPage": "Open NanoGPT API keys",
+      "openPageFailed": "Could not open the API page. Open https://nano-gpt.com/api manually, then return here to paste your inference key.",
+      "pasteStep": "Return here, paste either credential in its corresponding field below, then save the account."
     },
     "novita": {
       "generateStep": "Sign in to the same Novita account, then select “Get console credential”. The account identity is checked and your API key is preserved. Acquire the credential again after it expires; a saved API key remains independently usable.",
@@ -89,17 +100,19 @@
     "clues": "Additional clues",
     "copied": "Copied. Paste into an existing issue or share with a maintainer.",
     "copy": "Copy content",
-    "copyAndOpen": "Copy and open GitHub",
+    "copyAndOpen": "Copy report and open GitHub",
     "copyFailed": "Copy failed. Retry, or expand the submission and copy it manually.",
     "details": "Extension and check-in status",
     "disclosure": "This report opens on GitHub for you to review and submit. Remove anything you do not want to share publicly.",
     "editReport": "Edit diagnostic details",
     "feedback": "Report a check-in problem",
     "fullReport": "Full submission (select to copy)",
+    "githubHint": "Paste the copied report into “Problem description or extension feedback” before submitting. This page has not attached it automatically.",
+    "githubHintTitle": "All API Hub · Report copied",
     "includeAddress": "Include site address",
     "intro": "Describe what happened. Diagnostic details are included automatically.",
     "issueTitle": "[Check-in] Site support request",
-    "longReport": "The content is long. We will copy it before opening GitHub; paste it into the issue body.",
+    "longReport": "The report will be copied before GitHub opens. Paste it into “Problem description or extension feedback” on that page.",
     "manualCopied": "I copied it — open GitHub",
     "notes": "What happened? (optional)",
     "open": "Continue to GitHub",
@@ -121,6 +134,12 @@
     "accessToken": "Access Token",
     "agentRouterLoginCheckInMethod": "Log in again and check in",
     "agentRouterLoginCheckInMethodDesc": "Sign in to Agent Router and verify the check-in result.",
+    "aimlApiKey": "Regular API key (optional)",
+    "aimlApiKeyHelp": "AI/ML API shows balance, billing and usage only to a regular API key, while key management requires the management key above. Add a regular key to read the account balance; without one the account still manages keys but reports balance as unavailable.",
+    "aimlApiKeyPlaceholder": "Paste a regular API key",
+    "aimlApiManagementKey": "AI/ML API Management Key",
+    "aimlApiManagementKeyGuidance": "Open AI/ML API \"API keys\" and switch to the \"Management keys\" tab, then create a management key and copy it immediately - it is shown once. Inference keys cannot manage keys and cannot be used here.",
+    "aimlApiManagementKeyGuidanceTitle": "Use an AI/ML API management key",
     "autoCheckInEnabled": "Enable daily automatic check-in",
     "autoCheckInEnabledDesc": "Whether this account participates in daily check-in when global auto check-in is enabled",
     "autoCheckInPausedBySiteDesc": "This setting is preserved, and automatic check-in will resume when the site enables check-in.",
@@ -189,6 +208,9 @@
     "manualVerificationRequiredDesc": "This site requires a CAPTCHA before check-in. Complete verification on the check-in page yourself, then make sure today’s check-in is complete.",
     "manualVerificationRequiredSwitchOffDesc": "Automatic check-in is off by default for this account. Enable it to choose whether to open the check-in page automatically when verification needs your help.",
     "manualVerificationRequiredTitle": "Check-in needs your verification",
+    "nanoGptApiKey": "NanoGPT API Key",
+    "nanoGptApiKeyGuidance": "Use an existing inference API key or create one on the API page. For subscription monitoring or key management, create a scoped management token in Settings → Security.",
+    "nanoGptApiKeyGuidanceTitle": "Complete NanoGPT credentials",
     "notes": "Notes",
     "notesPlaceholder": "Optional, enter notes",
     "novitaApiKey": "Novita account credential",
@@ -250,6 +272,7 @@
     "vercelTeamPlaceholder": "Select a team"
   },
   "infoPanel": {
+    "aimlapiBootstrapInfo": "Use your signed-in AI/ML API session to reuse or create dedicated management and regular API keys, verify them, and fill in your account name and ID. If automatic connection cannot finish, continue with the manual guide.",
     "autoDetect": "Auto Detect",
     "autoDetectInfo": "Please log in to the target site first. The extension will automatically detect and fill in the information needed to add the account.",
     "confirmAddInfo": "Please confirm that the account information is correct before clicking the 'Confirm Add' button",
@@ -344,6 +367,15 @@
     "detecting": "Detecting...",
     "manualAdd": "Manual Add",
     "reDetect": "Re-detect"
+  },
+  "nanoGptCredentials": {
+    "eventHistoryUnsupported": "NanoGPT provides aggregate usage only, not individual usage-history records.",
+    "identityWarning": "The management API cannot prove that these credentials belong to the same account. Check both in the same NanoGPT account before saving.",
+    "inferenceHelp": "Optional if a management token is provided. An inference API key is needed for cash balance and key-specific usage. Existing keys, including legacy UUID keys, are accepted.",
+    "managementHelp": "Use usage:read for subscription quotas, api_keys:read for key lists, or api_keys:write for key management. Tokens expire after 90 days by default.",
+    "managementToken": "Management API token",
+    "openManagement": "Open management tokens",
+    "openManagementFailed": "Could not open token settings. Open NanoGPT Settings → Security → Management API tokens manually."
   },
   "novitaCredentials": {
     "apiKey": "API Key",

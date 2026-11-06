@@ -264,9 +264,11 @@
     "neverExpires": "Nunca expira",
     "note": "Nota:",
     "remainingQuota": "Cuota restante:",
+    "tools": "Herramientas permitidas",
     "totalQuota": "Cuota total:",
     "ungrouped": "Sin grupo",
-    "usedQuota": "Cuota usada:"
+    "usedQuota": "Cuota usada:",
+    "websiteVerificationSecret": "La API de administración no proporciona claves completas. Visita la página API de NanoGPT y completa la verificación de inicio de sesión requerida para volver a ver o copiar una clave existente."
   },
   "knownTotalKeys_one": "{{count}} clave leída",
   "knownTotalKeys_many": "{{count}} claves leídas",
@@ -420,6 +422,40 @@
         "cancel": "Cancelar",
         "save": "Guardar clave"
       },
+      "aimlapi": {
+        "allowedModels": "Modelos permitidos",
+        "allowedModelsHelp": "Busca modelos por nombre o ID. Deja vacío para permitir todos.",
+        "allowedModelsPlaceholder": "Buscar modelos",
+        "allowedTools": "Herramientas permitidas",
+        "allowedToolsHelp": "Busca herramientas. Deja vacío para permitir todas.",
+        "endpoint": {
+          "audio": "Audio",
+          "chat": "Chat",
+          "embeddings": "Embeddings",
+          "image": "Imágenes",
+          "ocr": "Reconocimiento de texto (OCR)",
+          "responses": "Responses",
+          "speech": "Voz",
+          "video": "Video"
+        },
+        "expiryImmutable": "La fecha de vencimiento solo se puede definir al crear la clave. No se puede cambiar después.",
+        "limit": {
+          "limited": "Definir límite",
+          "unlimited": "Sin límite"
+        },
+        "maximum": "Máximo: {{maximum}}",
+        "reset": {
+          "day": "Diario",
+          "month": "Mensual",
+          "never": "Nunca",
+          "week": "Semanal"
+        },
+        "scopes": "Permisos de endpoints",
+        "scopesPlaceholder": "Todos los endpoints",
+        "spendLimit": "Límite en USD",
+        "spendLimitAmount": "Importe del límite",
+        "spendLimitReset": "Período de reinicio"
+      },
       "allowlistHelp": "Separa con comas o saltos de línea. Vacío significa sin restricciones.",
       "allowWallet": "Permitir uso del saldo",
       "allowWalletHelp": "Permite que esta clave siga funcionando con el saldo de la cuenta cuando se agote la cuota del plan.",
@@ -501,7 +537,8 @@
         "permissionDenied": "Usa credenciales con permiso para ver y administrar claves y vuelve a intentarlo.",
         "title": "No se pudo guardar la clave",
         "unavailable": "El servicio no está disponible temporalmente. Inténtalo pronto.",
-        "uncertain": "El servicio pudo haber aplicado este cambio. Actualiza las claves para confirmar el estado actual antes de decidir si vuelves a intentarlo."
+        "uncertain": "El servicio pudo haber aplicado este cambio. Actualiza las claves para confirmar el estado actual antes de decidir si vuelves a intentarlo.",
+        "unexpected": "La extensión no pudo ejecutar esta acción. Actualiza la extensión o informa de este problema."
       },
       "followAccountQuotaHelp": "-1 usa la cuota de la cuenta.",
       "followsAccount": "Según la cuenta",
@@ -555,6 +592,25 @@
         "validDuration": "Validez tras la activación (días)"
       },
       "modelAllowlist": "Lista de modelos permitidos",
+      "nanogpt": {
+        "anonymized": "Enrutamiento anonimizado",
+        "dailyRequests": "Límite diario de solicitudes",
+        "dailySpend": "Límite de gasto diario (USD)",
+        "dailySubscriptionTokens": "Cuota diaria de tokens de suscripción",
+        "dailyTokens": "Límite diario de tokens de entrada",
+        "legacyPolicy": "Política de enrutamiento anterior",
+        "limitHelp": "Vacío significa sin límite. Cero bloquea esta cuota; los tokens de suscripción pueden ser ponderados.",
+        "monthlyRequests": "Límite mensual de solicitudes",
+        "monthlySpend": "Límite de gasto mensual (USD)",
+        "monthlySubscriptionTokens": "Cuota mensual de tokens de suscripción",
+        "monthlyTokens": "Límite mensual de tokens de entrada",
+        "weeklyRequests": "Límite semanal de solicitudes",
+        "weeklySpend": "Límite de gasto semanal (USD)",
+        "weeklySubscriptionTokens": "Cuota semanal de tokens de suscripción",
+        "weeklyTokens": "Límite semanal de tokens de entrada",
+        "zdr": "Sin retención de datos",
+        "zdrPolicy": "Enrutamiento de privacidad"
+      },
       "novita": {
         "allEnabled": "Todos los modelos habilitados",
         "allowedIps": "IP permitidas",
@@ -664,6 +720,7 @@
       "heading": "Ámbito",
       "label": "Seleccionar un ámbito",
       "loading": "Cargando ámbitos…",
+      "nanoGptManagementOptional": "El token de administración es opcional. Puedes copiar, exportar y verificar tu clave API de inferencia guardada. Para listar o administrar claves remotas, agrega un token de administración en Editar cuenta.",
       "partial": "No se pudieron cargar algunos ámbitos. Los ámbitos disponibles se pueden seguir usando.",
       "placeholder": "Elige un ámbito",
       "retry": "Volver a cargar los ámbitos"

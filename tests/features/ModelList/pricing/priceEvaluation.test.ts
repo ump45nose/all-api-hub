@@ -6,6 +6,7 @@ import type {
   CalculatedModelItem,
   ModelListItem,
 } from "~/features/ModelList/presentation/modelListItems"
+import { getModelItemKey } from "~/features/ModelList/presentation/modelListItems"
 import {
   calculateModelListPrices,
   rankModelListPrices,
@@ -34,6 +35,220 @@ function calculate(rawItems: ModelListItem[], groups?: string[]) {
 }
 
 describe("model list price evaluation", () => {
+  it("keeps raw model identifiers distinct from expanded group offers", () => {
+    const base = buildModelListItemFixture("one", { a: 1, b: 3 })
+    const raw = {
+      ...base,
+      model: { ...base.model, model_name: 'model:group:"b"' },
+    }
+    const expanded = calculateModelListPrices({
+      ...options,
+      rawItems: [base, raw],
+      getGroupCandidates: () => undefined,
+      expandGroups: true,
+    })
+    const normal = calculate([raw])[0]!
+    const groupOffer = expanded.find(
+      (item) =>
+        item.model.model_name === "model" && item.comparisonGroup === "b",
+    )!
+    expect(getModelItemKey(normal)).not.toBe(getModelItemKey(groupOffer))
+    expect(new Set(expanded.map(getModelItemKey)).size).toBe(4)
+  })
+
+  it("keeps unpriced groups and sources without groups visible during expansion", () => {
+    const unpriced = buildModelListItemFixture("unpriced", { a: 1 })
+    const noGroups = buildModelListItemFixture("no-groups", {})
+    noGroups.groupContext = {
+      ...noGroups.groupContext,
+      accessState: "not-applicable",
+    }
+    const expanded = calculateModelListPrices({
+      ...options,
+      rawItems: [unpriced, noGroups],
+      getGroupCandidates: () => undefined,
+      expandGroups: true,
+    })
+    expect(expanded.map((item) => item.comparisonGroup)).toEqual([
+      "a",
+      "b",
+      undefined,
+    ])
+    expect(expanded[1]?.calculatedPrice).toMatchObject({
+      kind: "unavailable",
+      reason: MODEL_UNAVAILABLE_PRICE_REASONS.GROUP_RATIO_UNAVAILABLE,
+    })
+    expect(expanded[1]?.activeGroupContext.actionGroups).toEqual(["b"])
+    expect(
+      calculateModelListPrices({
+        ...options,
+        rawItems: [unpriced],
+        getGroupCandidates: () => [],
+        expandGroups: true,
+      }),
+    ).toHaveLength(1)
+    expect(calculate([unpriced])).toHaveLength(1)
+  })
+  it("compares every included account group independently when expanded", () => {
+    const items = calculateModelListPrices({
+      ...options,
+      rawItems: [
+        buildModelListItemFixture("one", { a: 1, b: 3 }),
+        buildModelListItemFixture("two", { a: 2, b: 4 }),
+      ],
+      getGroupCandidates: () => undefined,
+      expandGroups: true,
+    })
+    const ranked = rankModelListPrices({
+      ...options,
+      items,
+      sortMode: MODEL_LIST_SORT_MODES.MODEL_CHEAPEST_FIRST,
+      compareAcrossSources: true,
+    })
+    expect(
+      ranked.map((item) => [
+        item.source.kind === "account" ? item.source.account.id : "profile",
+        item.effectiveGroup,
+        item.isLowestPrice,
+      ]),
+    ).toEqual([
+      ["one", "a", true],
+      ["two", "a", false],
+      ["one", "b", false],
+      ["two", "b", false],
+    ])
+    expect(
+      calculateModelListPrices({
+        ...options,
+        rawItems: [buildModelListItemFixture("one", { a: 1, b: 3 })],
+        getGroupCandidates: () => ["b"],
+        expandGroups: true,
+      }).map((item) => item.effectiveGroup),
+    ).toEqual(["b"])
+  })
+  it("retains unavailable-price metadata when comparing a legacy model without a plan", () => {
+    const item = buildModelListItemFixture("no-price", { a: 1 })
+    item.model.price_metadata = {
+      source: "none",
+      precision: "unavailable",
+      unavailable_reason: "official-price-missing",
+    }
+    const result = calculateModelListPrices({
+      ...options,
+      rawItems: [item],
+      getGroupCandidates: () => ["a"],
+      isPriceComparisonActive: true,
+    })[0]!
+    expect(result.calculatedPrice).toMatchObject({
+      kind: "unavailable",
+      isComparisonActive: true,
+      reason: "official-price-missing",
+    })
+    expect(result.calculatedPrice.publishedPricing).toBeDefined()
+    expect(result.calculatedPrice.quote).toBeUndefined()
+  })
+  it.each(["tokens", "metered"] as const)(
+    "browses %s rates independently of scenario selection and quotation",
+    (usageMode) => {
+      const item = buildModelListItemFixture("published", {})
+      item.groupContext = {
+        ...item.groupContext,
+        accessState: "not-applicable",
+      }
+      item.model.pricingPlan = {
+        rates: {
+          input: { amount: 2, currency: "USD", unit: "token", per: 1000000 },
+        },
+        rules: [
+          {
+            id: "quality",
+            conditions: [
+              { kind: "selection", axis: "videoQuality", value: "720p" },
+            ],
+            rates: {
+              videoSeconds: {
+                amount: 0.157,
+                currency: "USD",
+                unit: "second",
+                per: 1,
+              },
+            },
+          },
+        ],
+        usageMode,
+        groupMultiplier: "included",
+        source: { kind: "catalog" },
+        issues: [],
+      }
+      const browse = calculateModelListPrices({
+        ...options,
+        rawItems: [item],
+        getGroupCandidates: () => undefined,
+        isPriceComparisonActive: false,
+        pricingScenario: {
+          purpose: "token-index",
+          videoQuality: "1080p",
+          usage: {},
+        },
+      })[0]!
+      expect(browse.calculatedPrice.quote).toBeUndefined()
+      expect(browse.calculatedPrice.publishedPricing?.schedule).toEqual([
+        { id: "base", conditions: [], rates: item.model.pricingPlan.rates },
+        ...item.model.pricingPlan.rules,
+      ])
+      expect(browse.calculatedPrice.publishedPricing?.source.kind).toBe(
+        "catalog",
+      )
+    },
+  )
+  it.each(["pending", "included"] as const)(
+    "applies %s group rates consistently while browsing",
+    (groupMultiplier) => {
+      const item = buildModelListItemFixture("group-price", { a: 2 })
+      item.model.pricingPlan = {
+        rates: {
+          videoSeconds: {
+            amount: 0.1,
+            currency: "USD",
+            per: 1,
+            unit: "second",
+          },
+        },
+        rules: [],
+        groupMultiplier,
+        source: { kind: "account" },
+        issues: [],
+      }
+      const result = calculateModelListPrices({
+        ...options,
+        rawItems: [item],
+        getGroupCandidates: () => ["a"],
+        isPriceComparisonActive: false,
+      })[0]!
+      expect(
+        result.calculatedPrice.publishedPricing?.schedule[0]?.rates.videoSeconds
+          ?.amount,
+      ).toBe(groupMultiplier === "pending" ? 0.2 : 0.1)
+    },
+  )
+  it("browses legacy per-call input and output rates through the common published schedule", () => {
+    const item = buildModelListItemFixture("split-call", { a: 2 })
+    item.model.quota_type = 1
+    item.model.model_price = { input: 3, output: 0 }
+    const result = calculateModelListPrices({
+      ...options,
+      rawItems: [item],
+      getGroupCandidates: () => ["a"],
+      isPriceComparisonActive: false,
+    })[0]!
+    expect(result.calculatedPrice.publishedPricing?.schedule[0]?.rates).toEqual(
+      {
+        input: { amount: 0.012, currency: "USD", per: 1, unit: "request" },
+        output: { amount: 0, currency: "USD", per: 1, unit: "request" },
+      },
+    )
+    expect(result.calculatedPrice.quote).toBeUndefined()
+  })
   it("keeps unquotable profile quota rows out of price minima", () => {
     const item = buildModelListItemFixture("quota-profile", {})
     item.source = createProfileSource({

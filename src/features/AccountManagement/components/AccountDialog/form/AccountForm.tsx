@@ -61,6 +61,7 @@ import {
   CookieAuthPermissionRecommendation,
   type CookieAuthPermissionRecommendationProps,
 } from "~/features/AccountManagement/components/AccountDialog/form/CookieAuthPermissionRecommendation"
+import { NanoGptCredentialGuide } from "~/features/AccountManagement/components/AccountDialog/form/NanoGptCredentialGuide"
 import {
   NovitaCredentialGuide,
   type NovitaCredentialActions,
@@ -86,6 +87,10 @@ import type { LoginProviderClaimConflict } from "~/services/accountLogin/provide
 import { isValidExchangeRate } from "~/services/accounts/editing/accountFormValidation"
 import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions"
 import {
+  encodeNanoGptCredentials,
+  parseNanoGptCredentials,
+} from "~/services/apiService/nanogpt/credentials"
+import {
   encodeNovitaCredentials,
   parseNovitaCredentials,
 } from "~/services/apiService/novita/constants"
@@ -106,6 +111,7 @@ type AccountFormPresentationSitePolicy = Pick<
   | "allowCookieAuthSession"
   | "usesBrowserCookieSession"
   | "allowSub2ApiRefreshTokenState"
+  | "allowAimlApiKey"
   | "requireUsername"
   | "requireUserId"
 >
@@ -130,6 +136,8 @@ interface AccountFormProps {
   /** Login providers already claimed by another enabled AgentRouter account. */
   claimedLoginProviders?: readonly LoginProviderClaimConflict[]
   isDetected: boolean
+  /** A recovery guide already owns the full credential instructions. */
+  showAccessTokenGuidance?: boolean
   isManualBalanceUsdInvalid: boolean
   showAccessToken: boolean
   isImportingCookies: boolean
@@ -160,6 +168,7 @@ interface AccountFormProps {
   cookieAuthPermissionsGranted?: CookieAuthPermissionRecommendationProps["cookieAuthPermissionsGranted"]
   isRequestingCookieAuthPermissions?: boolean
   onRequestCookieAuthPermissions?: () => void
+  onAimlApiKeyChange: (value: string) => void
   onSub2apiUseRefreshTokenChange: (value: boolean) => void
   onSub2apiRefreshTokenChange: (value: string) => void
   onImportSub2apiSession: () => void
@@ -191,6 +200,7 @@ export default function AccountForm({
   sitePolicy,
   claimedLoginProviders,
   isDetected,
+  showAccessTokenGuidance = true,
   isManualBalanceUsdInvalid,
   showAccessToken,
   isImportingCookies,
@@ -215,6 +225,7 @@ export default function AccountForm({
   cookieAuthPermissionsGranted,
   isRequestingCookieAuthPermissions,
   onRequestCookieAuthPermissions,
+  onAimlApiKeyChange,
   onSub2apiUseRefreshTokenChange,
   onSub2apiRefreshTokenChange,
   onImportSub2apiSession,
@@ -253,16 +264,27 @@ export default function AccountForm({
     sub2apiUseRefreshToken,
     sub2apiRefreshToken,
     sub2apiTokenExpiresAt,
+    aimlApiKey,
     checkIn,
     siteType,
   } = draft
   const isAuthTypeLocked = sitePolicy.forceAccessTokenAuth
   const canUseCookieAuth = sitePolicy.allowCookieAuthSession
   const canUseSub2ApiRefreshToken = sitePolicy.allowSub2ApiRefreshTokenState
+  const canUseAimlApiKey = sitePolicy.allowAimlApiKey
   const credentialPresentation = sitePolicy.accessTokenPresentation
+  const nanoGptCredentials = parseNanoGptCredentials(accessToken)
   const novitaCredentials = parseNovitaCredentials(accessToken)
+  const accessTokenRequired =
+    siteType === SITE_TYPES.NANOGPT
+      ? !nanoGptCredentials.managementToken
+      : siteType !== SITE_TYPES.NOVITA || !novitaCredentials.consoleToken
   const accessTokenInputValue =
-    siteType === SITE_TYPES.NOVITA ? novitaCredentials.apiKey : accessToken
+    siteType === SITE_TYPES.NOVITA
+      ? novitaCredentials.apiKey
+      : siteType === SITE_TYPES.NANOGPT
+        ? nanoGptCredentials.apiKey
+        : accessToken
   const accessTokenLabel =
     siteType === SITE_TYPES.NOVITA
       ? t("novitaCredentials.apiKey")
@@ -448,9 +470,7 @@ export default function AccountForm({
     <FormField
       label={accessTokenLabel}
       labelAction={labelAction}
-      required={
-        siteType !== SITE_TYPES.NOVITA || !novitaCredentials.consoleToken
-      }
+      required={accessTokenRequired}
     >
       <Input
         ref={accessTokenInputRef}
@@ -504,15 +524,18 @@ export default function AccountForm({
                   ...novitaCredentials,
                   apiKey: e.target.value,
                 })
-              : e.target.value,
+              : siteType === SITE_TYPES.NANOGPT
+                ? encodeNanoGptCredentials({
+                    ...nanoGptCredentials,
+                    apiKey: e.target.value,
+                  })
+                : e.target.value,
           )
         }
         placeholder={accessTokenLabel}
         leftIcon={<KeyRound className="h-5 w-5" />}
         data-testid={ACCOUNT_MANAGEMENT_TEST_IDS.accessTokenInput}
-        required={
-          siteType !== SITE_TYPES.NOVITA || !novitaCredentials.consoleToken
-        }
+        required={accessTokenRequired}
       />
       {credentialFeedback && (
         <p
@@ -709,6 +732,13 @@ export default function AccountForm({
               >
                 {accessTokenField}
               </NovitaCredentialGuide>
+            ) : siteType === SITE_TYPES.NANOGPT ? (
+              <NanoGptCredentialGuide
+                credential={accessToken}
+                onCredentialChange={onAccessTokenChange}
+              >
+                {accessTokenField()}
+              </NanoGptCredentialGuide>
             ) : (
               accessTokenField()
             )}
@@ -748,7 +778,9 @@ export default function AccountForm({
                     )}
                 </div>
               )}
-            {!(siteType === SITE_TYPES.NOVITA && novitaCredentialActions) &&
+            {showAccessTokenGuidance &&
+              !(siteType === SITE_TYPES.NANOGPT && accessToken.trim()) &&
+              !(siteType === SITE_TYPES.NOVITA && novitaCredentialActions) &&
               credentialPresentation.accessTokenGuidanceKey &&
               (!isDetected || accessToken.trim().length === 0) && (
                 <Alert
@@ -763,6 +795,29 @@ export default function AccountForm({
                 />
               )}
           </>
+        )}
+
+        {authType === AuthTypeEnum.AccessToken && canUseAimlApiKey && (
+          <FormField label={t("form.aimlApiKey")}>
+            <div className="space-y-density-2">
+              <Input
+                type="password"
+                revealable
+                revealLabels={{
+                  show: t("form.showAccessToken"),
+                  hide: t("form.hideAccessToken"),
+                }}
+                value={aimlApiKey}
+                onChange={(e) => onAimlApiKeyChange(e.target.value)}
+                placeholder={t("form.aimlApiKeyPlaceholder")}
+                leftIcon={<KeyRound className="h-5 w-5" />}
+                data-testid={ACCOUNT_MANAGEMENT_TEST_IDS.aimlApiKeyInput}
+              />
+              <p className="text-muted-foreground text-xs">
+                {t("form.aimlApiKeyHelp")}
+              </p>
+            </div>
+          </FormField>
         )}
 
         {canUseSub2ApiRefreshToken && (
@@ -1008,6 +1063,7 @@ export default function AccountForm({
             step="any"
             min="0"
             value={exchangeRate}
+            data-testid={ACCOUNT_MANAGEMENT_TEST_IDS.exchangeRateInput}
             onChange={(e) => onExchangeRateChange(e.target.value)}
             placeholder={t("form.exchangeRatePlaceholder")}
             leftIcon={<ArrowLeftRight className="h-5 w-5" aria-hidden="true" />}

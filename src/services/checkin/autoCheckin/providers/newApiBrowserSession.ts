@@ -1,7 +1,10 @@
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { readAccountBrowserIdentityFromTab } from "~/services/accountBrowserSession/identityReader"
 import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
-import type { ContentSessionExtractionResult } from "~/services/accountSiteOnboarding/contracts"
+import {
+  NEW_API_DASHBOARD_TRANSIENT_AUTH_KIND,
+  type ContentSessionExtractionResult,
+} from "~/services/accountSiteOnboarding/contracts"
 import { normalizeContentSessionTransientAuth } from "~/services/accountSiteOnboarding/transientAuth"
 import type { NewApiCheckInStatus } from "~/services/apiService/newApiFamily/checkInDto"
 import type { SiteAccount } from "~/types"
@@ -190,7 +193,7 @@ export async function resolveNewApiBrowserSession(params: {
       },
     )
     if (
-      !auth ||
+      auth?.kind !== NEW_API_DASHBOARD_TRANSIENT_AUTH_KIND ||
       auth.expiresAt <= Date.now() / 1000 ||
       normalizeAccountIdentity(extraction.data.userId) !== params.expectedUserId
     ) {

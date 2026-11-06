@@ -68,11 +68,12 @@ const genericKeyResourceCardAdapter: AccountKeyResourceCardAdapter = {
     t,
     { hasAssociatedSecret, accountCredentialIdentity },
   ) {
-    const availability = hasAssociatedSecret
-      ? INVENTORY_SECRET_AVAILABILITIES.Recoverable
-      : getSiteTypeCapabilities(row.facts.ref.siteType).account
-          ?.keyResourceManagement?.inventorySecretAvailability ??
-        INVENTORY_SECRET_AVAILABILITIES.Unavailable
+    const availability =
+      hasAssociatedSecret || Boolean(row.facts.runtimeSecret)
+        ? INVENTORY_SECRET_AVAILABILITIES.Recoverable
+        : getSiteTypeCapabilities(row.facts.ref.siteType).account
+            ?.keyResourceManagement?.inventorySecretAvailability ??
+          INVENTORY_SECRET_AVAILABILITIES.Unavailable
     const status = row.facts.status
     const contextFact = {
       id: "scope",
@@ -105,7 +106,13 @@ const genericKeyResourceCardAdapter: AccountKeyResourceCardAdapter = {
               "keyManagement:keyDetails.createResponseOnlySecret",
             ),
           }
-        : {}),
+        : availability === INVENTORY_SECRET_AVAILABILITIES.WebsiteVerification
+          ? {
+              secretAvailabilityMessage: t(
+                "keyManagement:keyDetails.websiteVerificationSecret",
+              ),
+            }
+          : {}),
       contextFact,
       summaryFacts: [contextFact],
       detailFacts: [],
@@ -302,9 +309,11 @@ const nativeDetailFacts = (
           label:
             fact.role === "models"
               ? t("keyManagement:keyDetails.models")
-              : fact.role === "subnet"
-                ? t("keyManagement:dialog.subnetLimits")
-                : t("keyManagement:keyDetails.ipLimits"),
+              : fact.role === "tools"
+                ? t("keyManagement:keyDetails.tools")
+                : fact.role === "subnet"
+                  ? t("keyManagement:dialog.subnetLimits")
+                  : t("keyManagement:keyDetails.ipLimits"),
           value,
         })
     }
@@ -324,6 +333,20 @@ const nativeDetailFacts = (
       label: t("keyManagement:keyDetails.note"),
       value: facts.runtimeKey.notes,
     })
+  const labels = getKeyResourcePresentationPolicy(facts.ref.siteType).factLabels
+  for (const field of facts.fields) {
+    const label = labels?.[field.fieldId]
+    if (
+      label &&
+      !details.some((detail) => detail.id === field.fieldId) &&
+      (field.kind === "text" || field.kind === "number")
+    )
+      details.push({
+        id: field.fieldId,
+        label: label(t),
+        value: String(field.value),
+      })
+  }
   return details
 }
 

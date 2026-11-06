@@ -15,6 +15,7 @@ import {
 import { MODEL_LIST_SORT_MODES } from "~/features/ModelList/filtering/sortModes"
 import { useFilteredModels } from "~/features/ModelList/filtering/useFilteredModels"
 import { MODEL_GROUP_ACCESS_STATES } from "~/features/ModelList/groups/groupContext"
+import { getModelItemKey } from "~/features/ModelList/presentation/modelListItems"
 import { MODEL_LIST_BILLING_MODES } from "~/features/ModelList/pricing/billingModes"
 import type { ModelPriceComparisonWeights } from "~/features/ModelList/pricing/priceComparison"
 import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
@@ -144,6 +145,91 @@ function renderUseFilteredModels(
 }
 
 describe("useFilteredModels", () => {
+  it("changes one model's quote without excluding other models or another account", async () => {
+    const accountA = createDisplayAccount({
+      id: "a",
+      siteType: SITE_TYPES.NEW_API,
+    })
+    const accountB = createDisplayAccount({
+      id: "b",
+      siteType: SITE_TYPES.NEW_API,
+    })
+    const pricing = createPricingResponse(
+      [
+        {
+          model_name: "shared",
+          model_ratio: 1,
+          enable_groups: ["default", "vip"],
+        },
+        {
+          model_name: "default-only",
+          model_ratio: 1,
+          enable_groups: ["default"],
+        },
+      ],
+      {
+        groupAccess: {
+          kind: "authoritative",
+          usableGroups: ["default", "vip"],
+        },
+        groupRatios: { default: 1, vip: 3 },
+      },
+    )
+    const inputs = {
+      selectedSource: createAllAccountsSource(),
+      pricingContexts: [
+        { account: accountA, pricing },
+        { account: accountB, pricing },
+      ],
+    }
+    const { result, rerender } = renderUseFilteredModels(inputs)
+    await waitFor(() => expect(result.current.filteredModels).toHaveLength(4))
+    const target = result.current.filteredModels.find(
+      (item) =>
+        item.source.kind === "account" &&
+        item.source.account.id === "a" &&
+        item.model.model_name === "shared",
+    )!
+    rerender({
+      ...inputs,
+      modelGroupOverrides: { [getModelItemKey(target)]: "vip" },
+    })
+    await waitFor(() =>
+      expect(
+        result.current.filteredModels.find(
+          (item) => getModelItemKey(item) === getModelItemKey(target),
+        )?.effectiveGroup,
+      ).toBe("vip"),
+    )
+    expect(result.current.filteredModels).toHaveLength(4)
+    expect(
+      result.current.filteredModels
+        .filter((item) => getModelItemKey(item) !== getModelItemKey(target))
+        .map((item) => item.effectiveGroup),
+    ).toEqual(["default", "default", "default"])
+    expect(result.current.availableAccountGroupsByAccountId.a).toEqual([
+      "default",
+      "vip",
+    ])
+    rerender({
+      ...inputs,
+      modelGroupOverrides: { [getModelItemKey(target)]: "vip" },
+      allAccountsExcludedGroupsByAccountId: { a: ["vip"] },
+    })
+    await waitFor(() =>
+      expect(
+        result.current.filteredModels.find(
+          (item) => getModelItemKey(item) === getModelItemKey(target),
+        )?.effectiveGroup,
+      ).toBe("default"),
+    )
+    rerender({
+      ...inputs,
+      modelGroupOverrides: { [getModelItemKey(target)]: "vip" },
+      expandGroups: true,
+    })
+    await waitFor(() => expect(result.current.filteredModels).toHaveLength(6))
+  })
   it.each(["priced", "unavailable", "catalog"] as const)(
     "keeps vendor previews and displayed rows in the same scope for %s models with stale groups",
     async (kind) => {
@@ -204,8 +290,8 @@ describe("useFilteredModels", () => {
     })
     await waitFor(() =>
       expect(
-        atIndex(result.current.filteredModels, 0).calculatedPrice.quote?.source
-          .url,
+        atIndex(result.current.filteredModels, 0).calculatedPrice
+          .publishedPricing?.source.url,
       ).toBe("https://site.example/gateway/pricing?search=vendor%2Fmodel"),
     )
   })
@@ -234,12 +320,12 @@ describe("useFilteredModels", () => {
     })
     await waitFor(() => expect(result.current.filteredModels).toHaveLength(1))
     expect(
-      atIndex(result.current.filteredModels, 0).calculatedPrice.quote?.source
-        .url,
+      atIndex(result.current.filteredModels, 0).calculatedPrice.publishedPricing
+        ?.source.url,
     ).toContain("https://first.example/pricing")
     expect(pricingPlan.source.url).toBeUndefined()
   })
-  it("quotes display rows once and previews filter counts without pricing again", async () => {
+  it("browses display rows and previews filter counts without generating quotes", async () => {
     const quote = vi.spyOn(pricingQuotes, "quoteCanonicalModelPrice")
     try {
       const { result } = renderUseFilteredModels({
@@ -248,7 +334,7 @@ describe("useFilteredModels", () => {
       })
       await waitFor(() => expect(result.current.filteredModels).toHaveLength(2))
       expect(result.current.modelCapabilityMetadataCoverage.total).toBe(2)
-      expect(quote).toHaveBeenCalledTimes(2)
+      expect(quote).not.toHaveBeenCalled()
       quote.mockClear()
       expect(
         result.current.getFilteredResultCount({ searchTerm: "mini" }),
@@ -296,7 +382,7 @@ describe("useFilteredModels", () => {
     }
   })
 
-  it("quotes length tiers under default sorting using the current reference conditions", async () => {
+  it("retains all published length tiers while browsing regardless of reference conditions", async () => {
     const pricingPlan: PricingPlan = {
       rates: {},
       groupMultiplier: PRICING_GROUP_MULTIPLIERS.INCLUDED,
@@ -358,12 +444,16 @@ describe("useFilteredModels", () => {
     await waitFor(() =>
       expect(
         result.current.filteredModels[0]?.calculatedPrice.quote,
-      ).toMatchObject({ status: "complete", amount: 2 }),
+      ).toBeUndefined(),
     )
     expect(
       atIndex(result.current.filteredModels, 0).calculatedPrice
         .isComparisonActive,
     ).toBe(false)
+    expect(
+      result.current.filteredModels[0]?.calculatedPrice.publishedPricing
+        ?.schedule,
+    ).toHaveLength(3)
     rerender({
       ...props,
       pricingScenario: { ...props.pricingScenario, inputTokens: 300000 },
@@ -371,7 +461,7 @@ describe("useFilteredModels", () => {
     await waitFor(() =>
       expect(
         result.current.filteredModels[0]?.calculatedPrice.quote,
-      ).toMatchObject({ status: "complete", amount: 4 }),
+      ).toBeUndefined(),
     )
   })
   it("reorders token-priced models when the workload weights change", async () => {

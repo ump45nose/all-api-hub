@@ -17,6 +17,13 @@
     "oneTimeKeyPromptCancelled": "アカウントは保存されました。あとでキー管理から AIHubMix API キーを手動作成できます。",
     "oneTimeKeyUnavailableAfterCreate": "アカウントは保存されましたが、完全な AIHubMix API キーを取得できませんでした。AIHubMix キーは作成直後に一度だけ表示されます。キー管理で新しいキーを作成し、完全なキーをすぐに保存してください。"
   },
+  "aimlapi": {
+    "credentialInvalid": "AI/ML API キーが無効か期限切れです。",
+    "credentialScopeDenied": "この AI/ML API 資格情報ではその操作を実行できません。キー管理には管理キー、残高と請求には通常の API キーが必要です。",
+    "malformedResponse": "AI/ML API が読み取れない応答を返しました。",
+    "managementKeyRequired": "AI/ML API には管理キーが必要です。「Management keys」で作成し、ここに貼り付けてください。",
+    "networkFallback": "AI/ML API に接続できませんでした。ネットワークを確認して再試行してください。"
+  },
   "aiToolbox": {
     "attemptingRedirect": "AI Toolbox へリダイレクトを試行中",
     "invalidApp": "未対応の AI Toolbox 対象アプリです",
@@ -26,7 +33,7 @@
     "unableToOpen": "AI Toolbox を開けません。インストールされているか確認してください"
   },
   "autodetect": {
-    "currentTabNeedsReload": "このページは拡張機能のインストールまたは更新前から開かれている可能性があり、現時点ではこのタブの情報を読み取れません。現在のページを再読み込みしてから、もう一度自動検出を試してください。",
+    "currentTabNeedsReload": "拡張機能がこのページの検出スクリプトに接続できません。ページを再読み込みして自動検出を再試行してください。改善しない場合は、このサイトへのアクセスが拡張機能に許可されているか確認してください。",
     "failed": "自動検出に失敗しました: {{error}}",
     "forbidden": "アクセスが拒否されました。サイトのファイアウォールがリクエストを遮断していないか確認してください",
     "loginThisSite": "このサイトにログイン",

@@ -257,9 +257,11 @@
     "neverExpires": "Không bao giờ hết hạn",
     "note": "Ghi chú:",
     "remainingQuota": "Hạn ngạch còn lại:",
+    "tools": "Công cụ được phép",
     "totalQuota": "Tổng hạn mức:",
     "ungrouped": "Chưa phân nhóm",
-    "usedQuota": "Hạn ngạch đã dùng:"
+    "usedQuota": "Hạn ngạch đã dùng:",
+    "websiteVerificationSecret": "API quản lý không cung cấp khóa đầy đủ. Truy cập trang API của NanoGPT và hoàn tất xác minh đăng nhập theo yêu cầu để xem hoặc sao chép lại khóa hiện có."
   },
   "knownTotalKeys_one": "knownTotalKeys",
   "knownTotalKeys_other": "Đã đọc {{count}} khóa",
@@ -410,6 +412,40 @@
         "cancel": "Hủy",
         "save": "Lưu khóa"
       },
+      "aimlapi": {
+        "allowedModels": "Mô hình được phép",
+        "allowedModelsHelp": "Tìm mô hình theo tên hoặc ID; để trống để cho phép tất cả.",
+        "allowedModelsPlaceholder": "Tìm mô hình",
+        "allowedTools": "Công cụ được phép",
+        "allowedToolsHelp": "Tìm công cụ; để trống để cho phép tất cả.",
+        "endpoint": {
+          "audio": "Âm thanh",
+          "chat": "Trò chuyện",
+          "embeddings": "Nhúng",
+          "image": "Hình ảnh",
+          "ocr": "Nhận dạng văn bản (OCR)",
+          "responses": "Responses",
+          "speech": "Giọng nói",
+          "video": "Video"
+        },
+        "expiryImmutable": "Chỉ có thể đặt thời hạn khi tạo khóa. Không thể thay đổi sau khi tạo.",
+        "limit": {
+          "limited": "Đặt giới hạn",
+          "unlimited": "Không giới hạn"
+        },
+        "maximum": "Tối đa: {{maximum}}",
+        "reset": {
+          "day": "Hằng ngày",
+          "month": "Hằng tháng",
+          "never": "Không đặt lại",
+          "week": "Hằng tuần"
+        },
+        "scopes": "Quyền truy cập điểm cuối",
+        "scopesPlaceholder": "Tất cả điểm cuối",
+        "spendLimit": "Hạn mức USD",
+        "spendLimitAmount": "Số tiền hạn mức",
+        "spendLimitReset": "Chu kỳ đặt lại"
+      },
       "allowlistHelp": "Phân cách bằng dấu phẩy hoặc dòng mới. Để trống nếu không giới hạn.",
       "allowWallet": "Cho phép dùng số dư",
       "allowWalletHelp": "Giữ cho khóa này tiếp tục hoạt động bằng số dư tài khoản sau khi hết hạn ngạch gói.",
@@ -491,7 +527,8 @@
         "permissionDenied": "Sử dụng thông tin xác thực có quyền xem và quản lý khóa, rồi thử lại.",
         "title": "Không thể lưu khóa",
         "unavailable": "Dịch vụ tạm thời không khả dụng. Hãy thử lại sau.",
-        "uncertain": "Dịch vụ có thể đã áp dụng thay đổi này. Hãy làm mới khóa để xác nhận trạng thái hiện tại trước khi quyết định có thử lại hay không."
+        "uncertain": "Dịch vụ có thể đã áp dụng thay đổi này. Hãy làm mới khóa để xác nhận trạng thái hiện tại trước khi quyết định có thử lại hay không.",
+        "unexpected": "Tiện ích không thể thực hiện thao tác này. Hãy cập nhật tiện ích hoặc báo cáo sự cố."
       },
       "followAccountQuotaHelp": "-1 dùng hạn mức của tài khoản.",
       "followsAccount": "Theo tài khoản",
@@ -545,6 +582,25 @@
         "validDuration": "Thời hạn sau khi kích hoạt (ngày)"
       },
       "modelAllowlist": "Danh sách mô hình được phép",
+      "nanogpt": {
+        "anonymized": "Định tuyến ẩn danh",
+        "dailyRequests": "Giới hạn yêu cầu mỗi ngày",
+        "dailySpend": "Giới hạn chi tiêu mỗi ngày (USD)",
+        "dailySubscriptionTokens": "Hạn mức token gói mỗi ngày",
+        "dailyTokens": "Giới hạn token đầu vào mỗi ngày",
+        "legacyPolicy": "Chính sách định tuyến cũ",
+        "limitHelp": "Để trống là không giới hạn. Số 0 chặn hạn mức này; token gói có thể tính theo trọng số.",
+        "monthlyRequests": "Giới hạn yêu cầu mỗi tháng",
+        "monthlySpend": "Giới hạn chi tiêu mỗi tháng (USD)",
+        "monthlySubscriptionTokens": "Hạn mức token gói mỗi tháng",
+        "monthlyTokens": "Giới hạn token đầu vào mỗi tháng",
+        "weeklyRequests": "Giới hạn yêu cầu mỗi tuần",
+        "weeklySpend": "Giới hạn chi tiêu mỗi tuần (USD)",
+        "weeklySubscriptionTokens": "Hạn mức token gói mỗi tuần",
+        "weeklyTokens": "Giới hạn token đầu vào mỗi tuần",
+        "zdr": "Không lưu giữ dữ liệu",
+        "zdrPolicy": "Định tuyến quyền riêng tư"
+      },
       "novita": {
         "allEnabled": "Tất cả mô hình đã bật",
         "allowedIps": "IP được phép",
@@ -654,6 +710,7 @@
       "heading": "Phạm vi",
       "label": "Chọn phạm vi",
       "loading": "Đang tải phạm vi…",
+      "nanoGptManagementOptional": "Token quản lý là tùy chọn. Bạn vẫn có thể sao chép, xuất và xác minh khóa API suy luận đã lưu. Để liệt kê hoặc quản lý khóa từ xa, hãy thêm token quản lý trong phần chỉnh sửa tài khoản.",
       "partial": "Không thể tải một số phạm vi. Bạn vẫn có thể dùng các phạm vi đã tải.",
       "placeholder": "Chọn một phạm vi",
       "retry": "Tải lại phạm vi"

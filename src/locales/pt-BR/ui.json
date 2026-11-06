@@ -29,8 +29,7 @@
       "description": "Envie esta configuração de provedor diretamente para o AI Toolbox via deep link",
       "descriptions": {
         "apiFormat": "O AI Toolbox reconstrói o provedor para o aplicativo de destino. Escolha um protocolo apenas quando este provedor não usar o padrão do aplicativo.",
-        "model": "Quando disponíveis, os modelos são carregados em /v1/models para seleção. Você também pode digitar um ID de modelo personalizado.",
-        "modelDiscoveryFailed": "Não foi possível carregar a lista de modelos de origem. Digite um ID de modelo manualmente ou tente novamente."
+        "model": "Quando disponíveis, os modelos são carregados em /v1/models para seleção. Você também pode digitar um ID de modelo personalizado."
       },
       "fields": {
         "apiFormat": "Protocolo da API",
@@ -135,13 +134,20 @@
         "export": "Exportar"
       },
       "appOptions": {
+        "agy": "Antigravity",
         "claude": "Claude",
+        "claudeDesktop": "Claude Desktop",
         "codex": "Codex",
+        "dsh": "DeepSeek Harness",
         "gemini": "Gemini",
         "grokbuild": "Grok CLI",
         "hermes": "Hermes",
+        "kimi": "Kimi Code",
+        "mcode": "MiniMax Code",
+        "omp": "Oh My Pi",
         "openclaw": "OpenClaw",
-        "opencode": "OpenCode"
+        "opencode": "OpenCode",
+        "pi": "Pi"
       },
       "description": "Envie esta configuração de provedor diretamente para o CC Switch via deep link",
       "descriptions": {
@@ -151,7 +157,7 @@
         "app": "Aplicativo de destino",
         "endpoint": "Endpoint da API",
         "homepage": "URL da página inicial",
-        "model": "Modelo padrão (opcional)",
+        "model": "Modelo padrão",
         "name": "Nome do provedor",
         "notes": "Notas (opcional)"
       },
@@ -159,7 +165,9 @@
         "none": "Nenhum modelo padrão"
       },
       "notices": {
+        "claudeDesktop": "Requer CC Switch v4.0.26 ou posterior. Usa o formato de API Anthropic. Nomes de modelo com claude- ou sem modelo são importados como conexão direta; outros nomes, como mapeamentos de modelos pelo roteador local do CC Switch.",
         "hermes": "CC Switch importa Hermes usando o protocolo Chat Completions. Durante a exportação, o nome do provedor é convertido em um identificador válido contendo apenas letras minúsculas, números e hifens. Para utilizar outro formato, como Anthropic Messages ou Codex Responses, ajuste-o no CC Switch após a importação.",
+        "modelRequired": "Requer CC Switch v4.0.26 ou posterior. Selecione ou digite um modelo antes de exportar. Usa o formato de API OpenAI Chat Completions.",
         "openclaw": "O CC Switch atualmente não suporta a configuração dos formatos API do serviço OpenClaw AI por meio de importação externa. Ajuste-o no CC Switch após a importação, se necessário.",
         "opencode": "O CC Switch atualmente não suporta a configuração dos formatos API do serviço OpenCode AI por meio de importação externa. Ajuste-o no CC Switch após a importação, se necessário."
       },
@@ -210,6 +218,7 @@
       "keyCopied": "Chave copiada para a área de transferência",
       "loadFailed": "Falha ao carregar lista de chaves: {{error}}",
       "loading": "Carregando lista de chaves...",
+      "managementConfigurationRequired": "É necessário um token de gerenciamento para carregar e gerenciar a lista de chaves do site. As chaves de API salvas ainda podem ser usadas de forma independente.",
       "noKeyFoundAfterCreate": "Nenhuma chave foi encontrada após a criação de uma. Por favor, tente novamente.",
       "noKeys": "Ainda não há chaves",
       "noKeysDescription": "Crie uma chave padrão rapidamente ou crie uma chave personalizada com configurações avançadas.",
@@ -492,13 +501,10 @@
       "titleWithCookieInterceptor": "A atualização automática precisa de verificação do site"
     },
     "updateLog": {
-      "autoOpenSetting": "Abertura automática do log de atualização",
-      "disableAutoOpen": "Não mostrar após atualizações",
-      "enableAutoOpen": "Reativar após atualizações",
       "loading": "Carregando registro de alterações…",
-      "missingSection": "Não foi possível carregar a visualização do changelog para v{{version}}. Você pode abrir o changelog completo.",
-      "openFullChangelog": "Abrir changelog completo",
-      "starPrompt": "O All API Hub está sendo útil? Dê uma estrela no GitHub para acompanhar as novidades",
+      "missingSection": "O histórico de v{{version}} está demorando para carregar. Você pode abrir o histórico completo.",
+      "openFullChangelog": "Ver histórico completo",
+      "starPrompt": "Apoie melhorias contínuas com uma estrela no GitHub",
       "title": "Novidades",
       "updatedTo": "Atualizado para v{{version}}"
     }
@@ -654,6 +660,14 @@
   },
   "searchableSelect": {
     "empty": "Nenhum resultado encontrado",
+    "fetchDetails": "Detalhes do erro",
+    "fetchEmpty": "A solicitação foi concluída, mas não retornou modelos.",
+    "fetchEmptyLabel": "Lista vazia",
+    "fetchFailed": "Não foi possível obter a lista.",
+    "fetchSuccess_one": "{{count}} modelo obtido.",
+    "fetchSuccess_many": "{{count}} modelos obtidos.",
+    "fetchSuccess_other": "{{count}} modelos obtidos.",
+    "manualInputHint": "Você pode inserir um ID de modelo diretamente.",
     "noOptions": "Nenhuma opção disponível",
     "noOptionsAllowCustom": "Nenhuma opção disponível. Digite para criar uma opção",
     "searchPlaceholder": "Pesquisar...",
@@ -696,7 +710,7 @@
       "star": "Dar estrela"
     },
     "cardDescription": "O All API Hub é totalmente de código aberto e continua se adaptando a mais sites enquanto melhora a experiência. Uma estrela sustenta a manutenção e ajuda mais gente que precisa dele a encontrá-lo.",
-    "cardTitle": "O All API Hub está ajudando?"
+    "cardTitle": "Apoie melhorias contínuas"
   },
   "textEntries": {
     "add": "Adicionar linha",

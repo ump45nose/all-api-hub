@@ -57,6 +57,7 @@ export async function validateAndSaveAccount(
     excludeFromTotalBalance,
     excludeFromTodayIncome,
     sub2apiAuth,
+    aimlApiAuth,
     normalizedSiteType,
     sessionCookieHeader,
   } = normalizeAccountSaveInput(request)
@@ -88,6 +89,7 @@ export async function validateAndSaveAccount(
       siteType: normalizedSiteType,
       accessToken,
       userId,
+      ...(aimlApiAuth ? { aimlApiKey: aimlApiAuth.apiKey } : {}),
     })
   } catch (error) {
     logger.warn("Account credential validation failed", {
@@ -147,6 +149,7 @@ export async function validateAndSaveAccount(
     excludeFromTotalBalance,
     excludeFromTodayIncome,
     sub2apiAuth,
+    aimlApiAuth,
     kimiOpenPlatformAuth: options.kimiOpenPlatformAuth,
     accountIdentity,
   })
@@ -165,6 +168,7 @@ export async function validateAndSaveAccount(
       account_info: {
         ...fields.account_info,
         quota: manualQuota ?? 0,
+        balanceUnavailable: manualQuota === undefined,
         ...EMPTY_ACCOUNT_INFO_METRICS,
         todayStatsAvailability:
           productProfile.metrics.deferredTodayStatsAvailability,
@@ -291,6 +295,9 @@ export async function validateAndSaveAccount(
         usage: freshAccountData.usage,
         subscription: freshAccountData.subscription,
         nativeBalance: freshAccountData.nativeBalance,
+        balanceUnavailable:
+          manualQuota === undefined &&
+          freshAccountData.balanceUnavailable === true,
         recentUsageRecords: freshAccountData.recentUsageRecords,
       },
       last_sync_time: Date.now(),
@@ -357,6 +364,7 @@ export async function validateAndSaveAccount(
       account_info: {
         ...fields.account_info,
         quota: manualQuota ?? 0,
+        balanceUnavailable: manualQuota === undefined,
         ...EMPTY_ACCOUNT_INFO_METRICS,
         todayStatsAvailability:
           productProfile.metrics.deferredTodayStatsAvailability,

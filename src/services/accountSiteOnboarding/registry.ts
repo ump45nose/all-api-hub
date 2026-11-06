@@ -4,6 +4,7 @@ import {
   getAccountSiteTitleRuleMetadata,
 } from "~/services/accountSiteOnboarding/metadata"
 import { aihubmixBrowserIdentity } from "~/services/apiAdapters/aihubmix/account/browserIdentity"
+import { aimlApiAccountDetectionPrivacy } from "~/services/apiAdapters/aimlapi/accountDetection"
 import type {
   AccountBrowserIdentityCapability,
   AccountBrowserIdentityContext,
@@ -16,6 +17,7 @@ import { foxCodeBrowserIdentity } from "~/services/apiAdapters/foxcode/browserId
 import { freeModelBrowserIdentity } from "~/services/apiAdapters/freemodel/browserIdentity"
 import { kimiOpenPlatformBrowserIdentity } from "~/services/apiAdapters/kimiOpenPlatform/browserIdentity"
 import { krillBrowserIdentity } from "~/services/apiAdapters/krill/browserIdentity"
+import { nanoGptBrowserIdentity } from "~/services/apiAdapters/nanogpt/browserIdentity"
 import { newApiBrowserIdentity } from "~/services/apiAdapters/newApi/account/browserIdentity"
 import { novitaAccountDetectionPrivacy } from "~/services/apiAdapters/novita/accountDetection"
 import { openRouterAccountDetectionPrivacy } from "~/services/apiAdapters/openrouter/account/accountDetection"
@@ -32,6 +34,7 @@ import {
 import { voApiV2BrowserIdentity } from "~/services/apiAdapters/voapiV2/browserIdentity"
 import { xiaoenBrowserIdentity } from "~/services/apiAdapters/xiaoen/browserIdentity"
 
+import { aimlApiContentSessionExtractor } from "./contentSession/aimlapi"
 import { apiyiContentSessionExtractor } from "./contentSession/apiyi"
 import { compatibleUserContentSessionExtractor } from "./contentSession/compatibleUser"
 import { cubenceContentSessionExtractor } from "./contentSession/cubence"
@@ -44,6 +47,7 @@ import { grsaiContentSessionExtractor } from "./contentSession/grsai"
 import { imageRewardContentSessionExtractor } from "./contentSession/imageRewards"
 import { kimiOpenPlatformContentSessionExtractor } from "./contentSession/kimiOpenPlatform"
 import { krillContentSessionExtractor } from "./contentSession/krill"
+import { nanoGptContentSessionExtractor } from "./contentSession/nanogpt"
 import { newApiAuthBundleContentSessionExtractor } from "./contentSession/newApiAuthBundle"
 import { novitaContentSessionExtractor } from "./contentSession/novita"
 import { pmApiContentSessionExtractor } from "./contentSession/pmapi"
@@ -136,6 +140,10 @@ const siteBrowserAdapters: readonly {
     identity: vercelBrowserIdentity,
     detectionPrivacy: vercelAccountDetectionPrivacy,
   },
+  {
+    sessionExtractor: nanoGptContentSessionExtractor,
+    identity: nanoGptBrowserIdentity,
+  },
   { sessionExtractor: vApiContentSessionExtractor },
   { sessionExtractor: apiyiContentSessionExtractor },
   { sessionExtractor: newApiAuthBundleContentSessionExtractor },
@@ -147,6 +155,10 @@ const siteBrowserAdapters: readonly {
   {
     sessionExtractor: novitaContentSessionExtractor,
     detectionPrivacy: novitaAccountDetectionPrivacy,
+  },
+  {
+    sessionExtractor: aimlApiContentSessionExtractor,
+    detectionPrivacy: aimlApiAccountDetectionPrivacy,
   },
   {
     sessionExtractor: compatibleUserContentSessionExtractor,

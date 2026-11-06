@@ -175,10 +175,12 @@ describe("account site onboarding registry", () => {
       "image-rewards",
       "grsai",
       "vercel",
+      "nanogpt",
       "v-api",
       "apiyi",
       "new-api-auth-bundle",
       "novita",
+      "aimlapi",
       "compatible-user",
     ])
   })

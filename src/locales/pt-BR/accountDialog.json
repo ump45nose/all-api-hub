@@ -1,5 +1,10 @@
 {
   "accessTokenVerification": {
+    "aimlapi": {
+      "openPage": "Abrir chaves da AI/ML API",
+      "openPageFailed": "Não foi possível abrir a página de chaves. Abra https://aimlapi.com/app/keys manualmente e volte aqui.",
+      "pasteStep": "Volte aqui e cole a chave de gerenciamento abaixo. Para consultar o saldo, adicione também uma chave de API comum e salve a conta."
+    },
     "apiyi": {
       "generateStep": "Se já tiver um Access Token válido e completo, você pode usá-lo. Caso contrário, abra “System token” no seu perfil da APIyi e digite sua senha no site para gerar um.",
       "openProfile": "Abrir perfil da APIyi",
@@ -17,6 +22,12 @@
       "generateStep": "Use um System token completo existente ou abra Perfil do LaoZhang → System token, conclua a verificação de segurança do site, gere e salve o token imediatamente. Ele é exibido apenas uma vez; gerá-lo novamente pode substituir o anterior.",
       "openProfile": "Abrir perfil do LaoZhang",
       "openProfileFailed": "Não foi possível abrir a página. Abra manualmente Perfil do LaoZhang → System token, conclua a verificação de segurança, copie o token e volte aqui para inseri-lo."
+    },
+    "nanogpt": {
+      "description": "Sua conta NanoGPT foi identificada. Os dados foram mantidos; adicione uma chave de inferência ou token de gerenciamento.",
+      "openPage": "Abrir chaves de API do NanoGPT",
+      "openPageFailed": "Não foi possível abrir a página de API. Abra https://nano-gpt.com/api manualmente e volte aqui para colar sua chave de inferência.",
+      "pasteStep": "Volte aqui, cole a credencial no campo correspondente abaixo e salve a conta."
     },
     "novita": {
       "generateStep": "Entre na mesma conta Novita e selecione “Obter credencial do console”. A identidade é verificada e sua API Key é preservada. Obtenha a credencial novamente após expirar; a API Key salva continua funcionando de forma independente.",
@@ -89,17 +100,19 @@
     "clues": "Pistas adicionais",
     "copied": "Copiado. Cole em uma issue existente ou compartilhe com os mantenedores.",
     "copy": "Copiar conteúdo",
-    "copyAndOpen": "Copiar e abrir GitHub",
+    "copyAndOpen": "Copiar relatório e abrir GitHub",
     "copyFailed": "Não foi possível copiar. Tente novamente ou expanda o conteúdo e copie manualmente.",
     "details": "Status da extensão e do check-in",
     "disclosure": "O relatório será aberto no GitHub para você revisar e enviar. Remova informações que não queira compartilhar publicamente.",
     "editReport": "Editar dados de diagnóstico",
     "feedback": "Relatar problema no check-in",
     "fullReport": "Conteúdo completo (selecione para copiar)",
+    "githubHint": "Cole o relatório copiado em “Problem description or extension feedback” antes de enviar. Esta página não anexou o relatório automaticamente.",
+    "githubHintTitle": "All API Hub · Relatório copiado",
     "includeAddress": "Incluir endereço do site",
     "intro": "Descreva o que aconteceu. Os dados de diagnóstico são incluídos automaticamente.",
     "issueTitle": "[Check-in] Solicitação de suporte a um site",
-    "longReport": "O conteúdo é longo. Vamos copiá-lo antes de abrir o GitHub; cole no corpo da issue.",
+    "longReport": "O relatório será copiado antes de abrir o GitHub. Cole em “Problem description or extension feedback” antes de enviar.",
     "manualCopied": "Já copiei — abrir GitHub",
     "notes": "O que aconteceu? (opcional)",
     "open": "Continuar no GitHub",
@@ -121,6 +134,12 @@
     "accessToken": "Token de acesso",
     "agentRouterLoginCheckInMethod": "Entrar novamente e fazer check-in",
     "agentRouterLoginCheckInMethodDesc": "Entre no Agent Router e confirme o resultado do check-in.",
+    "aimlApiKey": "Chave de API comum (opcional)",
+    "aimlApiKeyHelp": "O AI/ML API só mostra saldo, cobrança e uso para uma chave de API comum, enquanto o gerenciamento de chaves exige a chave de gerenciamento acima. Adicione uma chave comum para ler o saldo; sem ela a conta ainda gerencia chaves, mas o saldo aparece como indisponível.",
+    "aimlApiKeyPlaceholder": "Cole uma chave de API comum",
+    "aimlApiManagementKey": "Chave de gerenciamento do AI/ML API",
+    "aimlApiManagementKeyGuidance": "Abra \"API keys\" no AI/ML API, mude para a aba \"Management keys\", crie uma chave de gerenciamento e copie-a imediatamente - ela é exibida apenas uma vez. Chaves de inferência não gerenciam chaves e não servem aqui.",
+    "aimlApiManagementKeyGuidanceTitle": "Use uma chave de gerenciamento do AI/ML API",
     "autoCheckInEnabled": "Habilitar check-in automático diário",
     "autoCheckInEnabledDesc": "Se esta conta participa do check-in diário quando o check-in automático global está ativado",
     "autoCheckInPausedBySiteDesc": "Esta configuração será mantida; o check-in automático será retomado quando o site habilitar o check-in.",
@@ -189,6 +208,9 @@
     "manualVerificationRequiredDesc": "Este site exige um CAPTCHA antes do check-in. Conclua a verificação na página de check-in e confirme que o check-in de hoje foi concluído.",
     "manualVerificationRequiredSwitchOffDesc": "O check-in automático fica desativado por padrão nesta conta. Ative-o para escolher se a página deve abrir automaticamente quando a verificação precisar da sua ajuda.",
     "manualVerificationRequiredTitle": "O check-in precisa da sua verificação",
+    "nanoGptApiKey": "Chave de API NanoGPT",
+    "nanoGptApiKeyGuidance": "Use uma chave de inferência existente ou crie uma na página API. Para monitorar cotas ou gerenciar chaves, crie um token com as permissões necessárias em Configurações → Segurança.",
+    "nanoGptApiKeyGuidanceTitle": "Completar credenciais do NanoGPT",
     "notes": "Notas",
     "notesPlaceholder": "Opcional, insira notas",
     "novitaApiKey": "Credencial da conta Novita",
@@ -251,6 +273,7 @@
     "vercelTeamPlaceholder": "Selecione uma equipe"
   },
   "infoPanel": {
+    "aimlapiBootstrapInfo": "Use sua sessão conectada da AI/ML API para reutilizar ou criar chaves dedicadas de gerenciamento e API, verificá-las e preencher seu nome de usuário e ID. Se a conexão automática não for concluída, siga o guia manual.",
     "autoDetect": "Detecção automática",
     "autoDetectInfo": "Faça login no site de destino primeiro. A extensão detectará e preencherá automaticamente as informações necessárias para adicionar a conta.",
     "confirmAddInfo": "Confira se as informações da conta estão corretas antes de clicar em \"Confirmar adição\".",
@@ -345,6 +368,15 @@
     "detecting": "Detectando...",
     "manualAdd": "Adição manual",
     "reDetect": "Detectar novamente"
+  },
+  "nanoGptCredentials": {
+    "eventHistoryUnsupported": "O NanoGPT fornece apenas uso agregado, não registros individuais do histórico de uso.",
+    "identityWarning": "A API de gerenciamento não confirma que ambas as credenciais pertencem à mesma conta. Confira isso no NanoGPT antes de salvar.",
+    "inferenceHelp": "Opcional com um token de gerenciamento. Saldo e uso por chave exigem uma chave de inferência. Chaves existentes e UUIDs antigos são aceitos.",
+    "managementHelp": "usage:read consulta cotas, api_keys:read lista chaves e api_keys:write gerencia chaves. Os tokens expiram em 90 dias por padrão.",
+    "managementToken": "Token da API de gerenciamento",
+    "openManagement": "Abrir tokens de gerenciamento",
+    "openManagementFailed": "Não foi possível abrir as configurações. Abra NanoGPT Configurações → Segurança → Management API tokens."
   },
   "novitaCredentials": {
     "apiKey": "API Key",

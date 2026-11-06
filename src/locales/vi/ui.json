@@ -29,8 +29,7 @@
       "description": "Nhập cấu hình trang web hiện tại vào AI Toolbox bằng một cú nhấp chuột thông qua liên kết sâu",
       "descriptions": {
         "apiFormat": "AI Toolbox sẽ tái tạo nhà cung cấp cho ứng dụng đích. Chỉ chọn giao thức khi nhà cung cấp này không dùng giao thức mặc định của ứng dụng.",
-        "model": "Nếu khả dụng, danh sách mô hình sẽ tự động được lấy từ /v1/models để lựa chọn; bạn cũng có thể nhập trực tiếp tên mô hình tùy chỉnh.",
-        "modelDiscoveryFailed": "Không thể tải danh sách mô hình từ nhà cung cấp. Hãy nhập mã mô hình thủ công hoặc thử lại."
+        "model": "Nếu khả dụng, danh sách mô hình sẽ tự động được lấy từ /v1/models để lựa chọn; bạn cũng có thể nhập trực tiếp tên mô hình tùy chỉnh."
       },
       "fields": {
         "apiFormat": "Giao thức API",
@@ -130,13 +129,20 @@
         "export": "Xuất"
       },
       "appOptions": {
+        "agy": "Antigravity",
         "claude": "Claude",
+        "claudeDesktop": "Claude Desktop",
         "codex": "Codex",
+        "dsh": "DeepSeek Harness",
         "gemini": "Gemini",
         "grokbuild": "Grok CLI",
         "hermes": "Hermes",
+        "kimi": "Kimi Code",
+        "mcode": "MiniMax Code",
+        "omp": "Oh My Pi",
         "openclaw": "OpenClaw",
-        "opencode": "OpenCode"
+        "opencode": "OpenCode",
+        "pi": "Pi"
       },
       "description": "Nhập cấu hình trang web hiện tại vào CC Switch bằng một cú nhấp chuột thông qua liên kết sâu",
       "descriptions": {
@@ -146,7 +152,7 @@
         "app": "Ứng dụng đích",
         "endpoint": "Địa chỉ API",
         "homepage": "Địa chỉ trang chủ",
-        "model": "Mô hình mặc định (tùy chọn)",
+        "model": "Mô hình mặc định",
         "name": "Tên nhà cung cấp",
         "notes": "Ghi chú (tùy chọn)"
       },
@@ -154,7 +160,9 @@
         "none": "Không đặt mô hình mặc định"
       },
       "notices": {
+        "claudeDesktop": "Yêu cầu CC Switch v4.0.26 trở lên. Sử dụng định dạng API Anthropic. Tên mô hình bắt đầu bằng claude- hoặc không chỉ định mô hình sẽ được nhập dưới dạng kết nối trực tiếp; tên khác được nhập dưới dạng ánh xạ mô hình qua bộ định tuyến cục bộ của CC Switch.",
         "hermes": "CC Switch nhập Hermes bằng giao thức Chat Completions. Khi xuất, tên nhà cung cấp được chuyển thành mã định danh hợp lệ chỉ gồm chữ thường, chữ số và dấu gạch nối. Để sử dụng định dạng khác như Anthropic Messages hoặc Codex Responses, hãy điều chỉnh trong CC Switch sau khi nhập.",
+        "modelRequired": "Yêu cầu CC Switch v4.0.26 trở lên. Chọn hoặc nhập mô hình trước khi xuất. Sử dụng định dạng API OpenAI Chat Completions.",
         "openclaw": "CC Switch hiện không hỗ trợ định dạng API của dịch vụ OpenClaw AI thông qua nhập bên ngoài; nếu cần, vui lòng điều chỉnh thủ công trong CC Switch sau khi nhập.",
         "opencode": "CC Switch hiện không hỗ trợ định dạng API của dịch vụ OpenCode AI thông qua nhập bên ngoài; nếu cần, vui lòng điều chỉnh thủ công trong CC Switch sau khi nhập."
       },
@@ -205,6 +213,7 @@
       "keyCopied": "Đã sao chép API Key vào khay nhớ tạm",
       "loadFailed": "Tải danh sách API Key thất bại: {{error}}",
       "loading": "Đang lấy danh sách API Key...",
+      "managementConfigurationRequired": "Cần token quản lý để tải và quản lý danh sách khóa của trang web. Các khóa API đã lưu vẫn có thể được sử dụng độc lập.",
       "noKeyFoundAfterCreate": "Tạo thành công nhưng không lấy được API Key, vui lòng thử lại.",
       "noKeys": "Chưa có dữ liệu API Key",
       "noKeysDescription": "Tài khoản này hiện không có API Key khả dụng, bạn có thể tạo nhanh API Key mặc định hoặc tạo tùy chỉnh rồi sao chép.",
@@ -481,13 +490,10 @@
       "titleWithCookieInterceptor": "Làm mới tự động cần xác minh trang web"
     },
     "updateLog": {
-      "autoOpenSetting": "Tự động mở nhật ký cập nhật",
-      "disableAutoOpen": "Không tự động mở nữa",
-      "enableAutoOpen": "Bật lại tự động mở",
       "loading": "Đang tải nhật ký cập nhật...",
-      "missingSection": "Tải bản xem trước nhật ký cập nhật thất bại (v{{version}}). Bạn có thể mở toàn bộ nhật ký cập nhật để xem.",
-      "openFullChangelog": "Mở toàn bộ nhật ký cập nhật",
-      "starPrompt": "All API Hub hữu ích với bạn? Hãy gắn sao trên GitHub để theo dõi các cập nhật",
+      "missingSection": "Nhật ký của v{{version}} đang tải chậm. Bạn có thể mở nhật ký đầy đủ.",
+      "openFullChangelog": "Xem nhật ký đầy đủ",
+      "starPrompt": "Tặng một Star trên GitHub để ủng hộ việc cải tiến liên tục",
       "title": "Nội dung cập nhật",
       "updatedTo": "Đã cập nhật lên v{{version}}"
     }
@@ -640,6 +646,12 @@
   },
   "searchableSelect": {
     "empty": "Không tìm thấy mục phù hợp",
+    "fetchDetails": "Chi tiết lỗi",
+    "fetchEmpty": "Yêu cầu thành công nhưng không trả về mô hình nào.",
+    "fetchEmptyLabel": "Danh sách trống",
+    "fetchFailed": "Không thể lấy danh sách.",
+    "fetchSuccess_other": "Đã lấy {{count}} mô hình.",
+    "manualInputHint": "Bạn có thể nhập trực tiếp ID mô hình.",
     "noOptions": "Hiện không có tùy chọn nào",
     "noOptionsAllowCustom": "Hiện không có tùy chọn, bạn có thể nhập để tạo",
     "searchPlaceholder": "Tìm kiếm...",
@@ -682,7 +694,7 @@
       "star": "Gắn sao"
     },
     "cardDescription": "All API Hub hoàn toàn mã nguồn mở, không ngừng hỗ trợ thêm nhiều trang và cải thiện trải nghiệm. Một sao giúp duy trì việc bảo trì và để nhiều người cần nó hơn tìm thấy nó.",
-    "cardTitle": "All API Hub có hữu ích không?"
+    "cardTitle": "Ủng hộ việc cải tiến liên tục"
   },
   "textEntries": {
     "add": "Thêm dòng",

@@ -250,9 +250,11 @@
     "neverExpires": "期限なし",
     "note": "メモ:",
     "remainingQuota": "残りクォータ:",
+    "tools": "許可するツール",
     "totalQuota": "合計クォータ：",
     "ungrouped": "グループなし",
-    "usedQuota": "使用済みクォータ:"
+    "usedQuota": "使用済みクォータ:",
+    "websiteVerificationSecret": "管理 API は完全なキーを返しません。NanoGPT の API ページで必要なログイン認証を完了すると、既存のキーを再表示またはコピーできます。"
   },
   "knownTotalKeys_other": "{{count}} 件のキーを読み込み済み",
   "linkedCleanup": {
@@ -400,6 +402,40 @@
         "cancel": "キャンセル",
         "save": "キーを保存"
       },
+      "aimlapi": {
+        "allowedModels": "許可するモデル",
+        "allowedModelsHelp": "モデル名や ID で検索できます。空欄の場合はすべて許可します。",
+        "allowedModelsPlaceholder": "モデルを検索",
+        "allowedTools": "許可するツール",
+        "allowedToolsHelp": "ツールを検索できます。空欄の場合はすべて許可します。",
+        "endpoint": {
+          "audio": "音声",
+          "chat": "チャット",
+          "embeddings": "埋め込み",
+          "image": "画像",
+          "ocr": "文字認識（OCR）",
+          "responses": "Responses",
+          "speech": "音声合成",
+          "video": "動画"
+        },
+        "expiryImmutable": "有効期限はキーの作成時にのみ設定でき、作成後は変更できません。",
+        "limit": {
+          "limited": "上限を設定",
+          "unlimited": "上限なし"
+        },
+        "maximum": "最大 {{maximum}} 件",
+        "reset": {
+          "day": "毎日",
+          "month": "毎月",
+          "never": "リセットしない",
+          "week": "毎週"
+        },
+        "scopes": "エンドポイント権限",
+        "scopesPlaceholder": "すべてのエンドポイント",
+        "spendLimit": "USD 上限",
+        "spendLimitAmount": "上限額",
+        "spendLimitReset": "リセット期間"
+      },
       "allowlistHelp": "カンマまたは改行で区切ります。空欄は制限なし。",
       "allowWallet": "残高の使用を許可",
       "allowWalletHelp": "プランのクォータを使い切った後も、このキーがアカウント残高から課金されて使い続けられます。",
@@ -481,7 +517,8 @@
         "permissionDenied": "キーを表示・管理できる権限を持つ認証情報を使用して、再試行してください。",
         "title": "キーを保存できませんでした",
         "unavailable": "サービスは一時的に利用できません。しばらくしてからお試しください。",
-        "uncertain": "サービスが変更を適用した可能性があります。キーを更新して現在の状態を確認してから、再試行するか判断してください。"
+        "uncertain": "サービスが変更を適用した可能性があります。キーを更新して現在の状態を確認してから、再試行するか判断してください。",
+        "unexpected": "拡張機能でこの操作を実行できませんでした。拡張機能を更新するか、この問題を報告してください。"
       },
       "followAccountQuotaHelp": "-1 はアカウントのクォータに従います。",
       "followsAccount": "アカウント設定に従う",
@@ -535,6 +572,25 @@
         "validDuration": "有効化後の有効日数"
       },
       "modelAllowlist": "モデル許可リスト",
+      "nanogpt": {
+        "anonymized": "匿名化ルーティング",
+        "dailyRequests": "日次リクエスト上限",
+        "dailySpend": "日次支出上限（USD）",
+        "dailySubscriptionTokens": "日次購読入力トークン枠",
+        "dailyTokens": "日次入力トークン上限",
+        "legacyPolicy": "旧式ルーティング",
+        "limitHelp": "空欄は無制限です。0 は枠なしを意味します。購読トークンは加重単位で数えられる場合があります。",
+        "monthlyRequests": "月次リクエスト上限",
+        "monthlySpend": "月次支出上限（USD）",
+        "monthlySubscriptionTokens": "月次購読入力トークン枠",
+        "monthlyTokens": "月次入力トークン上限",
+        "weeklyRequests": "週次リクエスト上限",
+        "weeklySpend": "週次支出上限（USD）",
+        "weeklySubscriptionTokens": "週次購読入力トークン枠",
+        "weeklyTokens": "週次入力トークン上限",
+        "zdr": "ゼロデータ保持",
+        "zdrPolicy": "プライバシールーティング"
+      },
       "novita": {
         "allEnabled": "有効なすべてのモデル",
         "allowedIps": "許可する IP",
@@ -644,6 +700,7 @@
       "heading": "スコープ",
       "label": "スコープを選択",
       "loading": "スコープを読み込み中…",
+      "nanoGptManagementOptional": "管理トークンは任意です。保存済みの推論 API キーは引き続きコピー、エクスポート、検証できます。リモートキーの一覧表示や管理には、アカウント編集で管理トークンを追加してください。",
       "partial": "一部のスコープを読み込めませんでした。読み込み済みのスコープは引き続き利用できます。",
       "placeholder": "スコープを選んでください",
       "retry": "スコープを再読み込み"

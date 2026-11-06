@@ -1,5 +1,10 @@
 {
   "accessTokenVerification": {
+    "aimlapi": {
+      "openPage": "AI/ML API-Schlüsselseite öffnen",
+      "openPageFailed": "Die Schlüsselseite konnte nicht geöffnet werden. Öffne https://aimlapi.com/app/keys manuell und kehre dann zurück.",
+      "pasteStep": "Kehre hierher zurück und füge den Verwaltungsschlüssel unten ein. Trage für den Kontostand auch einen regulären API-Schlüssel ein und speichere das Konto."
+    },
     "apiyi": {
       "generateStep": "Wenn du bereits ein gültiges, vollständiges Access Token hast, kannst du es verwenden. Öffne andernfalls „System token“ in deinem APIyi-Profil und gib auf der Website dein Passwort ein, um ein Token zu erstellen.",
       "openProfile": "APIyi-Profil öffnen",
@@ -17,6 +22,12 @@
       "generateStep": "Verwende einen vorhandenen vollständigen System token oder öffne LaoZhang Profil → System token, führe die Sicherheitsprüfung durch und erstelle und speichere ihn sofort. Der Token wird nur einmal angezeigt; eine erneute Erstellung kann den alten Token ersetzen.",
       "openProfile": "LaoZhang-Profil öffnen",
       "openProfileFailed": "Die Seite konnte nicht geöffnet werden. Öffne LaoZhang Profil → System token manuell, führe die Sicherheitsprüfung durch und kopiere den Token. Kehre dann hierher zurück und gib ihn ein."
+    },
+    "nanogpt": {
+      "description": "Dein NanoGPT-Konto wurde erkannt. Die Daten bleiben erhalten; ergänze einen Inferenz-API-Schlüssel oder Management-Token.",
+      "openPage": "NanoGPT-API-Schlüssel öffnen",
+      "openPageFailed": "Die API-Seite konnte nicht geöffnet werden. Öffne https://nano-gpt.com/api manuell und kehre zurück, um den Inferenzschlüssel einzufügen.",
+      "pasteStep": "Kehren Sie hierher zurück, fügen Sie die Zugangsdaten in das entsprechende Feld unten ein und speichern Sie das Konto."
     },
     "novita": {
       "generateStep": "Melde dich beim selben Novita-Konto an und klicke auf „Konsolenzugangsdaten abrufen“. Die Kontoidentität wird geprüft; der API-Schlüssel bleibt erhalten. Nach Ablauf erneut abrufen. Ein gespeicherter API-Schlüssel bleibt unabhängig nutzbar.",
@@ -89,17 +100,19 @@
     "clues": "Weitere Hinweise",
     "copied": "Kopiert. In ein bestehendes Issue einfügen oder mit den Betreuern teilen.",
     "copy": "Inhalt kopieren",
-    "copyAndOpen": "Kopieren und GitHub öffnen",
+    "copyAndOpen": "Bericht kopieren und GitHub öffnen",
     "copyFailed": "Kopieren fehlgeschlagen. Erneut versuchen oder den Inhalt aufklappen und manuell kopieren.",
     "details": "Erweiterungs- und Check-in-Status",
     "disclosure": "Der Bericht wird auf GitHub zur Prüfung und Einreichung geöffnet. Entfernen Sie Informationen, die Sie nicht veröffentlichen möchten.",
     "editReport": "Diagnosedaten bearbeiten",
     "feedback": "Check-in-Problem melden",
     "fullReport": "Vollständiger Inhalt (zum Kopieren markieren)",
+    "githubHint": "Fügen Sie den kopierten Bericht vor dem Absenden unter „Problem description or extension feedback“ ein. Er wurde nicht automatisch angehängt.",
+    "githubHintTitle": "All API Hub · Bericht kopiert",
     "includeAddress": "Website-Adresse hinzufügen",
     "intro": "Beschreiben Sie das Problem. Diagnosedaten werden automatisch angefügt.",
     "issueTitle": "[Check-in] Unterstützung für eine Website anfragen",
-    "longReport": "Der Inhalt ist lang. Er wird vor dem Öffnen von GitHub kopiert. Fügen Sie ihn in den Issue-Text ein.",
+    "longReport": "Der Bericht wird vor dem Öffnen von GitHub kopiert. Fügen Sie ihn dort unter „Problem description or extension feedback“ ein.",
     "manualCopied": "Kopiert — GitHub öffnen",
     "notes": "Was ist passiert? (optional)",
     "open": "Weiter zu GitHub",
@@ -121,6 +134,12 @@
     "accessToken": "Zugriffstoken",
     "agentRouterLoginCheckInMethod": "Erneut anmelden und einchecken",
     "agentRouterLoginCheckInMethodDesc": "Bei Agent Router anmelden und das Check-in-Ergebnis prüfen.",
+    "aimlApiKey": "Regulärer API-Schlüssel (optional)",
+    "aimlApiKeyHelp": "AI/ML API zeigt Guthaben, Abrechnung und Nutzung nur für einen regulären API-Schlüssel an; die Schlüsselverwaltung erfordert den Verwaltungsschlüssel oben. Mit einem regulären Schlüssel wird das Guthaben gelesen; ohne ihn bleibt die Schlüsselverwaltung möglich, das Guthaben gilt jedoch als nicht verfügbar.",
+    "aimlApiKeyPlaceholder": "Regulären API-Schlüssel einfügen",
+    "aimlApiManagementKey": "AI/ML API-Verwaltungsschlüssel",
+    "aimlApiManagementKeyGuidance": "Öffnen Sie bei AI/ML API \"API keys\", wechseln Sie zum Tab \"Management keys\", erstellen Sie einen Verwaltungsschlüssel und kopieren Sie ihn sofort - er wird nur einmal angezeigt. Inferenzschlüssel können keine Schlüssel verwalten und sind hier unbrauchbar.",
+    "aimlApiManagementKeyGuidanceTitle": "AI/ML API-Verwaltungsschlüssel verwenden",
     "autoCheckInEnabled": "Aktivieren Sie den täglichen automatischen Check-in",
     "autoCheckInEnabledDesc": "Ob dieses Konto am täglichen Check-in teilnimmt, wenn der globale automatische Check-in aktiviert ist",
     "autoCheckInPausedBySiteDesc": "Diese Einstellung bleibt erhalten; der automatische Check-in wird fortgesetzt, sobald die Website den Check-in aktiviert.",
@@ -189,6 +208,9 @@
     "manualVerificationRequiredDesc": "Diese Seite verlangt vor dem Check-in ein CAPTCHA. Schließe die Verifizierung selbst auf der Check-in-Seite ab und prüfe, ob der heutige Check-in erledigt ist.",
     "manualVerificationRequiredSwitchOffDesc": "Für dieses Konto ist der automatische Check-in standardmäßig aus. Aktiviere ihn, um zu wählen, ob die Check-in-Seite bei nötiger manueller Verifizierung automatisch geöffnet wird.",
     "manualVerificationRequiredTitle": "Check-in benötigt deine Verifizierung",
+    "nanoGptApiKey": "NanoGPT-API-Schlüssel",
+    "nanoGptApiKeyGuidance": "Nutze einen vorhandenen Inferenzschlüssel oder erstelle ihn auf der API-Seite. Für Aboüberwachung oder Schlüsselverwaltung erstelle unter Einstellungen → Sicherheit einen Management-Token mit passenden Rechten.",
+    "nanoGptApiKeyGuidanceTitle": "NanoGPT-Zugangsdaten ergänzen",
     "notes": "Notizen",
     "notesPlaceholder": "Optional, Notizen eingeben",
     "novitaApiKey": "Novita-Kontozugangsdaten",
@@ -250,6 +272,7 @@
     "vercelTeamPlaceholder": "Team auswählen"
   },
   "infoPanel": {
+    "aimlapiBootstrapInfo": "Nutze deine angemeldete AI/ML API-Sitzung, um dedizierte Verwaltungs- und reguläre API-Schlüssel wiederzuverwenden oder zu erstellen. Nach der Prüfung werden Benutzername und ID ausgefüllt. Falls die automatische Verbindung scheitert, folge der manuellen Anleitung.",
     "autoDetect": "Automatische Erkennung",
     "autoDetectInfo": "Bitte melden Sie sich zuerst auf der Zielseite an. Die Erweiterung erkennt und füllt automatisch die zum Hinzufügen des Kontos erforderlichen Informationen aus.",
     "confirmAddInfo": "Bitte bestätigen Sie, dass die Kontoinformationen korrekt sind, bevor Sie auf die Schaltfläche „Hinzufügen bestätigen“ klicken",
@@ -344,6 +367,15 @@
     "detecting": "Wird erkannt...",
     "manualAdd": "Manuell hinzufügen",
     "reDetect": "Erneut erkennen"
+  },
+  "nanoGptCredentials": {
+    "eventHistoryUnsupported": "NanoGPT stellt nur aggregierte Nutzungsdaten bereit, keine einzelnen Nutzungsverlaufseinträge.",
+    "identityWarning": "Die Management-API kann nicht bestätigen, dass beide Zugangsdaten zum selben Konto gehören. Prüfe dies vor dem Speichern in NanoGPT.",
+    "inferenceHelp": "Mit einem Management-Token optional. Für Guthaben und schlüsselspezifische Nutzung ist ein Inferenz-API-Schlüssel nötig. Vorhandene und ältere UUID-Schlüssel werden akzeptiert.",
+    "managementHelp": "usage:read liest Abokontingente, api_keys:read listet Schlüssel, api_keys:write verwaltet Schlüssel. Tokens laufen standardmäßig nach 90 Tagen ab.",
+    "managementToken": "Management-API-Token",
+    "openManagement": "Management-Tokens öffnen",
+    "openManagementFailed": "Token-Einstellungen konnten nicht geöffnet werden. Öffne in NanoGPT Einstellungen → Sicherheit → Management API tokens."
   },
   "novitaCredentials": {
     "apiKey": "API Key",

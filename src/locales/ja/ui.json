@@ -29,8 +29,7 @@
       "description": "このプロバイダー設定をディープリンク経由で AI Toolbox に直接送信します",
       "descriptions": {
         "apiFormat": "AI Toolbox は対象アプリ向けにプロバイダーを再構築します。このプロバイダーがアプリの既定プロトコルを使用しない場合のみ指定してください。",
-        "model": "利用可能な場合、/v1/models からモデルを読み込んで選択できます。カスタムモデル ID を直接入力することも可能です。",
-        "modelDiscoveryFailed": "上流のモデル一覧を取得できませんでした。モデル ID を手動で入力するか、再試行してください。"
+        "model": "利用可能な場合、/v1/models からモデルを読み込んで選択できます。カスタムモデル ID を直接入力することも可能です。"
       },
       "fields": {
         "apiFormat": "API プロトコル",
@@ -128,13 +127,20 @@
         "export": "エクスポート"
       },
       "appOptions": {
+        "agy": "Antigravity",
         "claude": "Claude",
+        "claudeDesktop": "Claude Desktop",
         "codex": "Codex",
+        "dsh": "DeepSeek Harness",
         "gemini": "Gemini",
         "grokbuild": "Grok CLI",
         "hermes": "Hermes",
+        "kimi": "Kimi Code",
+        "mcode": "MiniMax Code",
+        "omp": "Oh My Pi",
         "openclaw": "OpenClaw",
-        "opencode": "OpenCode"
+        "opencode": "OpenCode",
+        "pi": "Pi"
       },
       "description": "このプロバイダー設定をディープリンク経由で CC Switch に直接送信します",
       "descriptions": {
@@ -144,7 +150,7 @@
         "app": "対象アプリ",
         "endpoint": "API エンドポイント",
         "homepage": "ホームページ URL",
-        "model": "既定モデル（任意）",
+        "model": "既定のモデル",
         "name": "プロバイダー名",
         "notes": "メモ（任意）"
       },
@@ -152,7 +158,9 @@
         "none": "既定モデルなし"
       },
       "notices": {
+        "claudeDesktop": "CC Switch v4.0.26 以降が必要です。Anthropic API 形式を使用します。claude- で始まるモデル名、またはモデル未指定の場合は直接接続としてインポートされます。その他のモデル名は CC Switch のローカルルーターを使うモデルマッピングとしてインポートされます。",
         "hermes": "CC Switch は Hermes を Chat Completions プロトコルとしてインポートします。エクスポート時に、プロバイダー名は小文字、数字、ハイフンのみの有効な識別子に変換されます。Anthropic Messages や Codex Responses など別の形式を使用する場合は、インポート後に CC Switch 側で調整してください。",
+        "modelRequired": "CC Switch v4.0.26 以降が必要です。エクスポート前にモデルを選択または入力してください。OpenAI Chat Completions API 形式を使用します。",
         "openclaw": "CC Switch は現在、外部インポート経由で OpenClaw AI サービス API 形式を設定できません。必要に応じて、インポート後に CC Switch 側で調整してください。",
         "opencode": "CC Switch は現在、外部インポート経由で OpenCode AI サービス API 形式を設定できません。必要に応じて、インポート後に CC Switch 側で調整してください。"
       },
@@ -203,6 +211,7 @@
       "keyCopied": "キーをクリップボードにコピーしました",
       "loadFailed": "キー一覧の読み込みに失敗しました: {{error}}",
       "loading": "キー一覧を読み込み中...",
+      "managementConfigurationRequired": "サイトのキー一覧を読み込んで管理するには、管理トークンが必要です。保存済みの API キーは引き続き単独で使用できます。",
       "noKeyFoundAfterCreate": "作成後にキーが見つかりませんでした。再試行してください。",
       "noKeys": "まだキーデータがありません",
       "noKeysDescription": "既定キーをすばやく作成するか、詳細設定付きのカスタムキーを作成してください。",
@@ -474,13 +483,10 @@
       "titleWithCookieInterceptor": "自動更新にはサイト認証が必要です"
     },
     "updateLog": {
-      "autoOpenSetting": "更新ログの自動表示",
-      "disableAutoOpen": "更新後に表示しない",
-      "enableAutoOpen": "更新後の自動表示を再有効化",
       "loading": "更新ログを読み込み中…",
-      "missingSection": "v{{version}} の更新ログプレビューを読み込めませんでした。完全版の更新ログを開けます。",
-      "openFullChangelog": "完全な更新ログを開く",
-      "starPrompt": "All API Hub が役に立ったら、GitHub で Star を付けて最新動向をフォローしましょう",
+      "missingSection": "v{{version}} の変更履歴の読み込みに時間がかかっています。変更履歴を別のタブで開けます。",
+      "openFullChangelog": "変更履歴を見る",
+      "starPrompt": "GitHub の Star で継続的な改善を応援",
       "title": "新着情報",
       "updatedTo": "v{{version}} に更新しました"
     }
@@ -632,6 +638,12 @@
   },
   "searchableSelect": {
     "empty": "結果が見つかりません",
+    "fetchDetails": "エラー詳細",
+    "fetchEmpty": "リクエストは成功しましたが、モデル一覧は空でした。",
+    "fetchEmptyLabel": "一覧が空です",
+    "fetchFailed": "一覧の取得に失敗しました。",
+    "fetchSuccess_other": "{{count}} 個のモデルを取得しました。",
+    "manualInputHint": "モデル ID を直接入力できます。",
     "noOptions": "利用可能なオプションがありません",
     "noOptionsAllowCustom": "利用可能なオプションがありません。入力して作成してください",
     "searchPlaceholder": "検索...",
@@ -674,7 +686,7 @@
       "star": "Star を付ける"
     },
     "cardDescription": "All API Hub は完全オープンソースで、対応サイトを増やしながら使い心地も磨き続けています。Star を付けると、継続的なメンテナンスを支えられ、必要としている人にも見つけてもらいやすくなります。",
-    "cardTitle": "使い心地はいかがですか？"
+    "cardTitle": "継続的な改善を応援"
   },
   "textEntries": {
     "add": "行を追加",

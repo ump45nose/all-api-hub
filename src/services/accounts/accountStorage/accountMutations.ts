@@ -1,4 +1,5 @@
 import { isAccountSiteType } from "~/constants/siteType"
+import type { AccountData } from "~/services/accounts/accountDataModel"
 import { removeEntryIdsFromLayout } from "~/services/accounts/accountEntryLayoutPolicy"
 import {
   AccountUpdateUserTimestampMode,
@@ -6,10 +7,12 @@ import {
   createPersistedSiteAccount,
   type AccountUpdateOptions,
 } from "~/services/accounts/editing/accountDefaults"
+import { parseManualQuotaFromUsd } from "~/services/accounts/editing/accountFormValidation"
 import {
   hasSameAccountRequestIdentity,
   hasSameCheckInRequestCredentials,
 } from "~/services/accounts/identity/accountIdentity"
+import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import { getAutoCheckinCandidateMethodIds } from "~/services/checkin/autoCheckin/providers/registry"
 import {
   invalidateCheckInDiscovery,
@@ -35,6 +38,21 @@ import { accountConfigStore } from "./accountConfigStore"
 import { createAccountDeletedEntryRecord } from "./configPolicies"
 
 const logger = createLogger("AccountMutations")
+
+/** Provider cleanup follows the committed write and never changes its outcome. */
+async function cleanupDeletedAccounts(accounts: SiteAccount[]): Promise<void> {
+  for (const account of accounts) {
+    try {
+      await getSiteTypeCapabilities(
+        account.site_type,
+      ).account?.persistence?.cleanupDeletedAccount?.(account)
+    } catch {
+      logger.error("Failed to clean up deleted account credentials", {
+        accountId: account.id,
+      })
+    }
+  }
+}
 
 /**
  * Drops persisted verification results owned by accounts that no longer exist.
@@ -210,24 +228,41 @@ class AccountMutations {
     })
   }
 
-  /** Applies remote refresh data without replacing newer user-owned fields. */
+  /**
+   * Applies refresh data without replacing newer user-owned fields and returns
+   * the committed snapshot for follow-ups, or null when the update is rejected.
+   */
   async updateAccountFromRefresh(
     id: string,
     updates: DeepPartial<SiteAccount>,
     refreshedCheckIn?: SiteAccount["checkIn"],
     requestSnapshot?: SiteAccount,
-  ): Promise<boolean> {
+    providerBalance?: Pick<AccountData, "quota" | "balanceUnavailable">,
+  ): Promise<SiteAccount | null> {
     try {
       return await accountConfigStore.mutateAccount(id, (account) => {
         if (
           requestSnapshot &&
           !hasSameAccountRequestIdentity(account, requestSnapshot)
         ) {
-          return { nextAccount: account, result: false, changed: false }
+          return { nextAccount: account, result: null, changed: false }
         }
         const effectiveUpdates = {
           ...updates,
           account_info: { ...updates.account_info },
+        }
+        if (providerBalance) {
+          // The fetch snapshot may predate a manual balance edit. Resolve this
+          // under the storage lock, retaining the latest saved override or
+          // restoring the provider result when the override has been removed.
+          if (parseManualQuotaFromUsd(account.manualBalanceUsd) !== undefined) {
+            delete effectiveUpdates.account_info.quota
+            delete effectiveUpdates.account_info.balanceUnavailable
+          } else {
+            effectiveUpdates.account_info.quota = providerBalance.quota
+            effectiveUpdates.account_info.balanceUnavailable =
+              providerBalance.balanceUnavailable === true
+          }
         }
         if (
           requestSnapshot &&
@@ -279,20 +314,21 @@ class AccountMutations {
           }
         }
 
+        const nextAccount = applySiteAccountUpdates({
+          account,
+          updates: { ...effectiveUpdates, checkIn },
+          now: Date.now(),
+          userTimestampMode: AccountUpdateUserTimestampMode.Preserve,
+        })
         return {
-          nextAccount: applySiteAccountUpdates({
-            account,
-            updates: { ...effectiveUpdates, checkIn },
-            now: Date.now(),
-            userTimestampMode: AccountUpdateUserTimestampMode.Preserve,
-          }),
-          result: true,
+          nextAccount,
+          result: nextAccount,
           changed: true,
         }
       })
     } catch (error) {
       logger.error(t("messages:storage.updateFailed", { error: "" }), error)
-      return false
+      return null
     }
   }
 
@@ -440,7 +476,7 @@ class AccountMutations {
 
   async deleteAccount(id: string): Promise<boolean> {
     try {
-      const deleted = await accountConfigStore.mutate((config) => {
+      const deletedAccount = await accountConfigStore.mutate((config) => {
         const account = config.accounts.find((item) => item.id === id)
         if (!account) {
           logger.warn("Attempted to delete missing account", {
@@ -454,13 +490,14 @@ class AccountMutations {
         }
 
         removeAccountsFromConfig(config, [account], new Set([id]), Date.now())
-        return { result: true, changed: true }
+        return { result: account, changed: true }
       })
       void autoCheckinStorage.pruneStatusForAccountIds([id]).catch((error) => {
         logger.error("清理自动签到账号状态失败", { accountId: id, error })
       })
       await pruneDeletedAccountVerificationResults([id])
-      return deleted
+      await cleanupDeletedAccounts([deletedAccount])
+      return true
     } catch (error) {
       logger.error("删除账号失败", { accountId: id, error })
       throw error
@@ -482,7 +519,7 @@ class AccountMutations {
         const deletedIds = deletedAccounts.map((account) => account.id)
         if (deletedIds.length === 0) {
           return {
-            result: { deletedCount: 0, deletedIds: [] },
+            result: { deletedCount: 0, deletedIds: [], deletedAccounts: [] },
             changed: false,
           }
         }
@@ -490,7 +527,11 @@ class AccountMutations {
         const now = Date.now()
         removeAccountsFromConfig(config, deletedAccounts, idSet, now)
         return {
-          result: { deletedCount: deletedIds.length, deletedIds },
+          result: {
+            deletedCount: deletedIds.length,
+            deletedIds,
+            deletedAccounts,
+          },
           changed: true,
         }
       })
@@ -505,8 +546,12 @@ class AccountMutations {
             })
           })
         await pruneDeletedAccountVerificationResults(result.deletedIds)
+        await cleanupDeletedAccounts(result.deletedAccounts)
       }
-      return result
+      return {
+        deletedCount: result.deletedCount,
+        deletedIds: result.deletedIds,
+      }
     } catch (error) {
       logger.error("批量删除账号失败", { accountIds: uniqueIds, error })
       throw error

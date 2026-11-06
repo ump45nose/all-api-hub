@@ -76,6 +76,15 @@ import {
   AIHUBMIX_HOSTNAMES,
   AIHUBMIX_LOGIN_PATH,
   AIHUBMIX_WEB_ORIGIN,
+  AIMLAPI_API_BASE_URL,
+  AIMLAPI_BILLING_PATH,
+  AIMLAPI_DISPLAY_NAME,
+  AIMLAPI_HOSTNAMES,
+  AIMLAPI_KEYS_PATH,
+  AIMLAPI_LOGIN_PATH,
+  AIMLAPI_MODELS_PATH,
+  AIMLAPI_USAGE_PATH,
+  AIMLAPI_WEB_ORIGIN,
   APIYI_HOSTNAME,
   CUBENCE_API_ORIGIN,
   CUBENCE_HOSTNAMES,
@@ -113,6 +122,10 @@ import {
   LAOZHANG_HOSTNAMES,
   MODELFLARE_HOSTNAME,
   MODELFLARE_USER_ID_HEADER_NAME,
+  NANOGPT_DISPLAY_NAME,
+  NANOGPT_HOSTNAMES,
+  NANOGPT_INFERENCE_BASE_URL,
+  NANOGPT_WEB_ORIGIN,
   NOVITA_DISPLAY_NAME,
   NOVITA_HOSTNAMES,
   NOVITA_WEB_ORIGIN,
@@ -281,6 +294,8 @@ export const ACCOUNT_SITE_TYPE_ORDER = [
   SITE_TYPES.GRSAI,
   SITE_TYPES.VERCEL_AI_GATEWAY,
   SITE_TYPES.NOVITA,
+  SITE_TYPES.AIMLAPI,
+  SITE_TYPES.NANOGPT,
   SITE_TYPES.UNKNOWN,
 ] as const
 
@@ -1594,6 +1609,124 @@ const ACCOUNT_SITE_DEFINITIONS = [
     },
   },
   {
+    siteType: SITE_TYPES.AIMLAPI,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.AiMlApi,
+    onboarding: {
+      displayName: AIMLAPI_DISPLAY_NAME,
+      accessTokenVerificationGuide: {
+        copy: "aimlapi",
+        showRotationWarning: false,
+      },
+      accountForm: {
+        fixedSiteUrl: AIMLAPI_WEB_ORIGIN,
+        defaultSiteName: AIMLAPI_DISPLAY_NAME,
+        accessTokenLabelKey: "form.aimlApiManagementKey",
+        accessTokenGuidanceTitleKey: "form.aimlApiManagementKeyGuidanceTitle",
+        accessTokenGuidanceKey: "form.aimlApiManagementKeyGuidance",
+      },
+      detection: { hostnames: AIMLAPI_HOSTNAMES },
+      // Console routes verified 2026-10-24 against the Nuxt router table: the
+      // signed-out entry is /app/auth, keys live at /app/keys, usage at
+      // /app/usage and the promo-code form at /app/billing. Pricing is only
+      // published on the marketing catalogue, not in the console.
+      routes: {
+        loginPath: AIMLAPI_LOGIN_PATH,
+        usagePath: AIMLAPI_USAGE_PATH,
+        adminCredentialsPath: AIMLAPI_KEYS_PATH,
+        accessTokenPath: AIMLAPI_KEYS_PATH,
+        pricingPath: AIMLAPI_MODELS_PATH,
+        redeemPath: AIMLAPI_BILLING_PATH,
+        // No check-in programme and no site announcement feed were observed.
+        checkInPath: null,
+        siteAnnouncementsPath: null,
+      },
+    },
+    productProfile: {
+      // Balance and usage come from the account's regular API key, so today's
+      // statistics are only available on the deferred path that has the account.
+      metrics: {
+        deferredTodayStatsAvailability: {
+          consumption: {
+            status: ACCOUNT_TODAY_METRIC_STATUSES.Complete,
+          },
+          requests: { status: ACCOUNT_TODAY_METRIC_STATUSES.Complete },
+          tokens: { status: ACCOUNT_TODAY_METRIC_STATUSES.Complete },
+          income: {
+            status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+            reason: ACCOUNT_TODAY_METRIC_REASONS.Unsupported,
+          },
+        },
+        legacyTodayStatsAvailability: {
+          consumption: {
+            status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+            reason: ACCOUNT_TODAY_METRIC_REASONS.Unsupported,
+          },
+          requests: {
+            status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+            reason: ACCOUNT_TODAY_METRIC_REASONS.Unsupported,
+          },
+          tokens: {
+            status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+            reason: ACCOUNT_TODAY_METRIC_REASONS.Unsupported,
+          },
+          income: {
+            status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+            reason: ACCOUNT_TODAY_METRIC_REASONS.Unsupported,
+          },
+        },
+      },
+      authSession: {
+        // Key management and billing reject each other's credential class, so
+        // the account stores a regular API key beside its management key.
+        kind: ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS.SecondaryApiKey,
+        secondaryCredential: "api-key",
+      },
+      auth: {
+        // Only the management key is a console credential: the console has no
+        // personal-access-token route, and its session JWT lives ~10 hours and
+        // rotates single-use, so it is not saved as an account credential.
+        allowedAuthTypes: [ACCOUNT_SITE_AUTH_TYPES.AccessToken],
+        defaultAuthType: ACCOUNT_SITE_AUTH_TYPES.AccessToken,
+        defaultAuthHostnames: [],
+      },
+      identity: {
+        // The numeric user id comes from `/v2/billing/detail`, which needs the
+        // regular API key; accounts without one fall back to the key prefix.
+        usernameRequired: false,
+        userIdRequired: false,
+        storedUserIdentityFields: ["id", "username"],
+      },
+      createdToken: {
+        // `POST /v1/keys` returns the only copy of the plaintext secret.
+        secretHandling: ACCOUNT_SITE_CREATED_TOKEN_SECRET_HANDLING.ResponseKey,
+      },
+      modelList: {
+        statusScope: ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES.Account,
+        displayCapabilitiesSource:
+          ACCOUNT_SITE_MODEL_LIST_DISPLAY_CAPABILITY_SOURCES.Profile,
+        groupSemantics: ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS.NOT_APPLICABLE,
+      },
+      tokenForm: {
+        // Keys expose model scopes, an expiry and a spend limit, but no
+        // network restrictions.
+        networkLimitPolicy:
+          ACCOUNT_SITE_TOKEN_FORM_NETWORK_LIMIT_POLICIES.IpList,
+      },
+      urls: {
+        recognizedHostnames: AIMLAPI_HOSTNAMES,
+        inferFromHostname: true,
+        storageOrigin: AIMLAPI_WEB_ORIGIN,
+        duplicateOrigin: AIMLAPI_WEB_ORIGIN,
+        managedChannelOrigin: `${AIMLAPI_API_BASE_URL}/v1`,
+        inferenceApiBaseUrls: {
+          openAiCompatible: `${AIMLAPI_API_BASE_URL}/v1`,
+          anthropic: AIMLAPI_API_BASE_URL,
+        },
+      },
+    },
+  },
+  {
     siteType: SITE_TYPES.VERCEL_AI_GATEWAY,
     scopes: ACCOUNT_SCOPE,
     adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.VercelAiGateway,
@@ -2166,6 +2299,84 @@ const COMPATIBLE_ACCOUNT_SITE_DEFINITIONS = [
       },
     },
   },
+  {
+    siteType: SITE_TYPES.NANOGPT,
+    scopes: ACCOUNT_SCOPE,
+    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.NanoGPT,
+    onboarding: {
+      displayName: NANOGPT_DISPLAY_NAME,
+      accountForm: {
+        fixedSiteUrl: NANOGPT_WEB_ORIGIN,
+        defaultSiteName: NANOGPT_DISPLAY_NAME,
+        accessTokenLabelKey: "form.nanoGptApiKey",
+        clearAccessTokenOnSiteChange: true,
+        accessTokenGuidanceTitleKey: "form.nanoGptApiKeyGuidanceTitle",
+        accessTokenGuidanceKey: "form.nanoGptApiKeyGuidance",
+      },
+      accessTokenVerificationGuide: {
+        copy: "nanogpt",
+        showRotationWarning: false,
+      },
+      detection: { hostnames: NANOGPT_HOSTNAMES },
+      // Verified 2026-10-25 on the deployment: /join owns the signed-out state
+      // (/usage and /invitations 307 there), /api is the API-key page, and
+      // /pricing is the public list-price table. NanoGPT has no check-in,
+      // redemption or account-wide announcement surface.
+      routes: {
+        loginPath: "/join",
+        usagePath: "/usage",
+        adminCredentialsPath: "/api",
+        pricingPath: "/pricing",
+        checkInPath: null,
+        accessTokenPath: "/api",
+        redeemPath: null,
+        siteAnnouncementsPath: null,
+      },
+    },
+    productProfile: {
+      metrics: {
+        // The only usage contract is a key-scoped, UTC-day aggregate with no
+        // "today" series, so per-day statistics stay explicitly unsupported.
+        deferredTodayStatsAvailability:
+          createUnsupportedTodayStatsAvailability(),
+        legacyTodayStatsAvailability: createUnsupportedTodayStatsAvailability(),
+      },
+      auth: {
+        // Inference API keys are the only durable credential: console sessions
+        // are HttpOnly cookies and management tokens cannot read cash balance.
+        allowedAuthTypes: [ACCOUNT_SITE_AUTH_TYPES.AccessToken],
+        defaultAuthType: ACCOUNT_SITE_AUTH_TYPES.AccessToken,
+        defaultAuthHostnames: [],
+      },
+      identity: {
+        // A key cannot reveal the console display name, so manual adds may leave
+        // it empty. The account id saved for this credential is the Nano deposit
+        // address that `check-balance` returns; detection fills it in, and a
+        // manual add without it still stores a usable key-only account.
+        usernameRequired: false,
+        userIdRequired: false,
+        storedUserIdentityFields: ["id", "username"],
+      },
+      modelList: {
+        statusScope: ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES.Account,
+        displayCapabilitiesSource:
+          ACCOUNT_SITE_MODEL_LIST_DISPLAY_CAPABILITY_SOURCES.Response,
+        // The provider-wide catalog has no selectable billing groups.
+        groupSemantics: ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS.NOT_APPLICABLE,
+      },
+      urls: {
+        recognizedHostnames: NANOGPT_HOSTNAMES,
+        inferFromHostname: true,
+        storageOrigin: NANOGPT_WEB_ORIGIN,
+        duplicateOrigin: NANOGPT_WEB_ORIGIN,
+        managedChannelOrigin: NANOGPT_INFERENCE_BASE_URL,
+        inferenceApiBaseUrls: {
+          openAiCompatible: NANOGPT_INFERENCE_BASE_URL,
+        },
+      },
+    },
+  },
+
   {
     siteType: SITE_TYPES.WINDHUB,
     scopes: ACCOUNT_SCOPE,

@@ -1,5 +1,10 @@
 {
   "accessTokenVerification": {
+    "aimlapi": {
+      "openPage": "AI/ML API のキーページを開く",
+      "openPageFailed": "キーページを開けませんでした。https://aimlapi.com/app/keys を手動で開いてから、ここに戻ってください。",
+      "pasteStep": "ここに戻り、下の欄に管理キーを貼り付けてください。残高も取得する場合は通常の API キーを入力し、アカウントを保存します。"
+    },
     "apiyi": {
       "generateStep": "有効な Access Token の全文をお持ちの場合は、そのまま使用できます。ない場合は、APIyi のプロフィールで「System token」を開き、サイト上でパスワードを入力して生成してください。",
       "openProfile": "APIyi のプロフィールを開く",
@@ -17,6 +22,12 @@
       "generateStep": "完全な System token がある場合はそのまま入力できます。ない場合は LaoZhang の「プロフィール → System token」を開き、サイトのセキュリティ確認を完了して生成し、すぐに保存してください。トークンは一度だけ表示され、再生成すると古いトークンが置き換えられる場合があります。",
       "openProfile": "LaoZhang のプロフィールを開く",
       "openProfileFailed": "ページを開けませんでした。LaoZhang の「プロフィール → System token」を手動で開き、セキュリティ確認後にトークンをコピーして、ここに戻って入力してください。"
+    },
+    "nanogpt": {
+      "description": "NanoGPT アカウントを識別しました。情報は保持されています。推論 API キーまたは管理トークンを入力して追加を続けてください。",
+      "openPage": "NanoGPT の API キーページを開く",
+      "openPageFailed": "API ページを開けませんでした。https://nano-gpt.com/api を手動で開き、ここに戻って推論キーを貼り付けてください。",
+      "pasteStep": "ここに戻り、下の対応する入力欄に認証情報を貼り付けて、アカウントを保存してください。"
     },
     "novita": {
       "generateStep": "同じ Novita アカウントでログインし、「コンソール認証情報を取得」を押してください。アカウントの一致を確認し、入力済みの API Key を保持します。期限切れの場合は再取得が必要ですが、保存済みの API Key は引き続き単独で使用できます。",
@@ -89,17 +100,19 @@
     "clues": "追加情報",
     "copied": "コピーしました。既存のissueに貼り付けるか、管理者に共有できます。",
     "copy": "内容をコピー",
-    "copyAndOpen": "コピーしてGitHubを開く",
+    "copyAndOpen": "レポートをコピーしてGitHubを開く",
     "copyFailed": "コピーできませんでした。再試行するか、送信内容を開いて手動でコピーしてください。",
     "details": "拡張機能とチェックインの状態",
     "disclosure": "このレポートを GitHub で開き、確認して送信します。公開したくない情報は削除してください。",
     "editReport": "診断情報を編集",
     "feedback": "チェックインの問題を報告",
     "fullReport": "送信内容全体（選択してコピー可能）",
+    "githubHint": "送信前に「Problem description or extension feedback」にコピーした全文を貼り付けてください。レポートは自動添付されていません。",
+    "githubHintTitle": "All API Hub · コピーしました",
     "includeAddress": "サイトのアドレスを含める",
     "intro": "発生した問題を記入してください。診断情報は自動で添付されます。",
     "issueTitle": "[チェックイン] サイト対応の依頼",
-    "longReport": "内容が長いため、全文をコピーしてからGitHubを開きます。issueの本文に貼り付けてください。",
+    "longReport": "全文をコピーしてからGitHubを開きます。「Problem description or extension feedback」に貼り付けて送信してください。",
     "manualCopied": "コピー済み — GitHub を開く",
     "notes": "どのような問題ですか？（任意）",
     "open": "GitHubで送信を続ける",
@@ -121,6 +134,12 @@
     "accessToken": "Access Token",
     "agentRouterLoginCheckInMethod": "再ログインしてチェックイン",
     "agentRouterLoginCheckInMethodDesc": "Agent Router にログインしてチェックイン結果を確認します。",
+    "aimlApiKey": "通常の API キー（任意）",
+    "aimlApiKeyHelp": "AI/ML API は残高・請求・使用量を通常の API キーにのみ表示し、キー管理には上の管理キーが必要です。通常の API キーを追加すると残高を取得できます。未設定でもキー管理は可能ですが、残高は利用不可として表示されます。",
+    "aimlApiKeyPlaceholder": "通常の API キーを貼り付け",
+    "aimlApiManagementKey": "AI/ML API 管理キー",
+    "aimlApiManagementKeyGuidance": "AI/ML API の「API keys」を開き、「Management keys」タブに切り替えて管理キーを作成し、表示された直後にコピーしてください（表示は一度だけです）。推論用の API キーではキーを管理できないため、ここには使用できません。",
+    "aimlApiManagementKeyGuidanceTitle": "AI/ML API の管理キーを使用してください",
     "autoCheckInEnabled": "毎日の自動チェックインを有効化",
     "autoCheckInEnabledDesc": "グローバル自動チェックインが有効なとき、このアカウントを日次チェックイン対象にするかどうか",
     "autoCheckInPausedBySiteDesc": "この設定は保持され、サイト側でチェックインが有効になると自動チェックインを再開します。",
@@ -189,6 +208,9 @@
     "manualVerificationRequiredDesc": "このサイトではチェックイン前に CAPTCHA 認証が必要です。チェックインページで自分で認証を行い、本日のチェックイン完了を確認してください。",
     "manualVerificationRequiredSwitchOffDesc": "このアカウントの自動チェックインは既定でオフです。オンにすると、手動認証が必要な場合にチェックインページを自動で開くか選べます。",
     "manualVerificationRequiredTitle": "チェックインには手動認証が必要です",
+    "nanoGptApiKey": "NanoGPT API キー",
+    "nanoGptApiKeyGuidance": "既存の推論 API キーを使用するか、API ページで作成してください。購読監視やキー管理には、設定 → セキュリティで必要な権限の管理トークンを作成します。",
+    "nanoGptApiKeyGuidanceTitle": "NanoGPT の認証情報を補完",
     "notes": "メモ",
     "notesPlaceholder": "任意、メモを入力",
     "novitaApiKey": "Novita アカウント認証情報",
@@ -249,6 +271,7 @@
     "vercelTeamPlaceholder": "チームを選択"
   },
   "infoPanel": {
+    "aimlapiBootstrapInfo": "ログイン中の AI/ML API セッションを使い、専用の管理キーと通常の API キーを再利用または作成します。検証後、ユーザー名と ID を自動入力します。自動接続できない場合は、手動の案内に従ってください。",
     "autoDetect": "自動検出",
     "autoDetectInfo": "まず対象サイトにログインしてください。拡張機能がアカウント追加に必要な情報を自動で判定し、補完します",
     "confirmAddInfo": "「追加を確認」ボタンを押す前に、アカウント情報が正しいことを確認してください",
@@ -343,6 +366,15 @@
     "detecting": "検出中...",
     "manualAdd": "手動追加",
     "reDetect": "再検出"
+  },
+  "nanoGptCredentials": {
+    "eventHistoryUnsupported": "NanoGPT は集計使用量のみを提供し、個別の使用履歴は提供しません。",
+    "identityWarning": "管理 API では両方の認証情報が同じアカウントか確認できません。保存前に同じ NanoGPT アカウントのものか確認してください。",
+    "inferenceHelp": "管理トークンがあれば省略できます。現金残高とキー別使用量には推論 API キーが必要です。既存キーや旧形式の UUID キーも使用できます。",
+    "managementHelp": "購読枠には usage:read、キー一覧には api_keys:read、キー管理には api_keys:write が必要です。既定の有効期間は90日です。",
+    "managementToken": "管理 API トークン",
+    "openManagement": "管理トークン設定を開く",
+    "openManagementFailed": "設定を開けませんでした。NanoGPT の設定 → セキュリティ → Management API tokens を手動で開いてください。"
   },
   "novitaCredentials": {
     "apiKey": "API Key",

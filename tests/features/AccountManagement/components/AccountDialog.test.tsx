@@ -1,6 +1,6 @@
 import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { DIALOG_MODES } from "~/constants/dialogModes"
 import { SITE_TYPES } from "~/constants/siteType"
@@ -19,6 +19,7 @@ import enAccountDialog from "~/locales/en/accountDialog.json"
 import { ACCOUNT_POST_SAVE_WORKFLOW_STEPS } from "~/services/accounts/accountPostSaveWorkflow"
 import { CREATED_RUNTIME_SECRET_CORRELATION_KINDS as correlationKinds } from "~/services/accounts/keys/createdRuntimeSecret"
 import { AutoDetectErrorType } from "~/services/accounts/utils/autoDetectUtils"
+import * as siteRoutes from "~/services/accounts/utils/siteRouteResolver"
 import { API_CREDENTIAL_PROFILE_CAPTURE_STATUSES } from "~/services/apiCredentialProfiles/links/contracts"
 import { autoCheckinStorage } from "~/services/checkin/autoCheckin/storage"
 import { AuthTypeEnum } from "~/types"
@@ -979,10 +980,39 @@ describe("AccountDialog", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("retains provider credential instructions when only the generic recovery guide is available", () => {
+    mockState.phase = ACCOUNT_DIALOG_PHASES.ACCOUNT_FORM
+    mockState.siteType = SITE_TYPES.REQUESTY
+    mockState.draft.siteType = SITE_TYPES.REQUESTY
+    mockState.draft.accessToken = ""
+    mockState.detectionError = {
+      type: AutoDetectErrorType.ACCESS_TOKEN_VERIFICATION_REQUIRED,
+      message: "Enter the missing credential",
+    }
+    render(
+      <AccountDialog
+        isOpen={true}
+        onClose={vi.fn()}
+        mode={DIALOG_MODES.ADD}
+        onSuccess={vi.fn()}
+        onError={vi.fn()}
+      />,
+    )
+    expect(
+      screen.getByText("accountDialog:form.requestyManageKeyGuidance"),
+    ).toBeInTheDocument()
+  })
+
   it.each([false, true])(
     "prepares the visible access-token input when opening site security settings (narrow: %s)",
     async (narrow) => {
       const user = userEvent.setup()
+      // Route discovery is external to this focus contract. Keep it bounded so
+      // the second click cannot race a still-loading first navigation.
+      const resolveRoute = vi
+        .spyOn(siteRoutes, "resolveAccountSiteRouteUrl")
+        .mockResolvedValue("https://api.example.com/console/personal")
+      onTestFinished(() => resolveRoute.mockRestore())
       const media = window.matchMedia("(max-width: 639px)")
       vi.mocked(window.matchMedia).mockImplementation((query) => ({
         ...media,
@@ -1033,6 +1063,7 @@ describe("AccountDialog", () => {
       await user.click(
         screen.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.siteNameInput),
       )
+      await waitFor(() => expect(openSecurityButton).toBeEnabled())
       await user.click(openSecurityButton)
       await waitFor(() => expect(accessTokenInput).toHaveFocus())
     },

@@ -29,8 +29,7 @@
       "description": "透過深連結一鍵匯入當前站點配置到 AI Toolbox",
       "descriptions": {
         "apiFormat": "AI Toolbox 會依目標應用重建供應商配置，因此僅當此供應商不使用應用預設協定時才需要指定。",
-        "model": "若可用，會自動從 /v1/models 獲取模型列表供選擇；也可以直接輸入自定義模型名稱。",
-        "modelDiscoveryFailed": "無法取得上游模型列表，可手動輸入模型名稱或重試。"
+        "model": "若可用，會自動從 /v1/models 獲取模型列表供選擇；也可以直接輸入自定義模型名稱。"
       },
       "fields": {
         "apiFormat": "介面協定",
@@ -128,13 +127,20 @@
         "export": "匯出"
       },
       "appOptions": {
+        "agy": "Antigravity",
         "claude": "Claude",
+        "claudeDesktop": "Claude Desktop",
         "codex": "Codex",
+        "dsh": "DeepSeek Harness",
         "gemini": "Gemini",
         "grokbuild": "Grok CLI",
         "hermes": "Hermes",
+        "kimi": "Kimi Code",
+        "mcode": "MiniMax Code",
+        "omp": "Oh My Pi",
         "openclaw": "OpenClaw",
-        "opencode": "OpenCode"
+        "opencode": "OpenCode",
+        "pi": "Pi"
       },
       "description": "透過深連結一鍵匯入當前站點配置到 CC Switch",
       "descriptions": {
@@ -144,7 +150,7 @@
         "app": "目標應用",
         "endpoint": "介面地址",
         "homepage": "主頁地址",
-        "model": "預設模型（可選）",
+        "model": "預設模型",
         "name": "供應商名稱",
         "notes": "備註（可選）"
       },
@@ -152,7 +158,9 @@
         "none": "不設定預設模型"
       },
       "notices": {
+        "claudeDesktop": "需要 CC Switch v4.0.26 或更新版本。使用 Anthropic API 格式。模型名稱以 claude- 開頭或未指定模型時匯入為直連卡片；其他模型名稱匯入為透過 CC Switch 本機路由轉發的模型對應卡片。",
         "hermes": "CC Switch 會將 Hermes 匯入為 Chat Completions 協定。匯出時，供應商名稱會轉換為只含小寫字母、數字和連字號的有效識別碼；如需 Anthropic Messages、Codex Responses 等其他格式，請在匯入後到 CC Switch 中調整。",
+        "modelRequired": "需要 CC Switch v4.0.26 或更新版本。匯出前請選擇或輸入模型。使用 OpenAI Chat Completions API 格式。",
         "openclaw": "CC Switch 當前不支援透過外部匯入的方式配置 OpenClaw AI 服務的 API 介面格式；如有需要，請在匯入後到 CC Switch 中手動調整。",
         "opencode": "CC Switch 當前不支援透過外部匯入的方式配置 OpenCode AI 服務的 API 介面格式；如有需要，請在匯入後到 CC Switch 中手動調整。"
       },
@@ -203,6 +211,7 @@
       "keyCopied": "金鑰已複製到剪貼簿",
       "loadFailed": "載入金鑰列表失敗: {{error}}",
       "loading": "正在獲取金鑰列表...",
+      "managementConfigurationRequired": "載入及管理站點金鑰清單需要管理權杖。已儲存的 API 金鑰仍可單獨使用。",
       "noKeyFoundAfterCreate": "建立成功但未獲取到金鑰，請重試。",
       "noKeys": "暫無金鑰資料",
       "noKeysDescription": "該帳號暫無可用金鑰，可快速建立預設金鑰或自定義建立後再複製。",
@@ -474,13 +483,10 @@
       "titleWithCookieInterceptor": "自動重新整理需要網站驗證"
     },
     "updateLog": {
-      "autoOpenSetting": "更新日誌自動開啟",
-      "disableAutoOpen": "不再自動開啟",
-      "enableAutoOpen": "重新啟用自動開啟",
       "loading": "正在載入更新日誌…",
-      "missingSection": "更新日誌預覽載入失敗（v{{version}}）。你可以開啟完整更新日誌檢視。",
-      "openFullChangelog": "開啟完整更新日誌",
-      "starPrompt": "覺得 All API Hub 有幫助？點個 Star 跟隨每日更新",
+      "missingSection": "更新日誌載入較慢（v{{version}}），可以開啟完整日誌查看。",
+      "openFullChangelog": "查看完整日誌",
+      "starPrompt": "點個 Star，支持持續改進",
       "title": "更新內容",
       "updatedTo": "已更新至 v{{version}}"
     }
@@ -632,6 +638,12 @@
   },
   "searchableSelect": {
     "empty": "未找到匹配項",
+    "fetchDetails": "錯誤詳情",
+    "fetchEmpty": "請求成功，但介面回傳的模型清單為空。",
+    "fetchEmptyLabel": "清單為空",
+    "fetchFailed": "取得清單失敗。",
+    "fetchSuccess_other": "已取得 {{count}} 個模型。",
+    "manualInputHint": "可直接輸入模型 ID。",
     "noOptions": "暫無可選項",
     "noOptionsAllowCustom": "暫無可選項，可輸入建立",
     "searchPlaceholder": "搜尋...",
@@ -674,7 +686,7 @@
       "star": "去 Star"
     },
     "cardDescription": "All API Hub 完全開源，不斷適配更多站點、優化使用體驗。點個 Star，支持它持續維護，也讓更多需要它的人發現這裡。",
-    "cardTitle": "用得順手嗎？"
+    "cardTitle": "支持持續改進"
   },
   "textEntries": {
     "add": "新增一列",

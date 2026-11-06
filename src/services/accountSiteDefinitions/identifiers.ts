@@ -60,9 +60,11 @@ export const SITE_TYPES = {
   KIMI_GLOBAL: "kimi-global",
   DAYA: "daya",
   PMAPI: "pmapi",
+  AIMLAPI: "aimlapi",
   GRSAI: "grsai",
   VERCEL_AI_GATEWAY: "vercel-ai-gateway",
   NOVITA: "novita",
+  NANOGPT: "nanogpt",
   UNKNOWN: "unknown",
 } as const
 
@@ -321,3 +323,76 @@ export function isCanonicalVercelUrl(value: string): boolean {
     return false
   }
 }
+
+/**
+ * AI/ML API (aimlapi.com) is a hosted multi-model gateway whose marketing site
+ * and console share one browser origin, while its account/inference API answers
+ * on a separate host. Verified 2026-10-24:
+ * - `aimlapi.com` serves the Nuxt console under `/app/*` and is the address a
+ *   user adds; it is the browser/session and storage origin.
+ * - `app.aimlapi.com` serves the console's `/v1` and `/v3` account routes, which
+ *   require a console session token rather than a saved API key.
+ * - `api.aimlapi.com` serves inference (`/v1/chat/completions`,
+ *   `/v1/messages`, ...) plus the key, billing, usage and log routes that saved
+ *   keys authenticate. `docs.aimlapi.com` and `help.aimlapi.com` are
+ *   documentation/support sites, not console aliases.
+ */
+export const AIMLAPI_HOSTNAMES = ["aimlapi.com", "www.aimlapi.com"] as const
+export const AIMLAPI_DISPLAY_NAME = "AI/ML API"
+/** Browser/console origin: the saved account URL and every console navigation. */
+export const AIMLAPI_WEB_ORIGIN = "https://aimlapi.com"
+/** Recognized account hostnames, including the existing www entrypoint. */
+export function isRecognizedAimlApiUrl(value: string): boolean {
+  try {
+    const hostname = new URL(value).hostname.toLowerCase()
+    return AIMLAPI_HOSTNAMES.some((candidate) => candidate === hostname)
+  } catch {
+    return false
+  }
+}
+/** Matches the browser origin authorized for AI/ML API console onboarding. */
+export function isCanonicalAimlApiUrl(value: string): boolean {
+  try {
+    return new URL(value).origin === AIMLAPI_WEB_ORIGIN
+  } catch {
+    return false
+  }
+}
+/**
+ * Inference and saved-key API origin. OpenAI-compatible consumers use the `/v1`
+ * mount; the Anthropic-compatible `/v1/messages` route lives on the same host,
+ * so both protocols declare this root.
+ */
+export const AIMLAPI_API_BASE_URL = "https://api.aimlapi.com"
+/** Console JWT routes must not be sent to the saved-key API host. */
+export const AIMLAPI_CONSOLE_ORIGIN = "https://app.aimlapi.com"
+export const AIMLAPI_CONSOLE_ENDPOINTS = {
+  Identity: "/v1/users/me",
+  Keys: "/v1/keys",
+} as const
+/** Console routes under the browser origin. */
+export const AIMLAPI_KEYS_PATH = "/app/keys"
+export const AIMLAPI_USAGE_PATH = "/app/usage"
+export const AIMLAPI_BILLING_PATH = "/app/billing"
+export const AIMLAPI_LOGIN_PATH = "/app/auth"
+/** Public marketing catalogue carrying per-model pricing cards. */
+export const AIMLAPI_MODELS_PATH = "/models"
+
+/**
+ * NanoGPT serves one account store from one console origin. The console, the
+ * session routes (`/api/auth/*`), the inference-key account routes
+ * (`/api/check-balance`) and the management API (`/api/management/v1`) all live
+ * on `nano-gpt.com`; `api.nano-gpt.com` is the documented direct inference host
+ * for `/api/v1/*` where the public detailed model catalog is published.
+ * `docs.nano-gpt.com` is documentation only and `www.nano-gpt.com` is not
+ * referenced by the site (verified 2026-10-25; see
+ * .scratch/nanogpt-adaptation/evidence/probe-01/10/11).
+ */
+export const NANOGPT_HOSTNAMES = ["nano-gpt.com"] as const
+export const NANOGPT_DISPLAY_NAME = "NanoGPT"
+/** Console origin owning the NextAuth Cookie session and every console account route. */
+export const NANOGPT_WEB_ORIGIN = "https://nano-gpt.com"
+/** Direct inference host; the same `/api/v1` mount also answers on the console origin. */
+export const NANOGPT_API_ORIGIN = "https://api.nano-gpt.com"
+/** OpenAI-compatible export base URL recommended by the official API host guide. */
+export const NANOGPT_INFERENCE_BASE_URL = `${NANOGPT_API_ORIGIN}/api/v1`
