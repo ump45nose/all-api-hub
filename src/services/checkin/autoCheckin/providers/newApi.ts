@@ -56,8 +56,9 @@ import type { TempWindowRequestSource } from "~/types/tempWindowFetch"
 import { normalizeTempWindowRequestSource } from "~/utils/browser/tempWindowRequestSource"
 
 import {
-  newApiProvider as personalNewApiProvider,
-  requiresAuthenticatedTurnstilePage,
+  getPersonalNewApiCheckIn,
+  preparePersonalNewApiExecution,
+  readPersonalNewApiExecutionStatus,
 } from "./personalNewApi"
 
 type CheckinResult = AutoCheckinProviderOutcome
@@ -223,7 +224,18 @@ async function checkinNewApi(
   const tempWindowRequestSource = normalizeTempWindowRequestSource(
     context.tempWindowRequestSource,
   )
+  const {
+    checkInOnExistingPage,
+    resolveTurnstileAssisted = resolveTurnstileAssistedCheckinResult,
+    resolveNativePage = resolveNativePageCheckinResult,
+  } = getPersonalNewApiCheckIn(account)
   try {
+    const existingPageResult = await checkInOnExistingPage?.({
+      account,
+      tempWindowRequestSource,
+      protectionBypassExecution: context.protectionBypassExecution,
+    })
+    if (existingPageResult) return existingPageResult
     const checkinResponse = await performCheckin(
       account,
       tempWindowRequestSource,
@@ -271,7 +283,7 @@ async function checkinNewApi(
       isTurnstileRequiredMessage(responseMessage) &&
       !checkinResponse.success
     ) {
-      return await resolveTurnstileAssistedCheckinResult({
+      return await resolveTurnstileAssisted({
         account,
         responseMessage,
         tempWindowRequestSource,
@@ -285,7 +297,7 @@ async function checkinNewApi(
         message: responseMessage,
       })
     ) {
-      return await resolveNativePageCheckinResult({
+      return await resolveNativePage({
         account,
         responseMessage,
         tempWindowRequestSource,
@@ -335,7 +347,7 @@ async function checkinNewApi(
         error,
       })
     ) {
-      return await resolveNativePageCheckinResult({
+      return await resolveNativePage({
         account,
         responseMessage: errorMessage,
         tempWindowRequestSource,
@@ -385,23 +397,17 @@ const getStatus: NonNullable<AutoCheckinProvider["getStatus"]> = async ({
   signal,
   forCheckInExecution,
 }) => {
-  if (account && requiresAuthenticatedTurnstilePage(account))
-    return personalNewApiProvider.getStatus!({
+  const observation =
+    (await readPersonalNewApiExecutionStatus(account, forCheckInExecution)) ??
+    (await fetchCheckedInTodayStatus(
       account,
-      request,
-      observedAt,
+      undefined,
+      undefined,
+      true,
       signal,
-      forCheckInExecution,
-    })
-  const observation = await fetchCheckedInTodayStatus(
-    account,
-    undefined,
-    undefined,
-    true,
-    signal,
-    true,
-    request,
-  )
+      true,
+      request,
+    ))
   return observation
     ? {
         outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
@@ -458,21 +464,9 @@ export const newApiProvider: AutoCheckinProvider = {
     }),
   classifyStatusError,
   getReadiness,
-  prepareExecution: (account) =>
-    requiresAuthenticatedTurnstilePage(account)
-      ? personalNewApiProvider.prepareExecution?.(account) ??
-        Promise.resolve(undefined)
-      : Promise.resolve(undefined),
+  prepareExecution: preparePersonalNewApiExecution,
   detect: (context) =>
     detectWithStatusReadback(context, getStatus, classifyStatusError),
   getStatus,
-  checkIn: (account, context) =>
-    "site_type" in account && requiresAuthenticatedTurnstilePage(account)
-      ? personalNewApiProvider.checkIn(account, context)
-      : "site_type" in account
-        ? checkinNewApi(account, context)
-        : Promise.resolve({
-            status: CHECKIN_RESULT_STATUS.FAILED,
-            reasonCode: AUTO_CHECKIN_SKIP_REASON.ACCOUNT_DATA_MISSING,
-          }),
+  checkIn: checkinNewApi,
 }

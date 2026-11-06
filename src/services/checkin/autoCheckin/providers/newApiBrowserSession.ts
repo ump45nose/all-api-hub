@@ -7,6 +7,7 @@ import {
 } from "~/services/accountSiteOnboarding/contracts"
 import { normalizeContentSessionTransientAuth } from "~/services/accountSiteOnboarding/transientAuth"
 import type { NewApiCheckInStatus } from "~/services/apiService/newApiFamily/checkInDto"
+import { resolveCheckInEndpoint } from "~/services/checkin/autoCheckin/providers/newApiProtocol"
 import type { SiteAccount } from "~/types"
 import { normalizeRequestInitForMessage } from "~/utils/browser/requestInitMessage"
 import {
@@ -241,7 +242,7 @@ export async function resolveNewApiBrowserSession(params: {
       fetchOptions,
       readStatus: async () => {
         const status = await read<NewApiCheckInStatus>(
-          `/api/user/checkin?month=${formatLocalMonthKey()}`,
+          `${resolveCheckInEndpoint(params.account)}?month=${formatLocalMonthKey()}`,
         )
         if (typeof status?.stats?.checked_in_today !== "boolean") {
           trace(params.pageUrl, "status_read", "status_unavailable")
@@ -297,19 +298,10 @@ export async function readNewApiBrowserExecutionStatus(
     trace(pageUrl, "execution_gate", "page_not_open")
     return undefined
   }
-  const previousActiveTabId = tabs.find(
-    (candidate) =>
-      candidate.windowId === tab.windowId &&
-      candidate.active &&
-      candidate.id !== tab.id,
-  )?.id
-  const previousFocusedWindowId = (await getAllWindows().catch(() => [])).find(
-    (window) => window.focused && window.id !== tab.windowId,
-  )?.id
-  try {
-    await focusTab(tab)
+  const tabId = tab.id
+  return await withFocusedTab(tab, tabs, async () => {
     const identity = await readAccountBrowserIdentityFromTab({
-      tabId: tab.id,
+      tabId,
       baseUrl: pageUrl,
       siteType: account.site_type,
       candidateUserIds: [expectedUserId],
@@ -319,12 +311,37 @@ export async function readNewApiBrowserExecutionStatus(
       return undefined
     }
     const session = await resolveNewApiBrowserSession({
-      tabId: tab.id,
+      tabId,
       pageUrl,
       account,
       expectedUserId,
     })
     return await session?.readStatus()
+  })
+}
+
+/**
+ * Run page work with the check-in tab focused, then return focus to the tab
+ * and window the user had active, even when the work fails.
+ */
+export async function withFocusedTab<T>(
+  tab: browser.tabs.Tab,
+  tabs: browser.tabs.Tab[],
+  run: () => Promise<T>,
+): Promise<T> {
+  const previousActiveTabId = tabs.find(
+    (candidate) =>
+      candidate.windowId === tab.windowId &&
+      candidate.active &&
+      candidate.id != null &&
+      candidate.id !== tab.id,
+  )?.id
+  const previousFocusedWindowId = (await getAllWindows().catch(() => [])).find(
+    (window) => window.focused && window.id !== tab.windowId,
+  )?.id
+  try {
+    await focusTab(tab)
+    return await run()
   } finally {
     if (previousActiveTabId != null)
       await updateTab(previousActiveTabId, { active: true }).catch(() => {})

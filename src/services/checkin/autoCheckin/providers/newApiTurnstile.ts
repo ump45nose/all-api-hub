@@ -62,7 +62,9 @@ export function isTurnstileRelatedMessage(message: string): boolean {
 /**
  * Fetch options used for the Turnstile-assisted replay of the account's check-in route.
  */
-function getTurnstileAssistedFetchOptions(account: SiteAccount): RequestInit {
+export function getTurnstileAssistedFetchOptions(
+  account: SiteAccount,
+): RequestInit {
   const authType = getEffectiveAuthType(account)
 
   const userIdHeaders = buildCompatUserIdHeaders(account.account_info?.id)
@@ -89,7 +91,7 @@ function getTurnstileAssistedFetchOptions(account: SiteAccount): RequestInit {
 /**
  * When the initial check-in attempt indicates Turnstile verification is required,
  */
-function buildTurnstileAssistedParams(
+export function buildTurnstileAssistedParams(
   account: SiteAccount,
   checkInUrl: string,
   tempWindowRequestSource: TempWindowRequestSource,

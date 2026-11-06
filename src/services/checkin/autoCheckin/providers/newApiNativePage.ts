@@ -69,8 +69,10 @@ export async function resolveNativePageCheckinResult(params: {
   responseMessage: string
   tempWindowRequestSource: TempWindowRequestSource
   protectionBypassExecution: ProtectionBypassExecution
+  checkInUrl?: string
 }): Promise<CheckinResult> {
-  const checkInUrl = await resolveCheckInUrl(params.account)
+  const checkInUrl =
+    params.checkInUrl ?? (await resolveCheckInUrl(params.account))
   if (!checkInUrl) {
     return {
       status: CHECKIN_RESULT_STATUS.FAILED,

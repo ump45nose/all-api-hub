@@ -5,29 +5,36 @@ import {
   pollNewApiBrowserCheckInStatus,
   prepareNewApiBrowserPage,
   resolveNewApiBrowserSession,
+  withFocusedTab,
 } from "~/services/checkin/autoCheckin/providers/newApiBrowserSession"
 import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
 import {
   createTab,
+  focusTab,
   getAllTabs,
   getTab,
   reloadTab,
   removeTab,
+  updateTab,
 } from "~/utils/browser/tabs"
-import { getAllWindows } from "~/utils/browser/windows"
+import { getAllWindows, updateWindow } from "~/utils/browser/windows"
+import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
 
 vi.mock("~/utils/browser/tabs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/utils/browser/tabs")>()),
   createTab: vi.fn(),
+  focusTab: vi.fn(),
   getAllTabs: vi.fn(),
   removeTab: vi.fn(),
   reloadTab: vi.fn(),
   getTab: vi.fn(),
+  updateTab: vi.fn(),
 }))
 vi.mock("~/utils/browser/windows", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/utils/browser/windows")>()),
   getAllWindows: vi.fn(),
+  updateWindow: vi.fn(),
 }))
 vi.mock("~/utils/browser/runtimeMessages", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/utils/browser/runtimeMessages")>()),
@@ -170,6 +177,36 @@ describe("New API browser session check-in", () => {
     expect(mockSend).toHaveBeenCalledTimes(2)
   })
 
+  it("reads status from the account's custom check-in route", async () => {
+    const account = buildSiteAccount({
+      site_type: SITE_TYPES.NEW_API,
+      checkIn: buildCheckInConfig({
+        routeOverrides: {
+          "new-api:daily-checkin": {
+            path: "/api/user/daily-9f3k",
+            source: "manual",
+            observedAt: 1,
+          },
+        },
+      }),
+    })
+    mockSend
+      .mockResolvedValueOnce(extraction())
+      .mockResolvedValueOnce(response({ id: 123 }))
+      .mockResolvedValueOnce(
+        response({ enabled: true, stats: { checked_in_today: true } }),
+      )
+    const session = await resolveNewApiBrowserSession({ ...params, account })
+    expect(await session?.readStatus()).toEqual({
+      enabled: true,
+      checkedInToday: true,
+    })
+    const statusUrl = new URL((mockSend.mock.calls[2]?.[1] as any).fetchUrl)
+    expect(statusUrl.origin + statusUrl.pathname).toBe(
+      "https://seekai.cc/api/user/daily-9f3k",
+    )
+  })
+
   it("does not accept an unsuccessful backend status envelope", async () => {
     mockSend
       .mockResolvedValueOnce(extraction())
@@ -202,6 +239,30 @@ describe("New API browser session check-in", () => {
     await vi.runAllTimersAsync()
     expect(await pending).toBe(false)
     expect(read).toHaveBeenCalledTimes(9)
+  })
+})
+
+describe("withFocusedTab", () => {
+  it("returns focus to the user's tab and window even when the page work fails", async () => {
+    vi.mocked(getAllWindows).mockResolvedValue([
+      { id: 7, focused: false },
+      { id: 8, focused: true },
+    ] as browser.windows.Window[])
+    vi.mocked(updateTab).mockResolvedValue(undefined)
+    vi.mocked(updateWindow).mockResolvedValue(null)
+    const tab = { id: 101, windowId: 7, active: false } as browser.tabs.Tab
+    const tabs = [
+      tab,
+      { id: 102, windowId: 7, active: true },
+      { id: 103, windowId: 8, active: true },
+    ] as browser.tabs.Tab[]
+
+    await expect(
+      withFocusedTab(tab, tabs, () => Promise.reject(new Error("page failed"))),
+    ).rejects.toThrow("page failed")
+    expect(focusTab).toHaveBeenCalledExactlyOnceWith(tab)
+    expect(updateTab).toHaveBeenCalledExactlyOnceWith(102, { active: true })
+    expect(updateWindow).toHaveBeenCalledExactlyOnceWith(8, { focused: true })
   })
 })
 
