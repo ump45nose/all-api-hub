@@ -42,8 +42,7 @@ import { showGitHubFeedbackHint } from "~/services/checkin/feedback/githubHint"
 import { onRuntimeMessage } from "~/utils/browser/runtimeMessages"
 
 import { handleInspectCredentialPage } from "./handlers/credentialPage"
-import { handleImageReward } from "./handlers/imageRewards"
-import { handleRunPersonalSiteCheckin } from "./handlers/personalSiteCheckin"
+import { handlePersonalSiteMessage } from "./handlers/personalSiteCheckin"
 
 /**
  * Registers content-script message handlers for fetching storage data,
@@ -99,15 +98,7 @@ export function setupContentMessageHandlers() {
         .catch(() => sendResponse({ presented: false }))
       return true
     }
-    if (
-      [
-        RuntimeActionIds.ContentImageRewardReady,
-        RuntimeActionIds.ContentInspectImageReward,
-        RuntimeActionIds.ContentClaimImageReward,
-        RuntimeActionIds.ContentImportImageRewardSession,
-      ].includes(request.action)
-    )
-      return handleImageReward(request, sendResponse)
+    if (handlePersonalSiteMessage(request, sendResponse)) return true
     if (request.action === RuntimeActionIds.ContentSyncDahlKeyNames) {
       void synchronizeDahlWebsiteKeyNames(request)
         .then(sendResponse)
@@ -169,15 +160,6 @@ export function setupContentMessageHandlers() {
 
     if (request.action === RuntimeActionIds.ContentCheckCloudflareGuard) {
       return handleCheckCloudflareGuard(request, sendResponse)
-    }
-
-    if (request.action === RuntimeActionIds.ContentPersonalSiteCheckinReady) {
-      sendResponse({ ready: true })
-      return true
-    }
-
-    if (request.action === RuntimeActionIds.ContentRunPersonalSiteCheckin) {
-      return handleRunPersonalSiteCheckin(request, sendResponse)
     }
 
     if (request.action === RuntimeActionIds.ContentWaitForTurnstileToken) {

@@ -2,14 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
 import { createPersonalBrowserProvider } from "~/services/checkin/autoCheckin/providers/personalBrowser"
-import {
-  getLastPersonalGroupCheckinRun,
-  runOneSite,
-} from "~/services/checkin/personalGroup/runner"
+import { runOneSite } from "~/services/checkin/personalGroup/runner"
 import { PERSONAL_CHECKIN_SITES } from "~/services/checkin/personalGroup/siteActions"
 
 vi.mock("~/services/checkin/personalGroup/runner", () => ({
-  getLastPersonalGroupCheckinRun: vi.fn(),
   runOneSite: vi.fn(),
 }))
 
@@ -28,7 +24,6 @@ describe("personal browser check-in provider", () => {
         },
       },
     })
-    vi.mocked(getLastPersonalGroupCheckinRun).mockResolvedValue(null)
   })
 
   it("does not replay a free draw when the browser response is uncertain", async () => {

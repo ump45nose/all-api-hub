@@ -33,7 +33,10 @@ vi.mock(
   "~/services/checkin/autoCheckin/providers/newApiBrowserSession",
   () => ({ prepareNewApiBrowserPage: vi.fn() }),
 )
-vi.mock("~/services/checkin/imageRewards/readSession", () => ({
+vi.mock("~/services/checkin/imageRewards/readSession", async (original) => ({
+  ...(await original<
+    typeof import("~/services/checkin/imageRewards/readSession")
+  >()),
   readImageRewardSession: vi.fn(),
 }))
 vi.mock("~/services/accounts/accountStorage/accountConfigStore", () => ({

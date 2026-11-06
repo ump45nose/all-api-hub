@@ -1,3 +1,5 @@
+import { PERSONAL_RUNTIME_ACTION_IDS } from "~/services/personalSites/identifiers"
+
 /**
  * Canonical runtime message action prefixes.
  *
@@ -43,10 +45,7 @@ export const RuntimeMessageTypes = {
  * Values are part of the on-the-wire contract between extension contexts and MUST remain stable.
  */
 export const RuntimeActionIds = {
-  ContentImageRewardReady: "content:image-reward-ready",
-  ContentInspectImageReward: "content:inspect-image-reward",
-  ContentClaimImageReward: "content:claim-image-reward",
-  ContentImportImageRewardSession: "content:import-image-reward-session",
+  ...PERSONAL_RUNTIME_ACTION_IDS,
   ContentSyncDahlKeyNames: "contentSyncDahlKeyNames",
   ContentPrepareNewApiOAuth: "prepareNewApiOAuth",
   ContentNewApiPasswordUi: "newApiPasswordUi",
@@ -200,8 +199,6 @@ export const RuntimeActionIds = {
   // Content-side protection guard checks used by temp-window fallback readiness gating.
   ContentCheckCapGuard: "checkCapGuard",
   ContentCheckCloudflareGuard: "checkCloudflareGuard",
-  ContentRunPersonalSiteCheckin: "runPersonalSiteCheckin",
-  ContentPersonalSiteCheckinReady: "personalSiteCheckinReady",
   ContentWaitForTurnstileToken: "waitForTurnstileToken",
   TurnstileRequestUserAssist: "turnstileRequestUserAssist",
   TurnstileReadPageApi: "turnstileReadPageApi",

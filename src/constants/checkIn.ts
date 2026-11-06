@@ -1,3 +1,5 @@
+import { PERSONAL_AUTO_CHECKIN_METHOD_IDS } from "~/services/personalSites/identifiers"
+
 /**
  * Persisted backup and synchronization contracts. Protocol splits add a new
  * ID instead of renaming an existing value.
@@ -13,7 +15,6 @@ export const AUTO_CHECKIN_METHOD_IDS = {
   NewApiDailyCheckIn: "new-api:daily-checkin",
   VeloeraDailyCheckIn: "veloera:daily-checkin",
   WongGongyiDailyCheckIn: "wong-gongyi:daily-checkin",
-  WindhubBrowserCheckIn: "windhub:browser-checkin",
   AnyrouterDailyCheckIn: "anyrouter:daily-checkin",
   AgentRouterLoginCheckIn: "agentrouter:login-checkin",
   VoApiV2DailyCheckIn: "voapi-v2:daily-checkin",
@@ -21,16 +22,7 @@ export const AUTO_CHECKIN_METHOD_IDS = {
   GeniusProgrammerDailyCheckIn: "genius-programmer:daily-checkin",
   DenxioDailyCheckIn: "denxio:daily-checkin",
   XiaobaiCodeDailyCheckIn: "xiaobai-code:daily-checkin",
-  WisArtBrowserCheckIn: "wisart:browser-checkin",
-  PipiBrowserCheckIn: "pipi:browser-checkin",
-  XiaobaiBrowserCheckIn: "xiaobai-browser:daily-checkin",
-  FengwindBrowserCheckIn: "fengwind-welfare:daily-checkin",
-  LuckyGFreeDraw: "luckyg:free-draw",
-  DdcatBrowserCheckIn: "ddcat:browser-checkin",
-  SongbeyBrowserCheckIn: "songbey:browser-checkin",
-  FlowRealmBrowserCheckIn: "flowrealm:browser-checkin",
-  LupiBrowserCheckIn: "lupi:browser-checkin",
-
+  ...PERSONAL_AUTO_CHECKIN_METHOD_IDS,
   AiRouterDailyCheckIn: "ai-router:daily-checkin",
   ToolcodeDailyCheckIn: "toolcode:daily-checkin",
   HiyoDailyCheckIn: "hiyo:daily-checkin",

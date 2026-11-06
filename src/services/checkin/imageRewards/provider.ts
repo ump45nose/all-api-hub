@@ -16,32 +16,14 @@ import {
   CHECKIN_RESULT_STATUS,
 } from "~/types/autoCheckin"
 import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
-import { getAllTabs, getTab, reloadTab } from "~/utils/browser/tabs"
+import { getTab, reloadTab } from "~/utils/browser/tabs"
 
 import {
   IMAGE_REWARD_SITES,
   type ImageRewardObservation,
   type ImageRewardSite,
 } from "./protocol"
-import { readImageRewardSession } from "./readSession"
-
-/** Find image reward tab. */
-export async function findImageRewardTab(site: ImageRewardSite) {
-  const origin = IMAGE_REWARD_SITES[site].origin
-  return (await getAllTabs()).find(
-    (tab) =>
-      tab.incognito !== true &&
-      tab.id != null &&
-      tab.url &&
-      (() => {
-        try {
-          return new URL(tab.url).origin === origin
-        } catch {
-          return false
-        }
-      })(),
-  )
-}
+import { findImageRewardTab, readImageRewardSession } from "./readSession"
 
 /** Refresh a stale content receiver before any mutation, never after dispatch. */
 export async function ensureImageRewardReceiver(tabId: number) {

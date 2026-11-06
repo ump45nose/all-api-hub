@@ -1,12 +1,13 @@
 import { RuntimeActionIds } from "~/constants/runtimeActions"
-import { SITE_TYPES } from "~/constants/siteType"
 import { readAccountBrowserIdentityFromTab } from "~/services/accountBrowserSession/identityReader"
 import {
   PERSONAL_CHECKIN_PAGES,
   PERSONAL_CHECKIN_SITES,
+  WISART_CHECKIN_API_URL,
   type PersonalCheckinResult,
   type PersonalCheckinSite,
 } from "~/services/checkin/personalGroup/siteActions"
+import { PERSONAL_BROWSER_CHECKIN_SITES } from "~/services/personalSites/sites"
 import {
   TEMP_CONTEXT_TASK_KINDS,
   type ProtectionBypassExecution,
@@ -14,7 +15,6 @@ import {
 import { AuthTypeEnum } from "~/types"
 import type { TempWindowRequestSource } from "~/types/tempWindowFetch"
 import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
-import { getLocalStorageValues } from "~/utils/browser/storage"
 import {
   createTab,
   getAllTabs,
@@ -24,14 +24,6 @@ import {
   updateTab,
 } from "~/utils/browser/tabs"
 import { tempWindowFetch } from "~/utils/browser/tempWindowFetch"
-
-export const PERSONAL_CHECKIN_STORAGE_KEY = "personalGroupCheckinResultsV1"
-
-export interface PersonalGroupCheckinRun {
-  day: string
-  completedAt: number
-  results: PersonalCheckinResult[]
-}
 
 /** Can reuse tab. */
 function canReuseTab(
@@ -103,7 +95,7 @@ export async function runOneSite(
       const verifiedUserId = await readAccountBrowserIdentityFromTab({
         tabId,
         baseUrl: PERSONAL_CHECKIN_PAGES[site],
-        siteType: SITE_TYPES.WONG_GONGYI,
+        siteType: PERSONAL_BROWSER_CHECKIN_SITES[site].siteType,
         candidateUserIds: [expectedUserId],
       })
       if (verifiedUserId !== expectedUserId)
@@ -152,7 +144,7 @@ export async function runOneSite(
         originUrl: new URL(pageUrl).origin,
         fetchUrl:
           site === PERSONAL_CHECKIN_SITES.WisArt
-            ? "https://wisart.kuaileshifu.com/api/points/checkin"
+            ? WISART_CHECKIN_API_URL
             : pageUrl,
         fetchOptions: { method: "GET", credentials: "include" },
         responseType: site === PERSONAL_CHECKIN_SITES.WisArt ? "json" : "text",
@@ -183,13 +175,4 @@ export async function runOneSite(
       await removeTab(createdTabId).catch(() => {})
     }
   }
-}
-
-/** Get last personal group checkin run. */
-export async function getLastPersonalGroupCheckinRun(): Promise<PersonalGroupCheckinRun | null> {
-  const stored = await getLocalStorageValues(PERSONAL_CHECKIN_STORAGE_KEY)
-  const value: unknown = stored[PERSONAL_CHECKIN_STORAGE_KEY]
-  return value && typeof value === "object"
-    ? (value as PersonalGroupCheckinRun)
-    : null
 }

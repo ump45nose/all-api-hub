@@ -61,6 +61,8 @@ import {
 } from "~/services/accountSiteDefinitions/identifiers"
 import type { SiteType } from "~/services/accountSiteDefinitions/identifiers"
 import { getManagedResourceRegistration } from "~/services/apiAdapters/managedResources/registry"
+import { PERSONAL_ACCOUNT_SITE_TYPE_ORDER } from "~/services/personalSites/definitions"
+import type { PersonalSiteType } from "~/services/personalSites/identifiers"
 import { AuthTypeEnum } from "~/types"
 import { ACCOUNT_TODAY_METRIC_REASONS } from "~/types/accountTodayStats"
 
@@ -170,16 +172,7 @@ type ExpectedAccountSiteType =
   | typeof SITE_TYPES.VERCEL_AI_GATEWAY
   | typeof SITE_TYPES.NOVITA
   | typeof SITE_TYPES.NANOGPT
-  | typeof SITE_TYPES.WINDHUB
-  | typeof SITE_TYPES.WISART
-  | typeof SITE_TYPES.PIPI
-  | typeof SITE_TYPES.XIAOBAI_BROWSER
-  | typeof SITE_TYPES.FENGWIND_WELFARE
-  | typeof SITE_TYPES.LUCKYG
-  | typeof SITE_TYPES.DDCAT
-  | typeof SITE_TYPES.SONGBEY
-  | typeof SITE_TYPES.FLOWREALM
-  | typeof SITE_TYPES.LUPI
+  | PersonalSiteType
   | typeof SITE_TYPES.UNKNOWN
 
 type ExpectedManagedSiteType =
@@ -538,16 +531,7 @@ describe("account site definition registry", () => {
       SITE_TYPES.RIX_API,
       SITE_TYPES.NEO_API,
       SITE_TYPES.WONG_GONGYI,
-      SITE_TYPES.WINDHUB,
-      SITE_TYPES.WISART,
-      SITE_TYPES.PIPI,
-      SITE_TYPES.XIAOBAI_BROWSER,
-      SITE_TYPES.FENGWIND_WELFARE,
-      SITE_TYPES.LUCKYG,
-      SITE_TYPES.DDCAT,
-      SITE_TYPES.SONGBEY,
-      SITE_TYPES.FLOWREALM,
-      SITE_TYPES.LUPI,
+      ...PERSONAL_ACCOUNT_SITE_TYPE_ORDER,
       SITE_TYPES.SUB2API,
       SITE_TYPES.AIHUBMIX,
       SITE_TYPES.SHAREDCHAT,

@@ -1,3 +1,7 @@
+import { PERSONAL_IMAGE_REWARD_SITES } from "~/services/personalSites/sites"
+
+const { songbey, flowrealm, lupi } = PERSONAL_IMAGE_REWARD_SITES
+
 /**
  * Deployed console contracts verified 2026-10-10:
  * draw.songbey.com/js/studio.js?v=20261005d1 uses /auth/status and POST /api/checkin;
@@ -7,22 +11,22 @@
  */
 export const IMAGE_REWARD_SITES = {
   songbey: {
-    origin: "https://draw.songbey.com",
-    page: "/",
+    origin: songbey.origin,
+    page: songbey.checkInPath,
     identity: "/auth/status",
     status: "/auth/status",
     claim: "/api/checkin",
   },
   flowrealm: {
-    origin: "https://images.aihappy.indevs.in",
-    page: "/#/profile",
+    origin: flowrealm.origin,
+    page: flowrealm.checkInPath,
     identity: "/auth/status",
     status: "/api/me/checkin",
     claim: "/api/me/checkin",
   },
   lupi: {
-    origin: "https://image.mlgb7.com",
-    page: "/account",
+    origin: lupi.origin,
+    page: lupi.checkInPath,
     identity: "/api/me",
     status: "/api/me",
     claim: "/api/me/checkin",
@@ -43,6 +47,27 @@ export type ImageRewardObservation = ImageRewardSession & {
 /** Is image reward site. */
 export function isImageRewardSite(value: unknown): value is ImageRewardSite {
   return typeof value === "string" && Object.hasOwn(IMAGE_REWARD_SITES, value)
+}
+
+/**
+ * Reads with the current page's own session. FlowRealm keeps its bearer in
+ * `flowrealm-go.authToken`; an explicitly supplied saved token takes precedence.
+ */
+export function createPageImageRewardContext(
+  site: ImageRewardSite,
+  request: { accessToken?: string; expectedUserId?: string } = {},
+) {
+  return {
+    origin: location.origin,
+    fetcher: fetch,
+    accessToken:
+      site === "flowrealm"
+        ? request.accessToken ||
+          sessionStorage.getItem("flowrealm-go.authToken") ||
+          undefined
+        : undefined,
+    expectedUserId: request.expectedUserId,
+  }
 }
 
 /** No recovery, token refresh, credential creation, or mutation in status reads. */

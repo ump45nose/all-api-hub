@@ -1,6 +1,7 @@
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import {
   claimImageReward,
+  createPageImageRewardContext,
   inspectImageReward,
   isImageRewardSite,
 } from "~/services/checkin/imageRewards/protocol"
@@ -24,18 +25,7 @@ export function handleImageReward(
     return true
   }
   const site = request.site
-  const token =
-    site === "flowrealm"
-      ? request.accessToken ||
-        sessionStorage.getItem("flowrealm-go.authToken") ||
-        undefined
-      : undefined
-  const context = {
-    origin: location.origin,
-    fetcher: fetch,
-    accessToken: token,
-    expectedUserId: request.expectedUserId,
-  }
+  const context = createPageImageRewardContext(site, request)
   void (async () => {
     if (request.action === RuntimeActionIds.ContentClaimImageReward)
       return { success: true, outcome: await claimImageReward(site, context) }
@@ -45,8 +35,8 @@ export function handleImageReward(
       success: true,
       observation,
       ...(request.action === RuntimeActionIds.ContentImportImageRewardSession &&
-      token
-        ? { accessToken: token }
+      context.accessToken
+        ? { accessToken: context.accessToken }
         : {}),
     }
   })()

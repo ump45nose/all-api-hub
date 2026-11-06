@@ -1,36 +1,28 @@
-import {
-  AUTO_CHECKIN_METHOD_IDS,
-  CHECK_IN_SELECTION_MODES,
-} from "~/constants/checkIn"
+import { CHECK_IN_SELECTION_MODES } from "~/constants/checkIn"
 import { DEFAULT_USD_TO_CNY_RATE } from "~/constants/money"
 import { ACCOUNT_SITE_ADAPTER_FAMILIES } from "~/constants/siteType"
 import { determineHealthStatus } from "~/services/accounts/accountHealth"
 import { createUnsupportedTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStats"
 import { resolveStaticAccountRoutePath } from "~/services/apiAdapters/accountRoutes"
-import type { SiteTypeCapabilities } from "~/services/apiAdapters/contracts/siteTypeCapabilities"
+import type {
+  SiteType,
+  SiteTypeCapabilities,
+} from "~/services/apiAdapters/contracts/siteTypeCapabilities"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
 import {
   IMAGE_REWARD_SITES,
-  type ImageRewardSite,
+  isImageRewardSite,
 } from "~/services/checkin/imageRewards/protocol"
 import { readImageRewardSession } from "~/services/checkin/imageRewards/readSession"
+import { PERSONAL_IMAGE_REWARD_SITES } from "~/services/personalSites/sites"
 import { AuthTypeEnum, SiteHealthStatus } from "~/types"
-
-const NAMES = {
-  songbey: "Songbey 生图",
-  flowrealm: "流光绘境",
-  lupi: "噜皮生图",
-}
-const METHODS = {
-  songbey: AUTO_CHECKIN_METHOD_IDS.SongbeyBrowserCheckIn,
-  flowrealm: AUTO_CHECKIN_METHOD_IDS.FlowRealmBrowserCheckIn,
-  lupi: AUTO_CHECKIN_METHOD_IDS.LupiBrowserCheckIn,
-}
 
 /** Account-only daily rewards; no inference, key, payment or USD balance adapter. */
 export function createImageRewardCapabilities(
-  site: ImageRewardSite,
+  site: SiteType,
 ): SiteTypeCapabilities {
+  if (!isImageRewardSite(site)) throw new Error("Invalid image reward type")
+  const { displayName, methodId } = PERSONAL_IMAGE_REWARD_SITES[site]
   const read = async (url: string, userId?: string, token?: string) => {
     if (new URL(url).origin !== IMAGE_REWARD_SITES[site].origin)
       throw new Error("origin_mismatch")
@@ -97,7 +89,7 @@ export function createImageRewardCapabilities(
           )
         },
         async loadBootstrapFacts() {
-          return { displayName: NAMES[site], checkInSupported: true }
+          return { displayName, checkInSupported: true }
         },
         async fetchCheckInSupport() {
           return true
@@ -128,14 +120,14 @@ export function createImageRewardCapabilities(
             userId: observation.userId,
             username: observation.username,
             accessToken: token ?? "",
-            siteName: NAMES[site],
+            siteName: displayName,
             exchangeRate: DEFAULT_USD_TO_CNY_RATE,
             authType,
             checkIn: {
               ...helpers.createInitialCheckInConfig({ supported: true }),
               selection: {
                 mode: CHECK_IN_SELECTION_MODES.Manual,
-                methodId: METHODS[site],
+                methodId,
               },
             },
           }

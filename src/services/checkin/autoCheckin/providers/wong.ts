@@ -3,6 +3,8 @@
  *
  * Responsibilities:
  * - Perform daily check-in directly via POST `/api/user/checkin`.
+ * - Interpret backend variations (success flags, `checked_in`, and message strings)
+ *   to map the result into the project-wide `CheckinResultStatus` shape.
  * - Normalize backend variations (success flags, `checked_in`, and message strings)
  *   into the project-wide `CheckinResultStatus` shape.
  */
@@ -13,7 +15,6 @@ import {
   CHECK_IN_METHOD_TODAY_STATUSES,
   CHECK_IN_PROVIDER_READINESS_REASONS,
 } from "~/constants/checkIn"
-import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
 import { newApiFamilyRequests } from "~/services/apiService/newApiFamily/request"
 import type {
   WongCheckinApiResponse,
@@ -35,8 +36,6 @@ import {
   resolveProviderErrorResult,
 } from "~/services/checkin/autoCheckin/providers/shared"
 import type { AutoCheckinProviderOutcome } from "~/services/checkin/autoCheckin/providers/types"
-import { runOneSite } from "~/services/checkin/personalGroup/runner"
-import { PERSONAL_CHECKIN_SITES } from "~/services/checkin/personalGroup/siteActions"
 import type { SiteAccount } from "~/types"
 import { AuthTypeEnum } from "~/types"
 import {
@@ -44,7 +43,6 @@ import {
   CHECKIN_RESULT_STATUS,
 } from "~/types/autoCheckin"
 import type { TempWindowRequestSource } from "~/types/tempWindowFetch"
-import { getAllTabs } from "~/utils/browser/tabs"
 import { normalizeTempWindowRequestSource } from "~/utils/browser/tempWindowRequestSource"
 
 /**
@@ -54,16 +52,6 @@ import { normalizeTempWindowRequestSource } from "~/utils/browser/tempWindowRequ
  * - POST: perform check-in.
  */
 const ENDPOINT = AUTO_CHECKIN_USER_CHECKIN_ENDPOINT
-const WONG_ORIGIN = "https://wzw.pp.ua"
-
-/** Is wong origin. */
-function isWongOrigin(url: string): boolean {
-  try {
-    return new URL(url).origin === WONG_ORIGIN
-  } catch {
-    return false
-  }
-}
 
 // The observed WONG deployment contract uses GET for readback and POST for
 // execution on this endpoint; passive discovery must use only the GET branch.
@@ -113,63 +101,6 @@ async function checkinWongGongyi(
   const tempWindowRequestSource = normalizeTempWindowRequestSource(
     context.tempWindowRequestSource,
   )
-  if (isWongOrigin(account.site_url)) {
-    let hasSignedInPage = false
-    try {
-      hasSignedInPage = (await getAllTabs()).some((tab) => {
-        if (!tab.url) return false
-        try {
-          const url = new URL(tab.url)
-          return url.origin === WONG_ORIGIN && url.pathname === "/console/topup"
-        } catch {
-          return false
-        }
-      })
-    } catch {
-      // Preserve the saved-credential path when browser tab enumeration fails.
-    }
-    if (hasSignedInPage) {
-      const expectedUserId = normalizeAccountIdentity(account.account_info.id)
-      if (!expectedUserId) {
-        return {
-          status: CHECKIN_RESULT_STATUS.FAILED,
-          reasonCode: AUTO_CHECKIN_SKIP_REASON.ACCOUNT_DATA_MISSING,
-        }
-      }
-      const browserResult = await runOneSite(
-        PERSONAL_CHECKIN_SITES.Wong,
-        context.protectionBypassExecution,
-        tempWindowRequestSource,
-        expectedUserId,
-      )
-      switch (browserResult.outcome) {
-        case "success":
-          return { status: CHECKIN_RESULT_STATUS.SUCCESS }
-        case "already_checked":
-          return { status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED }
-        case "authentication_required":
-          return {
-            status: CHECKIN_RESULT_STATUS.FAILED,
-            reasonCode: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
-          }
-        case "verification_required":
-          return {
-            status: CHECKIN_RESULT_STATUS.FAILED,
-            reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
-          }
-        case "unavailable":
-          return {
-            status: CHECKIN_RESULT_STATUS.SKIPPED,
-            reasonCode: AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE,
-          }
-        case "uncertain":
-          return {
-            status: CHECKIN_RESULT_STATUS.UNCERTAIN,
-            reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
-          }
-      }
-    }
-  }
   try {
     const checkinResponse = await performCheckin(
       account,
@@ -245,10 +176,6 @@ function getReadiness(account: SiteAccount) {
     } as const
   }
 
-  // The canonical deployment can sign in with its current browser session;
-  // an old or missing access token must not disable that configured account.
-  if (isWongOrigin(account.site_url)) return { ready: true } as const
-
   const authType = getEffectiveAuthType(account)
 
   if (authType === AuthTypeEnum.AccessToken) {
@@ -293,33 +220,19 @@ const getStatus: NonNullable<AutoCheckinProvider["getStatus"]> = async ({
     endpoint: ENDPOINT,
     options: { method: "GET", cache: "no-store", signal },
   })
-  const checkedIn = response.data?.checked_in
-  const enabled = response.data?.enabled
-  const alreadyChecked =
-    checkedIn === true ||
-    (checkedIn === undefined &&
-      isAlreadyCheckedMessage(normalizeCheckinMessage(response.message)))
-  if (enabled === false && checkedIn === false) {
-    return {
-      outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
-      availability: CHECK_IN_METHOD_AVAILABILITIES.Disabled,
-      today: CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
-      evidence: {
-        source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
-        observedAt,
-      },
-    }
-  }
-  if (!alreadyChecked && !(response.success && checkedIn === false)) {
+  if (
+    typeof response.data?.enabled !== "boolean" ||
+    typeof response.data.checked_in !== "boolean" ||
+    (!response.success && response.data.checked_in !== true)
+  )
     return undefined
-  }
   return {
     outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
     availability:
-      enabled === false
+      response.data.enabled === false
         ? CHECK_IN_METHOD_AVAILABILITIES.Disabled
         : CHECK_IN_METHOD_AVAILABILITIES.Enabled,
-    today: alreadyChecked
+    today: response.data.checked_in
       ? CHECK_IN_METHOD_TODAY_STATUSES.Checked
       : CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
     evidence: {

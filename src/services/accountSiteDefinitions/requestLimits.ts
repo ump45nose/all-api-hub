@@ -1,3 +1,5 @@
+import { createPersonalSiteRequestBudgets } from "~/services/personalSites/definitions"
+
 import { SITE_TYPES, type SiteType } from "./identifiers"
 
 /** Client budgets, not promises about a deployment's server configuration. */
@@ -40,16 +42,7 @@ const budgets = {
   [SITE_TYPES.RIX_API]: fallback,
   [SITE_TYPES.NEO_API]: fallback,
   [SITE_TYPES.WONG_GONGYI]: fallback,
-  [SITE_TYPES.WINDHUB]: fallback,
-  [SITE_TYPES.WISART]: fallback,
-  [SITE_TYPES.PIPI]: fallback,
-  [SITE_TYPES.XIAOBAI_BROWSER]: fallback,
-  [SITE_TYPES.FENGWIND_WELFARE]: fallback,
-  [SITE_TYPES.LUCKYG]: fallback,
-  [SITE_TYPES.DDCAT]: fallback,
-  [SITE_TYPES.SONGBEY]: fallback,
-  [SITE_TYPES.FLOWREALM]: fallback,
-  [SITE_TYPES.LUPI]: fallback,
+  ...createPersonalSiteRequestBudgets(fallback),
   [SITE_TYPES.SUB2API]: budget(48),
   [SITE_TYPES.OCTOPUS]: fallback,
   [SITE_TYPES.AXON_HUB]: fallback,

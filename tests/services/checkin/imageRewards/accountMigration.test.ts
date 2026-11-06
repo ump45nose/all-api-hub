@@ -7,10 +7,8 @@ import {
   normalizeSiteAccount,
 } from "~/services/accounts/editing/accountDefaults"
 import { importImageRewardAccounts } from "~/services/checkin/imageRewards/accountMigration"
-import {
-  ensureImageRewardReceiver,
-  findImageRewardTab,
-} from "~/services/checkin/imageRewards/provider"
+import { ensureImageRewardReceiver } from "~/services/checkin/imageRewards/provider"
+import { findImageRewardTab } from "~/services/checkin/imageRewards/readSession"
 import { AuthTypeEnum } from "~/types"
 import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
 
@@ -19,6 +17,8 @@ vi.mock("~/services/accounts/accountStorage/accountConfigStore", () => ({
 }))
 vi.mock("~/services/checkin/imageRewards/provider", () => ({
   ensureImageRewardReceiver: vi.fn(),
+}))
+vi.mock("~/services/checkin/imageRewards/readSession", () => ({
   findImageRewardTab: vi.fn(),
 }))
 vi.mock("~/utils/browser/runtimeMessages", () => ({

@@ -1,4 +1,5 @@
 import {
+  createPageImageRewardContext,
   IMAGE_REWARD_SITES,
   inspectImageReward,
   isImageRewardSite,
@@ -20,21 +21,14 @@ export const imageRewardContentSessionExtractor: ContentSessionExtractor = {
   async extract({ siteTypeHint }) {
     if (!isImageRewardSite(siteTypeHint)) return null
     try {
-      const token =
-        siteTypeHint === "flowrealm"
-          ? sessionStorage.getItem("flowrealm-go.authToken") || undefined
-          : undefined
-      const observation = await inspectImageReward(siteTypeHint, {
-        origin: location.origin,
-        fetcher: fetch,
-        accessToken: token,
-      })
-      if (siteTypeHint === "flowrealm" && !token) return null
+      const context = createPageImageRewardContext(siteTypeHint)
+      const observation = await inspectImageReward(siteTypeHint, context)
+      if (siteTypeHint === "flowrealm" && !context.accessToken) return null
       return {
         userId: observation.userId,
         user: { id: observation.userId, username: observation.username },
         siteTypeHint,
-        accessToken: token,
+        accessToken: context.accessToken,
       }
     } catch {
       return null

@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
 import { wongGongyiProvider } from "~/services/checkin/autoCheckin/providers/wong"
-import { runOneSite } from "~/services/checkin/personalGroup/runner"
 import { PROTECTION_BYPASS_USER_COMMANDS } from "~/services/protectionBypass/contracts"
 import { AuthTypeEnum, SiteHealthStatus, type SiteAccount } from "~/types"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
@@ -14,13 +13,6 @@ vi.mock("~/services/apiService/newApiFamily/request", () => ({
   newApiFamilyRequests: {
     envelope: vi.fn(),
   },
-}))
-vi.mock("~/services/checkin/personalGroup/runner", () => ({
-  runOneSite: vi.fn(),
-}))
-vi.mock("~/utils/browser/tabs", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/utils/browser/tabs")>()),
-  getAllTabs: vi.fn(),
 }))
 
 const mockAccount: SiteAccount = {
@@ -73,33 +65,6 @@ describe("wongGongyiProvider", () => {
     vi.clearAllMocks()
   })
 
-  it("uses the verified signed-in page for WONG without sending an API POST", async () => {
-    const { getAllTabs } = await import("~/utils/browser/tabs")
-    const { newApiFamilyRequests } = await import(
-      "~/services/apiService/newApiFamily/request"
-    )
-    vi.mocked(getAllTabs).mockResolvedValue([
-      { url: "https://wzw.pp.ua/console/topup", id: 1 },
-    ] as never)
-    vi.mocked(runOneSite).mockResolvedValue({
-      site: "wong",
-      outcome: "already_checked",
-    })
-    expect(
-      await checkInForTest({
-        ...mockAccount,
-        site_url: "https://wzw.pp.ua",
-      }),
-    ).toEqual({ status: "already_checked" })
-    expect(runOneSite).toHaveBeenCalledWith(
-      "wong",
-      DEFAULT_PROVIDER_CONTEXT.protectionBypassExecution,
-      DEFAULT_PROVIDER_CONTEXT.tempWindowRequestSource,
-      "123",
-    )
-    expect(newApiFamilyRequests.envelope).not.toHaveBeenCalled()
-  })
-
   describe("getReadiness", () => {
     it("returns ready for a valid account", () => {
       expect(wongGongyiProvider.getReadiness(mockAccount)).toEqual({
@@ -124,16 +89,6 @@ describe("wongGongyiProvider", () => {
         ready: false,
         reason: "credentials_missing",
       })
-    })
-
-    it("allows the canonical WONG browser session without an access token", () => {
-      expect(
-        wongGongyiProvider.getReadiness({
-          ...mockAccount,
-          site_url: "https://wzw.pp.ua",
-          account_info: { ...mockAccount.account_info, access_token: "" },
-        }),
-      ).toEqual({ ready: true })
     })
 
     it("treats missing authType as access-token auth", () => {
@@ -198,30 +153,6 @@ describe("wongGongyiProvider", () => {
       vi.mocked(newApiFamilyRequests.envelope).mock.calls[0]?.[1],
     ).toMatchObject({
       endpoint: "/api/user/checkin",
-      options: { method: "GET" },
-    })
-  })
-
-  it("recognizes WONG's already-checked message when GET omits status data", async () => {
-    const { newApiFamilyRequests } = await import(
-      "~/services/apiService/newApiFamily/request"
-    )
-    vi.mocked(newApiFamilyRequests.envelope).mockResolvedValueOnce({
-      success: false,
-      message: "今天已经签到过啦",
-      data: undefined,
-    })
-
-    await expect(
-      wongGongyiProvider.detect!({ account: mockAccount, observedAt: 223 }),
-    ).resolves.toMatchObject({
-      detection: { outcome: "matched" },
-      status: { availability: "enabled", today: "checked" },
-    })
-    expect(newApiFamilyRequests.envelope).toHaveBeenCalledTimes(1)
-    expect(
-      vi.mocked(newApiFamilyRequests.envelope).mock.calls[0]?.[1],
-    ).toMatchObject({
       options: { method: "GET" },
     })
   })

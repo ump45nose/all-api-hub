@@ -1015,6 +1015,14 @@ const getProducerFixture = (siteType: AccountSiteType): ProducerFixture => {
   return producerFixturesByFamily[family]
 }
 
+const producerAccountSiteTypes = ACCOUNT_SITE_TYPES.filter((siteType) => {
+  const family = getAccountSiteDefinition(siteType)?.adapterFamily
+  return (
+    family !== ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported &&
+    family !== ACCOUNT_SITE_ADAPTER_FAMILIES.ImageRewards
+  )
+})
+
 const resolveConformanceBaseUrl = (siteType: AccountSiteType): string =>
   kimiConsoleOriginBySiteType[siteType] ?? getProducerFixture(siteType).baseUrl
 
@@ -1305,74 +1313,69 @@ describe("AccountData availability producer conformance", () => {
     )
   })
 
-  it.each(
-    ACCOUNT_SITE_TYPES.filter((siteType) => {
-      const family = getAccountSiteDefinition(siteType)?.adapterFamily
-      return (
-        family !== ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported &&
-        family !== ACCOUNT_SITE_ADAPTER_FAMILIES.ImageRewards
-      )
-    }),
-  )("classifies both registered producer paths for %s", async (siteType) => {
-    const capabilities = getSiteTypeCapabilities(siteType)
-    if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Xiaoen) {
-      const boundary = installCookieTransport()
-      const cookie = (await browser.cookies.getAll({}))[0]!
-      boundary.cookies.mockResolvedValue([
-        { ...cookie, domain: "free.supxh.xin", name: "auth_token" },
-      ])
-    }
-    if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.FoxCode) {
-      const boundary = installCookieTransport()
-      const cookie = (await browser.cookies.getAll({}))[0]!
-      boundary.cookies.mockResolvedValue([
-        { ...cookie, domain: "foxcode.rjj.cc", name: "auth_token" },
-      ])
-    }
-    if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Cubence) {
-      installCookieTransport()
-    }
-    if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Krill) {
-      const boundary = installCookieTransport()
-      const cookie = (await browser.cookies.getAll({}))[0]!
-      boundary.cookies.mockResolvedValue([
-        { ...cookie, domain: "www.krill-code.com", name: "krill_jwt" },
-      ])
-    }
-    if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Emrank) {
-      installCookieTransport(EMRANK_SESSION_COOKIE_NAME, "emrank.tech")
-    }
-    if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Daya) {
-      installCookieTransport("daya_sid", "api.dayaai.com")
-    }
-    if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Dahl) {
-      const boundary = installCookieTransport()
-      const cookie = (await browser.cookies.getAll({}))[0]!
-      boundary.cookies.mockResolvedValue([
-        { ...cookie, domain: "inference.dahl.global", name: "dahl_session" },
-      ])
-    }
-    const fixture = getProducerFixture(siteType)
-    const request = await createAccountScopedRequest(siteType)
-    const fetchData = capabilities.account?.data?.fetchData
-    const refreshAccount = capabilities.account?.refresh?.refreshAccount
+  it.each(producerAccountSiteTypes)(
+    "classifies both registered producer paths for %s",
+    async (siteType) => {
+      const capabilities = getSiteTypeCapabilities(siteType)
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Xiaoen) {
+        const boundary = installCookieTransport()
+        const cookie = (await browser.cookies.getAll({}))[0]!
+        boundary.cookies.mockResolvedValue([
+          { ...cookie, domain: "free.supxh.xin", name: "auth_token" },
+        ])
+      }
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.FoxCode) {
+        const boundary = installCookieTransport()
+        const cookie = (await browser.cookies.getAll({}))[0]!
+        boundary.cookies.mockResolvedValue([
+          { ...cookie, domain: "foxcode.rjj.cc", name: "auth_token" },
+        ])
+      }
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Cubence) {
+        installCookieTransport()
+      }
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Krill) {
+        const boundary = installCookieTransport()
+        const cookie = (await browser.cookies.getAll({}))[0]!
+        boundary.cookies.mockResolvedValue([
+          { ...cookie, domain: "www.krill-code.com", name: "krill_jwt" },
+        ])
+      }
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Emrank) {
+        installCookieTransport(EMRANK_SESSION_COOKIE_NAME, "emrank.tech")
+      }
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Daya) {
+        installCookieTransport("daya_sid", "api.dayaai.com")
+      }
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Dahl) {
+        const boundary = installCookieTransport()
+        const cookie = (await browser.cookies.getAll({}))[0]!
+        boundary.cookies.mockResolvedValue([
+          { ...cookie, domain: "inference.dahl.global", name: "dahl_session" },
+        ])
+      }
+      const fixture = getProducerFixture(siteType)
+      const request = await createAccountScopedRequest(siteType)
+      const fetchData = capabilities.account?.data?.fetchData
+      const refreshAccount = capabilities.account?.refresh?.refreshAccount
 
-    expect(fetchData).toBeTypeOf("function")
-    expect(refreshAccount).toBeTypeOf("function")
+      expect(fetchData).toBeTypeOf("function")
+      expect(refreshAccount).toBeTypeOf("function")
 
-    const data = await fetchData!(request)
-    expectClassifiedAvailability(data)
-    expect(data.todayStatsAvailability).toEqual(fixture.expectedAvailability)
-    fixture.expectRequests(1)
+      const data = await fetchData!(request)
+      expectClassifiedAvailability(data)
+      expect(data.todayStatsAvailability).toEqual(fixture.expectedAvailability)
+      fixture.expectRequests(1)
 
-    const refreshResult = await refreshAccount!(request)
-    expect(refreshResult.success).toBe(true)
-    if (refreshResult.success) {
-      expectClassifiedAvailability(refreshResult.data)
-      expect(refreshResult.data.todayStatsAvailability).toEqual(
-        fixture.expectedAvailability,
-      )
-      fixture.expectRequests(2)
-    }
-  })
+      const refreshResult = await refreshAccount!(request)
+      expect(refreshResult.success).toBe(true)
+      if (refreshResult.success) {
+        expectClassifiedAvailability(refreshResult.data)
+        expect(refreshResult.data.todayStatsAvailability).toEqual(
+          fixture.expectedAvailability,
+        )
+        fixture.expectRequests(2)
+      }
+    },
+  )
 })

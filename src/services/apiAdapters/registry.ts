@@ -13,7 +13,6 @@ import { newApiManagedSiteCapabilities } from "~/services/apiAdapters/managedSit
 import { octopusManagedSiteCapabilities } from "~/services/apiAdapters/managedSites/octopus"
 import { omniRouteManagedSiteCapabilities } from "~/services/apiAdapters/managedSites/omniroute"
 import { agentRouterAccountLogin } from "~/services/apiAdapters/newApi/account/agentRouterAccountLogin"
-import { isImageRewardSite } from "~/services/checkin/imageRewards/protocol"
 import type { ManagedSiteRuntimeConfigValueForType } from "~/services/managedSites/configuration/runtimeConfig"
 
 import { aihubmixCapabilities } from "./aihubmix"
@@ -121,11 +120,7 @@ const accountCapabilityFactories = {
     vercelAiGatewayCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.AiMlApi]: () => aimlApiCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.NanoGPT]: () => nanoGptCapabilities,
-  [ACCOUNT_SITE_ADAPTER_FAMILIES.ImageRewards]: (siteType) => {
-    if (!isImageRewardSite(siteType))
-      throw new Error("Invalid image reward type")
-    return createImageRewardCapabilities(siteType)
-  },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.ImageRewards]: createImageRewardCapabilities,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported]: (siteType) => ({
     siteType,
     ...(getAccountSiteDefinition(siteType)

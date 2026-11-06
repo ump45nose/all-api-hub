@@ -9,16 +9,10 @@ import {
   type ImageRewardSite,
 } from "./protocol"
 
-/** Passive reads never open/reload/focus a tab or renew a credential. */
-export async function readImageRewardSession(
-  site: ImageRewardSite,
-  expectedUserId?: string,
-  accessToken?: string,
-  signal?: AbortSignal,
-): Promise<ImageRewardObservation> {
-  if (signal?.aborted) throw new Error("status_unavailable")
+/** Finds the user's normal-profile page for this site without changing it. */
+export async function findImageRewardTab(site: ImageRewardSite) {
   const origin = IMAGE_REWARD_SITES[site].origin
-  const tab = (await getAllTabs()).find((tab) => {
+  return (await getAllTabs()).find((tab) => {
     try {
       return (
         tab.id != null &&
@@ -29,9 +23,20 @@ export async function readImageRewardSession(
       return false
     }
   })
+}
+
+/** Passive reads never open/reload/focus a tab or renew a credential. */
+export async function readImageRewardSession(
+  site: ImageRewardSite,
+  expectedUserId?: string,
+  accessToken?: string,
+  signal?: AbortSignal,
+): Promise<ImageRewardObservation> {
+  if (signal?.aborted) throw new Error("status_unavailable")
+  const tab = await findImageRewardTab(site)
   if (tab?.id == null)
     return inspectImageReward(site, {
-      origin,
+      origin: IMAGE_REWARD_SITES[site].origin,
       fetcher: fetch,
       expectedUserId,
       accessToken,

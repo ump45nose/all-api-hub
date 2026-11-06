@@ -1,3 +1,5 @@
+import { PERSONAL_BROWSER_CHECKIN_SITES } from "~/services/personalSites/sites"
+
 /** Browser-session check-ins for the user's independently hosted sites. */
 export const PERSONAL_CHECKIN_SITES = {
   Wong: "wong",
@@ -26,38 +28,28 @@ export interface PersonalCheckinResult {
   outcome: PersonalCheckinOutcome
 }
 
-const SITE_ORIGINS: Record<PersonalCheckinSite, string> = {
-  wong: "https://wzw.pp.ua",
-  windhub: "https://windhub.cc",
-  wisart: "https://wisart.kuaileshifu.com",
-  pipi: "https://img.pipiwangcom.com",
-  xiaobai: "https://token.dialoguedui.com",
-  fengwind: "https://api-welfalre.fengwind.com",
-  luckyg: "https://luckyg.131518.xyz",
-  ddcat: "https://ddcat.pronhubcn.com",
-}
+export const PERSONAL_CHECKIN_PAGES = Object.fromEntries(
+  Object.entries(PERSONAL_BROWSER_CHECKIN_SITES).map(
+    ([site, { origin, checkInPath }]) => [site, `${origin}${checkInPath}`],
+  ),
+) as Record<PersonalCheckinSite, string>
 
-export const PERSONAL_CHECKIN_PAGES: Record<PersonalCheckinSite, string> = {
-  wong: `${SITE_ORIGINS.wong}/console/topup`,
-  windhub: `${SITE_ORIGINS.windhub}/console/personal`,
-  wisart: `${SITE_ORIGINS.wisart}/#/checkin`,
-  pipi: `${SITE_ORIGINS.pipi}/`,
-  xiaobai: `${SITE_ORIGINS.xiaobai}/custom/checkin_bonus_user`,
-  fengwind: `${SITE_ORIGINS.fengwind}/`,
-  luckyg: `${SITE_ORIGINS.luckyg}/lottery`,
-  ddcat: `${SITE_ORIGINS.ddcat}/`,
-}
+/** WisArt serves its read-only status GET and its check-in POST here. */
+export const WISART_CHECKIN_API_URL = `${PERSONAL_BROWSER_CHECKIN_SITES.wisart.origin}/api/points/checkin`
 
 /** Is personal checkin site. */
 export function isPersonalCheckinSite(
   value: unknown,
 ): value is PersonalCheckinSite {
-  return typeof value === "string" && Object.hasOwn(SITE_ORIGINS, value)
+  return (
+    typeof value === "string" &&
+    Object.hasOwn(PERSONAL_BROWSER_CHECKIN_SITES, value)
+  )
 }
 
 /** Is allowed origin. */
 function isAllowedOrigin(site: PersonalCheckinSite, origin: string): boolean {
-  return origin === SITE_ORIGINS[site]
+  return origin === PERSONAL_BROWSER_CHECKIN_SITES[site].origin
 }
 
 /** Wait until. */
@@ -79,11 +71,9 @@ function getXiaoBaiButton(doc: Document): HTMLButtonElement | null {
     ...doc.querySelectorAll<HTMLIFrameElement>("iframe[src]"),
   ].find((candidate) => {
     try {
-      const url = new URL(
-        candidate.getAttribute("src") ?? "",
-        SITE_ORIGINS.xiaobai,
-      )
-      return url.origin === SITE_ORIGINS.xiaobai && url.pathname === "/checkin/"
+      const { origin } = PERSONAL_BROWSER_CHECKIN_SITES.xiaobai
+      const url = new URL(candidate.getAttribute("src") ?? "", origin)
+      return url.origin === origin && url.pathname === "/checkin/"
     } catch {
       return false
     }
@@ -221,7 +211,7 @@ async function readWisArtStatus(
   | { kind: "ok"; data: WisArtCheckinResponse }
   | { kind: "verification_required" | "authentication_required" }
 > {
-  const response = await fetcher(`${SITE_ORIGINS.wisart}/api/points/checkin`, {
+  const response = await fetcher(WISART_CHECKIN_API_URL, {
     credentials: "include",
   })
   if (
@@ -262,13 +252,10 @@ async function runWisArtCheckin(
 
     // The site's CheckinCenter calls POST /api/points/checkin only after its
     // GET status reports enabled and not signed today.
-    const response = await fetcher(
-      `${SITE_ORIGINS.wisart}/api/points/checkin`,
-      {
-        method: "POST",
-        credentials: "include",
-      },
-    )
+    const response = await fetcher(WISART_CHECKIN_API_URL, {
+      method: "POST",
+      credentials: "include",
+    })
     // A challenged or interrupted POST is never replayed. Read back status;
     // otherwise leave the result uncertain for manual reconciliation.
     const readback = await readWisArtStatus(fetcher)
@@ -305,7 +292,7 @@ async function readDdcatStatus(fetcher: typeof fetch): Promise<
     }
 > {
   const response = await fetcher(
-    `${SITE_ORIGINS.ddcat}/api/wallet?type=all&page=1&pageSize=1`,
+    `${PERSONAL_BROWSER_CHECKIN_SITES.ddcat.origin}/api/wallet?type=all&page=1&pageSize=1`,
     { credentials: "include", cache: "no-store" },
   )
   if (
