@@ -50,6 +50,8 @@ export const AUTO_CHECKIN_SKIP_REASON = {
   METHOD_DISABLED: "method_disabled",
   AUTO_CHECKIN_DISABLED: "auto_checkin_disabled",
   CENTER_ARCHIVED: "center_archived",
+  BALANCE_THRESHOLD: "balance_threshold",
+  SITE_INELIGIBLE: "site_ineligible",
   ALREADY_CHECKED_TODAY: "already_checked_today",
   STATUS_UNAVAILABLE: "status_unavailable",
   NO_PROVIDER: "no_provider",
@@ -116,6 +118,10 @@ export function isSiteTypeRelatedSkipReason(
  * reason code cannot silently miss its copy.
  */
 const SKIP_REASON_TRANSLATION_KEYS: Record<AutoCheckinSkipReason, string> = {
+  [AUTO_CHECKIN_SKIP_REASON.BALANCE_THRESHOLD]:
+    "autoCheckin:skipReasons.balance_threshold",
+  [AUTO_CHECKIN_SKIP_REASON.SITE_INELIGIBLE]:
+    "autoCheckin:skipReasons.site_ineligible",
   [AUTO_CHECKIN_SKIP_REASON.CENTER_ARCHIVED]:
     "autoCheckin:skipReasons.center_archived",
   [AUTO_CHECKIN_SKIP_REASON.ACCOUNT_DISABLED]:

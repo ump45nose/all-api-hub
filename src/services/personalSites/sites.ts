@@ -6,6 +6,42 @@ import { SITE_TYPES } from "~/services/accountSiteDefinitions/identifiers"
  * runs in each site's signed-in page and the one-time account migrations.
  */
 export const PERSONAL_BROWSER_CHECKIN_SITES = {
+  fortyTwo: {
+    siteType: SITE_TYPES.NEW_API,
+    methodId: AUTO_CHECKIN_METHOD_IDS.FortyTwoBrowserCheckIn,
+    displayName: "42 API",
+    origin: "https://api.42x.shop",
+    checkInPath: "/profile",
+  },
+  huan: {
+    siteType: SITE_TYPES.NEW_API,
+    methodId: AUTO_CHECKIN_METHOD_IDS.HuanBrowserCheckIn,
+    displayName: "Huan API",
+    origin: "https://ai.huan666.de",
+    checkInPath: "/profile",
+  },
+  ccwu: {
+    siteType: SITE_TYPES.NEW_API,
+    methodId: AUTO_CHECKIN_METHOD_IDS.CcwuBrowserCheckIn,
+    displayName: "Ccwu",
+    origin: "https://32132.ccwu.cc",
+    checkInPath: "/console/personal",
+  },
+  sudoBug: {
+    siteType: SITE_TYPES.NEW_API,
+    methodId: AUTO_CHECKIN_METHOD_IDS.SudoBugBrowserCheckIn,
+    displayName: "SudoBug",
+    origin: "https://sudobug.top",
+    checkInPath: "/profile",
+  },
+  keungliang: {
+    siteType: SITE_TYPES.NEW_API,
+    methodId: AUTO_CHECKIN_METHOD_IDS.KeungliangBrowserCheckIn,
+    displayName: "Keungliang",
+    origin: "https://keungliang.dpdns.org",
+    checkInOrigin: "https://newapi-checkin.keungliang.dpdns.org",
+    checkInPath: "/",
+  },
   // The owner's deployment of the shared WONG site type.
   wong: {
     siteType: SITE_TYPES.WONG_GONGYI,
@@ -64,6 +100,11 @@ export const PERSONAL_BROWSER_CHECKIN_SITES = {
   },
 } as const
 
+export const XINGCHI_CHECKIN_ORIGIN = "https://xingchiapi.com"
+export const LOXO_CHECKIN_ORIGIN = "https://loxo.cc"
+export const LOXO_CHECKIN_URL = `${LOXO_CHECKIN_ORIGIN}/check-in`
+export const LOXO_CHECKIN_ENDPOINT = "/api/v1/user/check-in"
+
 export const PERSONAL_IMAGE_REWARD_SITES = {
   songbey: {
     siteType: SITE_TYPES.SONGBEY,
@@ -86,4 +127,12 @@ export const PERSONAL_IMAGE_REWARD_SITES = {
     origin: "https://image.mlgb7.com",
     checkInPath: "/account",
   },
+} as const
+
+/** A check-in method for existing accounts on this exact deployment. */
+export const IMAGE_PLAYGROUND_REWARD_SITE = {
+  siteType: SITE_TYPES.UNKNOWN,
+  methodId: AUTO_CHECKIN_METHOD_IDS.ImagePlaygroundBrowserCheckIn,
+  origin: "https://image.oaichat.cc",
+  checkInPath: "/",
 } as const

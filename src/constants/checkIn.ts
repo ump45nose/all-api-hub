@@ -22,6 +22,7 @@ export const AUTO_CHECKIN_METHOD_IDS = {
   GeniusProgrammerDailyCheckIn: "genius-programmer:daily-checkin",
   DenxioDailyCheckIn: "denxio:daily-checkin",
   XiaobaiCodeDailyCheckIn: "xiaobai-code:daily-checkin",
+  XingchiDailyCheckIn: "xingchi:daily-checkin",
   ...PERSONAL_AUTO_CHECKIN_METHOD_IDS,
   AiRouterDailyCheckIn: "ai-router:daily-checkin",
   ToolcodeDailyCheckIn: "toolcode:daily-checkin",

@@ -3,6 +3,8 @@ import {
   CHECK_IN_METHOD_DETECTION_OUTCOMES,
   CHECK_IN_PROVIDER_READINESS_REASONS,
 } from "~/constants/checkIn"
+import { SITE_TYPES } from "~/constants/siteType"
+import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
 import { runOneSite } from "~/services/checkin/personalGroup/runner"
 import {
   PERSONAL_CHECKIN_SITES,
@@ -30,7 +32,9 @@ function matchesConfiguredSite(
   const { siteType, origin } = PERSONAL_BROWSER_CHECKIN_SITES[site]
   try {
     return (
-      account.site_type === siteType &&
+      (account.site_type === siteType ||
+        (site === PERSONAL_CHECKIN_SITES.Windhub &&
+          account.site_type === SITE_TYPES.NEW_API)) &&
       new URL(account.site_url).origin === origin
     )
   } catch {
@@ -72,6 +76,16 @@ export function resolvePersonalCheckinOutcome(
       return { status: CHECKIN_RESULT_STATUS.SUCCESS }
     case "already_checked":
       return { status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED }
+    case "balance_threshold":
+      return {
+        status: CHECKIN_RESULT_STATUS.SKIPPED,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.BALANCE_THRESHOLD,
+      }
+    case "site_ineligible":
+      return {
+        status: CHECKIN_RESULT_STATUS.SKIPPED,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.SITE_INELIGIBLE,
+      }
     case "verification_required":
       return {
         status: CHECKIN_RESULT_STATUS.FAILED,
@@ -101,7 +115,9 @@ export function createPersonalBrowserProvider(
 ): AutoCheckinProvider {
   return {
     getReadiness(account) {
-      return matchesConfiguredSite(account, site)
+      return matchesConfiguredSite(account, site) &&
+        (account.site_type !== SITE_TYPES.NEW_API ||
+          !!normalizeAccountIdentity(account.account_info?.id))
         ? { ready: true }
         : {
             ready: false,
@@ -163,6 +179,12 @@ export function createPersonalBrowserProvider(
         site,
         context.protectionBypassExecution,
         context.tempWindowRequestSource,
+        "site_type" in account && account.site_type === SITE_TYPES.NEW_API
+          ? normalizeAccountIdentity(account.account_info?.id) ?? undefined
+          : undefined,
+        site === PERSONAL_CHECKIN_SITES.Keungliang && "site_type" in account
+          ? account.account_info.username
+          : undefined,
       )
       if (isFreeDraw) {
         await saveFreeDrawAttempt(accountId!, {

@@ -63,6 +63,18 @@ const unknownDetection = (
     attemptedAt,
   }) as const
 
+const toXiaobaiStatus = (
+  status: Parameters<typeof toSub2ApiCheckInStatus>[0] & {
+    requiresManualVerification?: true
+  },
+  observedAt: number,
+) => ({
+  ...toSub2ApiCheckInStatus(status, observedAt),
+  ...(status.requiresManualVerification
+    ? { requiresManualVerification: true }
+    : {}),
+})
+
 const readStatus = async (context: AutoCheckinProviderReadContext) => {
   try {
     const probe = await probeXiaobaiCodeCheckInStatus(
@@ -76,7 +88,7 @@ const readStatus = async (context: AutoCheckinProviderReadContext) => {
         context.observedAt,
       )
     }
-    return toSub2ApiCheckInStatus(probe.status, context.observedAt)
+    return toXiaobaiStatus(probe.status, context.observedAt)
   } catch (error) {
     return unknownStatus(
       getCheckInMethodUnknownReason(error),
@@ -104,7 +116,7 @@ export const xiaobaiCodeProvider: AutoCheckinProvider = {
               observedAt: context.observedAt,
             },
           },
-          status: toSub2ApiCheckInStatus(probe.status, context.observedAt),
+          status: toXiaobaiStatus(probe.status, context.observedAt),
         }
       }
       return probe.outcome === XIAOBAI_CODE_STATUS_OUTCOMES.Unknown
@@ -127,6 +139,21 @@ export const xiaobaiCodeProvider: AutoCheckinProvider = {
       status.today !== CHECK_IN_METHOD_TODAY_STATUSES.NotChecked
     ) {
       return failedSub2ApiCheckIn(AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE)
+    }
+    if (status.requiresManualVerification) {
+      const checkInUrl =
+        "checkIn" in account ? account.checkIn.customCheckIn?.url : undefined
+      return {
+        status: CHECKIN_RESULT_STATUS.FAILED,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+        ...(checkInUrl
+          ? {
+              messageKey:
+                AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.nativePageVerificationRequired,
+              messageParams: { checkInUrl },
+            }
+          : {}),
+      }
     }
 
     try {

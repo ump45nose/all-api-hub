@@ -58,6 +58,7 @@ export async function runOneSite(
   execution: ProtectionBypassExecution,
   surface: TempWindowRequestSource,
   expectedUserId?: string,
+  expectedUsername?: string,
 ): Promise<PersonalCheckinResult> {
   let createdTabId: number | undefined
   let tabId: number | undefined
@@ -65,9 +66,20 @@ export async function runOneSite(
   let previousActiveTabId: number | undefined
   try {
     const tabs = await getAllTabs()
-    const existing = tabs
-      .filter((tab) => canReuseTab(site, tab.url))
-      .sort((a, b) => Number(b.active) - Number(a.active))[0]
+    // An authenticated console left open across midnight can display
+    // yesterday's result. Open a fresh page for identity-bound checks.
+    const useFreshPage =
+      site === PERSONAL_CHECKIN_SITES.FortyTwo ||
+      site === PERSONAL_CHECKIN_SITES.Huan ||
+      site === PERSONAL_CHECKIN_SITES.SudoBug ||
+      site === PERSONAL_CHECKIN_SITES.Ccwu ||
+      site === PERSONAL_CHECKIN_SITES.Keungliang ||
+      (site === PERSONAL_CHECKIN_SITES.Windhub && expectedUserId != null)
+    const existing = useFreshPage
+      ? undefined
+      : tabs
+          .filter((tab) => canReuseTab(site, tab.url))
+          .sort((a, b) => Number(b.active) - Number(a.active))[0]
     if (existing?.id != null) {
       tabId = existing.id
     } else {
@@ -125,17 +137,23 @@ export async function runOneSite(
       const response = await sendTabMessageWithRetry<{
         success?: boolean
         result?: PersonalCheckinResult
-      }>(tabId!, {
-        action: RuntimeActionIds.ContentRunPersonalSiteCheckin,
-        site,
-      })
+      }>(
+        tabId!,
+        {
+          action: RuntimeActionIds.ContentRunPersonalSiteCheckin,
+          site,
+          expectedUserId,
+          expectedUsername,
+        },
+        useFreshPage ? { maxAttempts: 1 } : undefined,
+      )
       return response?.success && response.result?.site === site
         ? response.result
         : { site, outcome: "uncertain" }
     }
     let result = await executeInTab()
 
-    if (result.outcome === "verification_required") {
+    if (result.outcome === "verification_required" && !useFreshPage) {
       // Only the read-only page/status GET is retried through the existing
       // Cloudflare helper. The site action itself then starts again with a
       // fresh status read; a previously dispatched POST is never replayed.

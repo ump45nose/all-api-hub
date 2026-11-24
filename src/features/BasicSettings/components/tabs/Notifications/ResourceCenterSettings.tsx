@@ -2,18 +2,19 @@ import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { Button, FormField, Input, Switch } from "~/components/ui"
+import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { SETTINGS_ANCHORS } from "~/constants/settingsAnchors"
 import { PreferenceSettingSection } from "~/features/BasicSettings/components/shared/PreferenceSettingSection"
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
 import {
   configureCenter,
-  deliverCenterOutbox,
   queueAccountObservations,
   readCenterOutbox,
   type CenterConfig,
 } from "~/services/resourceCenter/outbox"
+import { sendRuntimeActionMessage } from "~/utils/browser/runtimeMessages"
 
-/** Presents fn delivery configuration, acknowledgements and pending errors. */
+/** Presents Resource Center delivery configuration and pending errors. */
 export default function ResourceCenterSettings() {
   const { t } = useTranslation("settings")
   const [config, setConfig] = useState<CenterConfig>({
@@ -42,7 +43,12 @@ export default function ResourceCenterSettings() {
       await queueAccountObservations(
         await accountQueries.getAllAccountsOrThrow(),
       )
-      if (sync) await deliverCenterOutbox()
+      if (sync) {
+        const result = await sendRuntimeActionMessage<{ ok: boolean }>({
+          action: RuntimeActionIds.ResourceCenterSyncNow,
+        })
+        if (!result?.ok) throw new Error(t("common:status.failed"))
+      }
       await read()
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))

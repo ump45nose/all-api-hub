@@ -32,7 +32,11 @@ export function handlePersonalSiteMessage(
 
 /** Runs a site adapter inside the tab's existing authenticated browser session. */
 function handleRunPersonalSiteCheckin(
-  request: { site?: unknown },
+  request: {
+    site?: unknown
+    expectedUserId?: unknown
+    expectedUsername?: unknown
+  },
   sendResponse: (response: unknown) => void,
 ) {
   if (!isPersonalCheckinSite(request.site)) {
@@ -52,7 +56,15 @@ function handleRunPersonalSiteCheckin(
   void runPersonalSiteCheckin(site, {
     origin: window.location.origin,
     document,
-    fetcher: fetch,
+    fetcher: (input, init) => fetch(input, init),
+    expectedUserId:
+      typeof request.expectedUserId === "string"
+        ? request.expectedUserId
+        : undefined,
+    expectedUsername:
+      typeof request.expectedUsername === "string"
+        ? request.expectedUsername
+        : undefined,
   })
     .then((result) => sendResponse({ success: true, result }))
     .catch(() =>

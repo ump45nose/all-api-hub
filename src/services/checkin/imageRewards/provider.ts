@@ -10,6 +10,7 @@ import { accountConfigStore } from "~/services/accounts/accountStorage/accountCo
 import type { AutoCheckinProvider } from "~/services/checkin/autoCheckin/providers/contracts"
 import { detectWithStatusReadback } from "~/services/checkin/autoCheckin/providers/detection"
 import { prepareNewApiBrowserPage } from "~/services/checkin/autoCheckin/providers/newApiBrowserSession"
+import { IMAGE_PLAYGROUND_REWARD_SITE } from "~/services/personalSites/sites"
 import type { SiteAccount } from "~/types"
 import {
   AUTO_CHECKIN_SKIP_REASON,
@@ -66,8 +67,10 @@ export async function ensureImageRewardReceiver(tabId: number) {
 /** Matches. */
 function matches(site: ImageRewardSite, account: SiteAccount) {
   try {
+    const siteType =
+      site === "imagePlayground" ? IMAGE_PLAYGROUND_REWARD_SITE.siteType : site
     return (
-      account.site_type === site &&
+      account.site_type === siteType &&
       new URL(account.site_url).origin === IMAGE_REWARD_SITES[site].origin
     )
   } catch {

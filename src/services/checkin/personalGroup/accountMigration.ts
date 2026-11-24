@@ -14,7 +14,6 @@ import { getLocalStorageValues, setLocalStorage } from "~/utils/browser/storage"
 
 const MIGRATION_KEY = "personalCheckinSiteAccountsSeededV1"
 const WINDHUB_MIGRATION_KEY = "windhubCheckinAccountSeededV1"
-const DDCAT_MIGRATION_KEY = "ddcatCheckinAccountSeededV1"
 
 const hasOrigin = (url: string, origin: string): boolean => {
   try {
@@ -37,12 +36,9 @@ const INITIAL_BROWSER_SITES = [
 export async function seedPersonalCheckinSiteAccounts(): Promise<void> {
   const state = await getLocalStorageValues(MIGRATION_KEY)
   const windhubState = await getLocalStorageValues(WINDHUB_MIGRATION_KEY)
-  const ddcatState = await getLocalStorageValues(DDCAT_MIGRATION_KEY)
   const needsInitialMigration = state[MIGRATION_KEY] !== true
   const needsWindhubMigration = windhubState[WINDHUB_MIGRATION_KEY] !== true
-  const needsDdcatMigration = ddcatState[DDCAT_MIGRATION_KEY] !== true
-  if (!needsInitialMigration && !needsWindhubMigration && !needsDdcatMigration)
-    return
+  if (!needsInitialMigration && !needsWindhubMigration) return
 
   await accountConfigStore.mutate((config) => {
     const now = Date.now()
@@ -50,7 +46,6 @@ export async function seedPersonalCheckinSiteAccounts(): Promise<void> {
     const targets = [
       ...(needsInitialMigration ? INITIAL_BROWSER_SITES : []),
       ...(needsWindhubMigration ? [PERSONAL_CHECKIN_SITES.Windhub] : []),
-      ...(needsDdcatMigration ? [PERSONAL_CHECKIN_SITES.Ddcat] : []),
     ]
     for (const site of targets) {
       const target = PERSONAL_BROWSER_CHECKIN_SITES[site]
@@ -130,6 +125,5 @@ export async function seedPersonalCheckinSiteAccounts(): Promise<void> {
   await setLocalStorage({
     [MIGRATION_KEY]: true,
     [WINDHUB_MIGRATION_KEY]: true,
-    [DDCAT_MIGRATION_KEY]: true,
   })
 }

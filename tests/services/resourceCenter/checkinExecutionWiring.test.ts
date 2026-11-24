@@ -159,6 +159,32 @@ describe("resource center check-in wiring", () => {
     ])
   })
 
+  it("reports a current provider confirmation without executing another check-in", async () => {
+    const account = buildAccount("checked")
+    const method =
+      account.checkIn.methodKnowledge.methods[
+        account.checkIn.selection.methodId
+      ]
+    method.status = {
+      outcome: "known",
+      today: "checked",
+      evidence: { source: "probe", observedAt: Date.now() },
+    }
+    mockedAccountStorage.getAllAccounts.mockResolvedValue([account])
+
+    await runCheckinsForTest({
+      runType: AUTO_CHECKIN_RUN_TYPE.MANUAL,
+      targetAccountIds: [account.id],
+    })
+
+    expect(mockedMethods.executeSelectedCheckIn).not.toHaveBeenCalled()
+    expect(record).toHaveBeenCalledExactlyOnceWith(
+      account,
+      expect.objectContaining({ reasonCode: "already_checked_today" }),
+      { runKind: AUTO_CHECKIN_RUN_TYPE.MANUAL },
+    )
+  })
+
   it("marks retry runs and leaves single-account retries without a run kind", async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2024, 0, 1, 9, 30, 0))

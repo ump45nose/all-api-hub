@@ -39,6 +39,7 @@ import {
   PERSONAL_AUTO_CHECKIN_METHOD_DEFINITIONS,
   PERSONAL_NON_REPEAT_SAFE_CHECKIN_METHOD_IDS,
 } from "~/services/personalSites/checkInMethods"
+import { XINGCHI_CHECKIN_ORIGIN } from "~/services/personalSites/sites"
 import type { CheckInMethodId, PersistedCheckInMethodId } from "~/types/checkIn"
 
 import type { AutoCheckinProvider } from "./contracts"
@@ -113,6 +114,7 @@ export const NON_REPEAT_SAFE_CHECKIN_METHOD_IDS: ReadonlySet<CheckInMethodId> =
     AUTO_CHECKIN_METHOD_IDS.DaiguaDailyCheckIn,
     AUTO_CHECKIN_METHOD_IDS.SidruneDailyCheckIn,
     AUTO_CHECKIN_METHOD_IDS.FreeApiDailyCheckIn,
+    AUTO_CHECKIN_METHOD_IDS.XingchiDailyCheckIn,
   ])
 
 /**
@@ -423,6 +425,25 @@ export const AUTO_CHECKIN_METHOD_DEFINITIONS = {
     },
     supportsStatusReadback: true,
     feedbackStatusRoutes: [{ path: "/checkin/api/status" }],
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.XingchiDailyCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.XingchiDailyCheckIn,
+    siteTypes: [SITE_TYPES.SUB2API],
+    origins: [XINGCHI_CHECKIN_ORIGIN],
+    source: {
+      kind: AUTO_CHECKIN_METHOD_SOURCE_KINDS.ThirdParty,
+      sourceName: "星驰 API",
+    },
+    supportsStatusReadback: true,
+    feedbackStatusRoutes: (): FeedbackStatusRoutes => [
+      {
+        path: createFreeApiDailyCheckInStatusEndpoint(
+          resolveFreeApiCheckInTimezone(),
+        ),
+      },
+    ],
     legacy: false,
     newAccountCompatibility: false,
   },

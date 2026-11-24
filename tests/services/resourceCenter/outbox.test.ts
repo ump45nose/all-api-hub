@@ -23,6 +23,7 @@ vi.mock("@plasmohq/storage", () => ({
 vi.mock("~/utils/browser/alarms", () => ({
   createAlarm: vi.fn(),
   clearAlarm: vi.fn(),
+  getAlarm: vi.fn(),
 }))
 vi.mock("wxt/browser", () => ({
   browser: { alarms: { create: vi.fn(), clear: vi.fn() } },
@@ -63,15 +64,14 @@ describe("center outbox", () => {
     await deliverCenterOutbox()
     expect((await readCenterOutbox()).events).toHaveLength(1)
     expect((await readCenterOutbox()).error).toBe("offline")
-    globalThis.fetch = vi.fn(async (_url, init) => {
-      if (init?.method !== "POST")
-        return new Response(JSON.stringify({ accounts: [], reviewHours: 168 }))
+    globalThis.fetch = vi.fn(async (url, init) => {
+      expect(url).toBe("http://fn:18321/api/v2/ingest/events")
       const event = JSON.parse(String(init?.body)).events[0]
       return new Response(JSON.stringify({ acknowledgedIds: [event.eventId] }))
     })
     await deliverCenterOutbox()
     expect((await readCenterOutbox()).events).toHaveLength(0)
-    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(fetch).toHaveBeenCalledTimes(1)
   })
   it("acknowledges only the sent batch and retains events appended during delivery", async () => {
     await queueCheckin(account, result, "自动签到")

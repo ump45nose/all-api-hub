@@ -4,7 +4,7 @@ import { STORAGE_LOCKS } from "~/services/core/storageKeys"
 import { withExtensionStorageWriteLock } from "~/services/core/storageWriteLock"
 import type { SiteAccount } from "~/types"
 import type { CheckinAccountResult } from "~/types/autoCheckin"
-import { clearAlarm, createAlarm } from "~/utils/browser/alarms"
+import { clearAlarm, createAlarm, getAlarm } from "~/utils/browser/alarms"
 
 export interface CenterConfig {
   enabled: boolean
@@ -48,6 +48,8 @@ interface Outbox {
   error?: string
   lastAck?: string
 }
+export const CENTER_DELIVERY_ALARM = "ai-resource-center-delivery"
+
 const key = "aiResourceCenterOutbox"
 const storage = new Storage({ area: "local" })
 const empty = (): Outbox => ({
@@ -86,11 +88,15 @@ export async function configureCenter(config: CenterConfig) {
       })
     },
   )
-  if (config.enabled)
-    await createAlarm("ai-resource-center-delivery", {
-      periodInMinutes: 1,
-    })
-  else await clearAlarm("ai-resource-center-delivery")
+  if (config.enabled) await ensureCenterDeliveryAlarm()
+  else await clearAlarm(CENTER_DELIVERY_ALARM)
+}
+
+/** Restores an alarm lost on browser restart without postponing an existing one. */
+export async function ensureCenterDeliveryAlarm() {
+  if (!(await getAlarm(CENTER_DELIVERY_ALARM))) {
+    await createAlarm(CENTER_DELIVERY_ALARM, { periodInMinutes: 1 })
+  }
 }
 const accountFields = (a: SiteAccount) => ({
   accountId: a.id,
@@ -174,13 +180,15 @@ export async function queueCheckin(
   }
   const reason = result.reasonCode
   const status =
-    reason === "already_checked_today"
-      ? "已签到"
-      : reason === "authentication_required"
-        ? "需登录"
-        : reason === "manual_verification_required"
-          ? "需人工操作"
-          : statuses[result.status] || "待确认"
+    reason === "balance_threshold" || reason === "site_ineligible"
+      ? "无需签到"
+      : reason === "already_checked_today"
+        ? "已签到"
+        : reason === "authentication_required"
+          ? "需登录"
+          : reason === "manual_verification_required"
+            ? "需人工操作"
+            : statuses[result.status] || "待确认"
   await append([
     {
       ...accountFields(account),
@@ -194,20 +202,26 @@ export async function queueCheckin(
     },
   ])
 }
-let delivering = false
-/** Removes only events acknowledged by fn after a bounded delivery batch. */
-export async function deliverCenterOutbox() {
-  if (delivering) return
-  delivering = true
+let delivery: Promise<void> | undefined
+
+/** Concurrent triggers share the background worker's current delivery. */
+export function deliverCenterOutbox(): Promise<void> {
+  return (delivery ??= deliverBatch().finally(() => {
+    delivery = undefined
+  }))
+}
+
+/** Removes only events acknowledged by the center after a bounded batch. */
+async function deliverBatch() {
+  const s = await readCenterOutbox()
+  if (!s.config.enabled || !s.events.length) return
   try {
-    await refreshCenterCheckinPolicy()
-    const s = await readCenterOutbox()
-    if (!s.config.enabled || !s.events.length) return
     const batch = s.events.slice(0, 200)
     const response = await fetch(
-      s.config.url.replace(/\/$/, "") + "/api/v1/ingest",
+      s.config.url.replace(/\/$/, "") + "/api/v2/ingest/events",
       {
         method: "POST",
+        redirect: "error",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${s.config.token}`,
@@ -230,6 +244,7 @@ export async function deliverCenterOutbox() {
       STORAGE_LOCKS.AI_RESOURCE_CENTER,
       async () => {
         const current = await readCenterOutbox()
+        if (!sameCenterConfig(current.config, s.config)) return
         await storage.set(key, {
           ...current,
           events: current.events.filter((e) => !ack.has(e.eventId)),
@@ -242,17 +257,21 @@ export async function deliverCenterOutbox() {
     await withExtensionStorageWriteLock(
       STORAGE_LOCKS.AI_RESOURCE_CENTER,
       async () => {
-        const s = await readCenterOutbox()
+        const current = await readCenterOutbox()
+        if (!sameCenterConfig(current.config, s.config)) return
         await storage.set(key, {
-          ...s,
+          ...current,
           error:
             error instanceof Error ? error.message : "Center delivery failed",
         })
       },
     )
-  } finally {
-    delivering = false
   }
+}
+
+/** Keeps a previous destination's response from modifying the current outbox. */
+function sameCenterConfig(a: CenterConfig, b: CenterConfig): boolean {
+  return a.enabled === b.enabled && a.url === b.url && a.token === b.token
 }
 
 /** Refreshes source-scoped execution holds without changing user account settings. */

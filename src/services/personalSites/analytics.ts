@@ -7,6 +7,16 @@ import {
 import type { PersonalCheckInMethodId } from "./identifiers"
 
 export const PERSONAL_AUTO_CHECKIN_METHOD_CATEGORIES = {
+  [AUTO_CHECKIN_METHOD_IDS.HuanBrowserCheckIn]: "compatibility",
+  [AUTO_CHECKIN_METHOD_IDS.LoxoDailyCheckIn]: "strict_readback",
+  [AUTO_CHECKIN_METHOD_IDS.CcwuBrowserCheckIn]:
+    PRODUCT_ANALYTICS_AUTO_CHECKIN_METHOD_CATEGORIES.Compatibility,
+  [AUTO_CHECKIN_METHOD_IDS.SudoBugBrowserCheckIn]:
+    PRODUCT_ANALYTICS_AUTO_CHECKIN_METHOD_CATEGORIES.Compatibility,
+  [AUTO_CHECKIN_METHOD_IDS.KeungliangBrowserCheckIn]:
+    PRODUCT_ANALYTICS_AUTO_CHECKIN_METHOD_CATEGORIES.Compatibility,
+  [AUTO_CHECKIN_METHOD_IDS.FortyTwoBrowserCheckIn]:
+    PRODUCT_ANALYTICS_AUTO_CHECKIN_METHOD_CATEGORIES.Compatibility,
   [AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn]:
     PRODUCT_ANALYTICS_AUTO_CHECKIN_METHOD_CATEGORIES.Compatibility,
   [AUTO_CHECKIN_METHOD_IDS.WisArtBrowserCheckIn]:
@@ -26,6 +36,8 @@ export const PERSONAL_AUTO_CHECKIN_METHOD_CATEGORIES = {
   [AUTO_CHECKIN_METHOD_IDS.FlowRealmBrowserCheckIn]:
     PRODUCT_ANALYTICS_AUTO_CHECKIN_METHOD_CATEGORIES.StrictReadback,
   [AUTO_CHECKIN_METHOD_IDS.LupiBrowserCheckIn]:
+    PRODUCT_ANALYTICS_AUTO_CHECKIN_METHOD_CATEGORIES.StrictReadback,
+  [AUTO_CHECKIN_METHOD_IDS.ImagePlaygroundBrowserCheckIn]:
     PRODUCT_ANALYTICS_AUTO_CHECKIN_METHOD_CATEGORIES.StrictReadback,
 } as const satisfies Record<
   PersonalCheckInMethodId,

@@ -46,6 +46,7 @@ export const RuntimeMessageTypes = {
  */
 export const RuntimeActionIds = {
   ...PERSONAL_RUNTIME_ACTION_IDS,
+  ResourceCenterSyncNow: "resourceCenter:syncNow",
   ContentSyncDahlKeyNames: "contentSyncDahlKeyNames",
   ContentPrepareNewApiOAuth: "prepareNewApiOAuth",
   ContentNewApiPasswordUi: "newApiPasswordUi",

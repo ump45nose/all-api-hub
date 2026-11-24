@@ -7,8 +7,12 @@ import type { CheckInMethodId } from "~/types/checkIn"
 
 import type { PersonalCheckInMethodId } from "./identifiers"
 import {
+  IMAGE_PLAYGROUND_REWARD_SITE,
+  LOXO_CHECKIN_ENDPOINT,
+  LOXO_CHECKIN_ORIGIN,
   PERSONAL_BROWSER_CHECKIN_SITES,
   PERSONAL_IMAGE_REWARD_SITES,
+  XINGCHI_CHECKIN_ORIGIN,
 } from "./sites"
 
 const OFFICIAL_CHECK_IN_METHOD_SOURCE = {
@@ -17,12 +21,53 @@ const OFFICIAL_CHECK_IN_METHOD_SOURCE = {
 
 const { windhub, wisart, pipi, xiaobai, fengwind, luckyg, ddcat } =
   PERSONAL_BROWSER_CHECKIN_SITES
+const { fortyTwo, ccwu, sudoBug, keungliang, huan } =
+  PERSONAL_BROWSER_CHECKIN_SITES
+
+const newApiBrowserMethod = (
+  site: typeof ccwu | typeof sudoBug | typeof keungliang | typeof huan,
+) =>
+  ({
+    id: site.methodId,
+    siteTypes: [site.siteType],
+    origins: [site.origin],
+    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
+    supportsStatusReadback: false,
+    feedbackStatusRoutes: [],
+    legacy: false,
+    newAccountCompatibility: false,
+  }) as const
 const { songbey, flowrealm, lupi } = PERSONAL_IMAGE_REWARD_SITES
 
 export const PERSONAL_AUTO_CHECKIN_METHOD_DEFINITIONS = {
+  [AUTO_CHECKIN_METHOD_IDS.HuanBrowserCheckIn]: newApiBrowserMethod(huan),
+  [AUTO_CHECKIN_METHOD_IDS.LoxoDailyCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.LoxoDailyCheckIn,
+    siteTypes: [SITE_TYPES.SUB2API],
+    origins: [LOXO_CHECKIN_ORIGIN],
+    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
+    supportsStatusReadback: true,
+    feedbackStatusRoutes: [{ path: LOXO_CHECKIN_ENDPOINT }],
+    legacy: false,
+    newAccountCompatibility: false,
+  },
+  [AUTO_CHECKIN_METHOD_IDS.CcwuBrowserCheckIn]: newApiBrowserMethod(ccwu),
+  [AUTO_CHECKIN_METHOD_IDS.SudoBugBrowserCheckIn]: newApiBrowserMethod(sudoBug),
+  [AUTO_CHECKIN_METHOD_IDS.KeungliangBrowserCheckIn]:
+    newApiBrowserMethod(keungliang),
+  [AUTO_CHECKIN_METHOD_IDS.FortyTwoBrowserCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.FortyTwoBrowserCheckIn,
+    siteTypes: [fortyTwo.siteType],
+    origins: [fortyTwo.origin],
+    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
+    supportsStatusReadback: false,
+    feedbackStatusRoutes: [],
+    legacy: false,
+    newAccountCompatibility: false,
+  },
   [AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn]: {
     id: AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn,
-    siteTypes: [SITE_TYPES.WINDHUB],
+    siteTypes: [SITE_TYPES.WINDHUB, SITE_TYPES.NEW_API],
     origins: [windhub.origin],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: false,
@@ -120,6 +165,16 @@ export const PERSONAL_AUTO_CHECKIN_METHOD_DEFINITIONS = {
     legacy: false,
     newAccountCompatibility: false,
   },
+  [AUTO_CHECKIN_METHOD_IDS.ImagePlaygroundBrowserCheckIn]: {
+    id: AUTO_CHECKIN_METHOD_IDS.ImagePlaygroundBrowserCheckIn,
+    siteTypes: [IMAGE_PLAYGROUND_REWARD_SITE.siteType],
+    origins: [IMAGE_PLAYGROUND_REWARD_SITE.origin],
+    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
+    supportsStatusReadback: true,
+    feedbackStatusRoutes: [{ path: IMAGE_REWARD_SITES.imagePlayground.status }],
+    legacy: false,
+    newAccountCompatibility: false,
+  },
 } as const satisfies Record<
   PersonalCheckInMethodId,
   AutoCheckinMethodDefinition
@@ -130,6 +185,10 @@ export const PERSONAL_AUTO_CHECKIN_METHOD_DEFINITIONS = {
  * POST. WONG is included because its personal path clicks the site's button.
  */
 export const PERSONAL_NON_REPEAT_SAFE_CHECKIN_METHOD_IDS = [
+  AUTO_CHECKIN_METHOD_IDS.CcwuBrowserCheckIn,
+  AUTO_CHECKIN_METHOD_IDS.SudoBugBrowserCheckIn,
+  AUTO_CHECKIN_METHOD_IDS.KeungliangBrowserCheckIn,
+  AUTO_CHECKIN_METHOD_IDS.FortyTwoBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.WongGongyiDailyCheckIn,
   AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.WisArtBrowserCheckIn,
@@ -141,11 +200,12 @@ export const PERSONAL_NON_REPEAT_SAFE_CHECKIN_METHOD_IDS = [
   AUTO_CHECKIN_METHOD_IDS.SongbeyBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.FlowRealmBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.LupiBrowserCheckIn,
+  AUTO_CHECKIN_METHOD_IDS.ImagePlaygroundBrowserCheckIn,
 ] as const satisfies readonly CheckInMethodId[]
 
 /**
- * Agent Router's login reward is identified by its exact verified origin, even
- * when an older saved account has a different New API family site type.
+ * These deployments have an identified check-in contract on their exact
+ * account origin. Unrelated family probes cannot establish their status.
  */
 export function getPersonalCandidateMethodIds(
   siteUrl?: string,
@@ -153,9 +213,15 @@ export function getPersonalCandidateMethodIds(
   if (!siteUrl) return undefined
   try {
     const origin = new URL(siteUrl).origin
-    return AGENT_ROUTER_ORIGINS.some((candidate) => candidate === origin)
-      ? [AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn]
-      : undefined
+    const browserSite = [fortyTwo, windhub, ccwu, sudoBug, keungliang].find(
+      (site) => site.origin === origin,
+    )
+    if (browserSite) return [browserSite.methodId]
+    if (origin === XINGCHI_CHECKIN_ORIGIN)
+      return [AUTO_CHECKIN_METHOD_IDS.XingchiDailyCheckIn]
+    if (AGENT_ROUTER_ORIGINS.some((candidate) => candidate === origin))
+      return [AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn]
+    return undefined
   } catch {
     return undefined
   }

@@ -7,7 +7,7 @@ import { AuthTypeEnum } from "~/types"
 import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
 import { getLocalStorageValues, setLocalStorage } from "~/utils/browser/storage"
 
-import type { ImageRewardObservation, ImageRewardSite } from "./protocol"
+import type { ImageRewardObservation } from "./protocol"
 import { ensureImageRewardReceiver } from "./provider"
 import { findImageRewardTab } from "./readSession"
 
@@ -22,7 +22,7 @@ export async function importImageRewardAccounts() {
   let complete = true
   for (const site of Object.keys(
     PERSONAL_IMAGE_REWARD_SITES,
-  ) as ImageRewardSite[]) {
+  ) as (keyof typeof PERSONAL_IMAGE_REWARD_SITES)[]) {
     const target = PERSONAL_IMAGE_REWARD_SITES[site]
     const tab = await findImageRewardTab(site)
     if (tab?.id == null) {

@@ -15,6 +15,11 @@ function context(site: PersonalCheckinSite, fetcher = vi.fn()) {
     fengwind: "https://api-welfalre.fengwind.com",
     luckyg: "https://luckyg.131518.xyz",
     ddcat: "https://ddcat.pronhubcn.com",
+    fortyTwo: "https://api.42x.shop",
+    huan: "https://ai.huan666.de",
+    ccwu: "https://32132.ccwu.cc",
+    sudoBug: "https://sudobug.top",
+    keungliang: "https://newapi-checkin.keungliang.dpdns.org",
   }
   return {
     origin: origins[site],
@@ -27,6 +32,111 @@ describe("personal check-in site actions", () => {
   beforeEach(() => {
     document.body.replaceChildren()
   })
+
+  it("uses Ccwu's verified quota threshold without clicking anything", async () => {
+    document.body.innerHTML = "<button>立即签到</button>"
+    const button = vi.spyOn(document.querySelector("button")!, "click")
+    const fetcher = vi
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ success: true, data: { id: 42 } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          success: true,
+          data: {
+            enabled: true,
+            can_checkin: false,
+            block_reason: "您的额度已充足，无需签到",
+            stats: { checked_in_today: false },
+          },
+        }),
+      })
+    await expect(
+      runPersonalSiteCheckin("ccwu", {
+        ...context("ccwu", fetcher),
+        expectedUserId: "42",
+      }),
+    ).resolves.toMatchObject({ outcome: "balance_threshold" })
+    expect(button).not.toHaveBeenCalled()
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it("keeps SudoBug's unmet eligibility separate from a completed claim", async () => {
+    document.body.innerHTML = `
+      <span data-slot="status-badge">用户 ID 42</span>
+      <section data-slot="card"><h3>每日签到</h3><button data-slot="button" disabled>签到暂时停领</button></section>
+    `
+    await expect(
+      runPersonalSiteCheckin("sudoBug", {
+        ...context("sudoBug"),
+        expectedUserId: "42",
+      }),
+    ).resolves.toMatchObject({ outcome: "site_ineligible" })
+  })
+
+  it("reads the external Keungliang eligibility only for the expected account", async () => {
+    const fetcher = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        logged_in: true,
+        username: "saved-user",
+        quota: 21,
+        quota_threshold: 20,
+        can_checkin: false,
+      }),
+    })
+    await expect(
+      runPersonalSiteCheckin("keungliang", {
+        ...context("keungliang", fetcher),
+        expectedUsername: "different",
+      }),
+    ).resolves.toMatchObject({ outcome: "authentication_required" })
+    await expect(
+      runPersonalSiteCheckin("keungliang", {
+        ...context("keungliang", fetcher),
+        expectedUsername: "saved-user",
+      }),
+    ).resolves.toMatchObject({ outcome: "balance_threshold" })
+  })
+
+  it.each(["fortyTwo", "huan"] as const)(
+    "checks in to %s only for the saved profile and reads back the same card",
+    async (site) => {
+      document.body.innerHTML = `
+      <span data-slot="status-badge">用户 ID 42</span>
+      <section data-slot="card"><h3>每日签到</h3><button data-slot="button">签到</button></section>
+      <button>签到</button>
+    `
+      const button =
+        document.querySelector<HTMLButtonElement>("[data-slot=button]")!
+      const unrelated =
+        document.querySelector<HTMLButtonElement>("body > button")!
+      vi.spyOn(unrelated, "click")
+      vi.spyOn(button, "click").mockImplementation(() => {
+        button.textContent = "已签到"
+        button.disabled = true
+      })
+      expect(
+        await runPersonalSiteCheckin(site, {
+          ...context(site),
+          expectedUserId: "41",
+        }),
+      ).toMatchObject({ outcome: "authentication_required" })
+      expect(button.click).not.toHaveBeenCalled()
+      const matched = { ...context(site), expectedUserId: "42" }
+      expect(await runPersonalSiteCheckin(site, matched)).toMatchObject({
+        outcome: "success",
+      })
+      expect(await runPersonalSiteCheckin(site, matched)).toMatchObject({
+        outcome: "already_checked",
+      })
+      expect(button.click).toHaveBeenCalledOnce()
+      expect(unrelated.click).not.toHaveBeenCalled()
+    },
+  )
 
   it("does not click WONG after a fresh page reports checked in", async () => {
     document.body.innerHTML =

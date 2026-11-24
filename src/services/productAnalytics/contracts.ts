@@ -1081,6 +1081,8 @@ export type ProductAnalyticsAutoCheckinMethodCategory =
   (typeof PRODUCT_ANALYTICS_AUTO_CHECKIN_METHOD_CATEGORIES)[keyof typeof PRODUCT_ANALYTICS_AUTO_CHECKIN_METHOD_CATEGORIES]
 
 export const PRODUCT_ANALYTICS_AUTO_CHECKIN_SKIP_REASONS = {
+  BalanceThreshold: "balance_threshold",
+  SiteIneligible: "site_ineligible",
   AccountDisabled: "account_disabled",
   AccountUnavailable: "account_unavailable",
   DetectionDisabled: "detection_disabled",

@@ -2,6 +2,11 @@ import { PERSONAL_BROWSER_CHECKIN_SITES } from "~/services/personalSites/sites"
 
 /** Browser-session check-ins for the user's independently hosted sites. */
 export const PERSONAL_CHECKIN_SITES = {
+  FortyTwo: "fortyTwo",
+  Huan: "huan",
+  Ccwu: "ccwu",
+  SudoBug: "sudoBug",
+  Keungliang: "keungliang",
   Wong: "wong",
   Windhub: "windhub",
   WisArt: "wisart",
@@ -19,6 +24,8 @@ export type PersonalCheckinOutcome =
   | "success"
   | "already_checked"
   | "verification_required"
+  | "balance_threshold"
+  | "site_ineligible"
   | "authentication_required"
   | "unavailable"
   | "uncertain"
@@ -29,9 +36,10 @@ export interface PersonalCheckinResult {
 }
 
 export const PERSONAL_CHECKIN_PAGES = Object.fromEntries(
-  Object.entries(PERSONAL_BROWSER_CHECKIN_SITES).map(
-    ([site, { origin, checkInPath }]) => [site, `${origin}${checkInPath}`],
-  ),
+  Object.entries(PERSONAL_BROWSER_CHECKIN_SITES).map(([site, config]) => [
+    site,
+    `${"checkInOrigin" in config ? config.checkInOrigin : config.origin}${config.checkInPath}`,
+  ]),
 ) as Record<PersonalCheckinSite, string>
 
 /** WisArt serves its read-only status GET and its check-in POST here. */
@@ -49,7 +57,7 @@ export function isPersonalCheckinSite(
 
 /** Is allowed origin. */
 function isAllowedOrigin(site: PersonalCheckinSite, origin: string): boolean {
-  return origin === PERSONAL_BROWSER_CHECKIN_SITES[site].origin
+  return origin === new URL(PERSONAL_CHECKIN_PAGES[site]).origin
 }
 
 /** Wait until. */
@@ -119,6 +127,163 @@ async function runButtonCheckin(
     ))
       ? "success"
       : "uncertain",
+  }
+}
+
+/**
+ * These profiles own the session bearer in memory. Their own
+ * check-in card reads and writes /api/user/checkin. Match the rendered profile
+ * identity and the exact card before pressing its claim button.
+ */
+async function runProfileCheckin(
+  site:
+    | typeof PERSONAL_CHECKIN_SITES.FortyTwo
+    | typeof PERSONAL_CHECKIN_SITES.Huan
+    | typeof PERSONAL_CHECKIN_SITES.SudoBug,
+  doc: Document,
+  expectedUserId: string | undefined,
+): Promise<PersonalCheckinResult> {
+  const result = (outcome: PersonalCheckinOutcome) => ({ site, outcome })
+  if (!expectedUserId) return result("authentication_required")
+
+  const readUserId = () =>
+    [...doc.querySelectorAll('[data-slot="status-badge"]')]
+      .map(
+        (badge) =>
+          /^(?:用户 ID|User ID)\s+(\d+)$/i.exec(
+            badge.textContent?.trim() ?? "",
+          )?.[1],
+      )
+      .find(Boolean)
+  if (
+    !(await waitUntil(() => !!readUserId())) ||
+    readUserId() !== expectedUserId
+  )
+    return result("authentication_required")
+
+  const checked = /^(?:已签到|checked[ -]in)$/i
+  const action = /^(?:签到|立即签到|check[ -]in(?: now)?)$/i
+  const ineligible = (button: HTMLButtonElement) =>
+    site === PERSONAL_CHECKIN_SITES.SudoBug &&
+    button.disabled &&
+    button.textContent?.trim() === "签到暂时停领"
+  const readButton = () => {
+    if (readUserId() !== expectedUserId) return undefined
+    const title = [...doc.querySelectorAll("h3")].find((heading) =>
+      /^(?:每日签到|daily check[ -]in)$/i.test(
+        heading.textContent?.trim() ?? "",
+      ),
+    )
+    return [
+      ...(title
+        ?.closest('[data-slot="card"]')
+        ?.querySelectorAll<HTMLButtonElement>('button[data-slot="button"]') ??
+        []),
+    ].find((button) => {
+      const label = button.textContent?.trim() ?? ""
+      return button.disabled
+        ? checked.test(label) || ineligible(button)
+        : action.test(label)
+    })
+  }
+  if (!(await waitUntil(() => !!readButton()))) return result("unavailable")
+  const button = readButton()
+  if (!button) return result("unavailable")
+  if (ineligible(button)) return result("site_ineligible")
+  if (button.disabled) return result("already_checked")
+  button.click()
+  const needsVerification = () =>
+    !!doc.querySelector(
+      '[role="dialog"] iframe[src^="https://challenges.cloudflare.com/"]',
+    )
+  const confirmed = () => {
+    const current = readButton()
+    return current?.disabled === true && !ineligible(current)
+  }
+  await waitUntil(() => confirmed() || needsVerification())
+  if (confirmed()) return result("success")
+  return result(needsVerification() ? "verification_required" : "uncertain")
+}
+
+/** Verify the classic console's own session and daily status before using its action. */
+async function runClassicNewApiCheckin(
+  site:
+    | typeof PERSONAL_CHECKIN_SITES.Ccwu
+    | typeof PERSONAL_CHECKIN_SITES.Windhub,
+  doc: Document,
+  fetcher: typeof fetch,
+  expectedUserId: string,
+): Promise<PersonalCheckinResult> {
+  const read = async (path: string) => {
+    const response = await fetcher(path, {
+      credentials: "include",
+      cache: "no-store",
+      redirect: "error",
+      headers: { "New-Api-User": expectedUserId },
+    })
+    return response.ok ? await response.json() : null
+  }
+  const profile = await read("/api/user/self")
+  if (profile?.success !== true || String(profile.data?.id) !== expectedUserId)
+    return { site, outcome: "authentication_required" }
+  const now = new Date()
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`
+  const status = await read(`/api/user/checkin?month=${month}`)
+  if (
+    status?.success !== true ||
+    typeof status.data?.stats?.checked_in_today !== "boolean"
+  )
+    return { site, outcome: "unavailable" }
+  if (status.data.stats.checked_in_today)
+    return { site, outcome: "already_checked" }
+  if (
+    site === PERSONAL_CHECKIN_SITES.Ccwu &&
+    status.data.can_checkin === false &&
+    status.data.block_reason === "您的额度已充足，无需签到"
+  )
+    return { site, outcome: "balance_threshold" }
+  if (status.data.enabled !== true || status.data.can_checkin === false)
+    return { site, outcome: "unavailable" }
+  const labels = { checked: "今日已签到", actions: ["立即签到", "签到"] }
+  return runButtonCheckin(
+    site,
+    () =>
+      [...doc.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
+        [labels.checked, ...labels.actions].includes(
+          button.textContent?.trim() ?? "",
+        ),
+      ) ?? null,
+    labels,
+  )
+}
+
+/** The external console reports its own balance gate; eligible claims require its verification. */
+async function checkKeungliangEligibility(
+  fetcher: typeof fetch,
+  expectedUsername: string | undefined,
+): Promise<PersonalCheckinResult> {
+  const site = PERSONAL_CHECKIN_SITES.Keungliang
+  if (!expectedUsername) return { site, outcome: "authentication_required" }
+  const response = await fetcher("/api/info", {
+    credentials: "include",
+    cache: "no-store",
+    redirect: "error",
+  })
+  if (!response.ok) return { site, outcome: "unavailable" }
+  const status = await response.json()
+  if (status.logged_in !== true || status.username !== expectedUsername)
+    return { site, outcome: "authentication_required" }
+  if (
+    status.can_checkin === false &&
+    Number.isFinite(status.quota) &&
+    Number.isFinite(status.quota_threshold) &&
+    status.quota >= status.quota_threshold
+  )
+    return { site, outcome: "balance_threshold" }
+  return {
+    site,
+    outcome:
+      status.can_checkin === true ? "verification_required" : "unavailable",
   }
 }
 
@@ -367,10 +532,35 @@ export async function runPersonalSiteCheckin(
     origin: string
     document: Document
     fetcher: typeof fetch
+    expectedUserId?: string
+    expectedUsername?: string
   },
 ): Promise<PersonalCheckinResult> {
   if (!isAllowedOrigin(site, context.origin)) {
     return { site, outcome: "unavailable" }
+  }
+  if (
+    site === PERSONAL_CHECKIN_SITES.FortyTwo ||
+    site === PERSONAL_CHECKIN_SITES.Huan ||
+    site === PERSONAL_CHECKIN_SITES.SudoBug
+  ) {
+    return runProfileCheckin(site, context.document, context.expectedUserId)
+  }
+  if (site === PERSONAL_CHECKIN_SITES.Keungliang) {
+    return checkKeungliangEligibility(context.fetcher, context.expectedUsername)
+  }
+  if (
+    site === PERSONAL_CHECKIN_SITES.Ccwu ||
+    (site === PERSONAL_CHECKIN_SITES.Windhub && context.expectedUserId)
+  ) {
+    if (!context.expectedUserId)
+      return { site, outcome: "authentication_required" }
+    return runClassicNewApiCheckin(
+      site,
+      context.document,
+      context.fetcher,
+      context.expectedUserId,
+    )
   }
   if (site === PERSONAL_CHECKIN_SITES.WisArt) {
     return await runWisArtCheckin(context.fetcher)

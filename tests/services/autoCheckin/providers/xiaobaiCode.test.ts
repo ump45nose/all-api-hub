@@ -113,6 +113,30 @@ describe("小白Code check-in integration", () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
+  it("surfaces a site's verification requirement and does not submit a blind POST", async () => {
+    vi.mocked(probeXiaobaiCodeCheckInStatus).mockResolvedValue({
+      outcome: XIAOBAI_CODE_STATUS_OUTCOMES.Matched,
+      status: {
+        enabled: true,
+        checkedInToday: false,
+        requiresManualVerification: true,
+      },
+    })
+    const account = createAccount()
+    const status = await xiaobaiCodeProvider.getStatus!({
+      account,
+      observedAt: 200,
+    })
+    expect(status).toMatchObject({ requiresManualVerification: true })
+    expect(
+      await xiaobaiCodeProvider.checkIn(account, {
+        ...executionContext(),
+        statusProof: status?.outcome === "known" ? status : undefined,
+      }),
+    ).toMatchObject({ reasonCode: "manual_verification_required" })
+    expect(performXiaobaiCodeDailyCheckIn).not.toHaveBeenCalled()
+  })
+
   it("offers discovery for every Sub2API origin", () => {
     for (const origin of [
       SITE_URL,

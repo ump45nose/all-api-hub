@@ -54,6 +54,21 @@ const getAnyrouterRegistration = () =>
   registrationFor(AUTO_CHECKIN_METHOD_IDS.AnyrouterDailyCheckIn)
 
 describe("autoCheckinMethodRegistry", () => {
+  it("offers Image Playground check-in only on the verified origin", () => {
+    const method = AUTO_CHECKIN_METHOD_IDS.ImagePlaygroundBrowserCheckIn
+    expect(
+      getAutoCheckinCandidateMethodIds(
+        SITE_TYPES.UNKNOWN,
+        "https://image.oaichat.cc",
+      ),
+    ).toContain(method)
+    expect(
+      getAutoCheckinCandidateMethodIds(
+        SITE_TYPES.UNKNOWN,
+        "https://other.example",
+      ),
+    ).not.toContain(method)
+  })
   it("uses Xiaoen's own daily method with authoritative status readback", () => {
     expect(getAutoCheckinCandidateMethodIds(SITE_TYPES.XIAOEN)).toEqual([
       AUTO_CHECKIN_METHOD_IDS.XiaoenDailyCheckIn,
@@ -95,7 +110,7 @@ describe("autoCheckinMethodRegistry", () => {
       }),
     )
 
-    expect(registrationContracts).toHaveLength(34)
+    expect(registrationContracts).toHaveLength(42)
     expect(registrationContracts).toEqual(
       expect.arrayContaining([
         {
@@ -378,6 +393,24 @@ describe("autoCheckinMethodRegistry", () => {
         AUTO_CHECKIN_METHOD_IDS.AiRouterDailyCheckIn,
       )
     }
+  })
+
+  it("selects the exact 星驰 and 42 API check-in methods on those deployments", () => {
+    expect(
+      autoCheckinMethodRegistry
+        .getCandidates(SITE_TYPES.SUB2API, "https://xingchiapi.com/dashboard")
+        .map((x) => x.id),
+    ).toEqual([AUTO_CHECKIN_METHOD_IDS.XingchiDailyCheckIn])
+    expect(
+      autoCheckinMethodRegistry
+        .getCandidates(SITE_TYPES.NEW_API, "https://api.42x.shop/profile")
+        .map((x) => x.id),
+    ).toEqual([AUTO_CHECKIN_METHOD_IDS.FortyTwoBrowserCheckIn])
+    expect(
+      autoCheckinMethodRegistry
+        .getCandidates(SITE_TYPES.SUB2API, "https://elsewhere.example")
+        .map((x) => x.id),
+    ).not.toContain(AUTO_CHECKIN_METHOD_IDS.XingchiDailyCheckIn)
   })
 
   it("reports the third-party source of the custom-page method", () => {

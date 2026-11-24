@@ -1,4 +1,7 @@
-import { PERSONAL_IMAGE_REWARD_SITES } from "~/services/personalSites/sites"
+import {
+  IMAGE_PLAYGROUND_REWARD_SITE,
+  PERSONAL_IMAGE_REWARD_SITES,
+} from "~/services/personalSites/sites"
 
 const { songbey, flowrealm, lupi } = PERSONAL_IMAGE_REWARD_SITES
 
@@ -31,6 +34,13 @@ export const IMAGE_REWARD_SITES = {
     status: "/api/me",
     claim: "/api/me/checkin",
   },
+  imagePlayground: {
+    origin: IMAGE_PLAYGROUND_REWARD_SITE.origin,
+    page: IMAGE_PLAYGROUND_REWARD_SITE.checkInPath,
+    identity: "/api/status",
+    status: "/api/status",
+    claim: "/api/users/me/daily-checkin",
+  },
 } as const
 
 export type ImageRewardSite = keyof typeof IMAGE_REWARD_SITES
@@ -59,7 +69,15 @@ export function createPageImageRewardContext(
 ) {
   return {
     origin: location.origin,
-    fetcher: fetch,
+    fetcher: (input: RequestInfo | URL, init?: RequestInit) =>
+      fetch(input, init),
+    imagePlaygroundSession:
+      site === "imagePlayground" &&
+      location.origin === IMAGE_PLAYGROUND_REWARD_SITE.origin
+        ? sessionStorage.getItem("ip_token") ||
+          localStorage.getItem("ip_token") ||
+          undefined
+        : undefined,
     accessToken:
       site === "flowrealm"
         ? request.accessToken ||
@@ -77,6 +95,7 @@ export async function inspectImageReward(
     origin: string
     fetcher: typeof fetch
     accessToken?: string
+    imagePlaygroundSession?: string
     expectedUserId?: string
     signal?: AbortSignal
   },
@@ -88,6 +107,11 @@ export async function inspectImageReward(
     headers["X-FlowRealm-Console"] = "1"
     if (context.accessToken)
       headers.Authorization = `Bearer ${context.accessToken}`
+  }
+  if (site === "imagePlayground") {
+    if (!context.imagePlaygroundSession)
+      throw new Error("authentication_required")
+    headers.Authorization = `Bearer ${context.imagePlaygroundSession}`
   }
   const read = async (path: string) => {
     const response = await context.fetcher(`${contract.origin}${path}`, {
@@ -111,9 +135,15 @@ export async function inspectImageReward(
     return await response.json()
   }
   const identity = await read(contract.identity)
-  const subject = site === "lupi" ? identity : identity.subject
+  const subject =
+    site === "imagePlayground"
+      ? { id: identity.user_id, name: identity.identity }
+      : site === "lupi"
+        ? identity
+        : identity.subject
   if (
-    (site !== "lupi" && identity.authenticated !== true) ||
+    ((site === "songbey" || site === "flowrealm") &&
+      identity.authenticated !== true) ||
     !(
       (typeof subject?.id === "string" && subject.id.trim().length > 0) ||
       (typeof subject?.id === "number" &&
@@ -131,11 +161,13 @@ export async function inspectImageReward(
       ? identity
       : await read(contract.status)
   const checked =
-    site === "songbey"
-      ? status.checkin?.checked_in_today
-      : site === "flowrealm"
-        ? status.checked_in
-        : status.checked_in_today
+    site === "imagePlayground"
+      ? status.user_daily_checkin_completed
+      : site === "songbey"
+        ? status.checkin?.checked_in_today
+        : site === "flowrealm"
+          ? status.checked_in
+          : status.checked_in_today
   const enabled =
     site === "songbey"
       ? status.checkin?.enabled
@@ -172,6 +204,8 @@ export async function claimImageReward(
     if (context.accessToken)
       headers.Authorization = `Bearer ${context.accessToken}`
   }
+  if (site === "imagePlayground" && context.imagePlaygroundSession)
+    headers.Authorization = `Bearer ${context.imagePlaygroundSession}`
   try {
     // Site frontends use these POSTs for the free daily reward. Never use
     // generation, payment, recharge, redemption or key endpoints here.

@@ -13,6 +13,9 @@ function fixture(site: ImageRewardSite, checked = false) {
     username?: string
     enabled?: boolean
     checked_in_today?: boolean
+    user_id?: string
+    identity?: string
+    user_daily_checkin_completed?: boolean
     authenticated?: boolean
     auth_type?: string
     subject?: { id: string; name: string }
@@ -25,12 +28,18 @@ function fixture(site: ImageRewardSite, checked = false) {
           enabled: true,
           checked_in_today: checked,
         }
-      : {
-          authenticated: true,
-          auth_type: "user",
-          subject: { id: "user-1", name: "test" },
-          checkin: { enabled: true, checked_in_today: checked },
-        }
+      : site === "imagePlayground"
+        ? {
+            user_id: "user-1",
+            identity: "test",
+            user_daily_checkin_completed: checked,
+          }
+        : {
+            authenticated: true,
+            auth_type: "user",
+            subject: { id: "user-1", name: "test" },
+            checkin: { enabled: true, checked_in_today: checked },
+          }
   const status: typeof identity & {
     checked_in?: boolean
     checkin_date?: string
@@ -43,6 +52,8 @@ function fixture(site: ImageRewardSite, checked = false) {
     .mockImplementation(async (_url, init) => {
       if (init?.method === "POST") {
         if (site === "flowrealm") status.checked_in = true
+        else if (site === "imagePlayground")
+          identity.user_daily_checkin_completed = true
         else if (site === "lupi") identity.checked_in_today = true
         else identity.checkin!.checked_in_today = true
         return Response.json({ success: true })
@@ -56,6 +67,7 @@ function fixture(site: ImageRewardSite, checked = false) {
     fetcher,
     expectedUserId: "user-1",
     accessToken: "test-only-session",
+    imagePlaygroundSession: "target-origin-session",
   }
   return { identity, status, fetcher, context }
 }
@@ -85,7 +97,11 @@ for (const site of Object.keys(IMAGE_REWARD_SITES) as ImageRewardSite[]) {
       expect(fetcher.mock.calls.at(-1)?.[1]?.method).toBe("GET")
       const headers = posts[0]![1]?.headers as Record<string, string>
       expect(headers.Authorization).toBe(
-        site === "flowrealm" ? "Bearer test-only-session" : undefined,
+        site === "flowrealm"
+          ? "Bearer test-only-session"
+          : site === "imagePlayground"
+            ? "Bearer target-origin-session"
+            : undefined,
       )
     })
     it("does not repeat an already checked claim", async () => {
@@ -114,6 +130,8 @@ for (const site of Object.keys(IMAGE_REWARD_SITES) as ImageRewardSite[]) {
     it("never submits when status shape is unknown", async () => {
       const { context, fetcher, status } = fixture(site)
       if (site === "flowrealm") delete status.checked_in
+      else if (site === "imagePlayground")
+        delete status.user_daily_checkin_completed
       else if (site === "lupi") delete status.checked_in_today
       else delete status.checkin!.checked_in_today
       await expect(claimImageReward(site, context)).rejects.toThrow(
@@ -183,4 +201,15 @@ it("does not submit when reward is disabled", async () => {
   identity.checkin!.enabled = false
   expect(await claimImageReward("songbey", context)).toBe("unavailable")
   expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
+it("requires the target browser session for Image Playground", async () => {
+  const { context, fetcher } = fixture("imagePlayground")
+  await expect(
+    inspectImageReward("imagePlayground", {
+      ...context,
+      imagePlaygroundSession: undefined,
+    }),
+  ).rejects.toThrow("authentication_required")
+  expect(fetcher).not.toHaveBeenCalled()
 })

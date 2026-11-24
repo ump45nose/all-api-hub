@@ -1,11 +1,9 @@
 import { beforeEach, expect, it, vi } from "vitest"
 
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
-import {
-  IMAGE_REWARD_SITES,
-  type ImageRewardSite,
-} from "~/services/checkin/imageRewards/protocol"
+import { IMAGE_REWARD_SITES } from "~/services/checkin/imageRewards/protocol"
 import { readImageRewardSession } from "~/services/checkin/imageRewards/readSession"
+import { PERSONAL_IMAGE_REWARD_SITES } from "~/services/personalSites/sites"
 import { AuthTypeEnum } from "~/types"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
 
@@ -21,7 +19,11 @@ beforeEach(() => {
     enabled: true,
   })
 })
-it.each(Object.keys(IMAGE_REWARD_SITES) as ImageRewardSite[])(
+it.each(
+  Object.keys(
+    PERSONAL_IMAGE_REWARD_SITES,
+  ) as (keyof typeof PERSONAL_IMAGE_REWARD_SITES)[],
+)(
   "%s classifies its native rewards as unsupported USD/usage statistics",
   async (site) => {
     const capabilities = getSiteTypeCapabilities(site)

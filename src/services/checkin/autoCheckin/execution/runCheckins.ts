@@ -27,7 +27,10 @@ import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
 import { userPreferences } from "~/services/preferences/userPreferences"
 import { PRODUCT_ANALYTICS_MODE_IDS } from "~/services/productAnalytics/contracts"
 import { type ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
-import { prepareCenterCheckinRun } from "~/services/resourceCenter/checkinHooks"
+import {
+  prepareCenterCheckinRun,
+  recordCenterCheckinResult,
+} from "~/services/resourceCenter/checkinHooks"
 import { type SiteAccount } from "~/types"
 import {
   AUTO_CHECKIN_RUN_RESULT,
@@ -74,8 +77,8 @@ export type AutoCheckinRunOutcome = {
  * - `AUTO_CHECKIN_RUN_TYPE.MANUAL`: invoked by the UI. Does not create a new retry queue, but can shrink an
  *   existing queue for today based on the latest results.
  *
- * Persisted method status is a display projection and may be stale. Providers
- * must return `already_checked` when appropriate.
+ * A current check-in confirmation can be reported without running a provider
+ * mutation again.
  */
 export async function runCheckins(options: {
   runType?: AutoCheckinRunType
@@ -86,7 +89,7 @@ export async function runCheckins(options: {
   // Default to manual runs for UI-triggered or debug entry points.
   const runType = options?.runType ?? AUTO_CHECKIN_RUN_TYPE.MANUAL
   const isDailyRun = runType === AUTO_CHECKIN_RUN_TYPE.DAILY
-  const targetAccountIds = options?.targetAccountIds
+  const targetAccountIds = options.targetAccountIds
   const tempWindowRequestSource =
     options?.tempWindowRequestSource ?? TEMP_WINDOW_REQUEST_SOURCES.Background
   const protectionBypassExecution = options.protectionBypassExecution
@@ -221,27 +224,6 @@ export async function runCheckins(options: {
 
     const accountSnapshots: AutoCheckinAccountSnapshot[] = []
     const runnableAccounts: SiteAccount[] = []
-
-    // Build snapshots and determine runnable accounts
-    for (const account of enabledAccounts) {
-      const snapshot = buildAccountSnapshot(
-        account,
-        accountDisplayNameById.get(account.id) ?? account.id,
-        loginProviderOwners,
-      )
-      if (!automaticExecutionEnabled) {
-        snapshot.skipReason = AUTO_CHECKIN_SKIP_REASON.AUTO_CHECKIN_DISABLED
-      } else if (preparationFailedIds.has(account.id)) {
-        snapshot.skipReason = AUTO_CHECKIN_SKIP_REASON.ACCOUNT_UNAVAILABLE
-      }
-      if (centerArchivedIds.has(account.id))
-        snapshot.skipReason = AUTO_CHECKIN_SKIP_REASON.CENTER_ARCHIVED
-      accountSnapshots.push(snapshot)
-      if (!snapshot.skipReason) {
-        runnableAccounts.push(account)
-      }
-    }
-
     const results: Record<string, CheckinAccountResult> = {}
     const timestamp = Date.now()
 
@@ -258,19 +240,44 @@ export async function runCheckins(options: {
       }
     }
 
-    // Record skipped accounts to results
-    for (const snapshot of accountSnapshots) {
-      if (snapshot.skipReason) {
-        results[snapshot.accountId] = {
-          accountId: snapshot.accountId,
-          accountName: snapshot.accountName,
-          status: CHECKIN_RESULT_STATUS.SKIPPED,
-          messageKey: getAutoCheckinSkipReasonTranslationKey(
-            snapshot.skipReason,
-          ),
-          reasonCode: snapshot.skipReason,
-          timestamp,
-        }
+    for (const account of enabledAccounts) {
+      const snapshot = buildAccountSnapshot(
+        account,
+        accountDisplayNameById.get(account.id) ?? account.id,
+        loginProviderOwners,
+      )
+      if (!automaticExecutionEnabled) {
+        snapshot.skipReason = AUTO_CHECKIN_SKIP_REASON.AUTO_CHECKIN_DISABLED
+      } else if (preparationFailedIds.has(account.id)) {
+        snapshot.skipReason = AUTO_CHECKIN_SKIP_REASON.ACCOUNT_UNAVAILABLE
+      }
+      if (centerArchivedIds.has(account.id))
+        snapshot.skipReason = AUTO_CHECKIN_SKIP_REASON.CENTER_ARCHIVED
+      accountSnapshots.push(snapshot)
+      if (!snapshot.skipReason) {
+        runnableAccounts.push(account)
+        continue
+      }
+      const result: CheckinAccountResult = {
+        accountId: snapshot.accountId,
+        accountName: snapshot.accountName,
+        status: CHECKIN_RESULT_STATUS.SKIPPED,
+        messageKey: getAutoCheckinSkipReasonTranslationKey(snapshot.skipReason),
+        reasonCode: snapshot.skipReason,
+        timestamp,
+      }
+      results[snapshot.accountId] = result
+      if (
+        snapshot.skipReason ===
+          AUTO_CHECKIN_SKIP_REASON.ALREADY_CHECKED_TODAY ||
+        (isDailyRun &&
+          automaticExecutionEnabled &&
+          account.checkIn.automaticExecutionEnabled &&
+          snapshot.skipReason !== AUTO_CHECKIN_SKIP_REASON.CENTER_ARCHIVED &&
+          snapshot.skipReason !==
+            AUTO_CHECKIN_SKIP_REASON.AUTO_CHECKIN_DISABLED)
+      ) {
+        await recordCenterCheckinResult(account, result, { runKind: runType })
       }
     }
 
