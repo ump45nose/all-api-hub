@@ -29,13 +29,17 @@ function matchesConfiguredSite(
   account: SiteAccount,
   site: PersonalCheckinSite,
 ) {
-  const { siteType, origin } = PERSONAL_BROWSER_CHECKIN_SITES[site]
+  const config = PERSONAL_BROWSER_CHECKIN_SITES[site]
+  const allowedOrigins: readonly string[] =
+    "checkInOrigin" in config
+      ? [config.origin, config.checkInOrigin]
+      : [config.origin]
   try {
     return (
-      (account.site_type === siteType ||
+      (account.site_type === config.siteType ||
         (site === PERSONAL_CHECKIN_SITES.Windhub &&
           account.site_type === SITE_TYPES.NEW_API)) &&
-      new URL(account.site_url).origin === origin
+      allowedOrigins.includes(new URL(account.site_url).origin)
     )
   } catch {
     return false
@@ -159,7 +163,11 @@ export function createPersonalBrowserProvider(
       }
       if (isFreeDraw) {
         const previous = await getFreeDrawAttempt(accountId!)
-        if (previous?.day === formatLocalDayKey()) {
+        if (
+          previous?.day === formatLocalDayKey() &&
+          previous.outcome !== "unavailable" &&
+          previous.outcome !== "authentication_required"
+        ) {
           return previous.outcome === "success" ||
             previous.outcome === "already_checked"
             ? { status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED }

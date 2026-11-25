@@ -32,6 +32,7 @@ export const PERSONAL_BROWSER_CHECKIN_SITES = {
     methodId: AUTO_CHECKIN_METHOD_IDS.SudoBugBrowserCheckIn,
     displayName: "SudoBug",
     origin: "https://sudobug.top",
+    checkInOrigin: "https://lizhiapi.top",
     checkInPath: "/profile",
   },
   keungliang: {

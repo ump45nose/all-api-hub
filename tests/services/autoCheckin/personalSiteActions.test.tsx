@@ -64,7 +64,7 @@ describe("personal check-in site actions", () => {
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
 
-  it("keeps SudoBug's unmet eligibility separate from a completed claim", async () => {
+  it("keeps SudoBug's unmet eligibility separate from a completed claim on both legacy and lizhiapi origins", async () => {
     document.body.innerHTML = `
       <span data-slot="status-badge">用户 ID 42</span>
       <section data-slot="card"><h3>每日签到</h3><button data-slot="button" disabled>签到暂时停领</button></section>
@@ -72,6 +72,13 @@ describe("personal check-in site actions", () => {
     await expect(
       runPersonalSiteCheckin("sudoBug", {
         ...context("sudoBug"),
+        expectedUserId: "42",
+      }),
+    ).resolves.toMatchObject({ outcome: "site_ineligible" })
+    await expect(
+      runPersonalSiteCheckin("sudoBug", {
+        ...context("sudoBug"),
+        origin: "https://lizhiapi.top",
         expectedUserId: "42",
       }),
     ).resolves.toMatchObject({ outcome: "site_ineligible" })
@@ -462,5 +469,20 @@ describe("personal check-in site actions", () => {
     })
     expect(drawClick).toHaveBeenCalledTimes(1)
     expect(purchaseClick).not.toHaveBeenCalled()
+  })
+
+  it("waits for luckyg lottery counters to hydrate before deciding already_checked", async () => {
+    setTimeout(() => {
+      document.body.innerHTML = `
+        <div class="text-center"><div>0</div><div>永久次数</div></div>
+        <div class="text-center"><div>0</div><div>每日免费次数</div></div>
+        <div class="text-center"><div>0</div><div>签到次数</div></div>
+        <button aria-label="抽一次" disabled>抽</button>`
+    }, 30)
+
+    expect(await runPersonalSiteCheckin("luckyg", context("luckyg"))).toEqual({
+      site: "luckyg",
+      outcome: "already_checked",
+    })
   })
 })

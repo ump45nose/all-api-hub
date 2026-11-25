@@ -30,7 +30,10 @@ const newApiBrowserMethod = (
   ({
     id: site.methodId,
     siteTypes: [site.siteType],
-    origins: [site.origin],
+    origins: [
+      site.origin,
+      ...("checkInOrigin" in site ? [site.checkInOrigin] : []),
+    ],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: false,
     feedbackStatusRoutes: [],

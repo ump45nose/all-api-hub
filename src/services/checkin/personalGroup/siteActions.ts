@@ -57,7 +57,11 @@ export function isPersonalCheckinSite(
 
 /** Is allowed origin. */
 function isAllowedOrigin(site: PersonalCheckinSite, origin: string): boolean {
-  return origin === new URL(PERSONAL_CHECKIN_PAGES[site]).origin
+  if (origin === new URL(PERSONAL_CHECKIN_PAGES[site]).origin) return true
+  return (
+    site === PERSONAL_CHECKIN_SITES.SudoBug &&
+    origin === PERSONAL_BROWSER_CHECKIN_SITES.sudoBug.origin
+  )
 }
 
 /** Wait until. */
@@ -333,10 +337,19 @@ async function runLuckyGFreeDraw(
     const raw = node?.parentElement?.firstElementChild?.textContent?.trim()
     return raw && /^\d+$/.test(raw) ? Number(raw) : null
   }
+  const hasChances = () =>
+    chance("每日免费次数") !== null &&
+    chance("永久次数") !== null &&
+    chance("签到次数") !== null
+  await waitUntil(hasChances)
   const free = chance("每日免费次数")
   const permanent = chance("永久次数")
   const checkin = chance("签到次数")
   if (free === null || permanent === null || checkin === null) {
+    const pathname = doc.location?.pathname ?? ""
+    if (/\/(?:login|sign-in)(?:\/|$)/i.test(pathname)) {
+      return { site, outcome: "authentication_required" }
+    }
     return { site, outcome: "unavailable" }
   }
   if (free === 0) return { site, outcome: "already_checked" }
