@@ -36,7 +36,6 @@ export const PERSONAL_AUTO_CHECKIN_METHOD_IDS = {
   ImagePlaygroundBrowserCheckIn: "image-playground:browser-checkin",
   FortyTwoBrowserCheckIn: "42-api:browser-checkin",
   CcwuBrowserCheckIn: "ccwu:browser-checkin",
-  SudoBugBrowserCheckIn: "sudobug:browser-checkin",
   KeungliangBrowserCheckIn: "keungliang:browser-checkin",
   LoxoDailyCheckIn: "loxo:daily-checkin",
   HuanBrowserCheckIn: "huan:browser-checkin",

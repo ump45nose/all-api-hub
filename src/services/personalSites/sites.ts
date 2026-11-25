@@ -27,14 +27,6 @@ export const PERSONAL_BROWSER_CHECKIN_SITES = {
     origin: "https://32132.ccwu.cc",
     checkInPath: "/console/personal",
   },
-  sudoBug: {
-    siteType: SITE_TYPES.NEW_API,
-    methodId: AUTO_CHECKIN_METHOD_IDS.SudoBugBrowserCheckIn,
-    displayName: "SudoBug",
-    origin: "https://sudobug.top",
-    checkInOrigin: "https://lizhiapi.top",
-    checkInPath: "/profile",
-  },
   keungliang: {
     siteType: SITE_TYPES.NEW_API,
     methodId: AUTO_CHECKIN_METHOD_IDS.KeungliangBrowserCheckIn,

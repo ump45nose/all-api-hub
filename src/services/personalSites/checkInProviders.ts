@@ -15,8 +15,6 @@ export const PERSONAL_AUTO_CHECKIN_PROVIDERS = {
   [AUTO_CHECKIN_METHOD_IDS.CcwuBrowserCheckIn]: createPersonalBrowserProvider(
     PERSONAL_CHECKIN_SITES.Ccwu,
   ),
-  [AUTO_CHECKIN_METHOD_IDS.SudoBugBrowserCheckIn]:
-    createPersonalBrowserProvider(PERSONAL_CHECKIN_SITES.SudoBug),
   [AUTO_CHECKIN_METHOD_IDS.KeungliangBrowserCheckIn]:
     createPersonalBrowserProvider(PERSONAL_CHECKIN_SITES.Keungliang),
   [AUTO_CHECKIN_METHOD_IDS.FortyTwoBrowserCheckIn]:

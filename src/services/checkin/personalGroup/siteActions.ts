@@ -5,7 +5,6 @@ export const PERSONAL_CHECKIN_SITES = {
   FortyTwo: "fortyTwo",
   Huan: "huan",
   Ccwu: "ccwu",
-  SudoBug: "sudoBug",
   Keungliang: "keungliang",
   Wong: "wong",
   Windhub: "windhub",
@@ -57,11 +56,7 @@ export function isPersonalCheckinSite(
 
 /** Is allowed origin. */
 function isAllowedOrigin(site: PersonalCheckinSite, origin: string): boolean {
-  if (origin === new URL(PERSONAL_CHECKIN_PAGES[site]).origin) return true
-  return (
-    site === PERSONAL_CHECKIN_SITES.SudoBug &&
-    origin === PERSONAL_BROWSER_CHECKIN_SITES.sudoBug.origin
-  )
+  return origin === new URL(PERSONAL_CHECKIN_PAGES[site]).origin
 }
 
 /** Wait until. */
@@ -142,8 +137,7 @@ async function runButtonCheckin(
 async function runProfileCheckin(
   site:
     | typeof PERSONAL_CHECKIN_SITES.FortyTwo
-    | typeof PERSONAL_CHECKIN_SITES.Huan
-    | typeof PERSONAL_CHECKIN_SITES.SudoBug,
+    | typeof PERSONAL_CHECKIN_SITES.Huan,
   doc: Document,
   expectedUserId: string | undefined,
 ): Promise<PersonalCheckinResult> {
@@ -167,10 +161,6 @@ async function runProfileCheckin(
 
   const checked = /^(?:已签到|checked[ -]in)$/i
   const action = /^(?:签到|立即签到|check[ -]in(?: now)?)$/i
-  const ineligible = (button: HTMLButtonElement) =>
-    site === PERSONAL_CHECKIN_SITES.SudoBug &&
-    button.disabled &&
-    button.textContent?.trim() === "签到暂时停领"
   const readButton = () => {
     if (readUserId() !== expectedUserId) return undefined
     const title = [...doc.querySelectorAll("h3")].find((heading) =>
@@ -185,25 +175,19 @@ async function runProfileCheckin(
         []),
     ].find((button) => {
       const label = button.textContent?.trim() ?? ""
-      return button.disabled
-        ? checked.test(label) || ineligible(button)
-        : action.test(label)
+      return button.disabled ? checked.test(label) : action.test(label)
     })
   }
   if (!(await waitUntil(() => !!readButton()))) return result("unavailable")
   const button = readButton()
   if (!button) return result("unavailable")
-  if (ineligible(button)) return result("site_ineligible")
   if (button.disabled) return result("already_checked")
   button.click()
   const needsVerification = () =>
     !!doc.querySelector(
       '[role="dialog"] iframe[src^="https://challenges.cloudflare.com/"]',
     )
-  const confirmed = () => {
-    const current = readButton()
-    return current?.disabled === true && !ineligible(current)
-  }
+  const confirmed = () => readButton()?.disabled === true
   await waitUntil(() => confirmed() || needsVerification())
   if (confirmed()) return result("success")
   return result(needsVerification() ? "verification_required" : "uncertain")
@@ -554,8 +538,7 @@ export async function runPersonalSiteCheckin(
   }
   if (
     site === PERSONAL_CHECKIN_SITES.FortyTwo ||
-    site === PERSONAL_CHECKIN_SITES.Huan ||
-    site === PERSONAL_CHECKIN_SITES.SudoBug
+    site === PERSONAL_CHECKIN_SITES.Huan
   ) {
     return runProfileCheckin(site, context.document, context.expectedUserId)
   }

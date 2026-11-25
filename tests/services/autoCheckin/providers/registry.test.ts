@@ -110,7 +110,7 @@ describe("autoCheckinMethodRegistry", () => {
       }),
     )
 
-    expect(registrationContracts).toHaveLength(42)
+    expect(registrationContracts).toHaveLength(41)
     expect(registrationContracts).toEqual(
       expect.arrayContaining([
         {

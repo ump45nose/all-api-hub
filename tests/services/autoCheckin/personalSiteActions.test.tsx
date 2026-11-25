@@ -18,7 +18,6 @@ function context(site: PersonalCheckinSite, fetcher = vi.fn()) {
     fortyTwo: "https://api.42x.shop",
     huan: "https://ai.huan666.de",
     ccwu: "https://32132.ccwu.cc",
-    sudoBug: "https://sudobug.top",
     keungliang: "https://newapi-checkin.keungliang.dpdns.org",
   }
   return {
@@ -62,26 +61,6 @@ describe("personal check-in site actions", () => {
     ).resolves.toMatchObject({ outcome: "balance_threshold" })
     expect(button).not.toHaveBeenCalled()
     expect(fetcher).toHaveBeenCalledTimes(2)
-  })
-
-  it("keeps SudoBug's unmet eligibility separate from a completed claim on both legacy and lizhiapi origins", async () => {
-    document.body.innerHTML = `
-      <span data-slot="status-badge">用户 ID 42</span>
-      <section data-slot="card"><h3>每日签到</h3><button data-slot="button" disabled>签到暂时停领</button></section>
-    `
-    await expect(
-      runPersonalSiteCheckin("sudoBug", {
-        ...context("sudoBug"),
-        expectedUserId: "42",
-      }),
-    ).resolves.toMatchObject({ outcome: "site_ineligible" })
-    await expect(
-      runPersonalSiteCheckin("sudoBug", {
-        ...context("sudoBug"),
-        origin: "https://lizhiapi.top",
-        expectedUserId: "42",
-      }),
-    ).resolves.toMatchObject({ outcome: "site_ineligible" })
   })
 
   it("reads the external Keungliang eligibility only for the expected account", async () => {

@@ -101,7 +101,6 @@ async function runOneSiteInTab(
     const useFreshPage =
       site === PERSONAL_CHECKIN_SITES.FortyTwo ||
       site === PERSONAL_CHECKIN_SITES.Huan ||
-      site === PERSONAL_CHECKIN_SITES.SudoBug ||
       site === PERSONAL_CHECKIN_SITES.Ccwu ||
       site === PERSONAL_CHECKIN_SITES.Keungliang ||
       (site === PERSONAL_CHECKIN_SITES.Windhub && expectedUserId != null)

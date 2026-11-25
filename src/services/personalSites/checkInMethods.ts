@@ -21,19 +21,15 @@ const OFFICIAL_CHECK_IN_METHOD_SOURCE = {
 
 const { windhub, wisart, pipi, xiaobai, fengwind, luckyg, ddcat } =
   PERSONAL_BROWSER_CHECKIN_SITES
-const { fortyTwo, ccwu, sudoBug, keungliang, huan } =
-  PERSONAL_BROWSER_CHECKIN_SITES
+const { fortyTwo, ccwu, keungliang, huan } = PERSONAL_BROWSER_CHECKIN_SITES
 
 const newApiBrowserMethod = (
-  site: typeof ccwu | typeof sudoBug | typeof keungliang | typeof huan,
+  site: typeof ccwu | typeof keungliang | typeof huan,
 ) =>
   ({
     id: site.methodId,
     siteTypes: [site.siteType],
-    origins: [
-      site.origin,
-      ...("checkInOrigin" in site ? [site.checkInOrigin] : []),
-    ],
+    origins: [site.origin],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: false,
     feedbackStatusRoutes: [],
@@ -55,7 +51,6 @@ export const PERSONAL_AUTO_CHECKIN_METHOD_DEFINITIONS = {
     newAccountCompatibility: false,
   },
   [AUTO_CHECKIN_METHOD_IDS.CcwuBrowserCheckIn]: newApiBrowserMethod(ccwu),
-  [AUTO_CHECKIN_METHOD_IDS.SudoBugBrowserCheckIn]: newApiBrowserMethod(sudoBug),
   [AUTO_CHECKIN_METHOD_IDS.KeungliangBrowserCheckIn]:
     newApiBrowserMethod(keungliang),
   [AUTO_CHECKIN_METHOD_IDS.FortyTwoBrowserCheckIn]: {
@@ -189,7 +184,6 @@ export const PERSONAL_AUTO_CHECKIN_METHOD_DEFINITIONS = {
  */
 export const PERSONAL_NON_REPEAT_SAFE_CHECKIN_METHOD_IDS = [
   AUTO_CHECKIN_METHOD_IDS.CcwuBrowserCheckIn,
-  AUTO_CHECKIN_METHOD_IDS.SudoBugBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.KeungliangBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.FortyTwoBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.WongGongyiDailyCheckIn,
@@ -216,7 +210,7 @@ export function getPersonalCandidateMethodIds(
   if (!siteUrl) return undefined
   try {
     const origin = new URL(siteUrl).origin
-    const browserSite = [fortyTwo, windhub, ccwu, sudoBug, keungliang].find(
+    const browserSite = [fortyTwo, windhub, ccwu, keungliang].find(
       (site) => site.origin === origin,
     )
     if (browserSite) return [browserSite.methodId]
