@@ -5,7 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import { SITE_TYPES } from "~/constants/siteType"
-import { accountCheckinRunWorkflow } from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
+import {
+  ACCOUNT_CHECKIN_BATCH_CONCURRENCY,
+  accountCheckinRunWorkflow,
+} from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
 import { autoCheckinAlarmSchedule } from "~/services/checkin/autoCheckin/scheduling/alarmSchedule"
 import {
   AUTO_CHECKIN_SKIP_REASON,
@@ -13,6 +16,7 @@ import {
 } from "~/types/autoCheckin"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
 import {
+  createDeferred,
   expectRecordedRetryDecision,
   mockedAccountStorage,
   mockedMethods,
@@ -598,5 +602,102 @@ describe("execution/runAccountWorkflow", () => {
     expect(
       mockedAccountStorage.markAccountAsSiteCheckedIn,
     ).toHaveBeenNthCalledWith(2, "already-checked-account")
+  })
+
+  it("bounds batch check-in concurrency while preserving order and isolating errors", async () => {
+    const accounts = Array.from(
+      { length: ACCOUNT_CHECKIN_BATCH_CONCURRENCY + 3 },
+      (_, index) =>
+        ({
+          id: `bounded-${index}`,
+          site_name: `Bounded ${index}`,
+          site_type: SITE_TYPES.NEW_API,
+          site_url: `https://site-${index}.example.invalid`,
+          disabled: false,
+          account_info: {},
+          checkIn: runnableCheckIn(true, SITE_TYPES.NEW_API),
+        }) as any,
+    )
+    const deferreds = accounts.map(() =>
+      createDeferred<{ result: { accountId: string; status: string } }>(),
+    )
+    let active = 0
+    let maxActive = 0
+    const started: string[] = []
+    const runAccountCheckin = vi
+      .spyOn(accountCheckinRunWorkflow, "runAccountCheckin")
+      .mockImplementation((account) => {
+        const index = accounts.findIndex((item) => item.id === account.id)
+        started.push(account.id)
+        active += 1
+        maxActive = Math.max(maxActive, active)
+        return deferreds[index]!.promise.finally(() => {
+          active -= 1
+        }) as any
+      })
+
+    try {
+      const batchPromise = accountCheckinRunWorkflow.runAccountCheckins({
+        accounts,
+        accountDisplayNameById: new Map(
+          accounts.map((account) => [account.id, account.site_name]),
+        ),
+        tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Background,
+        protectionBypassExecution: SCHEDULED_EXECUTION,
+        loginProviderOwners: new Map(),
+      })
+
+      await vi.waitFor(() => {
+        expect(started).toHaveLength(ACCOUNT_CHECKIN_BATCH_CONCURRENCY)
+      })
+      expect(maxActive).toBe(ACCOUNT_CHECKIN_BATCH_CONCURRENCY)
+
+      deferreds[0]!.resolve({
+        result: {
+          accountId: "bounded-0",
+          status: CHECKIN_RESULT_STATUS.SUCCESS,
+        },
+      })
+      deferreds[1]!.reject(new TypeError("Failed to fetch"))
+      deferreds[2]!.resolve({
+        result: {
+          accountId: "bounded-2",
+          status: CHECKIN_RESULT_STATUS.SUCCESS,
+        },
+      })
+      deferreds[3]!.resolve({
+        result: {
+          accountId: "bounded-3",
+          status: CHECKIN_RESULT_STATUS.SUCCESS,
+        },
+      })
+
+      await vi.waitFor(() => {
+        expect(started).toHaveLength(accounts.length)
+      })
+      expect(maxActive).toBe(ACCOUNT_CHECKIN_BATCH_CONCURRENCY)
+
+      for (let i = 4; i < accounts.length; i++) {
+        deferreds[i]!.resolve({
+          result: {
+            accountId: `bounded-${i}`,
+            status: CHECKIN_RESULT_STATUS.SUCCESS,
+          },
+        })
+      }
+
+      const outcomes = await batchPromise
+      expect(outcomes.map((item) => item.result.accountId)).toEqual(
+        accounts.map((account) => account.id),
+      )
+      expect(outcomes[1]!.result).toMatchObject({
+        accountId: "bounded-1",
+        status: CHECKIN_RESULT_STATUS.FAILED,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.NETWORK_ERROR,
+        retryable: true,
+      })
+    } finally {
+      runAccountCheckin.mockRestore()
+    }
   })
 })

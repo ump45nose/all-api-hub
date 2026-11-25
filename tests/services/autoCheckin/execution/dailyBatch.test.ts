@@ -6,7 +6,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { SITE_TYPES } from "~/constants/siteType"
-import { accountCheckinRunWorkflow } from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
+import {
+  ACCOUNT_CHECKIN_BATCH_CONCURRENCY,
+  accountCheckinRunWorkflow,
+} from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
 import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
@@ -274,7 +277,7 @@ describe("dailyBatch", () => {
     vi.useRealTimers()
   })
 
-  it("dispatches every eligible account without a scheduler batch barrier", async () => {
+  it("dispatches eligible accounts with bounded rolling concurrency without a batch barrier", async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date(2024, 0, 1, 9, 0, 0))
 
@@ -292,7 +295,8 @@ describe("dailyBatch", () => {
       },
     })
 
-    const accounts = Array.from({ length: 5 }, (_, index) => ({
+    const totalAccounts = ACCOUNT_CHECKIN_BATCH_CONCURRENCY + 1
+    const accounts = Array.from({ length: totalAccounts }, (_, index) => ({
       id: `account-${index + 1}`,
       disabled: false,
       site_name: `Site ${index + 1}`,
@@ -321,16 +325,23 @@ describe("dailyBatch", () => {
 
     try {
       await vi.waitFor(() => {
-        expect(provider.checkIn).toHaveBeenCalledTimes(5)
+        expect(provider.checkIn).toHaveBeenCalledTimes(
+          ACCOUNT_CHECKIN_BATCH_CONCURRENCY,
+        )
       })
-      deferredCheckins.forEach((deferred) => {
+      // Resolving a single worker immediately admits the next account without waiting for the whole batch.
+      deferredCheckins[0]!.resolve({ status: "success" })
+      await vi.waitFor(() => {
+        expect(provider.checkIn).toHaveBeenCalledTimes(totalAccounts)
+      })
+      deferredCheckins.slice(1).forEach((deferred) => {
         deferred.resolve({ status: "success" })
       })
       await runPromise
 
       expect(schedulerTestState.storedStatus.summary).toMatchObject({
-        executed: 5,
-        successCount: 5,
+        executed: totalAccounts,
+        successCount: totalAccounts,
         failedCount: 0,
       })
     } finally {

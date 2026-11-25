@@ -25,6 +25,9 @@ import {
 } from "~/types/autoCheckin"
 import { type TempWindowRequestSource } from "~/types/tempWindowFetch"
 import { getErrorMessage } from "~/utils/core/error"
+import { mapWithConcurrency } from "~/utils/core/mapWithConcurrency"
+
+export const ACCOUNT_CHECKIN_BATCH_CONCURRENCY = 4
 
 type PostCheckinRefreshOutcome = "refreshed" | "unchanged" | "failed"
 
@@ -57,29 +60,29 @@ class AccountCheckinRunWorkflow {
       let failedCount = 0
 
       const force = params.force ?? true
-      const results = await Promise.all(
-        uniqueAccountIds.map(
-          async (accountId): Promise<PostCheckinRefreshOutcome> => {
-            try {
-              const result = params.tempWindowRequestSource
-                ? await accountRefresh.refreshAccount(accountId, force, {
-                    tempWindowRequestSource: params.tempWindowRequestSource,
-                    ...(params.protectionBypassExecution
-                      ? {
-                          protectionBypassExecution:
-                            params.protectionBypassExecution,
-                        }
-                      : {}),
-                  })
-                : await accountRefresh.refreshAccount(accountId, force)
-              if (result?.refreshed === true) return "refreshed"
-              if (result == null) return "failed"
-              return "unchanged"
-            } catch {
-              return "failed"
-            }
-          },
-        ),
+      const results = await mapWithConcurrency(
+        uniqueAccountIds,
+        ACCOUNT_CHECKIN_BATCH_CONCURRENCY,
+        async (accountId): Promise<PostCheckinRefreshOutcome> => {
+          try {
+            const result = params.tempWindowRequestSource
+              ? await accountRefresh.refreshAccount(accountId, force, {
+                  tempWindowRequestSource: params.tempWindowRequestSource,
+                  ...(params.protectionBypassExecution
+                    ? {
+                        protectionBypassExecution:
+                          params.protectionBypassExecution,
+                      }
+                    : {}),
+                })
+              : await accountRefresh.refreshAccount(accountId, force)
+            if (result?.refreshed === true) return "refreshed"
+            if (result == null) return "failed"
+            return "unchanged"
+          } catch {
+            return "failed"
+          }
+        },
       )
 
       for (const result of results) {
@@ -180,8 +183,10 @@ class AccountCheckinRunWorkflow {
       result: CheckinAccountResult
     }>
   > {
-    return Promise.all(
-      params.accounts.map(async (account) => {
+    return mapWithConcurrency(
+      params.accounts,
+      ACCOUNT_CHECKIN_BATCH_CONCURRENCY,
+      async (account) => {
         const accountName =
           params.accountDisplayNameById.get(account.id) ?? account.id
         try {
@@ -227,7 +232,7 @@ class AccountCheckinRunWorkflow {
             },
           }
         }
-      }),
+      },
     )
   }
 }

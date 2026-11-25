@@ -4,7 +4,10 @@ import { logger } from "~/services/checkin/autoCheckin/diagnostics"
 import { prepareAutomaticCheckIn } from "~/services/checkin/autoCheckin/discovery/automaticDiscovery"
 import { isAutomaticExecutionEnabled } from "~/services/checkin/autoCheckin/execution/accountExecution"
 import { isRetryableCheckinResult } from "~/services/checkin/autoCheckin/execution/resultPolicy"
-import { accountCheckinRunWorkflow } from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
+import {
+  ACCOUNT_CHECKIN_BATCH_CONCURRENCY,
+  accountCheckinRunWorkflow,
+} from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
 import {
   notifyScheduledRunResult,
   notifyUiRunCompleted,
@@ -54,6 +57,7 @@ import {
   type TempWindowRequestSource,
 } from "~/types/tempWindowFetch"
 import { formatLocalDayKey } from "~/utils/core/dayKey"
+import { mapWithConcurrency } from "~/utils/core/mapWithConcurrency"
 
 /**
  * Outcome of one check-in run.
@@ -200,8 +204,10 @@ export async function runCheckins(options: {
     if (isDailyRun) {
       // Unselected automatic accounts must reach discovery before readiness
       // filtering. Probes retain the normal transport's per-site limits.
-      allAccounts = await Promise.all(
-        allAccounts.map(async (account) => {
+      allAccounts = await mapWithConcurrency(
+        allAccounts,
+        ACCOUNT_CHECKIN_BATCH_CONCURRENCY,
+        async (account) => {
           if (centerArchivedIds.has(account.id)) return account
           const prepared = await prepareAutomaticCheckIn({
             account,
@@ -210,7 +216,7 @@ export async function runCheckins(options: {
           })
           if (!prepared.account) preparationFailedIds.add(account.id)
           return prepared.account ?? account
-        }),
+        },
       )
     }
     const automaticExecutionEnabled =

@@ -6,10 +6,13 @@ import {
 import { userPreferences } from "~/services/preferences/userPreferences"
 import type { SiteAccount } from "~/types"
 import { createLogger } from "~/utils/core/logger"
+import { mapWithConcurrency } from "~/utils/core/mapWithConcurrency"
 
 import { accountQueries } from "./accountQueries"
 
 const logger = createLogger("AccountRefresh")
+
+export const ACCOUNT_REFRESH_BATCH_CONCURRENCY = 4
 
 type RefreshAccountsOptions = Pick<
   RefreshAccountOptions,
@@ -108,20 +111,29 @@ class AccountRefresh {
   ) {
     const includeTodayCashflow =
       (await userPreferences.getPreferences()).showTodayCashflow ?? true
-    return Promise.allSettled(
-      accounts.map((account) =>
-        this.refreshAccount(account.id, force, {
-          includeTodayCashflow,
-          ...(options?.awaitUsageHistory ? { awaitUsageHistory: true } : {}),
-          ...additionalOptions,
-          ...(options?.tempWindowRequestSource
-            ? { tempWindowRequestSource: options.tempWindowRequestSource }
-            : {}),
-          ...(options?.protectionBypassExecution
-            ? { protectionBypassExecution: options.protectionBypassExecution }
-            : {}),
-        }),
-      ),
+    return mapWithConcurrency(
+      accounts,
+      ACCOUNT_REFRESH_BATCH_CONCURRENCY,
+      async (account) => {
+        try {
+          const value = await this.refreshAccount(account.id, force, {
+            includeTodayCashflow,
+            ...(options?.awaitUsageHistory ? { awaitUsageHistory: true } : {}),
+            ...additionalOptions,
+            ...(options?.tempWindowRequestSource
+              ? { tempWindowRequestSource: options.tempWindowRequestSource }
+              : {}),
+            ...(options?.protectionBypassExecution
+              ? {
+                  protectionBypassExecution: options.protectionBypassExecution,
+                }
+              : {}),
+          })
+          return { status: "fulfilled" as const, value }
+        } catch (reason) {
+          return { status: "rejected" as const, reason }
+        }
+      },
     )
   }
 }

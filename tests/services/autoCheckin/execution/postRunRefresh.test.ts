@@ -3,7 +3,10 @@ import "~~/tests/services/autoCheckin/schedulerTestHarness"
 
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { accountCheckinRunWorkflow } from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
+import {
+  ACCOUNT_CHECKIN_BATCH_CONCURRENCY,
+  accountCheckinRunWorkflow,
+} from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
 import { usageHistoryScheduler } from "~/services/history/usageHistory/scheduler"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
 import {
@@ -114,5 +117,55 @@ describe("execution/postRunRefresh", () => {
     ).resolves.toBeUndefined()
 
     expect(mockedAccountStorage.refreshAccount).not.toHaveBeenCalled()
+  })
+
+  it("caps post-checkin refresh concurrency at the batch limit", async () => {
+    const accountIds = Array.from(
+      { length: ACCOUNT_CHECKIN_BATCH_CONCURRENCY + 2 },
+      (_, index) => `post-${index}`,
+    )
+    const deferreds = accountIds.map(() =>
+      createDeferred<{ refreshed: boolean } | null>(),
+    )
+    let active = 0
+    let maxActive = 0
+    let callIndex = 0
+    mockedAccountStorage.refreshAccount.mockImplementation(() => {
+      const idx = callIndex++
+      active += 1
+      maxActive = Math.max(maxActive, active)
+      return atIndex(deferreds, idx).promise.finally(() => {
+        active -= 1
+      })
+    })
+
+    const refreshPromise =
+      accountCheckinRunWorkflow.refreshAccountsAfterSuccessfulCheckins({
+        accountIds,
+        force: true,
+      })
+
+    await vi.waitFor(() => {
+      expect(mockedAccountStorage.refreshAccount).toHaveBeenCalledTimes(
+        ACCOUNT_CHECKIN_BATCH_CONCURRENCY,
+      )
+    })
+    expect(maxActive).toBe(ACCOUNT_CHECKIN_BATCH_CONCURRENCY)
+
+    atIndex(deferreds, 0).resolve({ refreshed: true })
+    atIndex(deferreds, 1).resolve({ refreshed: true })
+
+    await vi.waitFor(() => {
+      expect(mockedAccountStorage.refreshAccount).toHaveBeenCalledTimes(
+        accountIds.length,
+      )
+    })
+    expect(maxActive).toBe(ACCOUNT_CHECKIN_BATCH_CONCURRENCY)
+
+    for (let i = 2; i < deferreds.length; i++) {
+      atIndex(deferreds, i).resolve({ refreshed: true })
+    }
+
+    await expect(refreshPromise).resolves.toBeUndefined()
   })
 })

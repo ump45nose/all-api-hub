@@ -52,8 +52,38 @@ async function waitForTabReady(tabId: number): Promise<void> {
   }
 }
 
+let personalTabQueue: Promise<void> = Promise.resolve()
+
+/** Serializes personal browser-tab check-ins to prevent multi-tab network bursts and active-tab focus races. */
+async function enqueuePersonalTabTask<T>(task: () => Promise<T>): Promise<T> {
+  const previous = personalTabQueue
+  let release!: () => void
+  personalTabQueue = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await previous
+  try {
+    return await task()
+  } finally {
+    release()
+  }
+}
+
 /** Run one site. */
 export async function runOneSite(
+  site: PersonalCheckinSite,
+  execution: ProtectionBypassExecution,
+  surface: TempWindowRequestSource,
+  expectedUserId?: string,
+  expectedUsername?: string,
+): Promise<PersonalCheckinResult> {
+  return enqueuePersonalTabTask(() =>
+    runOneSiteInTab(site, execution, surface, expectedUserId, expectedUsername),
+  )
+}
+
+/** Executes one personal site check-in inside a browser tab once admitted by the queue. */
+async function runOneSiteInTab(
   site: PersonalCheckinSite,
   execution: ProtectionBypassExecution,
   surface: TempWindowRequestSource,
