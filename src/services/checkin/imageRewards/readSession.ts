@@ -37,7 +37,7 @@ export async function readImageRewardSession(
   if (tab?.id == null)
     return inspectImageReward(site, {
       origin: IMAGE_REWARD_SITES[site].origin,
-      fetcher: fetch,
+      fetcher: (input, init) => fetch(input, init),
       expectedUserId,
       accessToken,
       signal,
