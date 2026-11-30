@@ -44,6 +44,7 @@ type CenterCredential = {
   key: string
   enabled: boolean
   headers?: Record<string, string>
+  models: string[]
   secretState: "present"
 }
 
@@ -91,7 +92,7 @@ async function send(
     },
     body: JSON.stringify(data),
   })
-  if (!response.ok) throw new Error(`Resource Center HTTP ${response.status}`)
+  if (!response.ok) throw new Error(`Resource Center ${route} HTTP ${response.status}`)
 }
 
 /** Projects account details without including a provider session or key. */
@@ -219,6 +220,7 @@ async function readExistingKeys(
       protocol: "OpenAI",
       key,
       enabled: item.status === 1 || item.status === "active",
+      models: [],
       secretState: "present",
     })
   }
@@ -301,6 +303,7 @@ async function syncInventory() {
       key: profile.apiKey,
       ...(profile.requestHeaders ? { headers: profile.requestHeaders } : {}),
       enabled: true,
+      models: [],
       secretState: "present",
     }
     await send(config, "credentials", {
@@ -367,7 +370,11 @@ export async function initializeResourceCenter() {
       return
     void syncCenter().then(
       (ok) => respond({ ok }),
-      () => respond({ ok: false }),
+      (error) => respond({
+        ok: false,
+        error: error instanceof Error && /^Resource Center (inventory|credentials) HTTP \d{3}$/.test(error.message)
+          ? error.message : "Resource Center sync failed",
+      }),
     )
     return true
   })
