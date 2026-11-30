@@ -8,6 +8,7 @@ import {
 import { normalizeContentSessionTransientAuth } from "~/services/accountSiteOnboarding/transientAuth"
 import type { NewApiCheckInStatus } from "~/services/apiService/newApiFamily/checkInDto"
 import { resolveCheckInEndpoint } from "~/services/checkin/autoCheckin/providers/newApiProtocol"
+import { restorePersonalBrowserLogin } from "~/services/checkin/personalGroup/browserLogin"
 import type { SiteAccount } from "~/types"
 import { normalizeRequestInitForMessage } from "~/utils/browser/requestInitMessage"
 import {
@@ -94,7 +95,7 @@ export async function prepareNewApiBrowserPage(pageUrl: string) {
   }
   try {
     trace(pageUrl, "page_prepare", "page_created")
-    const deadline = Date.now() + 20_000
+    let deadline = Date.now() + 20_000
     while (Date.now() < deadline) {
       const current = await getTab(tabId)
       if (current.status === "complete" && matches(current.url)) {
@@ -112,6 +113,10 @@ export async function prepareNewApiBrowserPage(pageUrl: string) {
         current.url !== "about:blank" &&
         !matches(current.url)
       ) {
+        if (await restorePersonalBrowserLogin(tabId, pageUrl)) {
+          deadline = Date.now() + 10_000
+          continue
+        }
         throw new Error("checkin_page_redirected")
       }
       await new Promise((resolve) => setTimeout(resolve, 250))
@@ -178,7 +183,25 @@ export async function resolveNewApiBrowserSession(params: {
 }) {
   try {
     trace(params.pageUrl, "session_extract", "started")
-    const extraction = await extractSession(params)
+    let extraction = await extractSession(params)
+    if (
+      !extraction?.success &&
+      new URL(params.pageUrl).origin === "https://dash.free-ai.de5.net"
+    ) {
+      // A long-lived profile can outlive its cookie. Reload once before any
+      // claim so the site's route guard can expose its native sign-in flow.
+      await reloadTab(params.tabId)
+      const deadline = Date.now() + 10_000
+      while (
+        Date.now() < deadline &&
+        (await getTab(params.tabId)).status !== "complete"
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
+      if (await restorePersonalBrowserLogin(params.tabId, params.pageUrl)) {
+        extraction = await extractSession(params)
+      }
+    }
     if (!extraction?.success || !extraction.data) {
       trace(params.pageUrl, "session_extract", "session_unavailable")
       return null

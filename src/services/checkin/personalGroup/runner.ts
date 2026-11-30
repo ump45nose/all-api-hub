@@ -8,6 +8,7 @@ import {
   type PersonalCheckinSite,
 } from "~/services/checkin/personalGroup/siteActions"
 import { PERSONAL_BROWSER_CHECKIN_SITES } from "~/services/personalSites/sites"
+import { clickTurnstileWithBrowserRelay } from "~/services/protectionBypass/browserRelayTurnstile"
 import {
   TEMP_CONTEXT_TASK_KINDS,
   type ProtectionBypassExecution,
@@ -24,6 +25,8 @@ import {
   updateTab,
 } from "~/utils/browser/tabs"
 import { tempWindowFetch } from "~/utils/browser/tempWindowFetch"
+
+import { restorePersonalBrowserLogin } from "./browserLogin"
 
 /** Can reuse tab. */
 function canReuseTab(
@@ -119,6 +122,10 @@ async function runOneSiteInTab(
     }
 
     await waitForTabReady(tabId)
+    if (site === PERSONAL_CHECKIN_SITES.Keungliang) {
+      await restorePersonalBrowserLogin(tabId, PERSONAL_CHECKIN_PAGES[site])
+      await waitForTabReady(tabId)
+    }
     if (site === PERSONAL_CHECKIN_SITES.Wong) {
       if (!expectedUserId) return { site, outcome: "authentication_required" }
       previousActiveTabId = tabs.find(
@@ -162,6 +169,22 @@ async function runOneSiteInTab(
         await waitForTabReady(tabId)
       }
     }
+    if (site === PERSONAL_CHECKIN_SITES.XiaoBai && expectedUserId) {
+      const identityDeadline = Date.now() + 10_000
+      let identity: string | null = null
+      do {
+        identity = await readAccountBrowserIdentityFromTab({
+          tabId,
+          baseUrl: PERSONAL_CHECKIN_PAGES[site],
+          siteType: PERSONAL_BROWSER_CHECKIN_SITES.xiaobai.identitySiteType,
+          candidateUserIds: [expectedUserId],
+        })
+        if (identity !== null) break
+        await new Promise((resolve) => setTimeout(resolve, 500))
+      } while (Date.now() < identityDeadline)
+      if (identity !== expectedUserId)
+        return { site, outcome: "authentication_required" }
+    }
     const executeInTab = async (): Promise<PersonalCheckinResult> => {
       const response = await sendTabMessageWithRetry<{
         success?: boolean
@@ -180,7 +203,23 @@ async function runOneSiteInTab(
         ? response.result
         : { site, outcome: "uncertain" }
     }
-    let result = await executeInTab()
+    const verificationController = new AbortController()
+    const verification =
+      site === PERSONAL_CHECKIN_SITES.Keungliang ||
+      site === PERSONAL_CHECKIN_SITES.XiaoBai
+        ? clickTurnstileWithBrowserRelay({
+            pageUrl: PERSONAL_CHECKIN_PAGES[site],
+            signal: verificationController.signal,
+            timeoutMs: 45_000,
+          }).catch(() => "unavailable")
+        : undefined
+    let result: PersonalCheckinResult
+    try {
+      result = await executeInTab()
+    } finally {
+      verificationController.abort()
+      await verification
+    }
 
     if (result.outcome === "verification_required" && !useFreshPage) {
       // Only the read-only page/status GET is retried through the existing

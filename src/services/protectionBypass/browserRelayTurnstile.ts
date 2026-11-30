@@ -11,6 +11,7 @@ const CLOUDFLARE_CHALLENGE_ORIGIN = "https://challenges.cloudflare.com"
 const POLL_INTERVAL_MS = 400
 const REQUEST_TIMEOUT_MS = 3_000
 const ACTION_TIMEOUT_MS = 10_000
+const FOCUS_SETTLE_TIMEOUT_MS = 2_000
 const logger = createLogger("BrowserRelayTurnstile")
 
 type RelayTab = { id: string; url: string }
@@ -225,7 +226,7 @@ export async function clickTurnstileWithBrowserRelay(params: {
     }
   }
   const deadline = Date.now() + (params.timeoutMs ?? 20_000)
-  const focusedTabs = new Set<string>()
+  const focusedTabs = new Map<string, number>()
   while (!params.signal.aborted && Date.now() < deadline) {
     const listed = await relayRequest<{
       ok?: boolean
@@ -285,7 +286,17 @@ export async function clickTurnstileWithBrowserRelay(params: {
     if (candidate) {
       if (params.signal.aborted) return "not_found"
       if (candidate.background) {
-        if (focusedTabs.has(candidate.tabId)) {
+        const focusedAt = focusedTabs.get(candidate.tabId)
+        if (focusedAt !== undefined) {
+          // Chrome acknowledges window activation before the page visibility
+          // event reaches a background widget. Observe that transition without
+          // dispatching another focus or replaying any input.
+          if (Date.now() - focusedAt < FOCUS_SETTLE_TIMEOUT_MS) {
+            await new Promise((resolve) =>
+              setTimeout(resolve, POLL_INTERVAL_MS),
+            )
+            continue
+          }
           emit({ stage: "focus", code: "foreground_changed" })
           return "click_failed"
         }
@@ -319,7 +330,7 @@ export async function clickTurnstileWithBrowserRelay(params: {
           })
           return "click_failed"
         }
-        focusedTabs.add(candidate.tabId)
+        focusedTabs.set(candidate.tabId, Date.now())
         emit({ stage: "focus", code: "focused_reobserve" })
         continue
       }

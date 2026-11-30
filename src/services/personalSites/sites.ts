@@ -64,6 +64,7 @@ export const PERSONAL_BROWSER_CHECKIN_SITES = {
   },
   xiaobai: {
     siteType: SITE_TYPES.XIAOBAI_BROWSER,
+    identitySiteType: SITE_TYPES.SUB2API,
     methodId: AUTO_CHECKIN_METHOD_IDS.XiaobaiBrowserCheckIn,
     displayName: "小白Code 浏览器签到",
     origin: "https://token.dialoguedui.com",

@@ -86,6 +86,7 @@ const NIANHUA_LEGACY_ORIGIN = "https://newapi.makelove.cloud"
 const NIANHUA_CURRENT_ORIGIN = "https://us-3.nianhuaapi.com"
 const AUTHENTICATED_TURNSTILE_ORIGINS = new Set([
   "https://seekai.cc",
+  "https://dash.free-ai.de5.net",
   NIANHUA_LEGACY_ORIGIN,
   NIANHUA_CURRENT_ORIGIN,
 ])

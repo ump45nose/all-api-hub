@@ -73,14 +73,21 @@ async function waitUntil(
 }
 
 /** Get xiao bai button. */
-function getXiaoBaiButton(doc: Document): HTMLButtonElement | null {
+function getXiaoBaiButton(
+  doc: Document,
+  expectedUserId?: string,
+): HTMLButtonElement | null {
   const frame = [
     ...doc.querySelectorAll<HTMLIFrameElement>("iframe[src]"),
   ].find((candidate) => {
     try {
       const { origin } = PERSONAL_BROWSER_CHECKIN_SITES.xiaobai
       const url = new URL(candidate.getAttribute("src") ?? "", origin)
-      return url.origin === origin && url.pathname === "/checkin/"
+      return (
+        url.origin === origin &&
+        url.pathname === "/checkin/" &&
+        (!expectedUserId || url.searchParams.get("user_id") === expectedUserId)
+      )
     } catch {
       return false
     }
@@ -247,6 +254,7 @@ async function runClassicNewApiCheckin(
 
 /** The external console reports its own balance gate; eligible claims require its verification. */
 async function checkKeungliangEligibility(
+  doc: Document,
   fetcher: typeof fetch,
   expectedUsername: string | undefined,
 ): Promise<PersonalCheckinResult> {
@@ -268,11 +276,34 @@ async function checkKeungliangEligibility(
     status.quota >= status.quota_threshold
   )
     return { site, outcome: "balance_threshold" }
-  return {
-    site,
-    outcome:
-      status.can_checkin === true ? "verification_required" : "unavailable",
+  if (status.can_checkin !== true) return { site, outcome: "unavailable" }
+  const button = doc.querySelector<HTMLButtonElement>(
+    '[data-role="checkin-button"]',
+  )
+  if (!button || button.disabled || button.classList.contains("hidden"))
+    return { site, outcome: "unavailable" }
+  // The page opens its own verification and then performs its own PoW and
+  // claim. Press once, and confirm only the server's dated receipt.
+  button.click()
+  const now = new Date()
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`
+  const deadline = Date.now() + 60_000
+  while (Date.now() < deadline) {
+    const response = await fetcher("/api/info", {
+      credentials: "include",
+      cache: "no-store",
+      redirect: "error",
+    })
+    if (response.ok) {
+      const observed = await response.json()
+      if (observed.logged_in !== true || observed.username !== expectedUsername)
+        return { site, outcome: "uncertain" }
+      if (observed.last_checkin?.checkin_date === today)
+        return { site, outcome: "success" }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000))
   }
+  return { site, outcome: "uncertain" }
 }
 
 /**
@@ -543,7 +574,11 @@ export async function runPersonalSiteCheckin(
     return runProfileCheckin(site, context.document, context.expectedUserId)
   }
   if (site === PERSONAL_CHECKIN_SITES.Keungliang) {
-    return checkKeungliangEligibility(context.fetcher, context.expectedUsername)
+    return checkKeungliangEligibility(
+      context.document,
+      context.fetcher,
+      context.expectedUsername,
+    )
   }
   if (
     site === PERSONAL_CHECKIN_SITES.Ccwu ||
@@ -608,5 +643,20 @@ export async function runPersonalSiteCheckin(
   if (site === PERSONAL_CHECKIN_SITES.LuckyG) {
     return await runLuckyGFreeDraw(context.document)
   }
-  return await runButtonCheckin(site, () => getXiaoBaiButton(context.document))
+  // The native widget often resolves automatically after the iframe loads.
+  // Wait for its verified enabled action instead of classifying the initial
+  // disabled state as a permanent requirement for manual intervention.
+  const findButton = () =>
+    getXiaoBaiButton(context.document, context.expectedUserId)
+  if (
+    !(await waitUntil(() => {
+      const button = findButton()
+      return (
+        !!button &&
+        (!button.disabled || button.textContent?.trim() === "今日已签到")
+      )
+    }, 30_000))
+  )
+    return { site, outcome: "verification_required" }
+  return await runButtonCheckin(site, findButton)
 }

@@ -5,6 +5,7 @@ import {
   CHECK_IN_METHOD_STATUS_OUTCOMES,
   CHECK_IN_METHOD_TODAY_STATUSES,
 } from "~/constants/checkIn"
+import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
 import {
   performXiaobaiCodeDailyCheckIn,
   probeXiaobaiCodeCheckInStatus,
@@ -13,6 +14,9 @@ import {
 } from "~/services/apiService/sub2api/checkin/xiaobaiCodeCheckIn"
 import { getCheckInMethodUnknownReason } from "~/services/checkin/autoCheckin/errors"
 import { AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS } from "~/services/checkin/autoCheckin/providers/shared"
+import { runOneSite } from "~/services/checkin/personalGroup/runner"
+import { PERSONAL_CHECKIN_SITES } from "~/services/checkin/personalGroup/siteActions"
+import { PERSONAL_BROWSER_CHECKIN_SITES } from "~/services/personalSites/sites"
 import type { SiteAccount } from "~/types"
 import {
   AUTO_CHECKIN_SKIP_REASON,
@@ -24,6 +28,7 @@ import type {
   AutoCheckinProvider,
   AutoCheckinProviderReadContext,
 } from "./contracts"
+import { resolvePersonalCheckinOutcome } from "./personalBrowser"
 import {
   createSub2ApiCheckInMutationRequest,
   createSub2ApiCheckInReadRequest,
@@ -141,19 +146,48 @@ export const xiaobaiCodeProvider: AutoCheckinProvider = {
       return failedSub2ApiCheckIn(AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE)
     }
     if (status.requiresManualVerification) {
-      const checkInUrl =
-        "checkIn" in account ? account.checkIn.customCheckIn?.url : undefined
-      return {
-        status: CHECKIN_RESULT_STATUS.FAILED,
-        reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
-        ...(checkInUrl
-          ? {
-              messageKey:
-                AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.nativePageVerificationRequired,
-              messageParams: { checkInUrl },
-            }
-          : {}),
+      // This browser contract is verified for this deployment only. Other
+      // Sub2API instances retain their provider-specific verification result.
+      if (
+        new URL(account.site_url).origin !==
+        PERSONAL_BROWSER_CHECKIN_SITES.xiaobai.origin
+      ) {
+        return failedSub2ApiCheckIn(
+          AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+        )
       }
+      const expectedUserId = normalizeAccountIdentity(account.account_info?.id)
+      if (!expectedUserId)
+        return failedSub2ApiCheckIn(
+          AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
+        )
+      const result = await runOneSite(
+        PERSONAL_CHECKIN_SITES.XiaoBai,
+        context.protectionBypassExecution,
+        context.tempWindowRequestSource,
+        expectedUserId,
+      )
+      // Read the same authenticated account after the page action; a native
+      // button or a solved widget alone cannot establish a completed claim.
+      const observed = await readStatus({
+        account: account as SiteAccount,
+        observedAt: Date.now(),
+      })
+      if (
+        observed.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known &&
+        observed.today === CHECK_IN_METHOD_TODAY_STATUSES.Checked
+      ) {
+        return {
+          status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
+          messageKey:
+            AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.alreadyCheckedToday,
+        }
+      }
+      return resolvePersonalCheckinOutcome(
+        result.outcome === "success" || result.outcome === "already_checked"
+          ? "uncertain"
+          : result.outcome,
+      )
     }
 
     try {
