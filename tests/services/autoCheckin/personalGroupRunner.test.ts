@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { runOneSite } from "~/services/checkin/personalGroup/runner"
 import { PERSONAL_CHECKIN_SITES } from "~/services/checkin/personalGroup/siteActions"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
@@ -79,9 +80,12 @@ describe("personalGroup/runner", () => {
       activeTabs -= 1
     })
 
-    sendTabMessageWithRetryMock
-      .mockImplementationOnce(() => firstGate.promise)
-      .mockImplementationOnce(() => secondGate.promise)
+    const gates = [firstGate, secondGate]
+    sendTabMessageWithRetryMock.mockImplementation((_tabId, message) => {
+      if (message.action === RuntimeActionIds.ContentPersonalSiteCheckinReady)
+        return Promise.resolve({ ready: true })
+      return gates.shift()!.promise
+    })
 
     const firstRun = runOneSite(
       PERSONAL_CHECKIN_SITES.FortyTwo,
@@ -115,14 +119,20 @@ describe("personalGroup/runner", () => {
       success: true,
       result: {
         site: PERSONAL_CHECKIN_SITES.Huan,
-        outcome: "checked",
+        outcome: "success",
       },
     })
 
     await expect(secondRun).resolves.toEqual({
       site: PERSONAL_CHECKIN_SITES.Huan,
-      outcome: "checked",
+      outcome: "success",
     })
     expect(removeTabMock).toHaveBeenCalledTimes(2)
+    expect(
+      sendTabMessageWithRetryMock.mock.calls.filter(
+        ([, message]) =>
+          message.action === RuntimeActionIds.ContentRunPersonalSiteCheckin,
+      ),
+    ).toHaveLength(2)
   })
 })

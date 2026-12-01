@@ -61,11 +61,11 @@ export async function prepareNewApiBrowserPage(pageUrl: string) {
     }
   }
   const tabs = await getAllTabs()
-  if (
-    tabs.some(
-      (tab) => tab.id != null && tab.incognito !== true && matches(tab.url),
-    )
-  ) {
+  const existing = tabs.find(
+    (tab) => tab.id != null && tab.incognito !== true && matches(tab.url),
+  )
+  if (existing?.id != null) {
+    await restorePersonalBrowserLogin(existing.id, pageUrl)
     return { release: async () => {} }
   }
   const windows = await getAllWindows()
@@ -99,6 +99,7 @@ export async function prepareNewApiBrowserPage(pageUrl: string) {
     while (Date.now() < deadline) {
       const current = await getTab(tabId)
       if (current.status === "complete" && matches(current.url)) {
+        await restorePersonalBrowserLogin(tabId, pageUrl)
         const ready = await sendTabMessageWithRetry<{ ready?: boolean }>(
           tabId,
           { action: RuntimeActionIds.ContentPersonalSiteCheckinReady },

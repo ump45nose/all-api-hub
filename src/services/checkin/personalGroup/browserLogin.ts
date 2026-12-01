@@ -1,7 +1,11 @@
 import { executeMainWorldFunction } from "~/utils/browser/scripting"
 import { getTab, updateTab } from "~/utils/browser/tabs"
 
-const FLOWS: Record<string, { clientId: string; callback: string }> = {
+const FLOWS: Record<string, { clientId: string; callback: string | null }> = {
+  "https://api.llm.pm": {
+    clientId: "ya8hCMUpCATo2kufrfFeJW4dizDvXFy0",
+    callback: null,
+  },
   "https://dash.free-ai.de5.net": {
     clientId: "R1o6INffu3guwskEFbZbanl6hustyR0d",
     callback: "/oauth/do",
@@ -30,8 +34,6 @@ export async function restorePersonalBrowserLogin(
     const tab = await getTab(tabId)
     const current = new URL(tab.url || "about:blank")
     if (current.origin === target.origin) {
-      if (current.pathname === target.pathname && target.pathname !== "/")
-        return true
       const step = await executeMainWorldFunction(
         tabId,
         (origin: string, allowClick: boolean) => {
@@ -50,12 +52,16 @@ export async function restorePersonalBrowserLogin(
               ?.textContent?.trim() !== "-"
           )
             return "ready"
+          if (
+            location.pathname === "/profile" &&
+            /(?:用户|User)\s*ID\s*\d+/i.test(document.body.innerText)
+          )
+            return "ready"
           if (!allowClick) return "waiting"
           if (visible(link) && link?.textContent?.includes("Linux Do")) {
             link.click()
             return "started"
           }
-          if (location.pathname !== "/sign-in") return "waiting"
           const terms = document.querySelector<HTMLInputElement>(
             'input[type="checkbox"]',
           )
@@ -66,7 +72,11 @@ export async function restorePersonalBrowserLogin(
             customTerms.click()
           const button = [
             ...document.querySelectorAll<HTMLButtonElement>("button"),
-          ].find((b) => b.textContent?.trim() === "使用 Ⳑiƞսｘ Ｄᴏ 继续")
+          ].find((b) =>
+            ["使用 Ⳑiƞսｘ Ｄᴏ 继续", "使用 LinuxDO 继续"].includes(
+              b.textContent?.trim() ?? "",
+            ),
+          )
           if (button && !button.disabled) {
             button.click()
             return "started"
@@ -84,12 +94,13 @@ export async function restorePersonalBrowserLogin(
       current.origin === "https://connect.linux.do" &&
       current.pathname === "/oauth2/authorize" &&
       current.searchParams.get("client_id") === flow.clientId &&
-      current.searchParams.get("redirect_uri") === target.origin + flow.callback
+      current.searchParams.get("redirect_uri") ===
+        (flow.callback === null ? null : target.origin + flow.callback)
     ) {
       if (!dispatched.has("consent")) {
         const step = await executeMainWorldFunction(
           tabId,
-          (clientId: string, redirectUri: string) => {
+          (clientId: string, redirectUri: string | null) => {
             const u = new URL(location.href)
             if (
               u.origin !== "https://connect.linux.do" ||
@@ -107,7 +118,10 @@ export async function restorePersonalBrowserLogin(
             links[0]!.click()
             return true
           },
-          [flow.clientId, target.origin + flow.callback],
+          [
+            flow.clientId,
+            flow.callback === null ? null : target.origin + flow.callback,
+          ],
         )
         if (step) dispatched.add("consent")
       }

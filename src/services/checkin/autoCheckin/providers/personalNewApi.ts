@@ -87,6 +87,7 @@ const NIANHUA_CURRENT_ORIGIN = "https://us-3.nianhuaapi.com"
 const AUTHENTICATED_TURNSTILE_ORIGINS = new Set([
   "https://seekai.cc",
   "https://dash.free-ai.de5.net",
+  "https://api.llm.pm",
   NIANHUA_LEGACY_ORIGIN,
   NIANHUA_CURRENT_ORIGIN,
 ])
@@ -107,7 +108,10 @@ function requiresAuthenticatedTurnstilePage(account: SiteAccount): boolean {
 async function resolveCheckInPage(
   account: SiteAccount,
 ): Promise<CheckInPage | null> {
-  const url = await resolveCheckInUrl(account)
+  const url =
+    new URL(account.site_url).origin === "https://api.llm.pm"
+      ? "https://api.llm.pm/profile"
+      : await resolveCheckInUrl(account)
   if (!url) return null
   // Verified 2026-09-28: the old New API endpoint still serves the API, but
   // its /profile page redirects to the new origin. Keep the browser page and

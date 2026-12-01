@@ -16,6 +16,7 @@ import {
 import { AuthTypeEnum } from "~/types"
 import type { TempWindowRequestSource } from "~/types/tempWindowFetch"
 import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
+import { executeMainWorldFunction } from "~/utils/browser/scripting"
 import {
   createTab,
   getAllTabs,
@@ -123,7 +124,13 @@ async function runOneSiteInTab(
 
     await waitForTabReady(tabId)
     if (site === PERSONAL_CHECKIN_SITES.Keungliang) {
-      await restorePersonalBrowserLogin(tabId, PERSONAL_CHECKIN_PAGES[site])
+      if (
+        !(await restorePersonalBrowserLogin(
+          tabId,
+          PERSONAL_CHECKIN_PAGES[site],
+        ))
+      )
+        return { site, outcome: "authentication_required" }
       await waitForTabReady(tabId)
     }
     if (site === PERSONAL_CHECKIN_SITES.Wong) {
@@ -185,6 +192,16 @@ async function runOneSiteInTab(
       if (identity !== expectedUserId)
         return { site, outcome: "authentication_required" }
     }
+    if (createdTabId != null) {
+      // Load completion precedes content-script registration on some cold tabs.
+      // Retry only this readiness probe, before the single business dispatch.
+      const ready = await sendTabMessageWithRetry<{ ready?: boolean }>(
+        tabId,
+        { action: RuntimeActionIds.ContentPersonalSiteCheckinReady },
+        { maxAttempts: 5, delayMs: 100, frameId: 0 },
+      )
+      if (ready?.ready !== true) return { site, outcome: "unavailable" }
+    }
     const executeInTab = async (): Promise<PersonalCheckinResult> => {
       const response = await sendTabMessageWithRetry<{
         success?: boolean
@@ -203,10 +220,29 @@ async function runOneSiteInTab(
         ? response.result
         : { site, outcome: "uncertain" }
     }
+    const needsKeungliangVerification =
+      site === PERSONAL_CHECKIN_SITES.Keungliang
+        ? await executeMainWorldFunction(
+            tabId,
+            async (username: string) => {
+              const response = await fetch("/api/info", {
+                credentials: "include",
+                cache: "no-store",
+              })
+              if (!response.ok) return false
+              const info = await response.json()
+              return (
+                info.logged_in === true &&
+                info.username === username &&
+                info.can_checkin === true
+              )
+            },
+            [expectedUsername],
+          )
+        : false
     const verificationController = new AbortController()
     const verification =
-      site === PERSONAL_CHECKIN_SITES.Keungliang ||
-      site === PERSONAL_CHECKIN_SITES.XiaoBai
+      needsKeungliangVerification || site === PERSONAL_CHECKIN_SITES.XiaoBai
         ? clickTurnstileWithBrowserRelay({
             pageUrl: PERSONAL_CHECKIN_PAGES[site],
             signal: verificationController.signal,
