@@ -60,6 +60,12 @@ import {
   preparePersonalNewApiExecution,
   readPersonalNewApiExecutionStatus,
 } from "./personalNewApi"
+import {
+  checkInRunanytime,
+  isRunanytimeAccount,
+  prepareRunanytimeExecution,
+  readRunanytimeExecutionStatus,
+} from "./runanytime"
 
 type CheckinResult = AutoCheckinProviderOutcome
 /**
@@ -230,6 +236,8 @@ async function checkinNewApi(
     resolveNativePage = resolveNativePageCheckinResult,
   } = getPersonalNewApiCheckIn(account)
   try {
+    if (isRunanytimeAccount(account))
+      return await checkInRunanytime(account, context)
     const existingPageResult = await checkInOnExistingPage?.({
       account,
       tempWindowRequestSource,
@@ -398,7 +406,12 @@ const getStatus: NonNullable<AutoCheckinProvider["getStatus"]> = async ({
   forCheckInExecution,
 }) => {
   const observation =
-    (await readPersonalNewApiExecutionStatus(account, forCheckInExecution)) ??
+    (account && forCheckInExecution && isRunanytimeAccount(account)
+      ? await readRunanytimeExecutionStatus(account)
+      : await readPersonalNewApiExecutionStatus(
+          account,
+          forCheckInExecution,
+        )) ??
     (await fetchCheckedInTodayStatus(
       account,
       undefined,
@@ -464,7 +477,10 @@ export const newApiProvider: AutoCheckinProvider = {
     }),
   classifyStatusError,
   getReadiness,
-  prepareExecution: preparePersonalNewApiExecution,
+  prepareExecution: (account) =>
+    isRunanytimeAccount(account)
+      ? prepareRunanytimeExecution(account)
+      : preparePersonalNewApiExecution(account),
   detect: (context) =>
     detectWithStatusReadback(context, getStatus, classifyStatusError),
   getStatus,

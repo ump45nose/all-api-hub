@@ -34,7 +34,10 @@ export async function readImageRewardSession(
 ): Promise<ImageRewardObservation> {
   if (signal?.aborted) throw new Error("status_unavailable")
   const tab = await findImageRewardTab(site)
-  if (tab?.id == null)
+  if (tab?.id == null) {
+    // Image Playground's status requires the site's active page session. A
+    // passive read without that page cannot determine whether it is signed in.
+    if (site === "imagePlayground") throw new Error("status_unavailable")
     return inspectImageReward(site, {
       origin: IMAGE_REWARD_SITES[site].origin,
       fetcher: (input, init) => fetch(input, init),
@@ -42,6 +45,7 @@ export async function readImageRewardSession(
       accessToken,
       signal,
     })
+  }
   const response = await sendTabMessageWithRetry<{
     success?: boolean
     observation?: ImageRewardObservation

@@ -1,5 +1,5 @@
 import { executeMainWorldFunction } from "~/utils/browser/scripting"
-import { getTab, updateTab } from "~/utils/browser/tabs"
+import { getTab, reloadTab, updateTab } from "~/utils/browser/tabs"
 
 const FLOWS: Record<string, { clientId: string; callback: string | null }> = {
   "https://api.llm.pm": {
@@ -13,6 +13,14 @@ const FLOWS: Record<string, { clientId: string; callback: string | null }> = {
   "https://newapi-checkin.keungliang.dpdns.org": {
     clientId: "AseIUImA2f8OLaOf7HUvToOsi3Vw4JRn",
     callback: "/auth/callback",
+  },
+  "https://image.oaichat.cc": {
+    clientId: "Dg00Ry4Elvmco2b1qvyNF2gBxAkH7kyq",
+    callback: "/api/auth/oauth2/linuxdo/callback",
+  },
+  "https://runanytime.hxi.me": {
+    clientId: "AHjK9O3FfbCXKpF6VXGBC60K21yJ2fYk",
+    callback: null,
   },
 }
 
@@ -32,11 +40,15 @@ export async function restorePersonalBrowserLogin(
   const dispatched = new Set<string>()
   while (Date.now() < deadline) {
     const tab = await getTab(tabId)
+    if (tab.status === "loading") {
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      continue
+    }
     const current = new URL(tab.url || "about:blank")
     if (current.origin === target.origin) {
       const step = await executeMainWorldFunction(
         tabId,
-        (origin: string, allowClick: boolean) => {
+        async (origin: string, allowClick: boolean) => {
           if (location.origin !== origin) return "unavailable"
           const visible = (element: Element | null) =>
             !!element &&
@@ -44,6 +56,49 @@ export async function restorePersonalBrowserLogin(
             getComputedStyle(element).visibility !== "hidden"
           const link =
             document.querySelector<HTMLAnchorElement>('a[href="/login"]')
+          const buttons = [
+            ...document.querySelectorAll<HTMLButtonElement>("button"),
+          ].filter(visible)
+          if (origin === "https://image.oaichat.cc") {
+            if (buttons.some((b) => b.textContent?.trim() === "退出登录")) {
+              const token =
+                sessionStorage.getItem("ip_token") ||
+                localStorage.getItem("ip_token")
+              if (!token) return "expired"
+              try {
+                const response = await fetch("/api/status", {
+                  credentials: "include",
+                  headers: { Authorization: `Bearer ${token}` },
+                  signal: AbortSignal.timeout(8_000),
+                })
+                if (response.status === 401) return "expired"
+                if (!response.ok) return "blocked"
+                const status = await response.json()
+                return status.user_id ? "ready" : "expired"
+              } catch {
+                return "blocked"
+              }
+            }
+            if (!allowClick) return "waiting"
+            const login = buttons.find(
+              (b) => b.textContent?.trim() === "使用 Linux.do 账号登录",
+            )
+            if (login && !login.disabled) {
+              login.click()
+              return "started"
+            }
+            const step =
+              buttons.find((b) => b.textContent?.trim() === "OAuth2 登录") ??
+              buttons.find((b) => b.textContent?.trim() === "立即登录")
+            if (step && !step.disabled) step.click()
+            return "waiting"
+          }
+          if (
+            origin === "https://runanytime.hxi.me" &&
+            location.pathname.startsWith("/console/") &&
+            localStorage.getItem("user")
+          )
+            return "ready"
           if (
             location.pathname === "/" &&
             visible(document.querySelector('[data-role="user-panel"]')) &&
@@ -85,10 +140,30 @@ export async function restorePersonalBrowserLogin(
         },
         [target.origin, !dispatched.has("site")],
       )
-      if (step === "ready") return true
+      if (step === "blocked") return false
+      if (step === "expired") {
+        if (dispatched.has("reload")) return false
+        dispatched.add("reload")
+        await reloadTab(tabId)
+      }
+      if (step === "ready") {
+        if (
+          ["https://image.oaichat.cc", "https://runanytime.hxi.me"].includes(
+            target.origin,
+          ) &&
+          current.pathname !== target.pathname
+        ) {
+          await updateTab(tabId, { url: pageUrl })
+        } else return true
+      }
       if (step === "started") {
         dispatched.add("site")
-        await updateTab(tabId, { active: true })
+        if (
+          !["https://image.oaichat.cc", "https://runanytime.hxi.me"].includes(
+            target.origin,
+          )
+        )
+          await updateTab(tabId, { active: true })
       }
     } else if (
       current.origin === "https://connect.linux.do" &&
