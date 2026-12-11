@@ -14,12 +14,10 @@ import {
 
 /** Spliced into the public account order after the WONG compatibility type. */
 export const PERSONAL_ACCOUNT_SITE_TYPE_ORDER = [
-  SITE_TYPES.WINDHUB,
   SITE_TYPES.WISART,
   SITE_TYPES.PIPI,
   SITE_TYPES.XIAOBAI_BROWSER,
   SITE_TYPES.FENGWIND_WELFARE,
-  SITE_TYPES.LUCKYG,
   SITE_TYPES.DDCAT,
   SITE_TYPES.SONGBEY,
   SITE_TYPES.FLOWREALM,
@@ -52,25 +50,11 @@ const BROWSER_CHECKIN_PRODUCT_PROFILE = {
 
 const hostnameOf = (origin: string) => new URL(origin).hostname
 
-const { windhub, wisart, pipi, xiaobai, fengwind, luckyg, ddcat } =
+const { wisart, pipi, xiaobai, fengwind, ddcat } =
   PERSONAL_BROWSER_CHECKIN_SITES
 const { songbey, flowrealm, lupi } = PERSONAL_IMAGE_REWARD_SITES
 
 export const PERSONAL_ACCOUNT_SITE_DEFINITIONS = [
-  {
-    siteType: SITE_TYPES.WINDHUB,
-    scopes: ACCOUNT_SCOPE,
-    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
-    onboarding: {
-      displayName: windhub.displayName,
-      detection: { hostnames: [hostnameOf(windhub.origin)] },
-      routes: { ...BROWSER_CHECKIN_ROUTES, checkInPath: windhub.checkInPath },
-    },
-    productProfile: {
-      ...BROWSER_CHECKIN_PRODUCT_PROFILE,
-      urls: { recognizedHostnames: [hostnameOf(windhub.origin)] },
-    },
-  },
   {
     siteType: SITE_TYPES.WISART,
     scopes: ACCOUNT_SCOPE,
@@ -126,20 +110,6 @@ export const PERSONAL_ACCOUNT_SITE_DEFINITIONS = [
     productProfile: {
       ...BROWSER_CHECKIN_PRODUCT_PROFILE,
       urls: { recognizedHostnames: [hostnameOf(fengwind.origin)] },
-    },
-  },
-  {
-    siteType: SITE_TYPES.LUCKYG,
-    scopes: ACCOUNT_SCOPE,
-    adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Unsupported,
-    onboarding: {
-      displayName: luckyg.displayName,
-      routes: { ...BROWSER_CHECKIN_ROUTES, checkInPath: luckyg.checkInPath },
-    },
-    productProfile: {
-      ...BROWSER_CHECKIN_PRODUCT_PROFILE,
-      // The same host also has a New API balance account.
-      urls: { recognizedHostnames: [] },
     },
   },
   {

@@ -13,7 +13,6 @@ import { AuthTypeEnum } from "~/types"
 import { getLocalStorageValues, setLocalStorage } from "~/utils/browser/storage"
 
 const MIGRATION_KEY = "personalCheckinSiteAccountsSeededV1"
-const WINDHUB_MIGRATION_KEY = "windhubCheckinAccountSeededV1"
 
 const hasOrigin = (url: string, origin: string): boolean => {
   try {
@@ -29,25 +28,18 @@ const INITIAL_BROWSER_SITES = [
   PERSONAL_CHECKIN_SITES.Pipi,
   PERSONAL_CHECKIN_SITES.XiaoBai,
   PERSONAL_CHECKIN_SITES.Fengwind,
-  PERSONAL_CHECKIN_SITES.LuckyG,
 ] as const
 
 /** Seed personal checkin site accounts. */
 export async function seedPersonalCheckinSiteAccounts(): Promise<void> {
   const state = await getLocalStorageValues(MIGRATION_KEY)
-  const windhubState = await getLocalStorageValues(WINDHUB_MIGRATION_KEY)
   const needsInitialMigration = state[MIGRATION_KEY] !== true
-  const needsWindhubMigration = windhubState[WINDHUB_MIGRATION_KEY] !== true
-  if (!needsInitialMigration && !needsWindhubMigration) return
+  if (!needsInitialMigration) return
 
   await accountConfigStore.mutate((config) => {
     const now = Date.now()
     let added = 0
-    const targets = [
-      ...(needsInitialMigration ? INITIAL_BROWSER_SITES : []),
-      ...(needsWindhubMigration ? [PERSONAL_CHECKIN_SITES.Windhub] : []),
-    ]
-    for (const site of targets) {
+    for (const site of INITIAL_BROWSER_SITES) {
       const target = PERSONAL_BROWSER_CHECKIN_SITES[site]
       if (
         config.accounts.some(
@@ -75,22 +67,8 @@ export async function seedPersonalCheckinSiteAccounts(): Promise<void> {
       added++
     }
 
-    // The existing New API record uses a generic check-in method that may
-    // spend non-free wheel chances. The dedicated free-draw account owns it.
     let repaired = 0
     for (const account of needsInitialMigration ? config.accounts : []) {
-      if (
-        account.site_type === SITE_TYPES.NEW_API &&
-        hasOrigin(
-          account.site_url,
-          PERSONAL_BROWSER_CHECKIN_SITES.luckyg.origin,
-        ) &&
-        account.checkIn?.selection?.methodId ===
-          AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn
-      ) {
-        account.checkIn.automaticExecutionEnabled = false
-        repaired++
-      }
       if (
         account.site_type === SITE_TYPES.NEW_API &&
         hasOrigin(
@@ -122,8 +100,5 @@ export async function seedPersonalCheckinSiteAccounts(): Promise<void> {
 
     return { result: undefined, changed: added + repaired > 0 }
   })
-  await setLocalStorage({
-    [MIGRATION_KEY]: true,
-    [WINDHUB_MIGRATION_KEY]: true,
-  })
+  await setLocalStorage({ [MIGRATION_KEY]: true })
 }

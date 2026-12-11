@@ -10,73 +10,35 @@ vi.mock("~/services/checkin/personalGroup/runner", () => ({
 }))
 
 describe("personal browser check-in provider", () => {
-  const stored: Record<string, unknown> = {}
-  beforeEach(() => {
-    vi.resetAllMocks()
-    for (const key of Object.keys(stored)) delete stored[key]
-    vi.stubGlobal("browser", {
-      storage: {
-        local: {
-          get: vi.fn(async (key: string) => ({ [key]: stored[key] })),
-          set: vi.fn(async (value: Record<string, unknown>) => {
-            Object.assign(stored, value)
-          }),
-        },
-      },
-    })
-  })
+  beforeEach(() => vi.resetAllMocks())
 
-  it("does not replay a free draw when the browser response is uncertain", async () => {
-    const provider = createPersonalBrowserProvider(
-      PERSONAL_CHECKIN_SITES.LuckyG,
-    )
+  it("runs a matching account and maps the result", async () => {
+    const provider = createPersonalBrowserProvider(PERSONAL_CHECKIN_SITES.Pipi)
     vi.mocked(runOneSite).mockResolvedValue({
-      site: PERSONAL_CHECKIN_SITES.LuckyG,
-      outcome: "uncertain",
+      site: "pipi",
+      outcome: "success",
     })
     const account = {
-      id: "lucky-account",
-      site_type: SITE_TYPES.LUCKYG,
-      site_url: "https://luckyg.131518.xyz",
+      site_type: SITE_TYPES.PIPI,
+      site_url: "https://img.pipiwangcom.com",
     } as Parameters<typeof provider.checkIn>[0]
     const context = {} as Parameters<typeof provider.checkIn>[1]
 
-    const first = await provider.checkIn(account, context)
-    const second = await provider.checkIn(account, context)
-
-    expect(first.status).toBe("uncertain")
-    expect(second.status).toBe("uncertain")
-    expect(runOneSite).toHaveBeenCalledTimes(1)
-    expect(stored["personalFreeDrawAttemptV1:lucky-account"]).toMatchObject({
-      outcome: "uncertain",
+    expect(await provider.checkIn(account, context)).toEqual({
+      status: "success",
     })
+    expect(runOneSite).toHaveBeenCalledOnce()
   })
 
-  it("allows retrying luckyg later the same day when a prior check never pressed draw", async () => {
-    const provider = createPersonalBrowserProvider(
-      PERSONAL_CHECKIN_SITES.LuckyG,
-    )
-    vi.mocked(runOneSite)
-      .mockResolvedValueOnce({
-        site: PERSONAL_CHECKIN_SITES.LuckyG,
-        outcome: "unavailable",
-      })
-      .mockResolvedValueOnce({
-        site: PERSONAL_CHECKIN_SITES.LuckyG,
-        outcome: "already_checked",
-      })
+  it("rejects an account from another origin without running the action", async () => {
+    const provider = createPersonalBrowserProvider(PERSONAL_CHECKIN_SITES.Pipi)
     const account = {
-      id: "lucky-retry-account",
-      site_type: SITE_TYPES.LUCKYG,
-      site_url: "https://luckyg.131518.xyz",
+      site_type: SITE_TYPES.PIPI,
+      site_url: "https://example.com",
     } as Parameters<typeof provider.checkIn>[0]
     const context = {} as Parameters<typeof provider.checkIn>[1]
 
-    const first = await provider.checkIn(account, context)
-    const second = await provider.checkIn(account, context)
-
-    expect(first.status).toBe("skipped")
-    expect(second.status).toBe("already_checked")
-    expect(runOneSite).toHaveBeenCalledTimes(2)
+    expect((await provider.checkIn(account, context)).status).toBe("failed")
+    expect(runOneSite).not.toHaveBeenCalled()
   })
 })

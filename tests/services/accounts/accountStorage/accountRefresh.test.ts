@@ -137,7 +137,7 @@ describe("accountRefresh usage-history coordination", () => {
   it("skips browser check-in accounts before calling a balance API", async () => {
     vi.mocked(accountQueries.getAccountById).mockResolvedValue({
       ...createAccount("acc-1"),
-      site_type: SITE_TYPES.WINDHUB,
+      site_type: SITE_TYPES.PIPI,
     })
 
     const result = await accountRefresh.refreshAccount("acc-1", true)

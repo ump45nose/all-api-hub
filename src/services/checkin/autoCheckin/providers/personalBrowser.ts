@@ -9,7 +9,6 @@ import { runOneSite } from "~/services/checkin/personalGroup/runner"
 import {
   PERSONAL_CHECKIN_SITES,
   type PersonalCheckinOutcome,
-  type PersonalCheckinResult,
   type PersonalCheckinSite,
 } from "~/services/checkin/personalGroup/siteActions"
 import { PERSONAL_BROWSER_CHECKIN_SITES } from "~/services/personalSites/sites"
@@ -18,8 +17,6 @@ import {
   AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RESULT_STATUS,
 } from "~/types/autoCheckin"
-import { getLocalStorageValues, setLocalStorage } from "~/utils/browser/storage"
-import { formatLocalDayKey } from "~/utils/core/dayKey"
 
 import type { AutoCheckinProvider } from "./contracts"
 import type { AutoCheckinProviderOutcome } from "./types"
@@ -36,39 +33,12 @@ function matchesConfiguredSite(
       : [config.origin]
   try {
     return (
-      (account.site_type === config.siteType ||
-        (site === PERSONAL_CHECKIN_SITES.Windhub &&
-          account.site_type === SITE_TYPES.NEW_API)) &&
+      account.site_type === config.siteType &&
       allowedOrigins.includes(new URL(account.site_url).origin)
     )
   } catch {
     return false
   }
-}
-
-type FreeDrawAttempt = {
-  day: string
-  outcome: PersonalCheckinResult["outcome"] | "started"
-}
-
-/** Get free draw attempt. */
-async function getFreeDrawAttempt(
-  accountId: string,
-): Promise<FreeDrawAttempt | null> {
-  const key = `personalFreeDrawAttemptV1:${accountId}`
-  const stored = await getLocalStorageValues(key)
-  const value = stored[key]
-  return value && typeof value === "object" ? (value as FreeDrawAttempt) : null
-}
-
-/** Save free draw attempt. */
-async function saveFreeDrawAttempt(
-  accountId: string,
-  attempt: FreeDrawAttempt,
-): Promise<void> {
-  await setLocalStorage({
-    [`personalFreeDrawAttemptV1:${accountId}`]: attempt,
-  })
 }
 
 /** Maps a signed-in page action result to the scheduler's check-in outcome. */
@@ -153,36 +123,6 @@ export function createPersonalBrowserProvider(
           reasonCode: AUTO_CHECKIN_SKIP_REASON.ACCOUNT_DATA_MISSING,
         }
       }
-      const isFreeDraw = site === PERSONAL_CHECKIN_SITES.LuckyG
-      const accountId = account.id
-      if (isFreeDraw && !accountId) {
-        return {
-          status: CHECKIN_RESULT_STATUS.FAILED,
-          reasonCode: AUTO_CHECKIN_SKIP_REASON.ACCOUNT_DATA_MISSING,
-        }
-      }
-      if (isFreeDraw) {
-        const previous = await getFreeDrawAttempt(accountId!)
-        if (
-          previous?.day === formatLocalDayKey() &&
-          previous.outcome !== "unavailable" &&
-          previous.outcome !== "authentication_required"
-        ) {
-          return previous.outcome === "success" ||
-            previous.outcome === "already_checked"
-            ? { status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED }
-            : {
-                status: CHECKIN_RESULT_STATUS.UNCERTAIN,
-                reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
-              }
-        }
-        // Persist before browser dispatch. A service-worker restart must not
-        // consume another chance after an interrupted response.
-        await saveFreeDrawAttempt(accountId!, {
-          day: formatLocalDayKey(),
-          outcome: "started",
-        })
-      }
       const result = await runOneSite(
         site,
         context.protectionBypassExecution,
@@ -194,12 +134,6 @@ export function createPersonalBrowserProvider(
           ? account.account_info.username
           : undefined,
       )
-      if (isFreeDraw) {
-        await saveFreeDrawAttempt(accountId!, {
-          day: formatLocalDayKey(),
-          outcome: result.outcome,
-        })
-      }
       return resolvePersonalCheckinOutcome(result.outcome)
     },
   }

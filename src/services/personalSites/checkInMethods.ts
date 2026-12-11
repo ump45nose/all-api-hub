@@ -19,7 +19,7 @@ const OFFICIAL_CHECK_IN_METHOD_SOURCE = {
   kind: "official",
 } as const satisfies AutoCheckinMethodDefinition["source"]
 
-const { windhub, wisart, pipi, xiaobai, fengwind, luckyg, ddcat } =
+const { wisart, pipi, xiaobai, fengwind, ddcat } =
   PERSONAL_BROWSER_CHECKIN_SITES
 const { fortyTwo, ccwu, keungliang, huan } = PERSONAL_BROWSER_CHECKIN_SITES
 
@@ -63,16 +63,6 @@ export const PERSONAL_AUTO_CHECKIN_METHOD_DEFINITIONS = {
     legacy: false,
     newAccountCompatibility: false,
   },
-  [AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn]: {
-    id: AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn,
-    siteTypes: [SITE_TYPES.WINDHUB, SITE_TYPES.NEW_API],
-    origins: [windhub.origin],
-    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
-    supportsStatusReadback: false,
-    feedbackStatusRoutes: [],
-    legacy: false,
-    newAccountCompatibility: false,
-  },
   [AUTO_CHECKIN_METHOD_IDS.WisArtBrowserCheckIn]: {
     id: AUTO_CHECKIN_METHOD_IDS.WisArtBrowserCheckIn,
     siteTypes: [SITE_TYPES.WISART],
@@ -107,16 +97,6 @@ export const PERSONAL_AUTO_CHECKIN_METHOD_DEFINITIONS = {
     id: AUTO_CHECKIN_METHOD_IDS.FengwindBrowserCheckIn,
     siteTypes: [SITE_TYPES.FENGWIND_WELFARE],
     origins: [fengwind.origin],
-    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
-    supportsStatusReadback: false,
-    feedbackStatusRoutes: [],
-    legacy: false,
-    newAccountCompatibility: false,
-  },
-  [AUTO_CHECKIN_METHOD_IDS.LuckyGFreeDraw]: {
-    id: AUTO_CHECKIN_METHOD_IDS.LuckyGFreeDraw,
-    siteTypes: [SITE_TYPES.LUCKYG],
-    origins: [luckyg.origin],
     source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
     supportsStatusReadback: false,
     feedbackStatusRoutes: [],
@@ -179,7 +159,7 @@ export const PERSONAL_AUTO_CHECKIN_METHOD_DEFINITIONS = {
 >
 
 /**
- * Browser actions and free draws must not be replayed after an uncertain
+ * Browser actions must not be replayed after an uncertain
  * POST. WONG is included because its personal path clicks the site's button.
  */
 export const PERSONAL_NON_REPEAT_SAFE_CHECKIN_METHOD_IDS = [
@@ -187,12 +167,10 @@ export const PERSONAL_NON_REPEAT_SAFE_CHECKIN_METHOD_IDS = [
   AUTO_CHECKIN_METHOD_IDS.KeungliangBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.FortyTwoBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.WongGongyiDailyCheckIn,
-  AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.WisArtBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.PipiBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.XiaobaiBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.FengwindBrowserCheckIn,
-  AUTO_CHECKIN_METHOD_IDS.LuckyGFreeDraw,
   AUTO_CHECKIN_METHOD_IDS.DdcatBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.SongbeyBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.FlowRealmBrowserCheckIn,
@@ -210,7 +188,7 @@ export function getPersonalCandidateMethodIds(
   if (!siteUrl) return undefined
   try {
     const origin = new URL(siteUrl).origin
-    const browserSite = [fortyTwo, windhub, ccwu, keungliang].find(
+    const browserSite = [fortyTwo, ccwu, keungliang].find(
       (site) => site.origin === origin,
     )
     if (browserSite) return [browserSite.methodId]

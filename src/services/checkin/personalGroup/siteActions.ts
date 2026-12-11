@@ -7,12 +7,10 @@ export const PERSONAL_CHECKIN_SITES = {
   Ccwu: "ccwu",
   Keungliang: "keungliang",
   Wong: "wong",
-  Windhub: "windhub",
   WisArt: "wisart",
   Pipi: "pipi",
   XiaoBai: "xiaobai",
   Fengwind: "fengwind",
-  LuckyG: "luckyg",
   Ddcat: "ddcat",
 } as const
 
@@ -202,9 +200,7 @@ async function runProfileCheckin(
 
 /** Verify the classic console's own session and daily status before using its action. */
 async function runClassicNewApiCheckin(
-  site:
-    | typeof PERSONAL_CHECKIN_SITES.Ccwu
-    | typeof PERSONAL_CHECKIN_SITES.Windhub,
+  site: typeof PERSONAL_CHECKIN_SITES.Ccwu,
   doc: Document,
   fetcher: typeof fetch,
   expectedUserId: string,
@@ -330,60 +326,6 @@ async function runPipiCheckin(doc: Document): Promise<PersonalCheckinResult> {
     outcome: (await waitUntil(
       () => button()?.textContent?.trim() === "今日已签到",
     ))
-      ? "success"
-      : "uncertain",
-  }
-}
-
-/**
- * The wheel exposes one draw action for all chance types, so require that
- * every available chance is explicitly a daily free chance before clicking.
- */
-async function runLuckyGFreeDraw(
-  doc: Document,
-): Promise<PersonalCheckinResult> {
-  const site = PERSONAL_CHECKIN_SITES.LuckyG
-  const chance = (label: string): number | null => {
-    const node = [...doc.querySelectorAll("div")].find(
-      (element) =>
-        element.textContent?.trim() === label &&
-        element.parentElement?.classList.contains("text-center"),
-    )
-    const raw = node?.parentElement?.firstElementChild?.textContent?.trim()
-    return raw && /^\d+$/.test(raw) ? Number(raw) : null
-  }
-  const hasChances = () =>
-    chance("每日免费次数") !== null &&
-    chance("永久次数") !== null &&
-    chance("签到次数") !== null
-  await waitUntil(hasChances)
-  const free = chance("每日免费次数")
-  const permanent = chance("永久次数")
-  const checkin = chance("签到次数")
-  if (free === null || permanent === null || checkin === null) {
-    const pathname = doc.location?.pathname ?? ""
-    if (/\/(?:login|sign-in)(?:\/|$)/i.test(pathname)) {
-      return { site, outcome: "authentication_required" }
-    }
-    return { site, outcome: "unavailable" }
-  }
-  if (free === 0) return { site, outcome: "already_checked" }
-  // No source selector exists on the draw endpoint. Any non-free chance makes
-  // the source of the next draw ambiguous; never risk spending it.
-  if (permanent !== 0 || checkin !== 0) {
-    return { site, outcome: "unavailable" }
-  }
-  const button = doc.querySelector<HTMLButtonElement>(
-    'button[aria-label="抽一次"]',
-  )
-  if (!button || button.disabled) return { site, outcome: "unavailable" }
-  button.click()
-  return {
-    site,
-    outcome: (await waitUntil(() => {
-      const remaining = chance("每日免费次数")
-      return remaining !== null && remaining < free
-    }))
       ? "success"
       : "uncertain",
   }
@@ -580,10 +522,7 @@ export async function runPersonalSiteCheckin(
       context.expectedUsername,
     )
   }
-  if (
-    site === PERSONAL_CHECKIN_SITES.Ccwu ||
-    (site === PERSONAL_CHECKIN_SITES.Windhub && context.expectedUserId)
-  ) {
+  if (site === PERSONAL_CHECKIN_SITES.Ccwu) {
     if (!context.expectedUserId)
       return { site, outcome: "authentication_required" }
     return runClassicNewApiCheckin(
@@ -611,22 +550,6 @@ export async function runPersonalSiteCheckin(
       actions: ["签到"],
     })
   }
-  if (site === PERSONAL_CHECKIN_SITES.Windhub) {
-    // https://windhub.cc/console/personal: the site's own button uses
-    // GET /api/user/checkin?month=YYYY-MM and POST /api/user/checkin, then
-    // reloads the signed-in status. It supplies its own session headers.
-    const button = () =>
-      [...context.document.querySelectorAll<HTMLButtonElement>("button")].find(
-        (candidate) =>
-          ["立即签到", "今日已签到"].includes(
-            candidate.textContent?.trim() ?? "",
-          ),
-      ) ?? null
-    return await runButtonCheckin(site, button, {
-      checked: "今日已签到",
-      actions: ["立即签到"],
-    })
-  }
   if (site === PERSONAL_CHECKIN_SITES.Pipi) {
     return await runPipiCheckin(context.document)
   }
@@ -639,9 +562,6 @@ export async function runPersonalSiteCheckin(
         ),
       { checked: "已签到", actions: ["签到", "立即签到", "今日签到"] },
     )
-  }
-  if (site === PERSONAL_CHECKIN_SITES.LuckyG) {
-    return await runLuckyGFreeDraw(context.document)
   }
   // The native widget often resolves automatically after the iframe loads.
   // Wait for its verified enabled action instead of classifying the initial

@@ -8,12 +8,10 @@ import {
 function context(site: PersonalCheckinSite, fetcher = vi.fn()) {
   const origins = {
     wong: "https://wzw.pp.ua",
-    windhub: "https://windhub.cc",
     wisart: "https://wisart.kuaileshifu.com",
     pipi: "https://img.pipiwangcom.com",
     xiaobai: "https://token.dialoguedui.com",
     fengwind: "https://api-welfalre.fengwind.com",
-    luckyg: "https://luckyg.131518.xyz",
     ddcat: "https://ddcat.pronhubcn.com",
     fortyTwo: "https://api.42x.shop",
     huan: "https://ai.huan666.de",
@@ -148,35 +146,6 @@ describe("personal check-in site actions", () => {
       site: "wong",
       outcome: "success",
     })
-    expect(button.click).toHaveBeenCalledOnce()
-  })
-
-  it("leaves Windhub untouched when today's check-in is already confirmed", async () => {
-    document.body.innerHTML = "<button disabled>今日已签到</button>"
-    const button = document.querySelector("button")!
-    const click = vi.spyOn(button, "click")
-    expect(await runPersonalSiteCheckin("windhub", context("windhub"))).toEqual(
-      {
-        site: "windhub",
-        outcome: "already_checked",
-      },
-    )
-    expect(click).not.toHaveBeenCalled()
-  })
-
-  it("uses Windhub's own button and waits for its confirmed status", async () => {
-    document.body.innerHTML = "<button>立即签到</button>"
-    const button = document.querySelector("button")!
-    vi.spyOn(button, "click").mockImplementation(() => {
-      button.textContent = "今日已签到"
-      button.disabled = true
-    })
-    expect(await runPersonalSiteCheckin("windhub", context("windhub"))).toEqual(
-      {
-        site: "windhub",
-        outcome: "success",
-      },
-    )
     expect(button.click).toHaveBeenCalledOnce()
   })
 
@@ -406,62 +375,5 @@ describe("personal check-in site actions", () => {
       outcome: "already_checked",
     })
     expect(click).not.toHaveBeenCalled()
-  })
-
-  it("never draws from luckyg when a non-free chance exists", async () => {
-    document.body.innerHTML = `
-      <div class="text-center"><div>1</div><div>永久次数</div></div>
-      <div class="text-center"><div>1</div><div>每日免费次数</div></div>
-      <div class="text-center"><div>0</div><div>签到次数</div></div>
-      <button aria-label="抽一次">抽</button>
-      <button>花费 5 额度购买</button>`
-    const buttons = [...document.querySelectorAll("button")]
-    const clicks = buttons.map((button) => vi.spyOn(button, "click"))
-    expect(await runPersonalSiteCheckin("luckyg", context("luckyg"))).toEqual({
-      site: "luckyg",
-      outcome: "unavailable",
-    })
-    for (const click of clicks) expect(click).not.toHaveBeenCalled()
-  })
-
-  it("uses only a free luckyg chance and never touches purchase", async () => {
-    document.body.innerHTML = `
-      <div class="text-center"><div>0</div><div>永久次数</div></div>
-      <div class="text-center"><div>1</div><div>每日免费次数</div></div>
-      <div class="text-center"><div>0</div><div>签到次数</div></div>
-      <button aria-label="抽一次">抽</button>
-      <button>花费 5 额度购买</button>`
-    const draw =
-      document.querySelector<HTMLButtonElement>('[aria-label="抽一次"]')!
-    const purchase = [...document.querySelectorAll("button")][1]!
-    draw.addEventListener("click", () => {
-      const free = [...document.querySelectorAll("div")].find(
-        (element) => element.textContent?.trim() === "每日免费次数",
-      )!
-      free.parentElement!.firstElementChild!.textContent = "0"
-    })
-    const drawClick = vi.spyOn(draw, "click")
-    const purchaseClick = vi.spyOn(purchase, "click")
-    expect(await runPersonalSiteCheckin("luckyg", context("luckyg"))).toEqual({
-      site: "luckyg",
-      outcome: "success",
-    })
-    expect(drawClick).toHaveBeenCalledTimes(1)
-    expect(purchaseClick).not.toHaveBeenCalled()
-  })
-
-  it("waits for luckyg lottery counters to hydrate before deciding already_checked", async () => {
-    setTimeout(() => {
-      document.body.innerHTML = `
-        <div class="text-center"><div>0</div><div>永久次数</div></div>
-        <div class="text-center"><div>0</div><div>每日免费次数</div></div>
-        <div class="text-center"><div>0</div><div>签到次数</div></div>
-        <button aria-label="抽一次" disabled>抽</button>`
-    }, 30)
-
-    expect(await runPersonalSiteCheckin("luckyg", context("luckyg"))).toEqual({
-      site: "luckyg",
-      outcome: "already_checked",
-    })
   })
 })

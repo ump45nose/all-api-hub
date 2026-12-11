@@ -41,13 +41,6 @@ export const PERSONAL_BROWSER_CHECKIN_SITES = {
     origin: "https://wzw.pp.ua",
     checkInPath: "/console/topup",
   },
-  windhub: {
-    siteType: SITE_TYPES.WINDHUB,
-    methodId: AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn,
-    displayName: "Windhub",
-    origin: "https://windhub.cc",
-    checkInPath: "/console/personal",
-  },
   wisart: {
     siteType: SITE_TYPES.WISART,
     methodId: AUTO_CHECKIN_METHOD_IDS.WisArtBrowserCheckIn,
@@ -77,13 +70,6 @@ export const PERSONAL_BROWSER_CHECKIN_SITES = {
     // The deployment's real DNS name; `api-welfare.fengwind.com` does not resolve.
     origin: "https://api-welfalre.fengwind.com",
     checkInPath: "/",
-  },
-  luckyg: {
-    siteType: SITE_TYPES.LUCKYG,
-    methodId: AUTO_CHECKIN_METHOD_IDS.LuckyGFreeDraw,
-    displayName: "luckyg 免费转盘",
-    origin: "https://luckyg.131518.xyz",
-    checkInPath: "/lottery",
   },
   ddcat: {
     siteType: SITE_TYPES.DDCAT,

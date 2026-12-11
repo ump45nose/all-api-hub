@@ -22,6 +22,7 @@ import {
   getAutoCheckinMethodSource,
   getLegacyAutoCheckinMethodIds,
   getNewAccountCompatibilityMethodIds,
+  isCheckInMethodId,
   supportsCheckInStatusReadback,
 } from "~/services/checkin/autoCheckin/providers/registry"
 import type {
@@ -54,6 +55,26 @@ const getAnyrouterRegistration = () =>
   registrationFor(AUTO_CHECKIN_METHOD_IDS.AnyrouterDailyCheckIn)
 
 describe("autoCheckinMethodRegistry", () => {
+  it("does not register the retired Windhub personal check-in", () => {
+    expect(decodePersistedCheckInMethodId("windhub:browser-checkin")).toBe(
+      "windhub:browser-checkin",
+    )
+    expect(isCheckInMethodId("windhub:browser-checkin")).toBe(false)
+    expect(
+      autoCheckinMethodRegistry.registrations.map(({ id }) => id),
+    ).not.toContain("windhub:browser-checkin")
+  })
+
+  it("reads the retired luckyg method as an unknown persisted value", () => {
+    expect(decodePersistedCheckInMethodId("luckyg:free-draw")).toBe(
+      "luckyg:free-draw",
+    )
+    expect(isCheckInMethodId("luckyg:free-draw")).toBe(false)
+    expect(
+      autoCheckinMethodRegistry.registrations.map(({ id }) => id),
+    ).not.toContain("luckyg:free-draw")
+  })
+
   it("offers Image Playground check-in only on the verified origin", () => {
     const method = AUTO_CHECKIN_METHOD_IDS.ImagePlaygroundBrowserCheckIn
     expect(
@@ -110,7 +131,7 @@ describe("autoCheckinMethodRegistry", () => {
       }),
     )
 
-    expect(registrationContracts).toHaveLength(41)
+    expect(registrationContracts).toHaveLength(39)
     expect(registrationContracts).toEqual(
       expect.arrayContaining([
         {

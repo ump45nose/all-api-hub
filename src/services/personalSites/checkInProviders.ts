@@ -19,8 +19,6 @@ export const PERSONAL_AUTO_CHECKIN_PROVIDERS = {
     createPersonalBrowserProvider(PERSONAL_CHECKIN_SITES.Keungliang),
   [AUTO_CHECKIN_METHOD_IDS.FortyTwoBrowserCheckIn]:
     createPersonalBrowserProvider(PERSONAL_CHECKIN_SITES.FortyTwo),
-  [AUTO_CHECKIN_METHOD_IDS.WindhubBrowserCheckIn]:
-    createPersonalBrowserProvider(PERSONAL_CHECKIN_SITES.Windhub),
   [AUTO_CHECKIN_METHOD_IDS.WisArtBrowserCheckIn]: createPersonalBrowserProvider(
     PERSONAL_CHECKIN_SITES.WisArt,
   ),
@@ -31,9 +29,6 @@ export const PERSONAL_AUTO_CHECKIN_PROVIDERS = {
     createPersonalBrowserProvider(PERSONAL_CHECKIN_SITES.XiaoBai),
   [AUTO_CHECKIN_METHOD_IDS.FengwindBrowserCheckIn]:
     createPersonalBrowserProvider(PERSONAL_CHECKIN_SITES.Fengwind),
-  [AUTO_CHECKIN_METHOD_IDS.LuckyGFreeDraw]: createPersonalBrowserProvider(
-    PERSONAL_CHECKIN_SITES.LuckyG,
-  ),
   [AUTO_CHECKIN_METHOD_IDS.DdcatBrowserCheckIn]: createPersonalBrowserProvider(
     PERSONAL_CHECKIN_SITES.Ddcat,
   ),

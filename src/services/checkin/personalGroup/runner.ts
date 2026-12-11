@@ -106,8 +106,7 @@ async function runOneSiteInTab(
       site === PERSONAL_CHECKIN_SITES.FortyTwo ||
       site === PERSONAL_CHECKIN_SITES.Huan ||
       site === PERSONAL_CHECKIN_SITES.Ccwu ||
-      site === PERSONAL_CHECKIN_SITES.Keungliang ||
-      (site === PERSONAL_CHECKIN_SITES.Windhub && expectedUserId != null)
+      site === PERSONAL_CHECKIN_SITES.Keungliang
     const existing = useFreshPage
       ? undefined
       : tabs
