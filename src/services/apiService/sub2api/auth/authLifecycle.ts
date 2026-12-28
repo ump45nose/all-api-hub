@@ -68,7 +68,7 @@ type HydratedSub2ApiAuth<
 
 type AuthenticatedSub2ApiRunner<T> = (request: ApiServiceRequest) => Promise<T>
 
-type AuthenticatedSub2ApiRequestOptions = {
+export type AuthenticatedSub2ApiRequestOptions = {
   proactiveRefresh?: boolean
   /** Allow read-only probes to skip refresh and browser recovery for absent tokens. */
   recoverMissingAccessToken?: boolean

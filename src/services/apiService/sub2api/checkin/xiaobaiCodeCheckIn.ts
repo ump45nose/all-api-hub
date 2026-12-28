@@ -1,4 +1,5 @@
 import { CHECK_IN_METHOD_DETECTION_OUTCOMES } from "~/constants/checkIn"
+import { executeAuthenticatedSub2ApiRequest } from "~/services/apiService/sub2api/auth/authLifecycle"
 import {
   executeSub2ApiCheckInWithRecovery,
   type Sub2ApiCheckInRecoveryOptions,
@@ -74,11 +75,26 @@ const tryParseJson = (body: string): unknown => {
 export async function probeXiaobaiCodeCheckInStatus(
   request: ApiServiceRequest,
 ): Promise<XiaobaiCodeStatusProbe> {
-  const response = await fetchApiResponse<string>(request, {
-    endpoint: STATUS_ENDPOINT,
-    options: { method: "GET", cache: "no-store" },
-    responseType: "text",
-  })
+  // The check-in app lives on the same Sub2API host as the saved tokens. A
+  // short-lived access token may expire while the refresh token or the signed-in
+  // site session is still valid. Run the read-only probe through the shared
+  // auth lifecycle so it refreshes/re-syncs before deciding a login is required.
+  // Never send a write or replay this GET after a possible mutation.
+  const response = await executeAuthenticatedSub2ApiRequest(
+    request,
+    STATUS_ENDPOINT,
+    (authenticatedRequest) =>
+      fetchApiResponse<string>(authenticatedRequest, {
+        endpoint: STATUS_ENDPOINT,
+        options: { method: "GET", cache: "no-store" },
+        responseType: "text",
+      }),
+    {
+      // A read-only probe may re-sync with the site's currently signed-in
+      // browser session when its saved refresh token cannot be rotated.
+      recoverInvalidRefreshTokenViaBrowser: true,
+    },
+  )
   if (!response.ok) {
     if (response.status === 404 || response.status === 405) {
       return { outcome: XIAOBAI_CODE_STATUS_OUTCOMES.Absent }

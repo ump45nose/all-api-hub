@@ -50,6 +50,7 @@ export function handleImageReward(
             "identity_mismatch",
             "authentication_required",
             "origin_mismatch",
+            "source_blocked",
           ].includes(error.message)
             ? error.message
             : "status_unavailable",

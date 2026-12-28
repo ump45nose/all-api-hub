@@ -125,7 +125,9 @@ export function createImageRewardProvider(
         ? "identity_mismatch"
         : error instanceof Error && error.message === "authentication_required"
           ? "authentication_required"
-          : "source_unavailable",
+          : error instanceof Error && error.message === "source_blocked"
+            ? "source_unavailable"
+            : "source_unavailable",
     prepareExecution: async (account) => {
       if (!matches(site, account)) throw new Error("identity_mismatch")
       const contract = IMAGE_REWARD_SITES[site]

@@ -139,6 +139,7 @@ describe("AgentRouter login check-in", () => {
       requestId: "checkin-request",
       attended: false,
       sessionMode: "fresh",
+      useTrustedBrowserSupport: true,
     })
   })
 

@@ -256,6 +256,7 @@ export async function executeTempWindowTurnstileFetch(
     cookieAuthSessionCookie,
     cookieStoreId,
     turnstileTimeoutMs,
+    turnstileExpectWidgetMs,
     turnstileParamName,
     turnstileTokenPlacement,
     turnstilePreTrigger,
@@ -363,6 +364,7 @@ export async function executeTempWindowTurnstileFetch(
       action: RuntimeActionIds.ContentWaitForTurnstileToken,
       requestId: tempRequestId,
       timeoutMs: turnstileTimeoutMs,
+      expectWidgetMs: turnstileExpectWidgetMs,
       preTrigger: turnstilePreTrigger,
     })
 

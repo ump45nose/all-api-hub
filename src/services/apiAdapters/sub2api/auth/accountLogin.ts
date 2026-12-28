@@ -101,6 +101,9 @@ export const sub2ApiAccountLogin: AccountLoginCapability = {
       expectedIdentity,
       requestId,
       ...(attended === undefined ? {} : { attended }),
+      ...(request.useTrustedBrowserSupport === true
+        ? { useTrustedBrowserSupport: true }
+        : {}),
     })
     return result.status === BROWSER_LOGIN_STATUS.Authenticated
       ? {

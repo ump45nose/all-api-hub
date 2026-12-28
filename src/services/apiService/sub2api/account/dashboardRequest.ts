@@ -1,4 +1,7 @@
-import { executeAuthenticatedSub2ApiRequest } from "~/services/apiService/sub2api/auth/authLifecycle"
+import {
+  executeAuthenticatedSub2ApiRequest,
+  type AuthenticatedSub2ApiRequestOptions,
+} from "~/services/apiService/sub2api/auth/authLifecycle"
 import { parseSub2ApiEnvelope } from "~/services/apiService/sub2api/parsing"
 import { decodeSub2ApiResponseError } from "~/services/apiService/sub2api/responseError"
 import { fetchApi } from "~/services/apiTransport/request"
@@ -9,6 +12,7 @@ export const fetchSub2ApiDataWithRequest = async <T>(
   endpoint: string,
   options?: RequestInit,
   parserOptions?: { allowMissingData?: boolean },
+  authenticatedRequestOptions?: AuthenticatedSub2ApiRequestOptions,
 ): Promise<{ data: T; request: ApiServiceRequest }> => {
   return executeAuthenticatedSub2ApiRequest(
     request,
@@ -25,6 +29,7 @@ export const fetchSub2ApiDataWithRequest = async <T>(
         request: authRequest,
       }
     },
+    authenticatedRequestOptions,
   )
 }
 
@@ -33,12 +38,14 @@ export const fetchSub2ApiData = async <T>(
   endpoint: string,
   options?: RequestInit,
   parserOptions?: { allowMissingData?: boolean },
+  authenticatedRequestOptions?: AuthenticatedSub2ApiRequestOptions,
 ): Promise<T> => {
   const result = await fetchSub2ApiDataWithRequest<T>(
     request,
     endpoint,
     options,
     parserOptions,
+    authenticatedRequestOptions,
   )
 
   return result.data

@@ -92,6 +92,9 @@ export const agentRouterAccountLogin: AccountLoginCapability = {
       expectedIdentity,
       requestId,
       ...(attended === undefined ? {} : { attended }),
+      ...(request.useTrustedBrowserSupport === true
+        ? { useTrustedBrowserSupport: true }
+        : {}),
     })
   },
 }

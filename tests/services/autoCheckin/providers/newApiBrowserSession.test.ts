@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
 import {
+  canCloseCreatedCheckInTab,
   pollNewApiBrowserCheckInStatus,
   prepareNewApiBrowserPage,
   resolveNewApiBrowserSession,
@@ -322,17 +323,35 @@ describe("New API execution page preparation", () => {
     await scope.release()
     expect(removeTab).not.toHaveBeenCalled()
   })
-  it("stops before identity or check-in messages on a login redirect", async () => {
+  it.each([
+    "https://seekai.cc/login",
+    "https://connect.linux.do/oauth2/authorize",
+  ])("closes a created page redirected to %s before check-in", async (url) => {
     vi.mocked(getTab).mockResolvedValue({
-      url: "https://seekai.cc/login",
+      url,
       status: "complete",
     } as browser.tabs.Tab)
-    await expect(prepareNewApiBrowserPage(params.pageUrl)).rejects.toThrow(
-      "checkin_page_redirected",
-    )
+    await expect(
+      prepareNewApiBrowserPage("https://seekai.cc/check-in"),
+    ).rejects.toThrow("checkin_page_redirected")
     expect(mockSend).not.toHaveBeenCalled()
-    expect(removeTab).not.toHaveBeenCalled()
+    expect(removeTab).toHaveBeenCalledExactlyOnceWith(101)
   })
+  it.each([
+    ["about:blank", undefined, true],
+    ["", "https://seekai.cc/auth", true],
+    ["about:blank", "https://connect.linux.do/oauth2/authorize", true],
+    ["about:blank", "https://github.com/", false],
+    [params.pageUrl, "https://github.com/", false],
+    ["https://github.com/", params.pageUrl, false],
+  ] as const)(
+    "checks both %s and pending %s on release",
+    (url, pendingUrl, close) => {
+      expect(
+        canCloseCreatedCheckInTab({ url, pendingUrl }, "https://seekai.cc"),
+      ).toBe(close)
+    },
+  )
   it("cleans up a failed receiver before any account or mutation request", async () => {
     mockSend.mockRejectedValue(new Error("Receiving end does not exist"))
     await expect(prepareNewApiBrowserPage(params.pageUrl)).rejects.toThrow()

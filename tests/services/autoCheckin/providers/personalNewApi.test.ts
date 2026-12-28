@@ -4,11 +4,15 @@ import { SITE_TYPES } from "~/constants/siteType"
 import { readAccountBrowserIdentityFromTab } from "~/services/accountBrowserSession/identityReader"
 import { resolveAccountSiteRouteUrl } from "~/services/accounts/utils/siteRouteResolver"
 import { newApiFamilyRequests } from "~/services/apiService/newApiFamily/request"
+import { openTrustedOAuthTaskTab } from "~/services/browserLogin/trustedOAuthTaskTab"
 import { createCompatibilityCheckInConfig } from "~/services/checkin/autoCheckin/configuration/compatibilityConfig"
 import { executeSelectedCheckIn } from "~/services/checkin/autoCheckin/methods"
 import { newApiProvider } from "~/services/checkin/autoCheckin/providers/newApi"
+import * as newApiBrowserSession from "~/services/checkin/autoCheckin/providers/newApiBrowserSession"
+import { preparePersonalNewApiExecution } from "~/services/checkin/autoCheckin/providers/personalNewApi"
 import { clickTurnstileWithBrowserRelay } from "~/services/protectionBypass/browserRelayTurnstile"
 import { PROTECTION_BYPASS_USER_COMMANDS } from "~/services/protectionBypass/contracts"
+import { getTrustedTaskTabId } from "~/services/protectionBypass/trustedTaskTabs"
 import { AuthTypeEnum, SiteHealthStatus } from "~/types"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
 import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
@@ -33,6 +37,10 @@ import { buildSiteAccount } from "~~/tests/test-utils/factories"
 
 const { mockFetchSupportCheckIn } = vi.hoisted(() => ({
   mockFetchSupportCheckIn: vi.fn(),
+}))
+
+vi.mock("~/services/browserLogin/trustedOAuthTaskTab", () => ({
+  openTrustedOAuthTaskTab: vi.fn(),
 }))
 
 vi.mock("~/services/apiService/newApiFamily/request", () => ({
@@ -84,6 +92,7 @@ vi.mock("~/utils/browser/runtimeMessages", async (importOriginal) => ({
 vi.mock("~/services/accountBrowserSession/identityReader", () => ({
   readAccountBrowserIdentityFromTab: vi.fn(),
 }))
+
 
 vi.mock("~/services/protectionBypass/browserRelayTurnstile", () => ({
   clickTurnstileWithBrowserRelay: vi.fn(),
@@ -165,6 +174,69 @@ describe("newApiProvider", () => {
       prefix ? `${prefix}-mock-uuid` : "mock-uuid",
     )
   })
+
+  it.each([
+    ["https://dash.free-ai.de5.net/login", true],
+    ["https://connect.linux.do/oauth2/authorize", true],
+    ["https://github.com/", false],
+    [undefined, false],
+  ] as const)("releases the trusted Fuli tab at %s", async (url, close) => {
+    const origin = "https://dash.free-ai.de5.net"
+    vi.mocked(openTrustedOAuthTaskTab).mockResolvedValueOnce({
+      tabId: 201,
+      publicTabId: "trusted-201",
+    })
+    vi.mocked(getTab).mockResolvedValueOnce({
+      url: origin + "/profile",
+      status: "complete",
+    } as browser.tabs.Tab)
+    vi.mocked(removeTab).mockResolvedValue(undefined)
+    const scope = await preparePersonalNewApiExecution({
+      ...mockAccount,
+      site_url: origin,
+    })
+    expect(getTrustedTaskTabId(201)).toBe("trusted-201")
+    if (url) vi.mocked(getTab).mockResolvedValueOnce({ url } as browser.tabs.Tab)
+    else vi.mocked(getTab).mockRejectedValueOnce(new Error("Tab closed"))
+    await scope!.release()
+    expect(getTrustedTaskTabId(201)).toBeUndefined()
+    if (close) expect(removeTab).toHaveBeenCalledExactlyOnceWith(201)
+    else expect(removeTab).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["https://seekai.cc", "https://seekai.cc/profile"],
+    ["https://dash.free-ai.de5.net", "https://dash.free-ai.de5.net/profile"],
+    ["https://api.llm.pm", "https://api.llm.pm/profile"],
+  ])(
+    "prepares the deployment's real check-in page for %s",
+    async (origin, expected) => {
+      // These deployments answer their root without a check-in card and without
+      // rendering Turnstile, so the prepared page must not be the root.
+      vi.mocked(resolveAccountSiteRouteUrl).mockResolvedValue(`${origin}/`)
+      const account = {
+        ...mockAccount,
+        site_url: origin,
+        checkIn: createCompatibilityCheckInConfig({
+          siteType: SITE_TYPES.NEW_API,
+          supported: true,
+          automaticExecutionEnabled: true,
+        }),
+      }
+      const prepared = vi
+        .spyOn(newApiBrowserSession, "prepareNewApiBrowserPage")
+        .mockResolvedValue({
+          release: async () => {},
+        } as never)
+      try {
+        const resource = await preparePersonalNewApiExecution(account as any)
+        await resource?.release()
+        expect(prepared).toHaveBeenCalledExactlyOnceWith(expected)
+      } finally {
+        prepared.mockRestore()
+      }
+    },
+  )
 
   it("keeps passive status refresh from activating tabs or refreshing a dashboard session", async () => {
     const account = { ...mockAccount, site_url: "https://seekai.cc" }

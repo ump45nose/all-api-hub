@@ -1,5 +1,6 @@
 import {
   ACCOUNT_LOGIN_METHODS,
+  ACCOUNT_LOGIN_PROVIDERS,
   isAccountLoginProvider,
 } from "~/constants/accountLogin"
 import type { AccountLoginProvider } from "~/constants/accountLogin"
@@ -169,6 +170,12 @@ export function createAgentRouterProvider(
         // Check-in uses the browser's existing identity, even when started
         // from a visible UI. Interactive sign-in belongs to the login flow.
         attended: false,
+        // LinuxDO OAuth may require its official verification. Only this
+        // check-in recovery opts into the existing trusted browser tool's own
+        // task tab. Other providers and interactive login keep their behavior.
+        ...(provider === ACCOUNT_LOGIN_PROVIDERS.LinuxDo
+          ? { useTrustedBrowserSupport: true }
+          : {}),
       })
       // Record what this attempt proved about the browser identity, but only
       // when it proved anything: a cancelled or inconclusive login must not be

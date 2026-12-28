@@ -75,6 +75,9 @@ export function createNewApiAccountLogin(
         ...(request.attended === undefined
           ? {}
           : { attended: request.attended }),
+        ...(request.useTrustedBrowserSupport === true
+          ? { useTrustedBrowserSupport: true }
+          : {}),
       })
     },
   }

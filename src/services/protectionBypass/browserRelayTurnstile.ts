@@ -206,6 +206,12 @@ export async function clickTurnstileWithBrowserRelay(params: {
   signal: AbortSignal
   timeoutMs?: number
   onDiagnostic?: (event: BrowserRelayTurnstileDiagnostic) => void
+  /**
+   * Only use the exact new task tab that this same extension created for a
+   * native OAuth recovery. This avoids depending on Relay's sometimes stale
+   * tab title/URL index, and never clicks a checkbox in a user-owned tab.
+   */
+  preferredTaskTabId?: string
 }): Promise<BrowserRelayTurnstileResult> {
   let expected: URL
   try {
@@ -244,10 +250,13 @@ export async function clickTurnstileWithBrowserRelay(params: {
       })
       return "unavailable"
     }
-    const tabs = listed.data.tabs.filter((tab) => samePage(tab.url, expected))
+    const preferred = params.preferredTaskTabId
+    const tabs = listed.data.tabs.filter((tab) =>
+      preferred ? tab.id === preferred : samePage(tab.url, expected),
+    )
     if (!tabs.length) {
       emit({ stage: "list_tabs", code: "page_not_attached" })
-      return "not_found"
+      return preferred ? "unavailable" : "not_found"
     }
     const candidates: { tabId: string; ref: string; background: boolean }[] = []
     let checked = false

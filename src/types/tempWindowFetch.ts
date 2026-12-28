@@ -121,6 +121,11 @@ export interface TempWindowTurnstileFetchParams extends TempWindowFetchParams {
   turnstileParamName?: string
   /** Defaults to query for existing callers; JSON APIs can opt into body attachment. */
   turnstileTokenPlacement?: "query" | "json-body"
+  /**
+   * Bounded grace period for deployments that mount their widget only after an
+   * asynchronous status read. Absent keeps the immediate `not_present` answer.
+   */
+  turnstileExpectWidgetMs?: number
   /** Optional pre-trigger used to render the Turnstile widget (best-effort). */
   turnstilePreTrigger?: TurnstilePreTrigger
   /** When supplied together, verify the signed-in page before any pre-trigger click. */

@@ -130,6 +130,32 @@ describe("Image Playground account-bound status and claim", () => {
     )
   })
 
+  it("classifies an explicit Cloudflare WAF block separately from an expired login", async () => {
+    const blocked = new Response(
+      "<html><title>Attention Required! | Cloudflare</title><h1>Sorry, you have been blocked</h1></html>",
+      { status: 403, headers: { "content-type": "text/html; charset=UTF-8" } },
+    )
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(blocked)
+    await expect(
+      claimImageReward("imagePlayground", context(fetch)),
+    ).rejects.toThrow("source_blocked")
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      `${origin}/api/status`,
+      expect.objectContaining({ method: "GET" }),
+    )
+  })
+
+  it("keeps a JSON 403 as a rejected login rather than a WAF block", async () => {
+    const rejected = new Response('{"message":"invalid token"}', {
+      status: 403,
+      headers: { "content-type": "application/json" },
+    })
+    const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(rejected)
+    await expect(
+      inspectImageReward("imagePlayground", context(fetch)),
+    ).rejects.toThrow("authentication_required")
+  })
+
   it("accepts status only after the expected account is verified", async () => {
     const fetch = vi
       .fn<typeof globalThis.fetch>()
@@ -154,5 +180,143 @@ describe("Image Playground account-bound status and claim", () => {
       "POST",
       "GET",
     ])
+  })
+})
+
+describe("FlowRealm credential selection", () => {
+  const flowrealmOrigin = "https://images.aihappy.indevs.in"
+  const subject = { id: userId, name: "Example user", role: "user" }
+  const authenticatedStatus = (authenticated: boolean) =>
+    Response.json({
+      authenticated,
+      auth_type: authenticated ? "user" : "",
+      subject: authenticated ? subject : null,
+    })
+  const checkin = Response.json({ checked_in: false, enabled: true })
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  const context = (
+    fetcher: typeof fetch,
+    tokens: { accessToken?: string; fallbackAccessToken?: string },
+  ) => ({
+    origin: flowrealmOrigin,
+    expectedUserId: userId,
+    fetcher,
+    ...tokens,
+  })
+
+  it("prefers the live page token over a retired saved token", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      // A retired saved bearer still answers 200 with authenticated:false.
+      .mockResolvedValueOnce(authenticatedStatus(false))
+      .mockResolvedValueOnce(authenticatedStatus(true))
+      .mockResolvedValueOnce(checkin)
+
+    await expect(
+      inspectImageReward(
+        "flowrealm",
+        context(fetch, {
+          accessToken: "live-page-token",
+          fallbackAccessToken: "retired-saved-token",
+        }),
+      ),
+    ).resolves.toMatchObject({ userId, checked: false })
+    expect(fetch.mock.calls[1]?.[1]).toMatchObject({
+      headers: expect.objectContaining({
+        Authorization: "Bearer retired-saved-token",
+      }),
+    })
+  })
+
+  it("keeps a live page token when the saved token no longer works", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockImplementation(async (input) =>
+        String(input).endsWith("/auth/status")
+          ? authenticatedStatus(true)
+          : Response.json({ checked_in: false, enabled: true }),
+      )
+
+    await expect(
+      inspectImageReward(
+        "flowrealm",
+        context(fetch, {
+          accessToken: "live-page-token",
+          fallbackAccessToken: "retired-saved-token",
+        }),
+      ),
+    ).resolves.toMatchObject({ userId })
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it("fails when neither credential authenticates the account", async () => {
+    const fetch = vi
+      .fn<typeof globalThis.fetch>()
+      .mockResolvedValueOnce(authenticatedStatus(false))
+      .mockResolvedValueOnce(authenticatedStatus(false))
+
+    await expect(
+      inspectImageReward(
+        "flowrealm",
+        context(fetch, {
+          accessToken: "live-page-token",
+          fallbackAccessToken: "retired-saved-token",
+        }),
+      ),
+    ).rejects.toThrow("authentication_required")
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe("Image Playground provider transport classification", () => {
+  const account = {
+    id: "account-image-test",
+    site_type: "unknown",
+    site_url: "https://image.oaichat.cc",
+    account_info: { id: "5854", access_token: "" },
+  }
+
+  async function classify(message: string): Promise<string | undefined> {
+    return (await import("~/services/personalSites/checkInProviders")).PERSONAL_AUTO_CHECKIN_PROVIDERS[
+      "image-playground:browser-checkin"
+    ].classifyStatusError?.(new Error(message))
+  }
+
+  it.each([
+    ["source_blocked", "source_unavailable"],
+    ["authentication_required", "authentication_required"],
+    ["identity_mismatch", "identity_mismatch"],
+    ["status_unavailable", "source_unavailable"],
+  ] as const)(
+    "maps %s without confusing blocked transport and authentication",
+    async (message: string, expected: string) => {
+      await expect(classify(message)).resolves.toBe(expected)
+    },
+  )
+
+  it("maps an Image provider status check failing with WAF block to source_unavailable", async () => {
+    const { PERSONAL_AUTO_CHECKIN_PROVIDERS } = await import(
+      "~/services/personalSites/checkInProviders"
+    )
+    const provider = PERSONAL_AUTO_CHECKIN_PROVIDERS[
+      "image-playground:browser-checkin"
+    ]
+    expect(provider.getStatus).toBeDefined()
+    vi.mocked(getAllTabs).mockResolvedValue([tab])
+    vi.mocked(sendTabMessageWithRetry).mockResolvedValue({
+      success: false,
+      error: "source_blocked",
+    })
+    const request = {
+      account: { ...account } as unknown as Parameters<
+        NonNullable<typeof provider.getStatus>
+      >[0]["account"],
+      observedAt: 200,
+    }
+    await expect(provider.getStatus!(request)).rejects.toThrow("source_blocked")
+    expect(sendTabMessageWithRetry).toHaveBeenCalledOnce()
+    expect(getAllTabs).toHaveBeenCalledOnce()
   })
 })

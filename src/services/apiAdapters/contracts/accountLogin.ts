@@ -26,6 +26,12 @@ export interface AccountLoginRequest {
   attended?: boolean
   /** Fresh login is required only when the task depends on the login action itself. */
   sessionMode?: BrowserLoginSessionMode
+  /**
+   * Check-in recovery may ask the existing trusted browser tool to open its own
+   * task tab and complete provider verification. Normal account logins do not
+   * set this and keep the ordinary interactive browser behavior.
+   */
+  useTrustedBrowserSupport?: boolean
 }
 
 export interface AccountLoginMethod {

@@ -3,7 +3,9 @@ import { TURNSTILE_DEFAULT_QUERY_PARAM_NAME } from "~/constants/turnstile"
 import { readAccountBrowserIdentityFromTab } from "~/services/accountBrowserSession/identityReader"
 import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
 import type { NewApiCheckInResponse } from "~/services/apiService/newApiFamily/checkInDto"
+import { openTrustedOAuthTaskTab } from "~/services/browserLogin/trustedOAuthTaskTab"
 import {
+  canCloseCreatedCheckInTab,
   pollNewApiBrowserCheckInStatus,
   prepareNewApiBrowserPage,
   readNewApiBrowserExecutionStatus,
@@ -34,6 +36,11 @@ import {
   type BrowserRelayTurnstileDiagnostic,
 } from "~/services/protectionBypass/browserRelayTurnstile"
 import type { ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
+import {
+  getTrustedTaskTabId,
+  registerTrustedTaskTab,
+  unregisterTrustedTaskTab,
+} from "~/services/protectionBypass/trustedTaskTabs"
 import type { SiteAccount } from "~/types"
 import {
   AUTO_CHECKIN_SKIP_REASON,
@@ -43,7 +50,7 @@ import type { TempWindowRequestSource } from "~/types/tempWindowFetch"
 import type { TurnstileTokenWaitResult } from "~/types/turnstile"
 import { normalizeRequestInitForMessage } from "~/utils/browser/requestInitMessage"
 import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
-import { getAllTabs } from "~/utils/browser/tabs"
+import { getAllTabs, getTab, removeTab } from "~/utils/browser/tabs"
 import { tempWindowTurnstileFetch } from "~/utils/browser/tempWindowFetch"
 import { safeRandomUUID } from "~/utils/core/identifier"
 import { createLogger } from "~/utils/core/logger"
@@ -91,6 +98,16 @@ const AUTHENTICATED_TURNSTILE_ORIGINS = new Set([
   NIANHUA_LEGACY_ORIGIN,
   NIANHUA_CURRENT_ORIGIN,
 ])
+/**
+ * Deployments whose real check-in page is not the declared route. Verified live
+ * with a signed-in session: the deployment root has no check-in card and renders
+ * no Turnstile widget, so waiting there can only time out.
+ */
+const AUTHENTICATED_TURNSTILE_PAGE_PATHS: Readonly<Record<string, string>> = {
+  "https://seekai.cc": "/profile",
+  "https://dash.free-ai.de5.net": "/profile",
+  "https://api.llm.pm": "/profile",
+}
 const AUTHENTICATED_TURNSTILE_TIMEOUT_MS = 30_000
 
 /** Requires authenticated turnstile page. */
@@ -108,10 +125,11 @@ function requiresAuthenticatedTurnstilePage(account: SiteAccount): boolean {
 async function resolveCheckInPage(
   account: SiteAccount,
 ): Promise<CheckInPage | null> {
-  const url =
-    new URL(account.site_url).origin === "https://api.llm.pm"
-      ? "https://api.llm.pm/profile"
-      : await resolveCheckInUrl(account)
+  const accountOrigin = new URL(account.site_url).origin
+  const pagePath = AUTHENTICATED_TURNSTILE_PAGE_PATHS[accountOrigin]
+  const url = pagePath
+    ? `${accountOrigin}${pagePath}`
+    : await resolveCheckInUrl(account)
   if (!url) return null
   // Verified 2026-09-28: the old New API endpoint still serves the API, but
   // its /profile page redirects to the new origin. Keep the browser page and
@@ -226,10 +244,12 @@ async function checkInOnFocusedPage(params: {
   const requestId = safeRandomUUID(`existing-page-turnstile-${account.id}`)
   const solverController = new AbortController()
   let relayDiagnostic: BrowserRelayTurnstileDiagnostic | undefined
+  const trustedTaskTabId = getTrustedTaskTabId(tabId)
   const solverAttempt = clickTurnstileWithBrowserRelay({
     pageUrl: checkInUrl,
     signal: solverController.signal,
     timeoutMs: AUTHENTICATED_TURNSTILE_TIMEOUT_MS,
+    ...(trustedTaskTabId ? { preferredTaskTabId: trustedTaskTabId } : {}),
     onDiagnostic: (event) => {
       relayDiagnostic = event
     },
@@ -380,7 +400,7 @@ async function tryExistingAuthenticatedPageCheckin(params: {
 }): Promise<CheckinResult | null> {
   const pageOrigin = new URL(params.page.url).origin
   const tabs = await getAllTabs()
-  const tab = tabs.find((candidate) => {
+  const candidates = tabs.filter((candidate) => {
     if (candidate.id == null || candidate.incognito === true || !candidate.url)
       return false
     try {
@@ -390,6 +410,14 @@ async function tryExistingAuthenticatedPageCheckin(params: {
       return false
     }
   })
+  // The attached task page prepared by this execution is preferred so the
+  // later trusted verification click addresses that exact tab. Never reuse a
+  // user tab when our own attached page exists.
+  const tab =
+    candidates.find(
+      (candidate) =>
+        candidate.id != null && getTrustedTaskTabId(candidate.id) != null,
+    ) ?? candidates[0]
   if (tab?.id == null) return null
   const tabId = tab.id
   return await withFocusedTab(tab, tabs, () =>
@@ -547,9 +575,65 @@ export function getPersonalNewApiCheckIn(account: SiteAccount): {
     : {}
 }
 
+/**
+ * Fuli needs trusted verification on its ordinary signed-in profile page.
+ * Prepare that page as our own attached task tab when Relay is available so
+ * the existing status checks, native click and trusted challenge helper all
+ * work on the same page. Other projects keep their original page lifecycle.
+ */
+async function prepareFuliTrustedExecution(account: SiteAccount) {
+  const page = await resolveCheckInPage(account)
+  if (!page) return undefined
+  const origin = new URL(page.url).origin
+  if (origin !== "https://dash.free-ai.de5.net") return undefined
+  const requestId = safeRandomUUID("fuli-checkin-task")
+  const trusted = await openTrustedOAuthTaskTab(
+    origin,
+    page.url.slice(origin.length) || "/",
+    requestId,
+  )
+  if (!trusted) return undefined
+  registerTrustedTaskTab(trusted.tabId, trusted.publicTabId)
+  let released = false
+  const release = async () => {
+    if (released) return
+    released = true
+    try {
+      const current = await getTab(trusted.tabId).catch(() => null)
+      if (current && canCloseCreatedCheckInTab(current, origin)) {
+        await removeTab(trusted.tabId).catch(() => undefined)
+      }
+    } finally {
+      unregisterTrustedTaskTab(trusted.tabId)
+    }
+  }
+  try {
+    // Let the known-origin initial document settle. The auth layer validates
+    // identity again and may reload or restore login through our task tab.
+    const deadline = Date.now() + 12_000
+    while (Date.now() < deadline) {
+      const current = await getTab(trusted.tabId)
+      if (current.status === "complete") break
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
+    return { release }
+  } catch {
+    await release()
+    return undefined
+  }
+}
+
 /** Keep the signed-in page open for the whole scheduled execution. */
 export async function preparePersonalNewApiExecution(account: SiteAccount) {
   if (!requiresAuthenticatedTurnstilePage(account)) return undefined
+  if (new URL(account.site_url).origin === "https://dash.free-ai.de5.net") {
+    // A Relay-attached inactive task page is available for verification. If
+    // Relay is unavailable, keep the original regular-page behavior below.
+    const prepared = await prepareFuliTrustedExecution(account).catch(
+      () => undefined,
+    )
+    if (prepared) return prepared
+  }
   const page = await resolveCheckInPage(account)
   return page ? await prepareNewApiBrowserPage(page.url) : undefined
 }

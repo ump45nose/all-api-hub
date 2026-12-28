@@ -1,5 +1,7 @@
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { readAccountBrowserIdentityFromTab } from "~/services/accountBrowserSession/identityReader"
+import { openTrustedOAuthTaskTab } from "~/services/browserLogin/trustedOAuthTaskTab"
+import { recoverCheckinBrowserLogin } from "~/services/checkin/autoCheckin/providers/checkinBrowserLoginRecovery"
 import {
   PERSONAL_CHECKIN_PAGES,
   PERSONAL_CHECKIN_SITES,
@@ -13,6 +15,11 @@ import {
   TEMP_CONTEXT_TASK_KINDS,
   type ProtectionBypassExecution,
 } from "~/services/protectionBypass/contracts"
+import {
+  getTrustedTaskTabId,
+  registerTrustedTaskTab,
+  unregisterTrustedTaskTab,
+} from "~/services/protectionBypass/trustedTaskTabs"
 import { AuthTypeEnum } from "~/types"
 import type { TempWindowRequestSource } from "~/types/tempWindowFetch"
 import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
@@ -26,6 +33,7 @@ import {
   updateTab,
 } from "~/utils/browser/tabs"
 import { tempWindowFetch } from "~/utils/browser/tempWindowFetch"
+import { safeRandomUUID } from "~/utils/core/identifier"
 
 import { restorePersonalBrowserLogin } from "./browserLogin"
 
@@ -115,10 +123,25 @@ async function runOneSiteInTab(
     if (existing?.id != null) {
       tabId = existing.id
     } else {
-      const created = await createTab(PERSONAL_CHECKIN_PAGES[site], false)
-      if (created?.id == null) return { site, outcome: "unavailable" }
-      tabId = created.id
-      createdTabId = created.id
+      const pageUrl = PERSONAL_CHECKIN_PAGES[site]
+      const trusted =
+        site === PERSONAL_CHECKIN_SITES.Keungliang
+          ? await openTrustedOAuthTaskTab(
+              new URL(pageUrl).origin,
+              "/",
+              safeRandomUUID("keung-checkin-task"),
+            ).catch(() => null)
+          : null
+      if (trusted) {
+        tabId = trusted.tabId
+        createdTabId = trusted.tabId
+        registerTrustedTaskTab(trusted.tabId, trusted.publicTabId)
+      } else {
+        const created = await createTab(pageUrl, false)
+        if (created?.id == null) return { site, outcome: "unavailable" }
+        tabId = created.id
+        createdTabId = created.id
+      }
     }
 
     await waitForTabReady(tabId)
@@ -240,12 +263,16 @@ async function runOneSiteInTab(
           )
         : false
     const verificationController = new AbortController()
+    const trustedTaskTabId = getTrustedTaskTabId(tabId!)
     const verification =
       needsKeungliangVerification || site === PERSONAL_CHECKIN_SITES.XiaoBai
         ? clickTurnstileWithBrowserRelay({
             pageUrl: PERSONAL_CHECKIN_PAGES[site],
             signal: verificationController.signal,
             timeoutMs: 45_000,
+            ...(trustedTaskTabId
+              ? { preferredTaskTabId: trustedTaskTabId }
+              : {}),
           }).catch(() => "unavailable")
         : undefined
     let result: PersonalCheckinResult
@@ -254,6 +281,26 @@ async function runOneSiteInTab(
     } finally {
       verificationController.abort()
       await verification
+    }
+
+    if (
+      site === PERSONAL_CHECKIN_SITES.Huan &&
+      result.outcome === "authentication_required"
+    ) {
+      // The original page has already proved it is signed out (no expected
+      // account/button). Restore only that state, once, with Huan's native
+      // LinuxDO OAuth; then rerun the read-only identity gate on a fresh page.
+      // A healthy session never reaches this path and cannot be logged out.
+      if (
+        await recoverCheckinBrowserLogin({
+          purpose: "huan",
+          expectedUserId,
+        })
+      ) {
+        await reloadTab(tabId)
+        await waitForTabReady(tabId)
+        result = await executeInTab()
+      }
     }
 
     if (result.outcome === "verification_required" && !useFreshPage) {
@@ -289,6 +336,7 @@ async function runOneSiteInTab(
   } catch {
     return { site, outcome: "uncertain" }
   } finally {
+    if (createdTabId != null) unregisterTrustedTaskTab(createdTabId)
     if (previousActiveTabId != null) {
       await updateTab(previousActiveTabId, { active: true }).catch(() => {})
     }

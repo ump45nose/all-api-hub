@@ -815,6 +815,7 @@ export function isTempContextTask(value: unknown): value is TempContextTask {
         hasValidSharedFetchParams(params) &&
         isHttpUrl(params.pageUrl) &&
         isOptionalPositiveNumber(params.turnstileTimeoutMs) &&
+        isOptionalPositiveNumber(params.turnstileExpectWidgetMs) &&
         isOptionalString(params.turnstileParamName) &&
         (params.expectedUserId === undefined && params.siteType === undefined
           ? true

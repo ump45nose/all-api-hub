@@ -5,16 +5,24 @@ import { runOneSite } from "~/services/checkin/personalGroup/runner"
 import { PERSONAL_CHECKIN_SITES } from "~/services/checkin/personalGroup/siteActions"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
 
+const recoverCheckinBrowserLoginMock = vi.hoisted(() => vi.fn())
+vi.mock(
+  "~/services/checkin/autoCheckin/providers/checkinBrowserLoginRecovery",
+  () => ({ recoverCheckinBrowserLogin: recoverCheckinBrowserLoginMock }),
+)
+
 const {
   createTabMock,
   getAllTabsMock,
   getTabMock,
+  reloadTabMock,
   removeTabMock,
   sendTabMessageWithRetryMock,
 } = vi.hoisted(() => ({
   createTabMock: vi.fn(),
   getAllTabsMock: vi.fn(),
   getTabMock: vi.fn(),
+  reloadTabMock: vi.fn(),
   removeTabMock: vi.fn(),
   sendTabMessageWithRetryMock: vi.fn(),
 }))
@@ -23,7 +31,7 @@ vi.mock("~/utils/browser/tabs", () => ({
   createTab: createTabMock,
   getAllTabs: getAllTabsMock,
   getTab: getTabMock,
-  reloadTab: vi.fn(),
+  reloadTab: reloadTabMock,
   removeTab: removeTabMock,
   updateTab: vi.fn(),
 }))
@@ -62,6 +70,7 @@ describe("personalGroup/runner", () => {
     getAllTabsMock.mockResolvedValue([])
     getTabMock.mockResolvedValue({ status: "complete" })
     removeTabMock.mockResolvedValue(undefined)
+    reloadTabMock.mockResolvedValue(undefined)
   })
 
   it("serializes concurrent browser-tab check-ins and releases the queue after failures", async () => {
@@ -134,5 +143,94 @@ describe("personalGroup/runner", () => {
           message.action === RuntimeActionIds.ContentRunPersonalSiteCheckin,
       ),
     ).toHaveLength(2)
+  })
+
+  it("restores a signed-out Huan check-in once through native OAuth and then reruns the check-in", async () => {
+    recoverCheckinBrowserLoginMock.mockResolvedValue(true)
+    let restored = false
+    let checkinCalls = 0
+    createTabMock.mockResolvedValue({ id: 201 })
+    getTabMock.mockResolvedValue({
+      id: 201,
+      status: "complete",
+      url: "https://ai.huan666.de/profile",
+    })
+    sendTabMessageWithRetryMock.mockImplementation(async (_tabId, message) => {
+      const request = message as { action?: string }
+      if (request.action === RuntimeActionIds.ContentPersonalSiteCheckinReady)
+        return { ready: true }
+      if (request.action === RuntimeActionIds.ContentRunPersonalSiteCheckin) {
+        checkinCalls += 1
+        return {
+          success: true,
+          result: restored
+            ? { site: PERSONAL_CHECKIN_SITES.Huan, outcome: "success" }
+            : {
+                site: PERSONAL_CHECKIN_SITES.Huan,
+                outcome: "authentication_required",
+              },
+        }
+      }
+      return undefined
+    })
+    reloadTabMock.mockImplementation(async () => {
+      restored = true
+    })
+
+    await expect(
+      runOneSite(
+        PERSONAL_CHECKIN_SITES.Huan,
+        EXECUTION,
+        TEMP_WINDOW_REQUEST_SOURCES.Background,
+        "17004",
+      ),
+    ).resolves.toEqual({
+      site: PERSONAL_CHECKIN_SITES.Huan,
+      outcome: "success",
+    })
+    expect(recoverCheckinBrowserLoginMock).toHaveBeenCalledExactlyOnceWith({
+      purpose: "huan",
+      expectedUserId: "17004",
+    })
+    expect(reloadTabMock).toHaveBeenCalledOnce()
+    expect(checkinCalls).toBe(2)
+  })
+
+  it("does not log in Huan when the already signed-in page completes normally", async () => {
+    recoverCheckinBrowserLoginMock.mockResolvedValue(true)
+    createTabMock.mockResolvedValue({ id: 202 })
+    getTabMock.mockResolvedValue({
+      id: 202,
+      status: "complete",
+      url: "https://ai.huan666.de/profile",
+    })
+    sendTabMessageWithRetryMock.mockImplementation(async (_tabId, message) => {
+      const request = message as { action?: string }
+      if (request.action === RuntimeActionIds.ContentPersonalSiteCheckinReady)
+        return { ready: true }
+      if (request.action === RuntimeActionIds.ContentRunPersonalSiteCheckin)
+        return {
+          success: true,
+          result: {
+            site: PERSONAL_CHECKIN_SITES.Huan,
+            outcome: "already_checked",
+          },
+        }
+      return undefined
+    })
+
+    await expect(
+      runOneSite(
+        PERSONAL_CHECKIN_SITES.Huan,
+        EXECUTION,
+        TEMP_WINDOW_REQUEST_SOURCES.Background,
+        "17004",
+      ),
+    ).resolves.toEqual({
+      site: PERSONAL_CHECKIN_SITES.Huan,
+      outcome: "already_checked",
+    })
+    expect(recoverCheckinBrowserLoginMock).not.toHaveBeenCalled()
+    expect(reloadTabMock).not.toHaveBeenCalled()
   })
 })

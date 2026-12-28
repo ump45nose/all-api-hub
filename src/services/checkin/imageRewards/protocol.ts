@@ -61,12 +61,21 @@ export function isImageRewardSite(value: unknown): value is ImageRewardSite {
 
 /**
  * Reads with the current page's own session. FlowRealm keeps its bearer in
- * `flowrealm-go.authToken`; an explicitly supplied saved token takes precedence.
+ * `flowrealm-go.authToken`. Its page token is the live credential the site is
+ * currently minting, so it is tried first. Without one, the account's saved
+ * token is used directly; with both, the saved token stays a one-shot read-only
+ * fallback in case the page token is the stale half.
  */
 export function createPageImageRewardContext(
   site: ImageRewardSite,
   request: { accessToken?: string; expectedUserId?: string } = {},
 ) {
+  const pageAccessToken =
+    site === "flowrealm"
+      ? sessionStorage.getItem("flowrealm-go.authToken") || undefined
+      : undefined
+  const savedAccessToken =
+    site === "flowrealm" ? request.accessToken : undefined
   return {
     origin: location.origin,
     fetcher: (input: RequestInfo | URL, init?: RequestInit) =>
@@ -78,11 +87,10 @@ export function createPageImageRewardContext(
           localStorage.getItem("ip_token") ||
           undefined
         : undefined,
-    accessToken:
-      site === "flowrealm"
-        ? request.accessToken ||
-          sessionStorage.getItem("flowrealm-go.authToken") ||
-          undefined
+    accessToken: pageAccessToken ?? savedAccessToken,
+    fallbackAccessToken:
+      pageAccessToken && savedAccessToken !== pageAccessToken
+        ? savedAccessToken
         : undefined,
     expectedUserId: request.expectedUserId,
   }
@@ -95,6 +103,8 @@ export async function inspectImageReward(
     origin: string
     fetcher: typeof fetch
     accessToken?: string
+    /** Read-only alternative for a page that no longer holds its own token. */
+    fallbackAccessToken?: string
     imagePlaygroundSession?: string
     expectedUserId?: string
     signal?: AbortSignal
@@ -124,17 +134,61 @@ export async function inspectImageReward(
         : AbortSignal.timeout(8_000),
       redirect: "error",
     })
-    if (!response.ok)
+    if (!response.ok) {
+      if (response.status === 403 && response.headers.get("content-type")?.includes("text/html")) {
+        // Cloudflare's WAF block is an HTML 403 that can occur before the app
+        // runs, even with a signed-in token in storage. Keep it distinct from
+        // a rejected session so scheduled runs retry instead of asking to log
+        // in again. Read only the bounded error page, never a successful body.
+        const blockText = await response.clone().text().catch(() => "")
+        if (
+          /Sorry, you have been blocked|Attention Required!\s*\|\s*Cloudflare|You are unable to access/i.test(
+            blockText.slice(0, 20_000),
+          )
+        )
+          throw new Error("source_blocked")
+      }
       throw new Error(
         response.status === 401 || response.status === 403
           ? "authentication_required"
           : "status_unavailable",
       )
+    }
     if (!response.headers.get("content-type")?.includes("json"))
       throw new Error("status_unavailable")
     return await response.json()
   }
-  const identity = await read(contract.identity)
+  /** FlowRealm answers 200 for a retired bearer, so its own flag is the proof. */
+  const isAuthenticated = (value: any) =>
+    site !== "flowrealm" ||
+    (value?.authenticated === true && value?.auth_type === "user")
+  let identity: any
+  try {
+    identity = await read(contract.identity)
+  } catch (error) {
+    identity = { __readError: error }
+  }
+  if (
+    site === "flowrealm" &&
+    (identity.__readError !== undefined || !isAuthenticated(identity)) &&
+    context.fallbackAccessToken &&
+    context.fallbackAccessToken !== context.accessToken
+  ) {
+    // FlowRealm mints a fresh bearer per page session. A saved token the
+    // deployment has since retired must not hide the page's live session, and a
+    // page without one must not hide a saved token that still works. Exactly one
+    // read-only retry decides which credential is live.
+    const fallback = context.fallbackAccessToken
+    headers.Authorization = `Bearer ${fallback}`
+    identity = await read(contract.identity)
+    if (isAuthenticated(identity)) {
+      // The claim must use the credential this read proved works.
+      context.accessToken = fallback
+    }
+  } else if (identity.__readError !== undefined) {
+    throw identity.__readError
+  }
+  delete context.fallbackAccessToken
   const subject =
     site === "imagePlayground"
       ? { id: identity.user_id, name: identity.identity }

@@ -791,6 +791,12 @@ export async function waitForTurnstileToken(params: {
   timeoutMs?: unknown
   preTrigger?: TurnstilePreTrigger
   userAssist?: TurnstileUserAssist
+  /**
+   * Grace period for pages that render the widget only after their own status
+   * read resolves. Zero keeps the immediate `not_present` answer for pages that
+   * never mount a widget.
+   */
+  expectWidgetMs?: number
 }): Promise<TurnstileTokenWaitResult> {
   let detection = detectTurnstileWidget()
 
@@ -811,12 +817,20 @@ export async function waitForTurnstileToken(params: {
     return { status: "token_obtained", token: initialPageToken, detection }
   }
 
-  if (!detection.hasTurnstile && !preTriggerEnabled) {
+  // A page that mounts its widget after an asynchronous status read shows no
+  // markers at load time. Returning `not_present` there ends the attempt before
+  // the component exists, so the caller can ask for a bounded grace period.
+  const expectWidgetMs = normalizeAssistDelay(params.expectWidgetMs, 0)
+
+  if (!detection.hasTurnstile && !preTriggerEnabled && expectWidgetMs <= 0) {
     clearTurnstileGuardState(params.requestId)
     return { status: "not_present", token: null, detection }
   }
 
-  const timeoutMs = normalizeTimeoutMs(params.timeoutMs)
+  const timeoutMs = Math.max(
+    normalizeTimeoutMs(params.timeoutMs),
+    expectWidgetMs,
+  )
   const startedAt = Date.now()
   let deadline = startedAt + timeoutMs
   const autoAttemptMs = assist

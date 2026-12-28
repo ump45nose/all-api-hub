@@ -10,6 +10,10 @@ import type {
 import { TURNSTILE_MANUAL_WAIT_MS } from "~/constants/turnstile"
 import { resolveTempWindowSize } from "~/services/browsingContext/tempPage/windowSize"
 import { createKeyedTaskQueue } from "~/services/core/keyedTaskQueue"
+import {
+  registerTrustedTaskTab,
+  unregisterTrustedTaskTab,
+} from "~/services/protectionBypass/trustedTaskTabs"
 import { isAllowedIncognitoAccess } from "~/utils/browser/runtime"
 import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
 import {
@@ -28,6 +32,7 @@ import {
 import { getErrorMessage } from "~/utils/core/error"
 import { createLogger } from "~/utils/core/logger"
 
+import { openTrustedOAuthTaskTab } from "./trustedOAuthTaskTab"
 import {
   getLoginVerificationContext,
   registerLoginVerificationContext,
@@ -70,6 +75,15 @@ export interface BrowserLoginInput {
    */
   attended?: boolean
   sessionMode?: BrowserLoginSessionMode
+  /**
+   * Optional explicit opt-in for check-in recovery. When the local trusted
+   * browser tool is available, use its own attached inactive task tab so that
+   * provider verification can be completed through the same existing tool.
+   * Falls back to the normal login window; never reuses a user tab.
+   */
+  useTrustedBrowserSupport?: boolean
+  /** Public task-tab identifier returned by the local trusted browser tool. */
+  trustedTaskTabId?: string
 }
 
 type BrowserLoginProtocolFailureStatus =
@@ -308,7 +322,22 @@ async function authenticateBrowserLogin<Evidence>(
   let interactionDeadline = 0
   let openedReminder = false
   try {
-    context = await openVisibleAuthContext(
+    if (input.useTrustedBrowserSupport === true) {
+      // Start at this origin's stable root, then let the native OAuth prepare
+      // step navigate to its own fresh authorization URL. Starting at a login
+      // route can redirect immediately and lose the unique mapping marker.
+      const trusted = await openTrustedOAuthTaskTab(
+        input.origin,
+        "/",
+        input.requestId,
+      )
+      if (trusted) {
+        context = { tabId: trusted.tabId }
+        input.trustedTaskTabId = trusted.publicTabId
+        registerTrustedTaskTab(trusted.tabId, trusted.publicTabId)
+      }
+    }
+    context ??= await openVisibleAuthContext(
       input.origin,
       flow.loginPath,
       flow.preferIncognito,
@@ -399,7 +428,10 @@ async function authenticateBrowserLogin<Evidence>(
     }
     disposeVerification?.()
 
-    if (context) await closeAuthContext(context)
+    if (context) {
+      unregisterTrustedTaskTab(context.tabId)
+      await closeAuthContext(context)
+    }
   }
 }
 

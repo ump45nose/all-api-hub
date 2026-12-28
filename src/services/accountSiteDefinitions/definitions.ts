@@ -775,7 +775,14 @@ const ACCOUNT_SITE_DEFINITIONS = [
       protocols: {
         newApi: {
           ...NEW_API_COMPATIBLE_LOGIN.protocols.newApi,
-          completionPaths: ["/console", "/console/token", "/dashboard"],
+          // Huan API (New API rc.47) renders its OAuth return on /oauth/linuxdo
+          // and exchanges the code in the page before redirecting to /dashboard.
+          completionPaths: [
+            "/console",
+            "/console/token",
+            "/dashboard",
+            "/oauth/linuxdo",
+          ],
         },
       },
     },

@@ -349,6 +349,42 @@ describe("turnstileGuard", () => {
       expect(result.detection.hasTurnstile).toBe(false)
     })
 
+    it("waits for a widget that the page mounts after its status read", async () => {
+      // lOXO reports `complete` and still shows its loading card; the widget only
+      // appears once its own GET /user/check-in resolves.
+      const mounted = setTimeout(() => {
+        const container = document.createElement("div")
+        container.className = "cf-turnstile"
+        document.body.appendChild(container)
+        const input = document.createElement("input")
+        input.setAttribute("name", "cf-turnstile-response")
+        input.value = "token-after-late-mount"
+        document.body.appendChild(input)
+      }, 150)
+
+      const result = await waitForTurnstileToken({
+        requestId: "req-late-mount",
+        timeoutMs: 500,
+        expectWidgetMs: 2000,
+      })
+      clearTimeout(mounted)
+
+      expect(result.status).toBe("token_obtained")
+      expect(result.token).toBe("token-after-late-mount")
+    })
+
+    it("reports not_present after the grace period when no widget appears", async () => {
+      const result = await waitForTurnstileToken({
+        requestId: "req-grace-expiry",
+        timeoutMs: 500,
+        expectWidgetMs: 150,
+      })
+
+      expect(result.status).toBe("not_present")
+      expect(result.token).toBeNull()
+      expect(result.detection.hasTurnstile).toBe(false)
+    })
+
     it("returns timeout when Turnstile is present but token never appears", async () => {
       document.body.innerHTML = '<div class="cf-turnstile"></div>'
 

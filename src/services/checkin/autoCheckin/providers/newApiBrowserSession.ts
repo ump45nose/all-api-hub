@@ -9,6 +9,7 @@ import { normalizeContentSessionTransientAuth } from "~/services/accountSiteOnbo
 import type { NewApiCheckInStatus } from "~/services/apiService/newApiFamily/checkInDto"
 import { resolveCheckInEndpoint } from "~/services/checkin/autoCheckin/providers/newApiProtocol"
 import { restorePersonalBrowserLogin } from "~/services/checkin/personalGroup/browserLogin"
+import { getTrustedTaskTabId } from "~/services/protectionBypass/trustedTaskTabs"
 import type { SiteAccount } from "~/types"
 import { normalizeRequestInitForMessage } from "~/utils/browser/requestInitMessage"
 import {
@@ -42,11 +43,31 @@ function trace(pageUrl: string, stage: string, code: string) {
   }
 }
 
-/**
- * Prepare a regular-profile page for the entire scheduled execution. Existing
- * tabs belong to the user; only an unchanged tab we created may be closed.
- */
-export async function prepareNewApiBrowserPage(pageUrl: string) {
+/** Keep a created tab if either its current or pending navigation leaves the login flow. */
+export function canCloseCreatedCheckInTab(
+  tab: { url?: string; pendingUrl?: string },
+  expectedOrigin: string,
+): boolean {
+  return [tab.url, tab.pendingUrl].every((url) => {
+    if (!url || url === "about:blank") return true
+    try {
+      const current = new URL(url)
+      return (
+        current.protocol === "https:" &&
+        (current.origin === expectedOrigin ||
+          current.origin === "https://connect.linux.do")
+      )
+    } catch {
+      return false
+    }
+  })
+}
+
+/** Prepare a regular-profile page without taking ownership of existing tabs. */
+export async function prepareNewApiBrowserPage(
+  pageUrl: string,
+  options?: { forceNew?: boolean },
+) {
   const expected = new URL(pageUrl)
   if (expected.protocol !== "https:") throw new Error("invalid_checkin_page")
   const matches = (url?: string) => {
@@ -61,9 +82,13 @@ export async function prepareNewApiBrowserPage(pageUrl: string) {
     }
   }
   const tabs = await getAllTabs()
-  const existing = tabs.find(
-    (tab) => tab.id != null && tab.incognito !== true && matches(tab.url),
-  )
+  // lOXO can have stale signed-out tabs from earlier runs. Its check-in must
+  // observe a fresh response after OAuth restore, not reuse an old login page.
+  const existing = options?.forceNew
+    ? undefined
+    : tabs.find(
+        (tab) => tab.id != null && tab.incognito !== true && matches(tab.url),
+      )
   if (existing?.id != null) {
     await restorePersonalBrowserLogin(existing.id, pageUrl)
     return { release: async () => {} }
@@ -81,15 +106,7 @@ export async function prepareNewApiBrowserPage(pageUrl: string) {
   const tabId = tab.id
   const release = async () => {
     const current = await getTab(tabId).catch(() => null)
-    // A user may navigate our tab while the check-in runs. Never close it then.
-    if (
-      current &&
-      (matches(current.url) ||
-        (current.url === "about:blank" &&
-          matches(
-            (current as browser.tabs.Tab & { pendingUrl?: string }).pendingUrl,
-          )))
-    ) {
+    if (current && canCloseCreatedCheckInTab(current, expected.origin)) {
       await removeTab(tabId)
     }
   }
@@ -305,7 +322,7 @@ export async function readNewApiBrowserExecutionStatus(
     return undefined
   }
   const tabs = await getAllTabs()
-  const tab = tabs.find((candidate) => {
+  const matches = (candidate: browser.tabs.Tab) => {
     try {
       const url = new URL(candidate.url ?? "")
       return (
@@ -317,7 +334,15 @@ export async function readNewApiBrowserExecutionStatus(
     } catch {
       return false
     }
-  })
+  }
+  // Prefer this execution's own attached task tab. A pre-existing signed-in
+  // profile tab is only a fallback when no trusted task was created.
+  const matching = tabs.filter(matches)
+  const tab =
+    matching.find(
+      (candidate) =>
+        candidate.id != null && getTrustedTaskTabId(candidate.id) != null,
+    ) ?? matching[0]
   if (tab?.id == null) {
     trace(pageUrl, "execution_gate", "page_not_open")
     return undefined

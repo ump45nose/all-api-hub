@@ -28,6 +28,7 @@ interface WaitForTurnstileTokenRequest {
   requestId?: string
   timeoutMs?: number
   preTrigger?: TurnstilePreTrigger
+  expectWidgetMs?: number
 }
 
 interface WaitForTurnstileTokenSuccessResponse
@@ -132,6 +133,7 @@ export function handleWaitForTurnstileToken(
         requestId: request.requestId,
         timeoutMs: request.timeoutMs,
         preTrigger: request.preTrigger,
+        expectWidgetMs: request.expectWidgetMs,
         userAssist: createTurnstileUserAssist(request.requestId),
       })
 

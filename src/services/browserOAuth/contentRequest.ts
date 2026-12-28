@@ -3,7 +3,11 @@ const BROWSER_OAUTH_REQUEST_TIMEOUT_MS = 15_000
 export type BrowserOAuthRequestFailureReason = "request_failed" | "uncertain"
 
 export class BrowserOAuthRequestError extends Error {
-  constructor(readonly reason: BrowserOAuthRequestFailureReason) {
+  constructor(
+    readonly reason: BrowserOAuthRequestFailureReason,
+    /** Present only when an actual HTTP response was received. */
+    readonly responseStatus?: number,
+  ) {
     super(reason)
   }
 }
@@ -46,7 +50,8 @@ export async function fetchBrowserOAuthRequest(
       cache: "no-store",
       signal: AbortSignal.timeout(BROWSER_OAUTH_REQUEST_TIMEOUT_MS),
     })
-  } catch {
+  } catch (error) {
+    if (error instanceof BrowserOAuthRequestError) throw error
     throw new BrowserOAuthRequestError(
       options.mutationRisk ? "uncertain" : "request_failed",
     )
