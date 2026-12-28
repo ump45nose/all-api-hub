@@ -2,14 +2,14 @@ import { useMemo, useState } from "react"
 
 import { cn } from "~/lib/utils"
 import api88Icon from "~~/resources/partners/icons/88api.jpg"
-import ccccccapiIcon from "~~/resources/partners/icons/ccccccapi.jpg"
+import apinebulaIcon from "~~/resources/partners/icons/apinebula.png"
+import apioneIcon from "~~/resources/partners/icons/apione.png"
 import defaultSponsorIcon from "~~/resources/partners/icons/default.png"
-import fennoIcon from "~~/resources/partners/icons/fenno-ai.png"
+import kejicodeIcon from "~~/resources/partners/icons/kejicode.png"
+import noonooIcon from "~~/resources/partners/icons/noonoo-ai.jpg"
 import packycodeIcon from "~~/resources/partners/icons/packycode.png"
-import qiniuIcon from "~~/resources/partners/icons/qiniu-cloud-ai.png"
 import suixiangIcon from "~~/resources/partners/icons/suixiang.png"
 import volcengineIcon from "~~/resources/partners/icons/volcengine-coding-plan.png"
-import xingchenIcon from "~~/resources/partners/icons/xingchen-ai.png"
 
 import { SPONSOR_REMOTE_ICON_BASE_URL } from "./constants"
 
@@ -38,14 +38,14 @@ export interface SponsorBrandIconProps {
  * Bundled statically to ensure instant, offline-capable display.
  */
 const LOCAL_SPONSOR_ICONS: Record<string, string> = {
-  "qiniu-cloud-ai": qiniuIcon,
-  "fenno-ai": fennoIcon,
+  apinebula: apinebulaIcon,
   packycode: packycodeIcon,
-  "xingchen-ai": xingchenIcon,
+  apione: apioneIcon,
   suixiang: suixiangIcon,
   "volcengine-coding-plan": volcengineIcon,
   "88api": api88Icon,
-  ccccccapi: ccccccapiIcon,
+  "noonoo-ai": noonooIcon,
+  kejicode: kejicodeIcon,
 }
 
 export const DEFAULT_SPONSOR_ICON = defaultSponsorIcon

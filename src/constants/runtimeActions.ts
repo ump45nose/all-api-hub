@@ -47,9 +47,13 @@ export const RuntimeMessageTypes = {
 export const RuntimeActionIds = {
   ...PERSONAL_RUNTIME_ACTION_IDS,
   ResourceCenterSyncNow: "resourceCenter:syncNow",
+  ContentPrepareNewApiTokenSession: "prepareNewApiTokenSession",
+  ContentNewApiTokenPasskey: "newApiTokenPasskey",
+  ContentCancelNewApiTokenPasskey: "cancelNewApiTokenPasskey",
   ContentSyncDahlKeyNames: "contentSyncDahlKeyNames",
   ContentPrepareNewApiOAuth: "prepareNewApiOAuth",
   ContentNewApiPasswordUi: "newApiPasswordUi",
+  ContentNewApiDashboardSessionAuth: "newApiDashboardSessionAuth",
   ContentSub2ApiPasswordUi: "sub2ApiPasswordUi",
   ContentNewApiPasswordLogin: "newApiPasswordLogin",
   ContentClearNewApiPasswordLogin: "clearNewApiPasswordLogin",
@@ -72,6 +76,14 @@ export const RuntimeActionIds = {
   AccountDialogImportCookieAuthSessionCookie: composeRuntimeAction(
     RuntimeActionPrefixes.AccountDialog,
     "importCookieAuthSessionCookie",
+  ),
+  AccountDialogRecoverCookieSession: composeRuntimeAction(
+    RuntimeActionPrefixes.AccountDialog,
+    "recoverCookieSession",
+  ),
+  AccountDialogCancelCookieRecovery: composeRuntimeAction(
+    RuntimeActionPrefixes.AccountDialog,
+    "cancelCookieRecovery",
   ),
 
   AccountRefreshCompleted: composeRuntimeAction(
@@ -99,6 +111,7 @@ export const RuntimeActionIds = {
   GetInternalTabIds: "getInternalTabIds",
   GetSenderPageContext: "getSenderPageContext",
   CancelCheckinFeedbackScan: "cancelCheckinFeedbackScan",
+  CancelCheckinPageDiscovery: "cancelCheckinPageDiscovery",
   ContentCheckinFeedbackScan: "contentCheckinFeedbackScan",
   ContentCancelCheckinFeedbackScan: "contentCancelCheckinFeedbackScan",
   TempWindowCancelOpenRouterManagementKeyAction:
@@ -162,14 +175,13 @@ export const RuntimeActionIds = {
     "started",
   ),
 
+  RedemptionAssistGetStatus: composeRuntimeAction(
+    RuntimeActionPrefixes.RedemptionAssist,
+    "getStatus",
+  ),
   RedemptionAssistContextMenuTrigger: composeRuntimeAction(
     RuntimeActionPrefixes.RedemptionAssist,
     "contextMenuTrigger",
-  ),
-
-  BalanceHistoryDebugSeedEstimateSnapshots: composeRuntimeAction(
-    RuntimeActionPrefixes.BalanceHistory,
-    "debugSeedEstimateSnapshots",
   ),
 
   TempContextDebugCreateOrphan: composeRuntimeAction(
@@ -197,9 +209,13 @@ export const RuntimeActionIds = {
   ContentClearAgentRouterOAuthEvidence: "clearAgentRouterOAuthEvidence",
   ContentApproveLinuxDoOAuth: "approveLinuxDoOAuth",
   ContentGetUserFromLocalStorage: "getUserFromLocalStorage",
+  ContentConnectSub2ApiBrowserSession: "connectSub2ApiBrowserSession",
+  ContentDescribeSub2ApiBrowserSession: "describeSub2ApiBrowserSession",
   // Content-side protection guard checks used by temp-window fallback readiness gating.
   ContentCheckCapGuard: "checkCapGuard",
+  ContentGetDocumentState: "getDocumentState",
   ContentCheckCloudflareGuard: "checkCloudflareGuard",
+  ContentCheckAliyunGuard: "checkAliyunGuard",
   ContentWaitForTurnstileToken: "waitForTurnstileToken",
   TurnstileRequestUserAssist: "turnstileRequestUserAssist",
   TurnstileReadPageApi: "turnstileReadPageApi",
@@ -207,11 +223,13 @@ export const RuntimeActionIds = {
   TurnstileAssistOpen: "turnstileAssistOpen",
   ContentVerificationAssistOpened: "verificationAssistOpened",
   ContentTriggerCheckinPageAction: "triggerCheckinPageAction",
+  ContentInspectCheckinPage: "inspectCheckinPage",
   ContentOpenRouterManagementKeyAction: "openRouterManagementKeyAction",
   ContentRequestyManagementKeyAction: "requestyManagementKeyAction",
   ContentWaitAndGetUserInfo: "waitAndGetUserInfo",
   ContentPerformTempWindowFetch: "performTempWindowFetch",
   ContentInspectCredentialPage: "inspectCredentialPage",
+  ContentHighlightAccessTokenSection: "highlightAccessTokenSection",
   ContentGetRenderedTitle: "getRenderedTitle",
   ContentShowShieldBypassUi: "showShieldBypassUi",
   ContentStarPromotionReport: "starPromotionReport",

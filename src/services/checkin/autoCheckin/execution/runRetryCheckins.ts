@@ -1,6 +1,11 @@
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
 import { buildAccountDisplayNameMap } from "~/services/accounts/utils/accountDisplayName"
 import { logger } from "~/services/checkin/autoCheckin/diagnostics"
+import {
+  withVerifiedCheckinGrants,
+  type AccountCheckinExecutionOutcome,
+  type VerifiedCheckinGrants,
+} from "~/services/checkin/autoCheckin/execution/accountExecution"
 import { accountCheckinRunWorkflow } from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
 import type { AutoCheckinRetryScheduling } from "~/services/checkin/autoCheckin/execution/runContracts"
 import {
@@ -10,12 +15,17 @@ import {
   trackBackgroundAutoCheckinRunAnalytics,
 } from "~/services/checkin/autoCheckin/execution/runPresentation"
 import {
+  allowSnapshotStatusRecheck,
   buildAccountSnapshot,
+  buildSkippedSnapshotResult,
   isSuccessfulCheckinStatus,
   recalculateSummaryFromResults,
+  remainingPendingClaims,
+  selectCurrentRunResults,
   updateSnapshotWithResult,
 } from "~/services/checkin/autoCheckin/execution/runResults"
 import { mergeRetryRunOutcomes } from "~/services/checkin/autoCheckin/scheduling/retryQueue"
+import { canRecheckAvailability } from "~/services/checkin/autoCheckin/skipReasons"
 import { autoCheckinStorage } from "~/services/checkin/autoCheckin/storage"
 import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
 import { userPreferences } from "~/services/preferences/userPreferences"
@@ -99,8 +109,9 @@ export async function runRetryCheckins(
 
   const updates: Record<string, CheckinAccountResult> = {}
   const attemptedAccountIds: string[] = []
-  const updatedAccountIds: string[] = []
-  const accountIdsToRefresh: string[] = []
+  const attemptedAccounts: typeof allAccounts = []
+  const outcomes: AccountCheckinExecutionOutcome[] = []
+  let successfulAttemptCount = 0
   const loginProviderOwners =
     await accountCheckinRunWorkflow.resolveLoginProviderOwners(allAccounts)
 
@@ -117,7 +128,7 @@ export async function runRetryCheckins(
       updates[accountId] = {
         accountId,
         accountName: account
-          ? accountDisplayNameById.get(account.id) ?? account.id
+          ? (accountDisplayNameById.get(account.id) ?? account.id)
           : accountId,
         status: CHECKIN_RESULT_STATUS.SKIPPED,
         messageKey: getAutoCheckinSkipReasonTranslationKey(
@@ -134,15 +145,11 @@ export async function runRetryCheckins(
       accountDisplayNameById.get(account.id) ?? account.id,
       loginProviderOwners,
     )
+    if (canRecheckAvailability(snapshot.skipReason)) {
+      allowSnapshotStatusRecheck(account, snapshot)
+    }
     if (snapshot.skipReason) {
-      updates[accountId] = {
-        accountId,
-        accountName: snapshot.accountName,
-        status: CHECKIN_RESULT_STATUS.SKIPPED,
-        messageKey: getAutoCheckinSkipReasonTranslationKey(snapshot.skipReason),
-        reasonCode: snapshot.skipReason,
-        timestamp: Date.now(),
-      }
+      updates[accountId] = buildSkippedSnapshotResult(snapshot, Date.now())
       continue
     }
 
@@ -157,25 +164,37 @@ export async function runRetryCheckins(
         loginProviderOwners,
       },
     )
-    // This account spent one of the day's attempts, whatever the outcome.
-    attemptedAccountIds.push(accountId)
-    updates[accountId] = outcome.result
-    if (isSuccessfulCheckinStatus(outcome.result.status)) {
-      updatedAccountIds.push(outcome.result.accountId)
-    }
-    if (outcome.result.status === CHECKIN_RESULT_STATUS.SUCCESS) {
-      accountIdsToRefresh.push(outcome.result.accountId)
-    }
+    attemptedAccounts.push(account)
+    outcomes.push(outcome)
   }
 
-  // Derived from the stored status inside the update so a run that persisted
-  // while this one was executing is not reverted. The result carries what was
-  // persisted to the notifications and analytics below.
-  const { ok: persisted, result: retryOutcome } =
-    await autoCheckinStorage.updateStatus((current) => {
+  const publish = async ({
+    outcomes: verified,
+    changedSubjects,
+  }: VerifiedCheckinGrants) => {
+    for (const outcome of verified) {
+      const { accountId } = outcome.result
+      // This account spent one of the day's attempts, whatever the outcome.
+      if (!outcome.reused) attemptedAccountIds.push(accountId)
+      updates[accountId] = outcome.result
+      if (isSuccessfulCheckinStatus(outcome.result.status)) {
+        if (!outcome.reused) successfulAttemptCount++
+      }
+    }
+
+    // Derived from the stored status inside the update so a run that persisted
+    // while this one was executing is not reverted. The result carries what was
+    // persisted to the notifications and analytics below.
+    const stored = await autoCheckinStorage.updateStatus((current) => {
+      const currentResults = selectCurrentRunResults(
+        current?.perAccount,
+        updates,
+        changedSubjects,
+        attemptedAccounts,
+      )
       const perAccount: Record<string, CheckinAccountResult> = {
         ...(current?.perAccount ?? {}),
-        ...updates,
+        ...currentResults,
       }
 
       const summary = recalculateSummaryFromResults(
@@ -184,7 +203,7 @@ export async function runRetryCheckins(
       )
 
       let nextSnapshots = current?.accountsSnapshot
-      for (const result of Object.values(updates)) {
+      for (const result of Object.values(currentResults)) {
         nextSnapshots = updateSnapshotWithResult(nextSnapshots, result)
       }
 
@@ -193,12 +212,13 @@ export async function runRetryCheckins(
         maxAttempts,
         current: current?.retryState,
         attemptedAccountIds,
-        results: updates,
+        results: currentResults,
       })
 
       return {
         result: {
           summary,
+          results: currentResults,
           accountsSnapshot: nextSnapshots,
           nextRetryState,
         },
@@ -206,6 +226,11 @@ export async function runRetryCheckins(
           lastRunAt: new Date().toISOString(),
           lastRunResult: getAutoCheckinRunResultFromSummary(summary),
           perAccount,
+          pendingClaims: remainingPendingClaims(
+            current?.pendingClaims,
+            updates,
+            attemptedAccounts,
+          ),
           summary,
           accountsSnapshot: nextSnapshots,
           retryState: nextRetryState,
@@ -215,17 +240,27 @@ export async function runRetryCheckins(
         },
       }
     })
+    return { verified, stored }
+  }
+  const {
+    verified,
+    stored: { ok: persisted, result: retryOutcome },
+  } = await withVerifiedCheckinGrants(attemptedAccounts, outcomes, publish)
 
   await accountCheckinRunWorkflow.recordStarPromotionCheckinSuccesses(
-    updatedAccountIds.length,
+    successfulAttemptCount,
   )
   const summary =
     retryOutcome?.summary ?? recalculateSummaryFromResults(updates)
   const accountsSnapshot = retryOutcome?.accountsSnapshot
   const nextRetryState = retryOutcome?.nextRetryState
+  const retryResults = Object.values(retryOutcome?.results ?? updates)
+  const updatedAccountIds = retryResults
+    .filter((result) => isSuccessfulCheckinStatus(result.status))
+    .map((result) => result.accountId)
 
   await accountCheckinRunWorkflow.refreshAccountsAfterSuccessfulCheckins({
-    accountIds: accountIdsToRefresh,
+    outcomes: verified,
     force: true,
     tempWindowRequestSource,
     protectionBypassExecution,
@@ -239,7 +274,6 @@ export async function runRetryCheckins(
     })
   }
 
-  const retryResults = Object.values(updates)
   const retrySuccessCount = retryResults.filter((result) =>
     isSuccessfulCheckinStatus(result.status),
   ).length

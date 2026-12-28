@@ -3,7 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { SITE_TYPES } from "~/constants/siteType"
 import { aihubmixModelPricing } from "~/services/apiAdapters/aihubmix/models/modelPricing"
 import { createNewApiModelPricing } from "~/services/apiAdapters/newApi/pricing/modelPricing"
-import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
+import {
+  MODEL_GROUP_ACCESS_EVIDENCE_KINDS,
+  type ModelCatalogSnapshot,
+} from "~/services/modelCatalog/snapshot"
 import { MODEL_VENDOR_EVIDENCE_KINDS } from "~/services/models/modelDescriptor"
 import { AuthTypeEnum } from "~/types"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
@@ -40,6 +44,7 @@ vi.mock(
 )
 
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://api.example.invalid",
   accountId: "account-1",
   auth: {
@@ -63,7 +68,10 @@ const pricingResponse: ModelCatalogSnapshot = {
   ],
   groupRatios: {},
   success: true,
-  groupAccess: { kind: "authoritative", usableGroups: [] },
+  groupAccess: {
+    kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+    usableGroups: [],
+  },
 }
 
 describe("apiAdapter modelPricing", () => {

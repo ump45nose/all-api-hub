@@ -3,6 +3,10 @@ import { describe, expect, it, vi } from "vitest"
 
 import { TokenList } from "~/features/KeyManagement/inventory/TokenList"
 import { buildServiceCredentialKeyManagementEntry } from "~/features/KeyManagement/utils"
+import {
+  ACCOUNT_KEY_DISPLAY_FACT_KINDS,
+  ACCOUNT_KEY_PERMISSION_ROLES,
+} from "~/services/apiAdapters/contracts/accountKeyResource"
 import { nativeRowFromSeed } from "~~/tests/test-utils/keyManagement/TokenListHarness"
 import { render, screen, waitFor } from "~~/tests/test-utils/render"
 import {
@@ -23,6 +27,75 @@ const account = createAccount({
 
 const createRow = (name: string) =>
   nativeRowFromSeed(account, createToken({ name, accountId: account.id }))
+
+it("reveals matching all-account rows when the search changes", async () => {
+  const row = createRow("Production key")
+  const props = {
+    isLoading: false,
+    entries: [],
+    filteredEntries: [],
+    nativeRows: [row],
+    nativeUnfilteredRows: [row],
+    displayData: [account],
+    selectedAccount: "all",
+    handleAddToken: vi.fn(),
+  }
+  const { rerender } = render(<TokenList {...props} searchTerm="" />)
+  await screen.findByRole("button", { expanded: false, name: /Account One/ })
+  expect(screen.queryByText("Production key")).not.toBeInTheDocument()
+
+  rerender(<TokenList {...props} searchTerm="Production" />)
+
+  expect(await screen.findByText("Production key")).toBeVisible()
+  expect(
+    screen.getByRole("button", { name: /Account One/, expanded: true }),
+  ).toBeVisible()
+})
+
+it("expands matching groups when switching to all accounts with an active search", async () => {
+  const secondAccount = createAccount({ id: "account-2", name: "Account Two" })
+  const firstRow = createRow("Production key one")
+  const secondRow = nativeRowFromSeed(
+    secondAccount,
+    createToken({ name: "Production key two", accountId: secondAccount.id }),
+  )
+  const props = {
+    isLoading: false,
+    entries: [],
+    filteredEntries: [],
+    nativeRows: [firstRow],
+    nativeUnfilteredRows: [firstRow],
+    displayData: [account],
+    handleAddToken: vi.fn(),
+  }
+  const { rerender } = render(
+    <TokenList
+      {...props}
+      selectedAccount={account.id}
+      searchTerm="Production"
+    />,
+  )
+
+  rerender(
+    <TokenList
+      {...props}
+      nativeRows={[firstRow, secondRow]}
+      nativeUnfilteredRows={[firstRow, secondRow]}
+      displayData={[account, secondAccount]}
+      selectedAccount="all"
+      searchTerm="Production"
+    />,
+  )
+
+  expect(await screen.findByText("Production key one")).toBeVisible()
+  expect(await screen.findByText("Production key two")).toBeVisible()
+  expect(
+    screen.getByRole("button", { name: /Account One/, expanded: true }),
+  ).toBeVisible()
+  expect(
+    screen.getByRole("button", { name: /Account Two/, expanded: true }),
+  ).toBeVisible()
+})
 
 describe("TokenList secondary reloading state", () => {
   it("keeps a single-account service credential visible while inventory reloads", async () => {
@@ -194,8 +267,8 @@ it("explains mixed batch eligibility on demand while keeping selection usable", 
     displayFacts: [
       {
         fieldId: "permissions",
-        kind: "permission",
-        role: "manage",
+        kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Permission,
+        role: ACCOUNT_KEY_PERMISSION_ROLES.Manage,
         granted: true,
       },
     ],

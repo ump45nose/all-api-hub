@@ -4,7 +4,10 @@ import { describe, expect, it, vi } from "vitest"
 
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { OverviewStatusSummary } from "~/features/OptionsOverview/configuration/OverviewStatusCard"
-import { OPTIONS_OVERVIEW_STATUS_CARD_IDS } from "~/features/OptionsOverview/ids"
+import {
+  OPTIONS_OVERVIEW_SEVERITIES,
+  OPTIONS_OVERVIEW_STATUS_CARD_IDS,
+} from "~/features/OptionsOverview/ids"
 import type { OptionsOverviewStatusCard } from "~/features/OptionsOverview/types"
 import { ACCOUNT_TODAY_METRIC_STATUSES } from "~/types/accountTodayStats"
 import { render, screen, waitFor } from "~~/tests/test-utils/render"
@@ -17,7 +20,7 @@ describe("OverviewStatusSummary", () => {
     const item: OptionsOverviewStatusCard = {
       id: OPTIONS_OVERVIEW_STATUS_CARD_IDS.todayUsage,
       value: "5",
-      severity: "info",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
       target,
       coverage: {
         status: ACCOUNT_TODAY_METRIC_STATUSES.Partial,
@@ -46,7 +49,7 @@ describe("OverviewStatusSummary", () => {
     await user.tab()
     expect(statusButton).toHaveFocus()
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "optionsOverview:todayMetricAvailability.coverage",
+      "account:todayMetricAvailability.coverage",
     )
 
     await user.keyboard("{Enter}")
@@ -63,7 +66,7 @@ describe("OverviewStatusSummary", () => {
     const item: OptionsOverviewStatusCard = {
       id: OPTIONS_OVERVIEW_STATUS_CARD_IDS.todayUsage,
       value: "5",
-      severity: "success",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Success,
       target: { menuItemId: MENU_ITEM_IDS.ACCOUNT },
       coverage: {
         status: ACCOUNT_TODAY_METRIC_STATUSES.Complete,
@@ -88,7 +91,7 @@ describe("OverviewStatusSummary", () => {
     })
     expect(statusButton).not.toHaveAccessibleName(/todayMetricAvailability/)
     expect(statusButton).not.toHaveTextContent(
-      "optionsOverview:todayMetricAvailability.includesPendingRefresh",
+      "account:todayMetricAvailability.includesPendingRefresh",
     )
     expect(screen.queryByRole("tooltip")).not.toBeInTheDocument()
   })
@@ -110,7 +113,7 @@ describe("OverviewStatusSummary", () => {
       const item: OptionsOverviewStatusCard = {
         id: OPTIONS_OVERVIEW_STATUS_CARD_IDS.todayUsage,
         value: status === ACCOUNT_TODAY_METRIC_STATUSES.Unavailable ? "—" : "5",
-        severity: "info",
+        severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
         target: { menuItemId: MENU_ITEM_IDS.ACCOUNT },
         coverage: {
           status,
@@ -136,7 +139,7 @@ describe("OverviewStatusSummary", () => {
         name: new RegExp(`todayMetricAvailability\\.${expectedHelpKey}`),
       })
       expect(statusButton).toHaveTextContent(
-        `optionsOverview:todayMetricAvailability.${expectedVisibleKey}`,
+        `account:todayMetricAvailability.${expectedVisibleKey}`,
       )
       if (status === ACCOUNT_TODAY_METRIC_STATUSES.Unavailable) {
         expect(statusButton).not.toHaveTextContent("—")
@@ -148,7 +151,7 @@ describe("OverviewStatusSummary", () => {
     const item: OptionsOverviewStatusCard = {
       id: OPTIONS_OVERVIEW_STATUS_CARD_IDS.todayUsage,
       value: "—",
-      severity: "warning",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
       target: { menuItemId: MENU_ITEM_IDS.ACCOUNT },
       coverage: {
         status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
@@ -169,7 +172,7 @@ describe("OverviewStatusSummary", () => {
     )
 
     const statusButton = screen.getByRole("button", {
-      name: /optionsOverview:todayMetricAvailability\.unavailable/,
+      name: /account:todayMetricAvailability\.unavailable/,
     })
     expect(statusButton).toHaveTextContent("—")
     expect(statusButton).not.toHaveAccessibleName(/—/)
@@ -179,7 +182,7 @@ describe("OverviewStatusSummary", () => {
     const item: OptionsOverviewStatusCard = {
       id: OPTIONS_OVERVIEW_STATUS_CARD_IDS.todayUsage,
       value: "5",
-      severity: "info",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
       coverage: {
         status: ACCOUNT_TODAY_METRIC_STATUSES.Partial,
         completeCount: 1,
@@ -199,11 +202,11 @@ describe("OverviewStatusSummary", () => {
     )
 
     const statusValue = screen.getByLabelText(
-      /5.*optionsOverview:todayMetricAvailability\.includesPendingRefresh.*optionsOverview:todayMetricAvailability\.coverageWithRefresh/,
+      /5.*account:todayMetricAvailability\.includesPendingRefresh.*account:todayMetricAvailability\.coverageWithRefresh/,
     )
     expect(statusValue).toHaveTextContent("5")
     expect(statusValue).toHaveTextContent(
-      "optionsOverview:todayMetricAvailability.includesPendingRefresh",
+      "account:todayMetricAvailability.includesPendingRefresh",
     )
   })
 
@@ -212,7 +215,7 @@ describe("OverviewStatusSummary", () => {
     const item: OptionsOverviewStatusCard = {
       id: OPTIONS_OVERVIEW_STATUS_CARD_IDS.todayUsage,
       value: "—",
-      severity: "warning",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
       coverage: {
         status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
         completeCount: 0,
@@ -232,15 +235,15 @@ describe("OverviewStatusSummary", () => {
     )
 
     const statusValue = screen.getByLabelText(
-      "optionsOverview:todayMetricAvailability.pendingRefreshHelp",
+      "account:todayMetricAvailability.pendingRefreshHelp",
     )
     expect(statusValue).toHaveTextContent(
-      "optionsOverview:todayMetricAvailability.pendingRefresh",
+      "account:todayMetricAvailability.pendingRefresh",
     )
     await user.tab()
     expect(statusValue).toHaveFocus()
     expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "optionsOverview:todayMetricAvailability.pendingRefreshHelp",
+      "account:todayMetricAvailability.pendingRefreshHelp",
     )
   })
 })

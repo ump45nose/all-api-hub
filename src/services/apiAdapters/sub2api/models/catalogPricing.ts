@@ -8,10 +8,15 @@ import {
   applySub2ApiStationPrice,
   type Sub2ApiPricingCatalogs,
 } from "~/services/apiAdapters/sub2api/models/stationPricing"
+import { isSub2ApiCookieBearerRequest } from "~/services/apiService/sub2api/auth/cookieSession"
 import { parseSub2ApiGroupRates } from "~/services/apiService/sub2api/parsing"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
-import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
 import {
+  MODEL_GROUP_ACCESS_EVIDENCE_KINDS,
+  type ModelCatalogSnapshot,
+} from "~/services/modelCatalog/snapshot"
+import {
+  isModelPriceUnavailable,
   MODEL_LIST_SOURCE_KINDS,
   MODEL_PRICE_PRECISION_KINDS,
   MODEL_PRICE_SOURCE_KINDS,
@@ -58,23 +63,30 @@ const toSafeRateMultiplier = (value: unknown): number => {
   return parsed && parsed > 0 ? parsed : 1
 }
 
-const hasFinitePrice = (value: number | undefined): value is number =>
-  typeof value === "number" && Number.isFinite(value)
+const CACHE_PRICE_FIELDS = [
+  "cache_read",
+  "cache_write",
+  "cache_write_1h",
+  "cache_write_12h",
+] as const
 
 const createEstimatedModel = (
   model: ModelPricing,
-  group: ResolvedSub2ApiPriceGroup,
   effectiveRate: number,
   priceTable: ModelPriceTable,
 ): ModelPricing => {
   const officialPrice = priceTable.models[model.model_name]
   const input = toFiniteNumber(officialPrice?.input)
   const output = toFiniteNumber(officialPrice?.output)
-  const cacheRead = toFiniteNumber(officialPrice?.cache_read)
-  const cacheWrite = toFiniteNumber(officialPrice?.cache_write)
+  if (input === undefined || output === undefined) return model
 
-  if (!hasFinitePrice(input) || !hasFinitePrice(output)) {
-    return model
+  const prices: NonNullable<ModelPricing["token_price_usd_per_million"]> = {
+    input: input * effectiveRate,
+    output: output * effectiveRate,
+  }
+  for (const field of CACHE_PRICE_FIELDS) {
+    const price = toFiniteNumber(officialPrice?.[field])
+    if (price !== undefined) prices[field] = price * effectiveRate
   }
 
   return {
@@ -95,16 +107,7 @@ const createEstimatedModel = (
           },
         }
       : {}),
-    token_price_usd_per_million: {
-      input: input * effectiveRate,
-      output: output * effectiveRate,
-      ...(hasFinitePrice(cacheRead)
-        ? { cache_read: cacheRead * effectiveRate }
-        : {}),
-      ...(hasFinitePrice(cacheWrite)
-        ? { cache_write: cacheWrite * effectiveRate }
-        : {}),
-    },
+    token_price_usd_per_million: prices,
     price_metadata: {
       source: MODEL_PRICE_SOURCE_KINDS.OFFICIAL_RATE_ESTIMATE,
       ...(/^https?:\/\//i.test(priceTable.source)
@@ -116,7 +119,6 @@ const createEstimatedModel = (
         : {}),
     },
     completion_ratio: 0,
-    enable_groups: [group.groupName],
     supported_endpoint_types: [],
   }
 }
@@ -143,30 +145,34 @@ export function applySub2ApiPriceEstimates(
     MODEL_UNAVAILABLE_PRICE_REASONS.OFFICIAL_PRICE_MISSING,
   )
 
+  const data = response.data.map((model) => ({
+    ...(applySub2ApiStationPrice(
+      model,
+      group.groupId,
+      effectiveRate,
+      params.pricingCatalogs,
+    ) ?? createEstimatedModel(model, effectiveRate, params.priceTable)),
+    enable_groups: [group.groupId],
+    groupDisplayNames: { [group.groupId]: group.groupName },
+  }))
+
   return {
     ...response,
     success: true,
     groupRatios: {
-      [group.groupName]: effectiveRate,
+      [group.groupId]: effectiveRate,
     },
-    groupAccess: { kind: "authoritative", usableGroups: [group.groupName] },
+    groupAccess: {
+      kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+      usableGroups: [group.groupId],
+    },
     model_list_source: {
       kind: MODEL_LIST_SOURCE_KINDS.SUB2API_RUNTIME_KEY,
       provider: SITE_TYPES.SUB2API,
       supportsRuntimeModelList: true,
-      supportsPricing: true,
+      supportsPricing: data.some((model) => !isModelPriceUnavailable(model)),
     },
-    data: response.data.map(
-      (model) =>
-        applySub2ApiStationPrice(
-          model,
-          group.groupId,
-          group.groupName,
-          effectiveRate,
-          params.pricingCatalogs,
-        ) ??
-        createEstimatedModel(model, group, effectiveRate, params.priceTable),
-    ),
+    data,
   }
 }
 
@@ -193,11 +199,12 @@ export function buildSub2ApiRuntimePricingResponse(
 export const loadSub2ApiEstimatedPricingResponse = async (
   params: LoadSub2ApiEstimatedPricingResponseParams,
 ): Promise<ModelCatalogSnapshot> => {
-  if (
-    params.request.auth.authType !== AuthTypeEnum.AccessToken ||
-    typeof params.request.auth.accessToken !== "string" ||
-    !params.request.auth.accessToken.trim()
-  ) {
+  const { auth } = params.request
+  const hasDashboardToken =
+    auth.authType === AuthTypeEnum.AccessToken &&
+    typeof auth.accessToken === "string" &&
+    Boolean(auth.accessToken.trim())
+  if (!hasDashboardToken && !isSub2ApiCookieBearerRequest(params.request)) {
     return buildSub2ApiRuntimePricingResponse(params.runtimeModels)
   }
 

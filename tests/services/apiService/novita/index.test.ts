@@ -13,6 +13,7 @@ import {
 } from "~/services/apiService/novita/constants"
 import { ApiError } from "~/services/apiTransport/errors"
 import * as requestExecution from "~/services/apiTransport/requestExecution"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 
 vi.mock("~/services/apiTransport/requestExecution", () => ({
@@ -61,6 +62,7 @@ const KEYS_FIXTURE = {
 } as Record<string, unknown>
 
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://novita.ai",
   auth: { authType: AuthTypeEnum.AccessToken, accessToken: "sk_test-key" },
 }
@@ -184,6 +186,7 @@ describe("novita api service", () => {
   it("rejects requests without an access token before dispatch", async () => {
     await expect(
       fetchNovitaUserInfo({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: request.baseUrl,
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: " " },
       }),
@@ -206,9 +209,8 @@ describe("novita api service", () => {
       },
     }
     await fetchNovitaUserInfo(paired)
-    const { fetchNovitaData } = await import(
-      "~/services/apiService/novita/transport"
-    )
+    const { fetchNovitaData } =
+      await import("~/services/apiService/novita/transport")
     await fetchNovitaData(paired, "/v2/user/key", {
       method: "POST",
       body: { name: "test" },
@@ -231,9 +233,8 @@ describe("novita api service", () => {
       status: 401,
       body: { message: "expired" },
     } as never)
-    const { fetchNovitaData } = await import(
-      "~/services/apiService/novita/transport"
-    )
+    const { fetchNovitaData } =
+      await import("~/services/apiService/novita/transport")
     await expect(
       fetchNovitaData(
         {
@@ -266,9 +267,8 @@ describe("novita api service", () => {
       vi.mocked(
         requestExecution.fetchPreparedJsonResponse,
       ).mockResolvedValueOnce({ ok: true, status: 200, body: {} } as never)
-      const { fetchNovitaData } = await import(
-        "~/services/apiService/novita/transport"
-      )
+      const { fetchNovitaData } =
+        await import("~/services/apiService/novita/transport")
       await fetchNovitaData(
         {
           ...request,
@@ -405,6 +405,13 @@ describe("novita api service", () => {
       availableUsd: 100,
       cashUsd: 80,
       creditLimitUsd: 20,
+      amounts: {
+        available: "100",
+        cash: "80",
+        creditLimit: "20",
+        pending: "0",
+        debt: "0",
+      },
     })
     expect(requestExecution.fetchPreparedJsonResponse).toHaveBeenCalledWith(
       request,
@@ -414,7 +421,27 @@ describe("novita api service", () => {
     )
   })
 
-  it("rejects non-numeric balance fields instead of coercing them to zero", async () => {
+  it.each(["9".repeat(256), "9".repeat(257)])(
+    "keeps a padded valid balance when an optional invoice exceeds decimal precision",
+    async (outstandingInvoices) => {
+      vi.mocked(
+        requestExecution.fetchPreparedJsonResponse,
+      ).mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        body: {
+          ...BALANCE_FIXTURE,
+          availableBalance: " 125000 ",
+          outstandingInvoices,
+        },
+      } as never)
+      await expect(fetchNovitaBalanceDetail(request)).resolves.toMatchObject({
+        amounts: { available: "12.5", cash: "80", debt: undefined },
+      })
+    },
+  )
+
+  it("keeps non-numeric balance fields unavailable instead of coercing them to zero", async () => {
     vi.mocked(requestExecution.fetchPreparedJsonResponse).mockResolvedValueOnce(
       {
         ok: true,
@@ -422,8 +449,9 @@ describe("novita api service", () => {
         body: { ...BALANCE_FIXTURE, availableBalance: null },
       } as never,
     )
-    await expect(fetchNovitaBalanceDetail(request)).rejects.toMatchObject({
-      code: "JSON_PARSE_ERROR",
+    await expect(fetchNovitaBalanceDetail(request)).resolves.toMatchObject({
+      availableUsd: undefined,
+      amounts: { available: undefined, cash: "80", creditLimit: "20" },
     })
   })
 

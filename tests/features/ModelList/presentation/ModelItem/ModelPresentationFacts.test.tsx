@@ -7,8 +7,11 @@ import {
 import {
   MODEL_DISPLAY_FACT_LABELS,
   MODEL_DISPLAY_FACT_TYPES,
+  MODEL_DISPLAY_NUMBER_UNITS,
+  MODEL_DISPLAY_PRICE_CONDITION_TYPES,
   MODEL_DISPLAY_PRICE_UNITS,
   MODEL_DISPLAY_SECTION_LABELS,
+  MODEL_PRESENTATION_SUMMARY_LAYOUTS,
   type ModelDisplayTranslationKey,
   type ModelPresentation,
 } from "~/services/models/modelDisplayFacts"
@@ -78,6 +81,7 @@ beforeAll(() => {
     "modelList",
     {
       displayFacts: {
+        currentValue: "{{value}} · Current",
         contextLimit: "Context limit",
         maximumOutputTokens: "Maximum output tokens",
         outputModalities: "Output modalities",
@@ -112,6 +116,138 @@ afterAll(() => {
 })
 
 describe("generic model presentation facts", () => {
+  it.each([
+    ["2026-11-28", "Nov 28, 2026"],
+    ["2026-11-28T06:25:00Z", "Nov 28, 2026"],
+    ["2024-02-29T23:30:00-02:00", "Mar 1, 2024"],
+    ["2026-02-30", "—"],
+    ["2026-02-30T00:00:00Z", "—"],
+    ["2026-11-28T25:00:00Z", "—"],
+    ["invalid", "—"],
+  ])("renders provider calendar dates safely: %s", (value, expected) => {
+    render(
+      <ModelPresentationSummary
+        presentation={{
+          summaryFacts: [
+            {
+              type: MODEL_DISPLAY_FACT_TYPES.Date,
+              label: { fallback: "Release date" },
+              value,
+            },
+          ],
+        }}
+      />,
+      { withUserPreferencesProvider: false, withThemeProvider: false },
+    )
+    expect(screen.getByText(expected)).toBeVisible()
+  })
+  it.each([
+    [0, "$0.00"],
+    [0.001, "$0.001"],
+    [0.01, "$0.01"],
+  ] as const)(
+    "preserves the precision of small published prices: %s",
+    (amount, formatted) => {
+      render(
+        <ModelPresentationDetails
+          presentation={{
+            sections: [
+              {
+                id: "price",
+                label: { fallback: "Pricing" },
+                facts: [
+                  {
+                    type: MODEL_DISPLAY_FACT_TYPES.CurrencyPrice,
+                    label: { fallback: "Input" },
+                    amount,
+                    currency: "USD",
+                    unit: MODEL_DISPLAY_PRICE_UNITS.Request,
+                  },
+                ],
+              },
+            ],
+          }}
+        />,
+        { withUserPreferencesProvider: false, withThemeProvider: false },
+      )
+      expect(screen.getByText(`${formatted} / request`)).toBeVisible()
+    },
+  )
+  it("formats route latency and cache hits without scaling ordinary numbers", () => {
+    const latency = {
+      type: MODEL_DISPLAY_FACT_TYPES.Number,
+      label: { fallback: "Median time to first token" },
+      unit: MODEL_DISPLAY_NUMBER_UNITS.Millisecond,
+      value: 3211,
+    } as const
+    render(
+      <ModelPresentationSummary
+        presentation={{
+          summaryFacts: [
+            latency,
+            { ...latency, value: 85 },
+            {
+              type: MODEL_DISPLAY_FACT_TYPES.Number,
+              label: { fallback: "Cache hit rate" },
+              unit: MODEL_DISPLAY_NUMBER_UNITS.Percent,
+              value: 26.660117,
+            },
+            {
+              type: MODEL_DISPLAY_FACT_TYPES.Number,
+              label: { fallback: "Requests" },
+              value: 3211,
+            },
+          ],
+        }}
+      />,
+      { withUserPreferencesProvider: false, withThemeProvider: false },
+    )
+    expect(screen.getByText("3.21 sec")).toBeVisible()
+    expect(screen.getByText("85 ms")).toBeVisible()
+    expect(screen.getByText("26.66%")).toBeVisible()
+    expect(screen.getByText("3,211")).toBeVisible()
+  })
+
+  it("preserves open-plan order and highlights only a current value present in the list", () => {
+    const presentation: ModelPresentation = {
+      summaryLayout: MODEL_PRESENTATION_SUMMARY_LAYOUTS.Inline,
+      summaryFacts: [
+        {
+          type: MODEL_DISPLAY_FACT_TYPES.StringList,
+          label: { fallback: "Available plans" },
+          values: ["Lite", "Essential", "custom-tier"],
+          currentValue: "Essential",
+        },
+      ],
+    }
+    const { rerender } = render(
+      <ModelPresentationSummary presentation={presentation} />,
+      { withUserPreferencesProvider: false, withThemeProvider: false },
+    )
+    expect(screen.getByText("Essential · Current")).toBeVisible()
+    expect(
+      screen.getAllByRole("listitem").map((item) => item.textContent),
+    ).toEqual(["Lite", "Essential · Current", "custom-tier"])
+    rerender(
+      <ModelPresentationSummary
+        presentation={{
+          ...presentation,
+          summaryFacts: [
+            {
+              type: "string-list",
+              label: { fallback: "Available plans" },
+              values: ["Standard", "Pro"],
+              currentValue: "Essential",
+            },
+          ],
+        }}
+      />,
+    )
+    expect(screen.queryByText(/Current/)).not.toBeInTheDocument()
+    expect(
+      screen.getAllByRole("listitem").map((item) => item.textContent),
+    ).toEqual(["Standard", "Pro"])
+  })
   it("translates a structured text value using the owned display-facts namespace", () => {
     render(
       <ModelPresentationSummary
@@ -312,7 +448,7 @@ describe("generic model presentation facts", () => {
                     {
                       conditions: [
                         {
-                          type: "minimum-prompt-tokens",
+                          type: MODEL_DISPLAY_PRICE_CONDITION_TYPES.MinimumPromptTokens,
                           value: 200_000,
                         },
                       ],
@@ -327,7 +463,11 @@ describe("generic model presentation facts", () => {
                     },
                     {
                       conditions: [
-                        { type: "utc-window", start: 1630, end: 30 },
+                        {
+                          type: MODEL_DISPLAY_PRICE_CONDITION_TYPES.UtcWindow,
+                          start: 1630,
+                          end: 30,
+                        },
                       ],
                       prices: [
                         {

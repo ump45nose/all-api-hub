@@ -45,7 +45,6 @@ const mocks = vi.hoisted(() => ({
   setupRedemptionAssistMessagingListeners: vi.fn(),
   setupUsageHistoryMessagingListeners: vi.fn(),
   setupWebdavAutoSyncMessagingListeners: vi.fn(),
-  handleDailyBalanceHistoryMessage: vi.fn(),
   setupDailyBalanceHistoryMessagingListeners: vi.fn(),
   setupTaskNotificationMessagingListeners: vi.fn(),
   setupSiteAnnouncementsMessagingListeners: vi.fn(),
@@ -67,6 +66,7 @@ const mocks = vi.hoisted(() => ({
   executeProtectionBypassTask: vi.fn(),
   handleOwnedSessionRequest: vi.fn(),
   cancelTempCheckinFeedbackScan: vi.fn(),
+  cancelTempCheckinPageDiscovery: vi.fn(),
   recordGitHubStarState: vi.fn(),
   openStarPromotionRepository: vi.fn(),
   trackStarPromotionAction: vi.fn(),
@@ -78,6 +78,10 @@ vi.mock("~/services/starPromotion/openRepository", () => ({
 
 vi.mock("~/services/browsingContext/tempPage/checkinFeedbackScan", () => ({
   cancelTempCheckinFeedbackScan: mocks.cancelTempCheckinFeedbackScan,
+}))
+
+vi.mock("~/services/browsingContext/tempPage/checkinPageDiscovery", () => ({
+  cancelTempCheckinPageDiscovery: mocks.cancelTempCheckinPageDiscovery,
 }))
 
 vi.mock("~/services/managedSites/newApiOwnedSession/background", () => ({
@@ -181,7 +185,6 @@ vi.mock("~/services/history/usageHistory/scheduler", () => ({
 }))
 
 vi.mock("~/services/history/dailyBalanceHistory/scheduler", () => ({
-  handleDailyBalanceHistoryMessage: mocks.handleDailyBalanceHistoryMessage,
   setupDailyBalanceHistoryMessagingListeners:
     mocks.setupDailyBalanceHistoryMessagingListeners,
 }))
@@ -275,9 +278,8 @@ describe("setupRuntimeMessageListeners additional routing", () => {
   })
 
   async function loadListener() {
-    const { setupRuntimeMessageListeners } = await import(
-      "~/entrypoints/background/runtimeMessages"
-    )
+    const { setupRuntimeMessageListeners } =
+      await import("~/entrypoints/background/runtimeMessages")
 
     setupRuntimeMessageListeners()
     expect(runtimeMessageListener).toBeTypeOf("function")
@@ -319,6 +321,19 @@ describe("setupRuntimeMessageListeners additional routing", () => {
     )
     return runtimeMessageListener!
   }
+
+  it("does not route the removed endpoint that fabricated balance history", async () => {
+    const listener = await loadListener()
+    const sendResponse = vi.fn()
+    expect(
+      listener(
+        { action: "balanceHistory:debugSeedEstimateSnapshots" },
+        {},
+        sendResponse,
+      ),
+    ).toBeUndefined()
+    expect(sendResponse).not.toHaveBeenCalled()
+  })
 
   it("routes exact New API owned-session cleanup through the background lifecycle", async () => {
     await loadListener()
@@ -577,7 +592,7 @@ describe("setupRuntimeMessageListeners additional routing", () => {
     await waitForAsyncResponse()
     expect(mocks.openOrFocusOptionsMenuItem).toHaveBeenLastCalledWith(
       MENU_ITEM_IDS.BASIC,
-      { tab: "refresh", anchor: "shield-turnstile-assist" },
+      { tab: "notifications", anchor: "shield-turnstile-assist" },
     )
     expect(success).toHaveBeenCalledWith({ success: true })
     mocks.openOrFocusOptionsMenuItem.mockRejectedValueOnce(
@@ -842,24 +857,26 @@ describe("setupRuntimeMessageListeners additional routing", () => {
     },
   )
 
-  it.each(["feedback-request", null, 123])(
-    "routes feedback cancellation with a normalized request ID: %s",
-    async (requestId) => {
-      const listener = await loadListener()
+  it.each([
+    [
+      RuntimeActionIds.CancelCheckinFeedbackScan,
+      mocks.cancelTempCheckinFeedbackScan,
+    ],
+    [
+      RuntimeActionIds.CancelCheckinPageDiscovery,
+      mocks.cancelTempCheckinPageDiscovery,
+    ],
+  ])("routes %s with a normalized request ID", async (action, cancel) => {
+    const listener = await loadListener()
+    for (const requestId of ["scan-request", null, 123]) {
       const sendResponse = vi.fn()
-      expect(
-        listener(
-          { action: RuntimeActionIds.CancelCheckinFeedbackScan, requestId },
-          {},
-          sendResponse,
-        ),
-      ).toBe(true)
-      expect(mocks.cancelTempCheckinFeedbackScan).toHaveBeenCalledWith(
+      expect(listener({ action, requestId }, {}, sendResponse)).toBe(true)
+      expect(cancel).toHaveBeenLastCalledWith(
         typeof requestId === "string" ? requestId : "",
       )
       expect(sendResponse).toHaveBeenCalledWith({ success: true })
-    },
-  )
+    }
+  })
 
   it("routes OpenRouter cancellation and dispatch markers by request ID", async () => {
     const listener = await loadListener()

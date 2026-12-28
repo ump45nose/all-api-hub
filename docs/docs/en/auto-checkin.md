@@ -9,7 +9,7 @@
 - **Check-in status detection**: Adding or refreshing an account automatically detects whether its site has a check-in entry point. There is no manual "check-in detection" switch.
 - **Custom check-in entry point**: If the page is not at the standard path, enter an External Check-in Site URL under the account's Check-in Settings.
 - **Automatic scheduling**: Uses browser background scheduling for a regular **once-per-day** automatic check-in and optional same-day retries for eligible failed or unconfirmed results.
-- **Execution result**: Saves the latest result with success, failure, skip reasons, last run time, and next schedule. This is not a multi-day history log.
+- **Execution result**: The Automatic Check-in page shows the latest result, including successes, failures, reasons for skipping accounts, the last run time, and the next scheduled run. The extension keeps only the latest result.
 
 ## Requirements
 
@@ -26,16 +26,17 @@
 - Accounts with a built-in provider show:
   - **Check-in Method**: Automatic Selection re-detects as needed when no method is selected or the current method is confirmed unavailable. It selects or switches only when a suitable method can be uniquely determined. A manual choice stays fixed. If it still belongs to the current site but has no detection record, execution confirms only that method and keeps that choice whether the result matches, is unsupported, or is uncertain.
   - **Enable Daily Auto Check-in**: Enabled by default. When disabled, the account does not participate even if the global schedule is enabled.
-  - **Check-in API Path** (optional): Enter it when the site changed its built-in check-in endpoint (some New API forks do). Leave it empty to use the default path; **Re-detect Check-in Methods** tries to read it automatically first, and a successful read lets that same detection finish on the new path. Detection preserves manually entered paths and can relearn an automatically discovered path after it stops working. Clear the field and save to restore the default path.
-  - **External Check-in Site URL** (optional): Enter it when the page is not at the standard path. Every account can configure an external entry point.
+  - **Check-in API Path** (optional): Enter it when the site changed its built-in check-in endpoint (some New API forks do). Leave it empty to use the default path; **Detect method** tries to read it automatically first, and a successful read lets that same detection finish on the new path. Detection preserves manually entered paths and can relearn an automatically discovered path after it stops working. Clear the field and save to restore the default path.
+  - **Check-in page path** (optional). Leave it blank to use the recommended path. If the site uses a different page, enter a path such as `/invite`, or use **Find check-in page** where available and save the page you confirm.
+  - **External Check-in Site URL** (optional): An external welfare or redemption-code page, separate from the native check-in page path. Available for any account.
   - **Custom Recharge/Redemption Page URL** (optional) and "Open the recharge page when using external check-in".
 - The account form has no "check-in detection" switch. Status is read automatically during account refresh or detection.
 - Automatic re-detection requires both the global and account-level automatic check-in switches. It runs with the daily task, including a daily task triggered early by opening the interface, with at least 24 hours between automatic discovery attempts for an account. Network errors, timeouts, and expired logins do not mean the method is unsupported.
-- **Re-detect Check-in Methods** is available manually during the cooldown. It only finds methods and does not submit a check-in; discovery results in the account editor take effect when saved.
+- **Detect method** is available manually during the cooldown. It only finds methods and does not submit a check-in; discovery results in the account editor take effect when saved.
 
 ### 2. Global Time Window
 
-Under **Settings → Check-in & Redemption → Automatic Check-in**:
+Under **Settings → Check-in & Redeem → Automatic Check-in**:
 
 | Option | Description |
 |------|------|
@@ -85,53 +86,38 @@ The account's check-in configuration retains your manual method choice and custo
 - **Before execution**: The extension checks the method, credentials and today's status. It does not choose arbitrarily when no method applies, several candidates remain or discovery is incomplete. A method confirmed unavailable can be replaced with a unique alternative under the discovery rules. If a submitted request is pending confirmation, the result is checked before any further action; the extension does not switch methods and submit again.
 - **Completion**: Both Success and Already Checked In Today count as complete. A newly successful check-in also refreshes account data.
 - **Retry conditions**: When enabled, eligible failed and pending results are retried later the same day. Sign-in requirements, insufficient permissions, disabled or unsupported methods, an invalid execution environment, or missing account or credential prerequisites block automatic retries. Methods that cannot safely repeat a claim also skip automatic retries; confirm their result on the site first.
-- **Before retrying**: Methods that can read status check today's result first and skip submission if already complete. Methods without status readback retry directly. A single execution never immediately submits twice.
+- **Before a scheduled retry**: Methods that can read status check today's result first and skip submission if already complete. Methods without status readback retry directly.
+- **New API daily check-ins can retry once in the browser.** This applies when you use the default check-in endpoint and an Access Token and the extension recognizes a verification page. The retry uses the same token during the current run.
+  - If account login is configured and the submission may have succeeded, the extension checks today's record first. It retries only if check-in is enabled and today's reward is still unclaimed.
+  - If account login is unconfigured or the extension can confirm the request was blocked before reaching the check-in endpoint, it can retry in the browser without this extra check.
+  - With account login configured, an HTTP 200 response containing an unrecognized page or unreadable JSON prompts a status check without another submission. If the result is still unclear, check today's record on the site.
 
 ## Supported Sites and Authentication
 
-The following sites have supported check-in methods. Availability still depends on account detection:
+Available methods depend on the account and site configuration. In **Account Management → Edit Account → Check-in settings**, select **Detect method** to check. If no method is available, check in manually, set an external check-in URL, or request support from the account menu.
 
-| Site type | Built-in automatic check-in | Authentication |
-|----------|------------------|----------|
-| `new-api` | Yes | Access Token (Cookie accounts can use the Cookie session) and account ID |
-| `ModelFlare` | Yes | Cookie session and account ID |
-| `Veloera` | Yes | Access Token or Cookie, plus account ID |
-| `anyrouter` | Yes | Cookie session or browser sign-in context, plus account ID |
-| `wong-gongyi` | Yes | Access Token or Cookie, plus account ID |
-| `voapi-v2` | Yes | Saved dashboard JWT (Access Token) |
-| `sub2api` | Yes | Valid login credentials required by the detected check-in method |
-| `relayfor` | Yes | Access Token |
-| AgentRouter | Yes | After selecting login check-in, configure GitHub, Linux DO or a username and password under Account login below. Saving does not sign in; check-in uses this configuration when executed. Confirm the execution result. |
+### Account login
 
-### Check-in differences between Sub2API sites
+If the selected method requires website login, open its configuration from the check-in settings or the result. Choose a method the site supports, such as GitHub, Linux DO, or a username and password. Third-party login uses the corresponding identity in your browser. The extension uses these settings when check-in runs. After saving, retry from the results page. Saved website passwords may be included in account backups and sync.
 
-Sub2API operators may add their own check-in features. Keep the account type as `sub2api`; availability depends on the detected method. Use the setup steps above to re-detect, save and enable automatic check-in.
+### Website verification and rewards
 
-| Situation | What it means for you |
-|-----------|-----------------------|
-| Rewards are separate from the account balance (such as ToolCode) | Points and expiring bonus credit are not shown as a balance reward amount. View their details on the site. |
-| Daily and extra rewards coexist (such as Hiyo Free) | The extension handles daily check-in only and does not collect consumption-based extra rewards. Uncertain claims are not retried automatically; confirm the result on the site first. |
-| Ordinary and lucky check-in coexist (such as DaiGua) | The extension performs ordinary check-in only, avoiding lucky bets that can reduce your balance. It attempts to obtain Turnstile verification; if that fails, complete check-in manually on the site. |
-| Check-in is gated behind an image captcha (such as NexaVlinks) | The extension opens the site's check-in page and clicks its button, stopping at the captcha it cannot answer. Once you solve it in that page, the extension reads back the status to confirm; if you do not finish inside the wait, it points you at the site to check in manually. |
-| The site requires human verification | Complete check-in on the original site. |
-| Daily check-in pays a cash amount or a blind box (such as 柏API) | The site also distinguishes streak bonuses, attendance rewards, blind-box opening, leaderboard rewards and makeup cards. The extension performs only that day's check-in; claim and open blind boxes on the site, and collect other rewards there. |
+An account's automatic check-in switch determines whether it participates in automatic tasks. Even with the switch off, refreshing the account can still retrieve its check-in status if the extension has matched a method that supports status checks.
 
-### AgentRouter login check-in and account login
+Under **Check-in & Redeem**, **Continue check-in when manual verification is needed** is off by default. When editing an account, you can choose **End this attempt** or **Wait for me to verify** for that account. Choose **Use global** to follow the global setting.
 
-AgentRouter checks in by signing in again. In the account editor, select login check-in under Check-in settings to reveal the separate Account login section below. The check-in section shows the configured method and links to it. Turning automatic check-in off does not hide it, because manual check-in also needs login. Selecting another check-in method hides it without clearing saved login settings.
+- On New API, DaiGua, and Luna AI, Turnstile verification may succeed automatically. The extension tries automatic verification with either setting. If you need to intervene, the extension ends the attempt when waiting is off and keeps the page open for you when waiting is on.
+- PM-Plan and NexaVlinks require manual verification. The same applies to PM-API and Loxo when the site explicitly requests it. With waiting off, the extension prompts you to check in manually. With waiting on, it tries to open the check-in page and click the check-in button.
+- For Kakou AI, use the site URL shown after sign-in ([kakouai.com](https://kakouai.com/welfare?tab=checkin) or [kakouai.top](https://kakouai.top/welfare?tab=checkin)). Edit the Sub2API account, select **Detect method**, then save. To let the extension click daily check-in in the welfare center, sign in to the same account in this browser and choose **Wait for me to verify** or inherit an enabled global setting. With waiting off, the extension prompts you to check in manually. Each account and each device can claim once a day, resetting at midnight in Beijing. Claiming on the web uses the daily opportunity. The desktop app may offer more. Separate rates apply for the first 72 hours after registration. Downstream accounts are excluded. Check the site for the credit’s expiration date.
+- When you enable waiting, you can select **In-page reminders**, **Browser notifications**, or both. Browser notifications require permission. Click a reminder to open the verification window. These settings are shared with **Notifications → Manual verification reminders** and apply to check-ins, logins, and other operations across all accounts. If both channels are off or no reminder reaches you, the extension does not extend the wait. You can still open the page from the check-in results and complete verification manually.
+- If you enable waiting for just one account, select **Manage verification reminders** in the account editor. Task notifications sent after scheduled check-ins are configured separately.
+- **Data Refresh → Website verification assistance** controls whether automatic tasks can open temporary pages. Check-in preferences cannot override **Allow automatic tasks to open temporary pages** when it is off.
 
-- **Username and password**: choose this method and enter the website login username and password for the account. Passwords are hidden by default, stored per account, and may be included in account backups and sync. They are not API keys and do not replace API access tokens. Saving updates configuration without signing in.
-- **Login flow and sessions**: password login opens the website’s password entry first, then fills and submits its native form. Recognized login agreement checkboxes are selected automatically; checked items stay checked, and optional items such as marketing subscriptions remain unchanged. CAPTCHA, two-factor authentication and pages requiring manual interaction use the extension’s existing assistance reminders in the same login window. API fallback is limited to cases with no identifiable native login controls before submission and no additional verification requirement. Unrecognized login screens remain open for you to operate, and uncertain submissions are not repeated. Login-based check-in requires a fresh login rather than reuse of an existing session. Allowing the extension in private windows helps separate regular-window sessions, although private windows can still share a session. An existing session is signed out automatically only in a private context with no other same-site tabs; otherwise, the extension asks you to confirm and sign out manually before continuing with the target account.
-- **GitHub / Linux DO**: these use the corresponding identity in your browser. Adding an account preselects a method only when the site reports a single bound identity. Multiple or missing bindings require an explicit choice. The extension does not guess or switch methods after a failure.
-- **Third-party identity conflicts**: each GitHub / Linux DO method can belong to only one account with automatic check-in enabled. Owned options are disabled for other accounts; background execution skips non-owners. This restriction does not apply to per-account passwords, but browser logins still execute sequentially.
-- **Change or clear**: change the method under Account login, or choose Not configured to clear it. Saving a switch to third-party login removes the password. Changing the site URL, site type or account ID also clears login configuration to avoid sending credentials to the wrong account.
-- **Verification and results**: login runs only when check-in is executed, and verifies the signed-in account. Complete CAPTCHA or two-factor verification on the website when required. A successful login counts as a successful check-in only with confirmation from the site. Uncertain login mutations are not replayed automatically. This configuration does not enable automatic reauthentication or credential renewal.
+Newly added PM-Plan accounts and new PM-API accounts that require a CAPTCHA use the standard automatic check-in defaults. Existing accounts keep their settings. Choosing to wait for verification does not enable automatic check-in for the account.
 
-::: warning Deployment differences
-Even when the site type matches, a deployment can be customized: the expected endpoint may be missing and return 404/405, authentication may differ, or human verification may be required. Do not assume that every site "compatible with New API" has built-in automatic check-in.
-:::
+You must complete the CAPTCHA yourself. If the result asks for manual verification, select **Continue on check-in page**. On narrow screens, choose **Manual sign-in** under **More**. For New API, **Open account check-in page** uses the account's current check-in URL, which may differ from the page last detected automatically. Check whether you've already checked in today before deciding whether to retry.
 
-If no available method is detected for another site, use an external check-in URL, check in manually, or request check-in support.
+If the site requires you to unlock check-in, check its eligibility requirements. Use the site for missed days, paid draws, or additional rewards.
 
 ## Best Practices
 
@@ -157,7 +143,7 @@ If no available method is detected for another site, use an external check-in UR
 | Access Token is invalid | Usually the Access Token expired or was revoked. Sign in to the site, then open Account Management → Edit Account and run Auto Detect / refresh the Access Token. If the site disables Tokens or no Token can be obtained, use Cookie authentication or disable automatic check-in for that account and use manual check-in. |
 | Execution result says the site type does not match | After a failed check-in the extension inferred, from the site's own signals, a type other than the one the account carries, and the hint names the type to switch to (for example: this site matches Veloera, while the account is set to new-api). Fix: in Account Management → Edit Account, set the Site Type to the named type, then run once more. The hint stops applying once the account's Site Type changes, or once a later reading finds the site agreeing with the stored type. |
 | New API returns 404/405 | The deployment does not provide the expected endpoint. This is not necessarily an extension failure. Automatic Selection re-detects as needed during subsequent daily tasks; if no suitable method is found, use Manual or External Check-in, or request check-in support. |
-| Sign-in or human verification is required | Open the site as prompted, complete verification, and retry. Do not assume the extension has already checked in. |
+| Sign-in or human verification is required | Follow the prompt to sign in or complete verification. If the result includes a check-in URL, open it to check today's record, then refresh the account in the extension. Retry only if you confirm you haven't checked in today. |
 | Multiple accounts check in repeatedly | Multiple devices can run while execution state is not shared. Enable the schedule on only one device. |
 | External Check-in does not work | It only opens the page and does not submit or confirm success. Ensure the URL opens directly in the browser and finish check-in manually. |
 

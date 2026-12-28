@@ -48,6 +48,17 @@ describe("sub2ApiContentSessionExtractor", () => {
       )
     })
 
+    it("never probes Luna with local-storage credentials", async () => {
+      vi.stubGlobal("location", new URL("https://luna-ai.shop/points"))
+      const fetch = vi.fn()
+      vi.stubGlobal("fetch", fetch)
+      expect(
+        await sub2ApiContentSessionExtractor.probe!({
+          siteTypeHint: SITE_TYPES.UNKNOWN,
+        }),
+      ).toBeNull()
+      expect(fetch).not.toHaveBeenCalled()
+    })
     it.each([
       ["another protocol", { success: true, data: { id: 123 } }, 200],
       [
@@ -124,6 +135,60 @@ describe("sub2ApiContentSessionExtractor", () => {
           siteTypeHint: SITE_TYPES.UNKNOWN,
         }),
       ).resolves.toMatchObject({ userId: 123, accessToken: "jwt-token" })
+    })
+
+    it("recognizes the dashboard's UUID identity after verifying it with auth/me", async () => {
+      const user = {
+        id: "c3e487b6-1ae9-4359-be15-2afdbef70e18",
+        username: "alice",
+        balance: 1.5,
+      }
+      vi.stubGlobal("location", new URL("https://codexcli.club/dashboard"))
+      localStorage.setItem("auth_user", JSON.stringify(user))
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(Response.json({ code: 0, data: user }))
+        .mockResolvedValueOnce(
+          Response.json({
+            code: 0,
+            data: { ...user, id: "d4e487b6-1ae9-4359-be15-2afdbef70e18" },
+          }),
+        )
+      vi.stubGlobal("fetch", fetchMock)
+
+      await expect(
+        sub2ApiContentSessionExtractor.probe!({
+          siteTypeHint: SITE_TYPES.UNKNOWN,
+        }),
+      ).resolves.toMatchObject({
+        userId: user.id,
+        accessToken: "jwt-token",
+        siteTypeHint: SITE_TYPES.SUB2API,
+      })
+      await expect(
+        sub2ApiContentSessionExtractor.probe!({
+          siteTypeHint: SITE_TYPES.UNKNOWN,
+        }),
+      ).resolves.toBeNull()
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    })
+
+    it("verifies UUID identities on a Sub2API origin without deployment metadata", async () => {
+      const user = { id: "c3e487b6-1ae9-4359-be15-2afdbef70e18" }
+      localStorage.setItem("auth_user", JSON.stringify(user))
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValue(Response.json({ code: 0, data: user }))
+      vi.stubGlobal("fetch", fetchMock)
+      await expect(
+        sub2ApiContentSessionExtractor.probe!({
+          siteTypeHint: SITE_TYPES.UNKNOWN,
+        }),
+      ).resolves.toMatchObject({
+        userId: user.id,
+        siteTypeHint: SITE_TYPES.SUB2API,
+      })
+      expect(fetchMock).toHaveBeenCalledOnce()
     })
 
     it("reports a disconnected probe instead of treating it as a protocol mismatch", async () => {
@@ -254,6 +319,34 @@ describe("sub2ApiContentSessionExtractor", () => {
       expect(localStorage.getItem("refresh_token")).toBe("next-refresh")
     })
 
+    it("does not rotate an expired unknown-site JWT after an unverified 401", async () => {
+      const expiredAccessToken = `header.${btoa(
+        JSON.stringify({ exp: Math.floor(Date.now() / 1000) - 1 }),
+      )}.signature`
+      localStorage.setItem("auth_token", expiredAccessToken)
+      localStorage.setItem("refresh_token", "refresh-before")
+      localStorage.setItem("token_expires_at", String(Date.now() + 3_600_000))
+      const fetchMock = vi.fn().mockResolvedValue(
+        new Response(JSON.stringify({ code: "UNAUTHORIZED" }), {
+          status: 401,
+        }),
+      )
+      vi.stubGlobal("fetch", fetchMock)
+      const setItem = vi.spyOn(localStorage, "setItem").mockClear()
+
+      await expect(
+        sub2ApiContentSessionExtractor.probe!({
+          url: "https://panel.example.invalid",
+          siteTypeHint: SITE_TYPES.UNKNOWN,
+        }),
+      ).resolves.toBeNull()
+      expect(fetchMock).toHaveBeenCalledOnce()
+      expect(fetchMock.mock.calls[0]?.[1]?.method).toBe("GET")
+      expect(setItem).not.toHaveBeenCalled()
+      expect(localStorage.getItem("auth_token")).toBe(expiredAccessToken)
+      expect(localStorage.getItem("refresh_token")).toBe("refresh-before")
+    })
+
     it.each(["auth_token", "auth_user"])(
       "does not probe without the %s footprint",
       async (key) => {
@@ -268,6 +361,34 @@ describe("sub2ApiContentSessionExtractor", () => {
         expect(fetchMock).not.toHaveBeenCalled()
       },
     )
+  })
+
+  it("does not probe Luna with cookies alone during passive extraction", async () => {
+    vi.stubGlobal("location", new URL("https://luna-ai.shop/points"))
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          code: 0,
+          data: { id: 123, username: "luna-user", balance: 4.5 },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    )
+    vi.stubGlobal("fetch", fetchMock)
+
+    expect(
+      sub2ApiContentSessionExtractor.canExtract({
+        siteTypeHint: SITE_TYPES.SUB2API,
+        url: "https://luna-ai.shop/points",
+      }),
+    ).toBe(true)
+    await expect(
+      sub2ApiContentSessionExtractor.extract({
+        siteTypeHint: SITE_TYPES.SUB2API,
+        url: "https://luna-ai.shop/points",
+      }),
+    ).resolves.toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it.each([
@@ -486,6 +607,50 @@ describe("sub2ApiContentSessionExtractor", () => {
     expect(localStorage.getItem("token_expires_at")).toBe(
       String(now + 3600 * 1000),
     )
+  })
+
+  it("refreshes an expired JWT from its exp claim when token_expires_at is absent", async () => {
+    const now = 1_700_000_000_000
+    vi.spyOn(Date, "now").mockReturnValue(now)
+    const expiredAccessToken = `header.${btoa(
+      JSON.stringify({ exp: Math.floor((now - 1_000) / 1000) }),
+    )}.signature`
+
+    localStorage.setItem("auth_token", expiredAccessToken)
+    localStorage.setItem(
+      "auth_user",
+      JSON.stringify({ id: 123, username: "alice", balance: 1.5 }),
+    )
+    localStorage.setItem("refresh_token", "old-refresh")
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          code: 0,
+          data: {
+            access_token: "new-token",
+            refresh_token: "new-refresh",
+            expires_in: 3600,
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    )
+    vi.stubGlobal("fetch", fetchMock)
+
+    await expect(
+      sub2ApiContentSessionExtractor.extract({
+        url: "https://sub2.example.invalid",
+        siteTypeHint: SITE_TYPES.SUB2API,
+      }),
+    ).resolves.toMatchObject({ accessToken: "new-token" })
+    expect(fetchMock).toHaveBeenCalledOnce()
+    expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
+      method: "POST",
+      headers: { Authorization: `Bearer ${expiredAccessToken}` },
+      body: JSON.stringify({ refresh_token: "old-refresh" }),
+    })
+    expect(localStorage.getItem("refresh_token")).toBe("new-refresh")
   })
 
   it("throws login-required when refresh fails and the token is expired", async () => {

@@ -19,6 +19,25 @@ import {
 const account = buildDisplaySiteData({ siteType: "new-api" })
 
 describe("native account key product capabilities", () => {
+  it("allows New API key access without stored credentials only on Qulink", () => {
+    const owner = {
+      ...account,
+      authType: AuthTypeEnum.Cookie,
+      token: "",
+      cookieAuthSessionCookie: "",
+    }
+    expect(
+      canListAccountKeyResources({
+        ...owner,
+        siteType: "qulink",
+        baseUrl: "https://qulink.cyou",
+      }),
+    ).toBe(true)
+    expect(
+      canListAccountKeyResources({ ...owner, baseUrl: "https://example.org" }),
+    ).toBe(false)
+  })
+
   it.each([
     ["sk_read-only", false],
     ["novita-console:session", true],
@@ -114,5 +133,26 @@ describe("native account key product capabilities", () => {
         cookieAuthSessionCookie: "session=test",
       }),
     ).toBe(true)
+  })
+  it("exposes Luna browser-session key management through the bound page", () => {
+    const owner = {
+      ...account,
+      baseUrl: "https://luna-ai.shop",
+      siteType: "sub2api" as const,
+      authType: AuthTypeEnum.Cookie,
+      token: "",
+      cookieAuthSessionCookie: undefined,
+      userId: "2519",
+    }
+    expect(getAccountKeyProductCapabilities(owner).resourceKeys).toEqual({
+      list: true,
+      create: true,
+      update: true,
+      delete: true,
+    })
+    expect(canListAccountKeyResources(owner)).toBe(true)
+    expect(canCreateAccountKeyResources(owner)).toBe(true)
+    expect(canListAccountRuntimeKeys(owner)).toBe(true)
+    expect(canResolveAccountRuntimeKeySecret(owner)).toBe(true)
   })
 })

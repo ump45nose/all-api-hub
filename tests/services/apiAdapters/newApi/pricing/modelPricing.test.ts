@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
 import { createNewApiModelPricing } from "~/services/apiAdapters/newApi/pricing/modelPricing"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
+import { resolveModelOffer } from "~/services/modelPricing/modelOffers"
 import {
   PRICE_RATE_UNITS,
   PRICING_IMAGE_SIZES,
@@ -44,6 +47,7 @@ vi.mock(
 )
 
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://pricing.example.invalid",
   accountId: "account-1",
   auth: {
@@ -74,6 +78,96 @@ const pricingResponse = (extensions: Record<string, unknown> = {}) => ({
 })
 
 describe("New API model pricing adapter", () => {
+  it("binds points actions to the account and prices each distinct merchant route independently", async () => {
+    const quotes = [
+      {
+        route_choice: "route_111111",
+        points_input_price: 10,
+        points_output_price: 20,
+      },
+      {
+        route_choice: "route_222222",
+        points_input_price: 5,
+        points_output_price: 15,
+      },
+      {
+        route_choice: "route_333333",
+        billing_type: "per_call",
+        billing_mode: "fixed",
+        price_currency: "POINTS",
+        price_unit: "per_image",
+        points_fixed_price: 7,
+      },
+    ].map((q) => ({ ...q, provider_name: "P1", model_name: "text" }))
+    for (const accountId of [undefined, "account-1"]) {
+      fetchModelPricingMock.mockResolvedValueOnce({ mode: "points", quotes })
+      const result = await createNewApiModelPricing(
+        SITE_TYPES.QULINK,
+      ).fetchPricing({ ...request, accountId, baseUrl: "https://qulink.cyou" })
+      expect(result.model_list_source).toMatchObject({
+        offerScopeKind: "route",
+        actionPolicy: {
+          supportsGroupFiltering: true,
+          supportsTokenCompatibility: !!accountId,
+          supportsCredentialVerification: !!accountId,
+          supportsBatchCredentialVerification: !!accountId,
+          supportsCliVerification: !!accountId,
+        },
+      })
+      const model = atIndex(result.data, 0)
+      expect(model.enable_groups).toEqual([
+        "route_111111",
+        "route_222222",
+        "route_333333",
+      ])
+      expect(new Set(Object.values(model.groupDisplayNames ?? {})).size).toBe(3)
+      const input = { model, groupRatios: result.groupRatios }
+      expect(resolveModelOffer(input, "route_111111")).toMatchObject({
+        scope: { kind: "route" },
+        pricingFactor: 1,
+        model: { quotaPricing: { rates: { input: { amount: 10 } } } },
+      })
+      expect(
+        resolveModelOffer(input, "route_222222").model.quotaPricing?.rates.input
+          ?.amount,
+      ).toBe(5)
+      const fixed = resolveModelOffer(input, "route_333333")
+      expect(fixed.model.quotaPricing).toBeUndefined()
+      expect(fixed.model.publishedUnitPrices).toMatchObject([{ amount: 7 }])
+    }
+  })
+  it("uses Qulink's marketplace catalog for Qulink accounts", async () => {
+    fetchModelPricingMock.mockResolvedValueOnce({
+      quotes: [
+        {
+          model_name: "qulink-model",
+          price_currency: "USD",
+          price_unit: "per_million_tokens",
+          final_input_price: 0.5,
+          final_output_price: 1,
+        },
+      ],
+      siteStatus: { usd_exchange_rate: 7.3 },
+    })
+
+    const result = await createNewApiModelPricing(
+      SITE_TYPES.QULINK,
+    ).fetchPricing({
+      ...request,
+      baseUrl: "https://qulink.cyou",
+    })
+
+    expect(result.model_list_source).toMatchObject({
+      provider: SITE_TYPES.QULINK,
+    })
+    expect(result.data).toMatchObject([
+      {
+        model_name: "qulink-model",
+        token_price_usd_per_million: { input: 0.5, output: 1 },
+      },
+    ])
+  })
+
   it.each([
     [SITE_TYPES.ONE_HUB, false],
     [SITE_TYPES.DONE_HUB, true],
@@ -83,7 +177,10 @@ describe("New API model pricing adapter", () => {
       const catalog = {
         data: [],
         groupRatios: { vip: 0 },
-        groupAccess: { kind: "authoritative", usableGroups: ["vip"] },
+        groupAccess: {
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+          usableGroups: ["vip"],
+        },
         success: true,
       }
       oneHubPricingMock.mockResolvedValueOnce(catalog)
@@ -106,7 +203,7 @@ describe("New API model pricing adapter", () => {
         data: [],
         groupRatios: {},
         groupAccess: {
-          kind: "compatible-priced-fallback",
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.COMPATIBLE_PRICED_FALLBACK,
           candidateGroups: [],
         },
         success: true,
@@ -117,7 +214,7 @@ describe("New API model pricing adapter", () => {
         createNewApiModelPricing(siteType).fetchPricing(request),
       ).resolves.toMatchObject({
         data: [],
-        groupAccess: { kind: "unavailable" },
+        groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE },
       })
       expect(fetchModelPricingMock).not.toHaveBeenCalled()
     },
@@ -134,7 +231,9 @@ describe("New API model pricing adapter", () => {
       SITE_TYPES.NEW_API,
     ).fetchPricing(request)
     expect(catalog.data).toEqual([])
-    expect(catalog.groupAccess).toEqual({ kind: "unavailable" })
+    expect(catalog.groupAccess).toEqual({
+      kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE,
+    })
   })
   it.each([
     [undefined, []],
@@ -173,12 +272,12 @@ describe("New API model pricing adapter", () => {
       SITE_TYPES.NEW_API,
     ).fetchPricing(request)
     expect(catalog.groupAccess).toEqual({
-      kind: "compatible-priced-fallback",
+      kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.COMPATIBLE_PRICED_FALLBACK,
       candidateGroups: ["default"],
     })
     expect(atIndex(catalog.data, 0).groupAccess).toBeUndefined()
     expect(atIndex(catalog.data, 1).groupAccess).toEqual({
-      kind: "unavailable",
+      kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE,
     })
   })
   it("publishes normalized access evidence and preserves a zero multiplier", async () => {
@@ -193,7 +292,7 @@ describe("New API model pricing adapter", () => {
       SITE_TYPES.NEW_API,
     ).fetchPricing(request)
     expect(catalog.groupAccess).toEqual({
-      kind: "authoritative",
+      kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
       usableGroups: ["vip"],
     })
     expect(catalog.groupRatios).toEqual({ vip: 0 })
@@ -1109,8 +1208,68 @@ describe("New API model pricing adapter", () => {
       data: [canonicalModelRow],
       groupRatios: { standard: 1 },
       success: true,
-      groupAccess: { kind: "authoritative", usableGroups: ["standard"] },
+      groupAccess: {
+        kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+        usableGroups: ["standard"],
+      },
       model_list_source: { kind: "catalog-fallback" },
+    })
+  })
+
+  it("uses explicit group names without interpreting descriptions or changing access", async () => {
+    fetchModelPricingMock.mockResolvedValueOnce({
+      data: [
+        { ...modelRow, enable_groups: ["supply-f729", "plain", "missing"] },
+      ],
+      group_ratio: { "supply-f729": 0.875, plain: 1 },
+      usable_group: { "supply-f729": "long description", plain: "not a name" },
+      group_names: {
+        "supply-f729": " AWS Bedrock-I ",
+        missing: " ",
+        outside: "Other",
+      },
+      success: true,
+    })
+    const catalog = await createNewApiModelPricing(
+      SITE_TYPES.NEW_API,
+    ).fetchPricing(request)
+    expect(catalog.data[0]?.groupDisplayNames).toEqual({
+      "supply-f729": "AWS Bedrock-I",
+    })
+    expect(catalog.groupAccess).toMatchObject({
+      usableGroups: ["supply-f729", "plain"],
+    })
+  })
+
+  it("overrides row aliases only for groups with an explicit response name", async () => {
+    fetchModelPricingMock.mockResolvedValueOnce({
+      data: [
+        {
+          ...modelRow,
+          enable_groups: ["default", "de\u200bfault", "vip"],
+          groupDisplayNames: {
+            default: "Personal",
+            "de\u200bfault": "Team",
+            vip: "Old",
+          },
+        },
+      ],
+      group_ratio: { default: 1, "de\u200bfault": 1, vip: 1 },
+      usable_group: {
+        default: "Personal",
+        "de\u200bfault": "Team",
+        vip: "VIP",
+      },
+      group_names: { default: " ", vip: " Gold " },
+      success: true,
+    })
+    const catalog = await createNewApiModelPricing(
+      SITE_TYPES.NEW_API,
+    ).fetchPricing(request)
+    expect(catalog.data[0]?.groupDisplayNames).toEqual({
+      default: "Personal",
+      "de\u200bfault": "Team",
+      vip: "Gold",
     })
   })
 
@@ -1128,7 +1287,10 @@ describe("New API model pricing adapter", () => {
       data: [canonicalModelRow],
       groupRatios: { standard: 1 },
       success: true,
-      groupAccess: { kind: "authoritative", usableGroups: ["standard"] },
+      groupAccess: {
+        kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+        usableGroups: ["standard"],
+      },
     })
   })
 
@@ -1147,7 +1309,10 @@ describe("New API model pricing adapter", () => {
       data: [canonicalModelRow],
       groupRatios: { legacy: 1 },
       success: true,
-      groupAccess: { kind: "authoritative", usableGroups: ["legacy"] },
+      groupAccess: {
+        kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+        usableGroups: ["legacy"],
+      },
     })
   })
 

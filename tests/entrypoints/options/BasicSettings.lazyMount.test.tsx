@@ -386,6 +386,17 @@ describe("BasicSettings tab mounting", () => {
     expect(screen.queryByTestId("general-tab-content")).not.toBeInTheDocument()
   })
 
+  it.each([
+    "/?tab=refresh&anchor=shield-turnstile-assist#basic",
+    "/?anchor=shield-turnstile-assist#basic",
+  ])("keeps the verification reminder destination for %s", async (url) => {
+    window.history.replaceState(null, "", url)
+    render(<BasicSettings />, { withReleaseUpdateStatusProvider: false })
+    expect(
+      await screen.findByTestId("notifications-tab-content"),
+    ).toBeInTheDocument()
+  })
+
   it("falls back to the anchor's settings tab when the tab parameter is missing", async () => {
     window.history.replaceState(null, "", "/?anchor=auto-checkin#basic")
 
@@ -516,7 +527,12 @@ describe("BasicSettings tab mounting", () => {
     if (!shieldSettings) throw new Error("Shield settings did not mount")
 
     const automaticFeatures = within(shieldSettings).getAllByRole("checkbox")
-    expect(automaticFeatures).toHaveLength(8)
+    expect(automaticFeatures).toHaveLength(9)
+    expect(
+      within(shieldSettings).getByRole("checkbox", {
+        name: "settings:refresh.shieldAutomaticFeatureModelList",
+      }),
+    ).toBeEnabled()
     for (const automaticFeature of automaticFeatures) {
       expect(automaticFeature).toBeEnabled()
     }

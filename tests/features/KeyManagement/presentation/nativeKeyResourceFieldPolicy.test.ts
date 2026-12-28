@@ -1,6 +1,6 @@
 import { createInstance } from "i18next"
 import type { TFunction } from "i18next"
-import { describe, expect, expectTypeOf, it } from "vitest"
+import { describe, expect, expectTypeOf, it, vi } from "vitest"
 
 import {
   ACCOUNT_SITE_ADAPTER_FAMILIES,
@@ -14,9 +14,17 @@ import {
 import { resolveAccountKeyAutomaticName } from "~/features/KeyManagement/presentation/accountKeyAutomaticName"
 import { ACCOUNT_KEY_AUTOMATIC_NAME_KINDS } from "~/features/KeyManagement/presentation/accountKeyResourceEditorPresentation"
 import type { AccountKeyResourceEditorPresentation } from "~/features/KeyManagement/presentation/accountKeyResourceEditorPresentation"
+import { getKeyResourcePresentationPolicy } from "~/features/KeyManagement/presentation/keyResourcePresentationPolicy"
 import { getNativeKeyResourceEditorPresentation } from "~/features/KeyManagement/presentation/nativeKeyResourceFieldPolicy"
-import { resolveResourceFieldPolicy } from "~/features/ResourceEditor/model/resourceFieldPolicy"
+import {
+  resolveResourceFieldPolicy,
+  RESOURCE_MULTI_SELECT_LAYOUTS,
+} from "~/features/ResourceEditor/model/resourceFieldPolicy"
+import enKeyManagement from "~/locales/en/keyManagement.json"
+import jaKeyManagement from "~/locales/ja/keyManagement.json"
+import viKeyManagement from "~/locales/vi/keyManagement.json"
 import zhKeyManagement from "~/locales/zh-CN/keyManagement.json"
+import zhTwKeyManagement from "~/locales/zh-TW/keyManagement.json"
 import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions"
 import { createAIHubMixKeyEditor } from "~/services/apiAdapters/aihubmix/keys/keyResourceEditor"
 import { createAimlApiKeyEditor } from "~/services/apiAdapters/aimlapi/keyEditor"
@@ -27,19 +35,31 @@ import {
   emrankKeyFields,
 } from "~/services/apiAdapters/emrank/keyResourceFields"
 import { createFoxCodeKeyEditor } from "~/services/apiAdapters/foxcode/keyEditor"
+import { createGptGodKeyEditor } from "~/services/apiAdapters/gptgod/keyResourceEditor"
+import { createGrsaiKeyEditor } from "~/services/apiAdapters/grsai/keyResourceEditor"
+import { MIDCODE_KEY_EDITOR_FIELDS } from "~/services/apiAdapters/midcode/keyResourceFields"
 import { createNewApiKeyEditor } from "~/services/apiAdapters/newApi/keys/keyResourceEditor"
 import { resolveNewApiKeyVariant } from "~/services/apiAdapters/newApi/keys/keyVariant"
 import { novitaKeyEditor } from "~/services/apiAdapters/novita/keyEditor"
+import { createRefableKeyEditor } from "~/services/apiAdapters/refable/keyEditor"
 import {
   createRelayForKeyEditor,
   editRelayForKeyEditor,
 } from "~/services/apiAdapters/relayfor/accountKeyResource"
+import { ROUTERPARK_KEY_EDITOR_FIELDS as routerParkFields } from "~/services/apiAdapters/routerpark/keyResourceFields"
 import { createSub2ApiKeyEditor } from "~/services/apiAdapters/sub2api/keys/keyResourceEditor"
 import { createVercelKeyEditor } from "~/services/apiAdapters/vercelAiGateway/keyEditor"
 import { createVoApiV2KeyEditor } from "~/services/apiAdapters/voapiV2/keyResourceEditor"
+import {
+  REFABLE_GROUP_BILLING_MODES,
+  REFABLE_KEY_STATUSES,
+} from "~/services/apiService/refable/constants"
+import type { RefableKey } from "~/services/apiService/refable/keys"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://example.invalid",
   auth: {
     authType: AuthTypeEnum.AccessToken,
@@ -47,6 +67,152 @@ const request = {
     userId: 1,
   },
 }
+
+it.each([editorModes.Create, editorModes.Edit])(
+  "preserves ordered BananaRouter routes and native quota modes in %s",
+  (mode) => {
+    const presentation = getNativeKeyResourceEditorPresentation(
+      SITE_TYPES.BANANAROUTER,
+      mode,
+    )
+    const fields = presentation.policy.fields
+    const field = (id: string) => fields.find((item) => item.fieldId === id)!
+
+    expect(presentation.requireFreshOptions).toBe(true)
+    expect(field("groupIds")).toMatchObject({
+      renderer: "multi-select",
+      ordered: true,
+    })
+    expect(field("requestLimit").visibleWhen?.({ quotaMode: "count" })).toBe(
+      true,
+    )
+    expect(field("amountLimit").visibleWhen?.({ quotaMode: "count" })).toBe(
+      false,
+    )
+    expect(field("requestLimit").visibleWhen?.({ quotaMode: "amount" })).toBe(
+      false,
+    )
+    expect(field("amountLimit").visibleWhen?.({ quotaMode: "amount" })).toBe(
+      true,
+    )
+    const translate = ((key: string) => key) as TFunction
+    expect(field("amountLimit").resolveLabel?.(translate)).toBe(
+      "keyManagement:native.editor.bananarouter.amountLimit",
+    )
+    expect(field("amountLimit").resolveHelp?.(translate)).toBe(
+      "keyManagement:native.editor.bananarouter.amountLimitHelp",
+    )
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date(2026, 11, 20, 8, 30))
+      expect(
+        field("expiresAt").dateTimePresets?.map((preset) => preset.value()),
+      ).toEqual([
+        null,
+        "2026-12-21T08:30",
+        "2026-12-27T08:30",
+        "2027-01-19T08:30",
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(field("expiresAt").renderer).toBe("date-time")
+    expect(fields.some((item) => item.fieldId === "enabled")).toBe(false)
+  },
+)
+
+it("labels the MidCode consumption facts and retains an unassigned provider's pricing status", async () => {
+  const i18n = createInstance()
+  await i18n.init({
+    lng: "en",
+    resources: { en: { keyManagement: enKeyManagement } },
+  })
+  const factLabels = getKeyResourcePresentationPolicy(
+    SITE_TYPES.MIDCODE,
+  ).factLabels
+  const { policy } = getPresentation(SITE_TYPES.MIDCODE, editorModes.Create)
+  const groups = policy.fields.find(
+    ({ fieldId }) => fieldId === MIDCODE_KEY_EDITOR_FIELDS.Groups,
+  )
+  const messages = enKeyManagement.native.editor.midcode
+  expect(factLabels?.todayConsumed?.(i18n.t)).toBe(messages.todayConsumed)
+  expect(factLabels?.totalConsumed?.(i18n.t)).toBe(messages.totalConsumed)
+  expect(
+    groups?.resolveOptionPresentation?.(i18n.t, {
+      value: "legacy",
+      displayLabel: "Legacy",
+      category: { id: "unassigned", label: "" },
+      facts: { officialPriceStatus: "inconsistent" },
+    }),
+  ).toMatchObject({
+    category: { label: messages.unassignedProvider },
+    badgeLabel: messages.inconsistentDiscount,
+  })
+})
+
+it.each([
+  ["ja", jaKeyManagement, "モデル"],
+  ["vi", viKeyManagement, "mô hình"],
+  ["zh-TW", zhTwKeyManagement, "個模型"],
+] as const)(
+  "shows localized MidCode routing group model counts in %s",
+  async (language, keyManagement, unit) => {
+    const i18n = createInstance()
+    await i18n.init({
+      lng: language,
+      resources: { [language]: { keyManagement } },
+    })
+    const { policy } = getPresentation(SITE_TYPES.MIDCODE, editorModes.Create)
+    const groupField = policy.fields.find(
+      (field) => field.fieldId === MIDCODE_KEY_EDITOR_FIELDS.Groups,
+    )
+    const counts = [0, 1, 12]
+    expect(
+      counts.map(
+        (modelCount) =>
+          groupField?.resolveOptionPresentation?.(i18n.t, {
+            value: "1",
+            displayLabel: "GPT Pro",
+            facts: { code: "gpt-pro", modelCount },
+          }).secondaryLabel,
+      ),
+    ).toEqual(counts.map((count) => `gpt-pro · ${count} ${unit}`))
+  },
+)
+
+it.each([
+  [SITE_TYPES.NEW_API, "quotaUsd", "额度（美元）"],
+  [SITE_TYPES.UNKNOWN, "quota", "原生额度"],
+  [SITE_TYPES.GRSAI, "credits", "剩余积分"],
+] as const)(
+  "presents %s quota in the declared editor unit",
+  async (siteType, quotaField, label) => {
+    const i18n = createInstance()
+    await i18n.init({
+      lng: "zh-CN",
+      resources: { "zh-CN": { keyManagement: zhKeyManagement } },
+    })
+    const editor =
+      siteType === SITE_TYPES.GRSAI
+        ? createGrsaiKeyEditor({})
+        : createNewApiKeyEditor(resolveNewApiKeyVariant(siteType), {
+            ...request,
+            siteType,
+          })
+    expect(editor.fields.some((field) => field.fieldId === quotaField)).toBe(
+      true,
+    )
+    const presentation = getPresentation(siteType, editorModes.Create, {
+      fields: editor.fields,
+    })
+    const quota = presentation.policy.fields.find(
+      (field) => field.fieldId === quotaField,
+    )!
+    expect(quota.resolveLabel(i18n.t)).toBe(label)
+    const placeholder = quota.resolvePlaceholder?.(i18n.t) ?? ""
+    expect(/USD|美元/.test(placeholder)).toBe(siteType === SITE_TYPES.NEW_API)
+  },
+)
 
 it("provides localized AIMLAPI restrictions, caps, reset periods and validation messages", async () => {
   const i18n = createInstance()
@@ -180,7 +346,7 @@ it("shows Vercel budget controls only after enabling a custom budget", () => {
   expect(
     fields.find((field) => field.fieldId === "budget_alerts")
       ?.multiSelectLayout,
-  ).toBe("cards")
+  ).toBe(RESOURCE_MULTI_SELECT_LAYOUTS.Cards)
   expect(
     fields
       .find((field) => field.fieldId === "budget_limit")
@@ -193,8 +359,8 @@ it("shows Vercel budget controls only after enabling a custom budget", () => {
   ).toBe(true)
 })
 
-it.each([SITE_TYPES.NEW_API, SITE_TYPES.SUB2API, SITE_TYPES.OPENROUTER])(
-  "keeps the existing section presentation for %s when styling Daya",
+it.each([SITE_TYPES.NEW_API, SITE_TYPES.SUB2API])(
+  "keeps flat sections for %s",
   (siteType) => {
     for (const mode of [editorModes.Create, editorModes.Edit]) {
       expect(getPresentation(siteType, mode).policy.sections).toBeUndefined()
@@ -381,6 +547,32 @@ function getPresentation(
 }
 
 describe("native key editor field policies", () => {
+  it("labels Router Park's USD cap and only exposes the enabled switch for edits", () => {
+    const t = ((key: string) => key) as TFunction
+    const create = getPresentation(
+      SITE_TYPES.ROUTERPARK,
+      editorModes.Create,
+    ).policy
+    const edit = getPresentation(SITE_TYPES.ROUTERPARK, editorModes.Edit).policy
+    expect(create.fields.map(({ fieldId }) => fieldId)).not.toContain(
+      routerParkFields.Enabled,
+    )
+    expect(edit.fields.map(({ fieldId }) => fieldId)).toContain(
+      routerParkFields.Enabled,
+    )
+    const quota = create.fields.find(
+      ({ fieldId }) => fieldId === routerParkFields.Quota,
+    )
+    expect(quota?.resolveLabel(t)).toBe(
+      "keyManagement:native.editor.routerpark.quotaUsd",
+    )
+    expect(quota?.resolveHelp?.(t)).toBe(
+      "keyManagement:native.editor.routerpark.quotaHelp",
+    )
+    expect(quota?.visibleWhen?.({ [routerParkFields.Unlimited]: true })).toBe(
+      false,
+    )
+  })
   it("labels EMRank native quota and shows only the selected spending and expiry fields", () => {
     const fields = getPresentation(SITE_TYPES.EMRANK, editorModes.Create).policy
       .fields
@@ -719,7 +911,7 @@ describe("native key editor field policies", () => {
           resolveNewApiKeyVariant(SITE_TYPES.RIX_API),
           request,
         ).fields.filter((field) =>
-          ["name", "group", "quotaUsd"].includes(field.fieldId),
+          ["name", "group", "quota"].includes(field.fieldId),
         ),
       },
     ).policy.fields.map((field) => field.fieldId)
@@ -1074,5 +1266,128 @@ it("resolves translated Vercel field labels and native options", async () => {
       expect(resolve(i18n.t)).not.toContain("__MISSING__")
     if (field.visibleWhen)
       expect(field.visibleWhen({ budget_enabled: true })).toBe(true)
+  }
+})
+
+it.each([editorModes.Create, editorModes.Edit] as const)(
+  "presents Refable %s fields without inventing a secret reveal control",
+  (mode) => {
+    const detail: RefableKey | undefined =
+      mode === editorModes.Edit
+        ? {
+            id: 5911,
+            name: "refable-fixture",
+            maskedKey: "sk-FIXTR",
+            secret: null,
+            status: REFABLE_KEY_STATUSES.Active,
+            groupId: 43,
+            groupName: "Fixture group",
+            groupMultiplier: 1,
+            groupBillingMode: REFABLE_GROUP_BILLING_MODES.PerRequest,
+            modelIds: ["claude-opus-5-5"],
+            quotaLimitUsd: 5,
+            usedAmountUsd: 1,
+            rpmLimit: 0,
+            concurrencyLimit: 0,
+            ipWhitelist: [],
+            expiresAt: null,
+            lastUsedAt: null,
+            createdAt: "2026-10-28T14:56:46.000Z",
+          }
+        : undefined
+    const editor = createRefableKeyEditor({
+      groups: [
+        {
+          id: 43,
+          name: "Fixture group",
+          rateMultiplier: 1,
+          billingMode: REFABLE_GROUP_BILLING_MODES.PerRequest,
+        },
+      ],
+      models: [
+        {
+          name: "claude-opus-5-5",
+          displayName: "Claude Opus 5.5",
+          providerType: "anthropic",
+        },
+      ],
+      ...(detail ? { detail } : {}),
+    })
+    const presentation = getNativeKeyResourceEditorPresentation(
+      SITE_TYPES.REFABLE,
+      mode,
+      { fields: editor.fields },
+    )
+    // The policy must classify exactly the adapter's descriptors; a missing or
+    // extra entry throws, which is how an unsupported control would surface.
+    const resolved = resolveResourceFieldPolicy(
+      editor.fields,
+      presentation.policy,
+      presentation.sectionOrder,
+    )
+    expect(resolved.fields).toHaveLength(editor.fields.length)
+    expect(resolved.fields.map((field) => field.descriptor.fieldId)).toEqual(
+      mode === editorModes.Create
+        ? [
+            "name",
+            "groupId",
+            "unlimited",
+            "quotaLimitUsd",
+            "expiresAt",
+            "rpmLimit",
+            "concurrencyLimit",
+            "modelIds",
+            "ipWhitelist",
+          ]
+        : [
+            "name",
+            "groupId",
+            "unlimited",
+            "quotaLimitUsd",
+            "expiresAt",
+            "enabled",
+            "rpmLimit",
+            "concurrencyLimit",
+            "modelIds",
+            "ipWhitelist",
+          ],
+    )
+    expect(editor.fields.some((field) => field.type === "secret")).toBe(false)
+    expect(presentation.requireFreshOptions).toBe(true)
+  },
+)
+
+it("links GPT-GOD group names and explains the credit and admin controls", async () => {
+  const i18n = createInstance()
+  await i18n.init({
+    lng: "en",
+    resources: { en: { keyManagement: enKeyManagement } },
+  })
+  const editor = createGptGodKeyEditor({
+    request,
+    groups: [
+      { code: "vip", name: "VIP", modelCount: 0, models: [], isDefault: true },
+    ],
+  })
+  const presentation = getPresentation(SITE_TYPES.GPTGOD, editorModes.Create, {
+    fields: editor.fields,
+  })
+  expect(
+    getPresentation(SITE_TYPES.GPTGOD, editorModes.Create).automaticName,
+  ).toMatchObject({ staticOptions: undefined })
+  expect(presentation.automaticName).toMatchObject({
+    staticOptions: [{ value: "vip", displayLabel: "VIP" }],
+  })
+  for (const [fieldId, label, help] of [
+    ["credits", "quotaCredits", "quotaCreditsHelp"],
+    ["is_admin", "adminPermission", "adminPermissionHelp"],
+  ] as const) {
+    const field = presentation.policy.fields.find((f) => f.fieldId === fieldId)!
+    expect(field.resolveLabel(i18n.t)).toBe(
+      enKeyManagement.native.editor[label],
+    )
+    expect(field.resolveHelp?.(i18n.t)).toBe(
+      enKeyManagement.native.editor[help],
+    )
   }
 })

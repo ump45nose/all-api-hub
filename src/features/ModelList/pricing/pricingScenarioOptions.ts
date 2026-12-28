@@ -3,6 +3,8 @@ import type { TFunction } from "i18next"
 import { UNSPECIFIED_PRICING_OPTION } from "~/features/ModelList/pricing/pricingScenarioFields"
 import {
   PRICING_DOCUMENT_ANNOTATIONS,
+  PRICING_IMAGE_MODES,
+  PRICING_IMAGE_PIXEL_BUCKETS,
   PRICING_IMAGE_SIZES,
   PRICING_RANGE_AXES,
   PRICING_RESPONSE_FORMATS,
@@ -11,10 +13,13 @@ import {
   PRICING_VIDEO_AUDIO_MODES,
   PRICING_VIDEO_DYNAMIC_RANGES,
   PRICING_VIDEO_INPUTS,
+  QUOTE_UNITS,
 } from "~/services/modelPricing/pricingConstants"
 import type {
   PriceMeter,
+  PriceRate,
   PricingPlan,
+  QuoteResult,
 } from "~/services/modelPricing/pricingPlan"
 
 /** Names the token basis consistently in compact and expanded pricing rules. */
@@ -27,6 +32,8 @@ export function pricingRangeLabel(
 ): string {
   if (condition.outputTokenDeductions) return t("scenario.netOutput")
   if (condition.inputTokenDeductions) return t("scenario.netInput")
+  if (condition.axis === PRICING_RANGE_AXES.INPUT_TOKENS_CACHE_BASIS_UNKNOWN)
+    return t("scenario.inputCacheBasisUnknown")
   if (condition.axis === PRICING_RANGE_AXES.OUTPUT_TOKENS)
     return t("scenario.output")
   if (condition.axis === PRICING_RANGE_AXES.TOTAL_TOKENS)
@@ -41,6 +48,8 @@ export function pricingScenarioOptions(t: TFunction<"modelList">) {
       serviceTier: t("scenario.serviceTier"),
       responseFormat: t("scenario.responseFormat"),
       imageSize: t("scenario.imageSize"),
+      imageMode: t("scenario.imageMode"),
+      imagePixelBucket: t("scenario.imagePixelBucket"),
       videoInput: t("scenario.videoInput"),
       imageQuality: t("scenario.imageQuality"),
       documentAnnotation: t("scenario.documentAnnotation"),
@@ -82,11 +91,35 @@ export function pricingScenarioOptions(t: TFunction<"modelList">) {
     ],
     imageSize: [
       { value: UNSPECIFIED_PRICING_OPTION, label: t("scenario.unspecified") },
+      { value: PRICING_IMAGE_SIZES.K0_5, label: "0.5K" },
       { value: PRICING_IMAGE_SIZES.K1, label: "1K" },
       { value: PRICING_IMAGE_SIZES.K1_5, label: "1.5K" },
       { value: PRICING_IMAGE_SIZES.K2, label: "2K" },
       { value: PRICING_IMAGE_SIZES.K3, label: "3K" },
       { value: PRICING_IMAGE_SIZES.K4, label: "4K" },
+    ],
+    imageMode: [
+      { value: UNSPECIFIED_PRICING_OPTION, label: t("scenario.unspecified") },
+      { value: PRICING_IMAGE_MODES.SINGLE, label: t("scenario.singleImage") },
+      {
+        value: PRICING_IMAGE_MODES.LAYER,
+        label: t("scenario.layerDecomposition"),
+      },
+    ],
+    imagePixelBucket: [
+      { value: UNSPECIFIED_PRICING_OPTION, label: t("scenario.unspecified") },
+      {
+        value: PRICING_IMAGE_PIXEL_BUCKETS.UP_TO_2_61MP,
+        label: t("scenario.imagePixelBucketUpTo261mp"),
+      },
+      {
+        value: PRICING_IMAGE_PIXEL_BUCKETS.UP_TO_4_63MP,
+        label: t("scenario.imagePixelBucketUpTo463mp"),
+      },
+      {
+        value: PRICING_IMAGE_PIXEL_BUCKETS.ABOVE_4_63MP,
+        label: t("scenario.imagePixelBucketAbove463mp"),
+      },
     ],
     videoInput: [
       { value: UNSPECIFIED_PRICING_OPTION, label: t("scenario.unspecified") },
@@ -175,7 +208,10 @@ export function pricingMeterLabels(
     output: t("scenario.meters.output"),
     cacheRead: t("scenario.meters.cacheRead"),
     cacheWrite: t("scenario.meters.cacheWrite"),
+    cacheWrite12h: t("scenario.cacheWrite12h"),
     cacheWrite1h: t("scenario.cacheWrite1h"),
+    svgInput: t("scenario.svgInput"),
+    svgOutput: t("scenario.svgOutput"),
     request: t("scenario.meters.request"),
     image: t("scenario.image"),
     audio: t("scenario.audio"),
@@ -189,6 +225,73 @@ export function pricingMeterLabels(
   }
 }
 
+/** Formats ISO weekdays (0 = Sunday) as a locale-owned, non-breaking list. */
+export function formatWeekdayList(days: readonly number[], language: string) {
+  const formatter = new Intl.DateTimeFormat(language, {
+    weekday: "short",
+    timeZone: "UTC",
+  })
+  const labels = days.map((day) =>
+    // Keep each label atomic so narrow cards cannot split `周五` across lines.
+    Array.from(formatter.format(new Date(Date.UTC(2024, 0, 7 + day)))).join(
+      "\u2060",
+    ),
+  )
+  return new Intl.ListFormat(language, {
+    style: "narrow",
+    type: "conjunction",
+  }).format(labels)
+}
+
+/** Names what is billed without including the quantity or price denominator. */
+export function pricingRateItemLabels(t: TFunction<"modelList">) {
+  return {
+    ...pricingMeterLabels(t),
+    audio: t("scenario.rateItems.audio"),
+    characters: t("scenario.rateItems.characters"),
+    image: t("scenario.rateItems.image"),
+    outputImage: t("scenario.rateItems.outputImage"),
+    outputMegapixels: t("scenario.rateItems.outputMegapixels"),
+    pages: t("scenario.rateItems.pages"),
+    referenceImage: t("scenario.rateItems.referenceImage"),
+    request: t("scenario.rateItems.request"),
+    search: t("scenario.rateItems.search"),
+    searchUnits: t("scenario.rateItems.searchUnits"),
+  } satisfies Record<PriceMeter, string>
+}
+
+const priceRateTextClasses: Partial<Record<PriceMeter, string>> = {
+  input: "text-pricing-input",
+  output: "text-pricing-output",
+  cacheRead: "text-pricing-cache-read",
+  cacheWrite: "text-pricing-cache-write",
+  cacheWrite12h: "text-pricing-cache-write",
+  cacheWrite1h: "text-pricing-cache-write",
+  svgInput: "text-pricing-input",
+  svgOutput: "text-pricing-output",
+  request: "text-pricing-per-call",
+}
+
+/** Shares price colors across the flat and tiered catalog views. */
+export function getPriceRateTextClass(meter: PriceMeter) {
+  return priceRateTextClasses[meter] ?? "text-secondary-foreground"
+}
+
+/** Label a cache lifetime only when the provider specifies it. */
+export function formatRateLabel(
+  label: string,
+  rate: PriceRate,
+  language: string,
+) {
+  if (!rate.cacheTtlMinutes) return label
+  const ttl = new Intl.NumberFormat(language, {
+    style: "unit",
+    unit: "minute",
+    unitDisplay: "short",
+  }).format(rate.cacheTtlMinutes)
+  return `${label} (${ttl})`
+}
+
 /** Labels rate units consistently in published schedules and quote calculations. */
 export function pricingRateUnitLabels(t: TFunction<"modelList">) {
   return {
@@ -196,10 +299,50 @@ export function pricingRateUnitLabels(t: TFunction<"modelList">) {
     megapixel: t("scenario.megapixel"),
     token: t("scenario.perMillionTokens"),
     request: t("scenario.requestUnit"),
-    image: t("scenario.image"),
+    image: t("scenario.imageUnit"),
     second: t("scenario.second"),
     character: t("scenario.character"),
-    search: t("scenario.search"),
+    search: t("scenario.searchRateUnit"),
     "search-unit": t("scenario.searchUnit"),
+  }
+}
+
+/** The item caption gives shorter denominators enough context on the card. */
+export function compactPricingRateUnitLabels(t: TFunction<"modelList">) {
+  return {
+    ...pricingRateUnitLabels(t),
+    image: t("scenario.compactRateUnits.image"),
+    second: t("scenario.compactRateUnits.second"),
+    "search-unit": t("scenario.compactRateUnits.searchUnit"),
+  }
+}
+/** Labels the denominator of a scenario quote. */
+export function pricingQuoteUnitLabel(
+  t: TFunction<"modelList">,
+  unit: QuoteResult["unit"],
+) {
+  const labels = pricingRateUnitLabels(t)
+  switch (unit) {
+    case QUOTE_UNITS.REQUEST:
+      return labels.request
+    case QUOTE_UNITS.PAGE:
+      return labels.page
+    case QUOTE_UNITS.MEGAPIXEL:
+      return labels.megapixel
+    case QUOTE_UNITS.VIDEO_SECOND:
+    case QUOTE_UNITS.AUDIO_SECOND:
+      return labels.second
+    case QUOTE_UNITS.THOUSAND_CHARACTERS:
+      return t("scenario.thousandCharacters")
+    case QUOTE_UNITS.SEARCH_UNIT:
+      return labels["search-unit"]
+    case QUOTE_UNITS.IMAGE:
+      return labels.image
+    case QUOTE_UNITS.MILLION_VIDEO_OUTPUT_TOKENS:
+      return t("scenario.perMillionVideoTokens")
+    case QUOTE_UNITS.MILLION_SELECTED_TOKENS:
+      return t("scenario.perMillionTokens")
+    case QUOTE_UNITS.UNRESOLVED:
+      return ""
   }
 }

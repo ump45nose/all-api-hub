@@ -1,8 +1,14 @@
 import { z } from "zod"
 
+import { CURRENCIES } from "~/constants/money"
+import {
+  SUB2API_BILLING_MODES as STATION_BILLING_MODES,
+  SUB2API_WHOLE_REQUEST_BASIS as WHOLE_REQUEST_BASIS,
+} from "~/services/apiService/sub2api/type"
 import {
   MODEL_PRICE_PRECISION_KINDS,
   MODEL_PRICE_SOURCE_KINDS,
+  MODEL_PRICING_BILLING_TYPES,
   MODEL_UNAVAILABLE_PRICE_REASONS,
 } from "~/services/modelList/pricingModel"
 import type { ModelPricing } from "~/services/modelList/pricingModel"
@@ -21,16 +27,11 @@ import {
 } from "~/services/modelPricing/pricingConstants"
 import {
   pricingPlanSchema,
+  type PriceRate,
   type PricingPlan,
 } from "~/services/modelPricing/pricingPlan"
 import { scalePricingRates } from "~/services/modelPricing/pricingRates"
 import { isRecord } from "~/utils/core/object"
-
-const STATION_BILLING_MODES = {
-  TOKEN: "token",
-  PER_REQUEST: "per_request",
-  IMAGE: "image",
-} as const
 
 const amount = z.number().finite().nonnegative().nullish()
 const priceFields = {
@@ -39,6 +40,7 @@ const priceFields = {
   cache_read_price: amount,
   cache_write_price: amount,
   cache_write_1h_price: amount,
+  cache_write_12h_price: amount,
   per_request_price: amount,
 }
 const intervalSchema = z.object({
@@ -83,6 +85,11 @@ const modelSchema = z.object({
     })
     .nullish(),
 })
+/** Keep the diagnostic field inventory checked against both wire projections. */
+export type StationPriceField =
+  | keyof z.infer<typeof modelSchema>["pricing"]
+  | keyof z.infer<typeof intervalSchema>
+
 const tokenFields = [
   {
     meter: PRICING_METERS.INPUT,
@@ -109,7 +116,61 @@ const tokenFields = [
     price: "cache_write_1h_price",
     multiplier: "cache_write_multiplier",
   },
+  {
+    meter: PRICING_METERS.CACHE_WRITE12H,
+    price: "cache_write_12h_price",
+    multiplier: "cache_write_multiplier",
+  },
 ] as const
+
+/** Explicit interval prices override multipliers on the group's base rates. */
+function resolveIntervalRates(
+  base: PricingPlan["rates"],
+  interval: z.infer<typeof intervalSchema>,
+  rate: (value: number) => PriceRate,
+  fromChannel: boolean,
+): PricingPlan["rates"] {
+  const rates = { ...base }
+  for (const { meter, price, multiplier } of tokenFields) {
+    const value = interval[price]
+    if (value != null) {
+      rates[meter] = rate(value)
+      continue
+    }
+    const factor = interval[multiplier]
+    const baseRate = base[meter]
+    if (factor != null && baseRate)
+      rates[meter] = { ...baseRate, amount: baseRate.amount * factor }
+  }
+  // Channel overrides clear the inherited 12h price. Billing then uses the
+  // interval's already scaled generic write price (openAICacheCreationTTLCost).
+  if (
+    fromChannel &&
+    base.cacheWrite12h &&
+    interval.cache_write_price != null &&
+    interval.cache_write_12h_price == null
+  )
+    rates.cacheWrite12h = rates.cacheWrite
+  return rates
+}
+
+/** Keep the legacy snapshot keys and only add durations the station publishes. */
+function stationTokenPrices(rates: PricingPlan["rates"]) {
+  const perMillion = (rate: PriceRate | undefined) =>
+    rate ? rate.amount * TOKENS_PER_MILLION : undefined
+  return {
+    input: perMillion(rates.input),
+    output: perMillion(rates.output),
+    cache_read: perMillion(rates.cacheRead),
+    cache_write: perMillion(rates.cacheWrite),
+    ...(rates.cacheWrite1h
+      ? { cache_write_1h: perMillion(rates.cacheWrite1h) }
+      : {}),
+    ...(rates.cacheWrite12h
+      ? { cache_write_12h: perMillion(rates.cacheWrite12h) }
+      : {}),
+  }
+}
 
 export interface Sub2ApiPricingCatalogs {
   plaza?: unknown
@@ -125,7 +186,6 @@ export interface Sub2ApiPricingCatalogs {
 export function applySub2ApiStationPrice(
   model: ModelPricing,
   groupId: string,
-  groupName: string,
   effectiveRate: number,
   catalogs?: Sub2ApiPricingCatalogs,
 ): ModelPricing | undefined {
@@ -173,6 +233,7 @@ export function applySub2ApiStationPrice(
     groupMultiplier: PRICING_GROUP_MULTIPLIERS.INCLUDED,
     issues: [],
   }
+  let includedMultiplier: number | undefined
   const parsed = modelSchema.safeParse(candidates[0])
   if (
     candidates.length !== 1 ||
@@ -186,7 +247,7 @@ export function applySub2ApiStationPrice(
     const price = native.pricing
     const rate = (value: number) => ({
       amount: value * effectiveRate,
-      currency: "USD" as const,
+      currency: CURRENCIES.USD,
       unit: PRICE_RATE_UNITS.TOKEN,
       per: 1,
     })
@@ -197,7 +258,7 @@ export function applySub2ApiStationPrice(
       }
       plan.rates.request = {
         amount: 0,
-        currency: "USD",
+        currency: CURRENCIES.USD,
         unit: PRICE_RATE_UNITS.REQUEST,
         per: 1,
       }
@@ -205,7 +266,7 @@ export function applySub2ApiStationPrice(
       if (
         intervals.length &&
         !fromChannel &&
-        native.long_context_basis !== "whole_request"
+        native.long_context_basis !== WHOLE_REQUEST_BASIS
       )
         plan.issues.push({ code: PRICING_ISSUE_CODES.UNSUPPORTED_RULE })
       let previousEnd = 0
@@ -219,24 +280,6 @@ export function applySub2ApiStationPrice(
           break
         }
         previousEnd = interval.max_tokens ?? Infinity
-        const rates: PricingPlan["rates"] = { ...plan.rates }
-        for (const {
-          meter,
-          price: field,
-          multiplier: multiplierKey,
-        } of tokenFields) {
-          const value = interval[field]
-          const multiplier = interval[multiplierKey]
-          if (typeof value === "number") rates[meter] = rate(value)
-          else {
-            const baseRate = rates[meter]
-            if (typeof multiplier === "number" && baseRate)
-              rates[meter] = {
-                ...baseRate,
-                amount: baseRate.amount * multiplier,
-              }
-          }
-        }
         plan.rules.push({
           id: `context-${index + 1}`,
           conditions: [
@@ -249,7 +292,7 @@ export function applySub2ApiStationPrice(
                 : { maxExclusive: interval.max_tokens + 1 }),
             },
           ],
-          rates,
+          rates: resolveIntervalRates(plan.rates, interval, rate, fromChannel),
         })
       }
     } else if (
@@ -259,7 +302,7 @@ export function applySub2ApiStationPrice(
     ) {
       plan.rates.request = {
         amount: price.per_request_price * effectiveRate,
-        currency: "USD",
+        currency: CURRENCIES.USD,
         unit: PRICE_RATE_UNITS.REQUEST,
         per: 1,
       }
@@ -276,9 +319,11 @@ export function applySub2ApiStationPrice(
       )
         plan.issues.push({ code: PRICING_ISSUE_CODES.UNSUPPORTED_RULE })
       else {
+        if (group.image_rate_independent === true)
+          includedMultiplier = multiplier
         const imageRate = (amount: number) => ({
           amount: amount * multiplier,
-          currency: "USD" as const,
+          currency: CURRENCIES.USD,
           unit: PRICE_RATE_UNITS.IMAGE,
           per: 1,
         })
@@ -385,24 +430,15 @@ export function applySub2ApiStationPrice(
   return {
     ...model,
     pricingPlan: admitted,
-    quota_type: perCall ? 1 : 0,
-    enable_groups: [groupName],
-    token_price_usd_per_million: {
-      input: admitted.rates.input
-        ? admitted.rates.input.amount * TOKENS_PER_MILLION
-        : undefined,
-      output: admitted.rates.output
-        ? admitted.rates.output.amount * TOKENS_PER_MILLION
-        : undefined,
-      cache_read: admitted.rates.cacheRead
-        ? admitted.rates.cacheRead.amount * TOKENS_PER_MILLION
-        : undefined,
-      cache_write: admitted.rates.cacheWrite
-        ? admitted.rates.cacheWrite.amount * TOKENS_PER_MILLION
-        : undefined,
-    },
+    quota_type: perCall
+      ? MODEL_PRICING_BILLING_TYPES.PER_CALL
+      : MODEL_PRICING_BILLING_TYPES.TOKEN,
+    token_price_usd_per_million: stationTokenPrices(admitted.rates),
     price_metadata: {
       source: MODEL_PRICE_SOURCE_KINDS.CHANNEL_PRICING,
+      ...(includedMultiplier !== undefined
+        ? { included_multiplier: includedMultiplier }
+        : {}),
       ...(admitted.issues.some(
         (issue) => issue.code === PRICING_ISSUE_CODES.UNSUPPORTED_RULE,
       )

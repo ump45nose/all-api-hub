@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react"
 
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { isProviderCatalogFallback } from "~/features/ModelList/catalog/catalogFallback"
+import { hasOnlyUnpricedModels } from "~/features/ModelList/catalog/catalogModelCounts"
 import {
   ALL_ACCOUNTS_SOURCE_VALUE,
   MODEL_MANAGEMENT_SOURCE_KINDS,
@@ -14,10 +15,6 @@ import {
   canEnableModelPriceComparison,
   enableModelPriceComparison,
 } from "~/features/ModelList/pricing/priceComparisonActivation"
-import {
-  canCreateAccountKeyResources,
-  canListAccountRuntimeKeys,
-} from "~/services/accounts/keys/keyProductCapabilities"
 import { trackProductAnalyticsActionStarted } from "~/services/productAnalytics/actions"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
@@ -32,7 +29,6 @@ type SourcePresentationInput = Pick<
   | "accounts"
   | "profiles"
   | "selectedSource"
-  | "currentAccount"
   | "sourceCapabilities"
   | "setSelectedSourceValue"
   | "setSelectedGroups"
@@ -40,13 +36,16 @@ type SourcePresentationInput = Pick<
   | "setSortMode"
   | "selectedBillingMode"
   | "setSelectedBillingMode"
+  | "showFreeModelsOnly"
+  | "setShowFreeModelsOnly"
   | "selectedGroups"
-  | "showRealPrice"
-  | "setShowRealPrice"
   | "searchTerm"
+  | "totalModels"
+  | "missingPriceCount"
   | "pricingData"
   | "pricingContexts"
-  | "isFallbackCatalogActive"
+  | "isLoading"
+  | "loadErrorMessage"
   | "accountQueryStates"
   | "accountSummaryCountsByAccountId"
   | "allAccountsFilterAccountIds"
@@ -58,7 +57,6 @@ export function useModelListSourcePresentation({
   accounts,
   profiles,
   selectedSource,
-  currentAccount,
   sourceCapabilities,
   setSelectedSourceValue,
   setSelectedGroups,
@@ -66,13 +64,16 @@ export function useModelListSourcePresentation({
   setSortMode,
   selectedBillingMode,
   setSelectedBillingMode,
+  showFreeModelsOnly,
+  setShowFreeModelsOnly,
   selectedGroups,
-  showRealPrice,
-  setShowRealPrice,
   searchTerm,
+  totalModels,
+  missingPriceCount,
   pricingData,
   pricingContexts,
-  isFallbackCatalogActive,
+  isLoading,
+  loadErrorMessage,
   accountQueryStates,
   accountSummaryCountsByAccountId,
   allAccountsFilterAccountIds,
@@ -112,33 +113,42 @@ export function useModelListSourcePresentation({
     [accounts, profiles, setSelectedSourceValue],
   )
 
-  const handleGroupClick = (group: string) => {
-    setSelectedGroups([group])
-  }
+  const handleGroupClick = useCallback(
+    (group: string) => {
+      setSelectedGroups([group])
+    },
+    [setSelectedGroups],
+  )
 
   const isAllAccountsScope =
     selectedSource?.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ALL_ACCOUNTS
   const canStartUnselectedPriceComparison =
     !selectedSource && accounts.length > 0
+  // A single unpriced account can still switch to other accounts' prices.
+  const comparisonUnavailable =
+    isAllAccountsScope &&
+    !isLoading &&
+    hasOnlyUnpricedModels(totalModels, missingPriceCount)
   const shouldShowPriceComparisonAction =
     canStartUnselectedPriceComparison ||
-    canEnableModelPriceComparison({
-      selectedSource,
-      sourceCapabilities,
-      isAllAccountsSource: isAllAccountsScope,
-      sortMode,
-      selectedBillingMode,
-      selectedGroups,
-      showRealPrice,
-    })
+    (!comparisonUnavailable &&
+      canEnableModelPriceComparison({
+        selectedSource,
+        sourceCapabilities,
+        isAllAccountsSource: isAllAccountsScope,
+        sortMode,
+        selectedBillingMode,
+        showFreeModelsOnly,
+        selectedGroups,
+      }))
   const handleEnablePriceComparison = useCallback(() => {
     enableModelPriceComparison({
       isAllAccountsSource: isAllAccountsScope,
       setSelectedSourceValue: handleSelectedSourceValueChange,
       setSortMode,
       setSelectedBillingMode,
+      setShowFreeModelsOnly,
       setSelectedGroups,
-      setShowRealPrice,
       searchTerm,
       surfaceId: PRODUCT_ANALYTICS_SURFACE_IDS.OptionsModelListPage,
     })
@@ -148,7 +158,7 @@ export function useModelListSourcePresentation({
     searchTerm,
     setSelectedBillingMode,
     setSelectedGroups,
-    setShowRealPrice,
+    setShowFreeModelsOnly,
     setSortMode,
   ])
   const modelDisplayGroupSelectionScope = isAllAccountsScope
@@ -156,40 +166,36 @@ export function useModelListSourcePresentation({
     : MODEL_LIST_GROUP_SELECTION_SCOPES.SINGLE_SOURCE
   const isModelGroupSelectionInteractive = !isAllAccountsScope
 
-  const handleAccountSummaryClick = (accountId: string) => {
-    setAllAccountsFilterAccountIds((currentAccountIds) =>
-      currentAccountIds.includes(accountId)
-        ? currentAccountIds.filter((id) => id !== accountId)
-        : [...currentAccountIds, accountId],
-    )
-    void trackProductAnalyticsActionStarted({
-      featureId: PRODUCT_ANALYTICS_FEATURE_IDS.ModelList,
-      actionId: PRODUCT_ANALYTICS_ACTION_IDS.SelectModelListFilterScope,
-      surfaceId: PRODUCT_ANALYTICS_SURFACE_IDS.OptionsModelListPage,
-      entrypoint: PRODUCT_ANALYTICS_ENTRYPOINTS.Options,
-    })
-  }
+  const handleAccountSummaryClick = useCallback(
+    (accountId: string) => {
+      setAllAccountsFilterAccountIds((currentAccountIds) =>
+        currentAccountIds.includes(accountId)
+          ? currentAccountIds.filter((id) => id !== accountId)
+          : [...currentAccountIds, accountId],
+      )
+      void trackProductAnalyticsActionStarted({
+        featureId: PRODUCT_ANALYTICS_FEATURE_IDS.ModelList,
+        actionId: PRODUCT_ANALYTICS_ACTION_IDS.SelectModelListFilterScope,
+        surfaceId: PRODUCT_ANALYTICS_SURFACE_IDS.OptionsModelListPage,
+        entrypoint: PRODUCT_ANALYTICS_ENTRYPOINTS.Options,
+      })
+    },
+    [setAllAccountsFilterAccountIds],
+  )
 
-  const hasModelData =
-    selectedSource?.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ALL_ACCOUNTS
-      ? pricingContexts && pricingContexts.length > 0
-      : !!pricingData
+  const hasModelData = isAllAccountsScope
+    ? pricingContexts.length > 0 &&
+      (totalModels > 0 || (!isLoading && !loadErrorMessage))
+    : !!pricingData
   const shouldShowRefreshAction = Boolean(selectedSource && hasModelData)
   const shouldShowHeaderActions =
     shouldShowRefreshAction || shouldShowPriceComparisonAction
-  const isRuntimeKeyOnlyFallbackCatalog =
-    isFallbackCatalogActive &&
-    !!currentAccount &&
-    canListAccountRuntimeKeys(currentAccount) &&
-    !canCreateAccountKeyResources(currentAccount)
   const hasInferenceRouteFallback = Boolean(
     pricingData?.model_list_source?.inferenceRouteFallback ||
-      pricingContexts.some(
-        ({ pricing }) => pricing.model_list_source?.inferenceRouteFallback,
-      ),
+    pricingContexts.some(
+      ({ pricing }) => pricing.model_list_source?.inferenceRouteFallback,
+    ),
   )
-  const showCatalogOnlyNotice =
-    isFallbackCatalogActive && !sourceCapabilities.supportsPricing
   const shouldShowSourceSetupEmptyState = !hasAnySources
   const shouldShowSourceSelectionEmptyState =
     !shouldShowSourceSetupEmptyState && !selectedSource
@@ -245,17 +251,6 @@ export function useModelListSourcePresentation({
     allAccountsFilterAccountIds,
   ])
 
-  const totalModels = useMemo(() => {
-    if (selectedSource?.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ALL_ACCOUNTS) {
-      return pricingContexts.reduce((count, context) => {
-        const models = context.pricing?.data
-        return count + (Array.isArray(models) ? models.length : 0)
-      }, 0)
-    }
-
-    return Array.isArray(pricingData?.data) ? pricingData.data.length : 0
-  }, [pricingContexts, pricingData, selectedSource?.kind])
-
   return {
     sortedAccounts,
     handleSelectedSourceValueChange,
@@ -269,13 +264,10 @@ export function useModelListSourcePresentation({
     hasModelData,
     shouldShowRefreshAction,
     shouldShowHeaderActions,
-    isRuntimeKeyOnlyFallbackCatalog,
     hasInferenceRouteFallback,
-    showCatalogOnlyNotice,
     shouldShowSourceSetupEmptyState,
     shouldShowSourceSelectionEmptyState,
     providerCatalogFallbackAccounts,
     accountSummaryItems,
-    totalModels,
   }
 }

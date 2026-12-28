@@ -2,6 +2,7 @@ import { act, render, waitFor } from "@testing-library/react"
 import { useEffect } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { SITE_TYPES } from "~/constants/siteType"
 import {
   AccountActionsProvider,
   useAccountActionsContext,
@@ -20,7 +21,13 @@ import {
   PRODUCT_ANALYTICS_SURFACE_IDS,
 } from "~/services/productAnalytics/contracts"
 import { PROTECTION_BYPASS_EXECUTION_VERSION } from "~/services/protectionBypass/contracts"
+import {
+  ACCOUNT_AUTH_HEALTH_STATUS_CODES,
+  AuthTypeEnum,
+  SiteHealthStatus,
+} from "~/types"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
+import { openTargetedOptionsPage } from "~/utils/navigation/optionsPage"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 
 // Verifies account action flows through the public context API, including
@@ -33,6 +40,7 @@ const {
   mockToast,
   mockDeleteAccounts,
   mockRefreshAccount,
+  mockGetAccountById,
   mockSetAccountDisabled,
   mockSetAccountsDisabled,
   mockMarkAccountAsCustomCheckedIn,
@@ -48,10 +56,12 @@ const {
   mockToast: {
     success: vi.fn(),
     error: vi.fn(),
+    warning: vi.fn(),
     promise: vi.fn(),
   },
   mockDeleteAccounts: vi.fn(),
   mockRefreshAccount: vi.fn(),
+  mockGetAccountById: vi.fn(),
   mockSetAccountDisabled: vi.fn(),
   mockSetAccountsDisabled: vi.fn(),
   mockMarkAccountAsCustomCheckedIn: vi.fn(),
@@ -66,6 +76,11 @@ vi.mock("~/lib/notify", () => ({
   default: mockToast,
 }))
 
+vi.mock("~/utils/navigation/optionsPage", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/utils/navigation/optionsPage")>()),
+  openTargetedOptionsPage: vi.fn().mockResolvedValue(undefined),
+}))
+
 vi.mock("~/services/accounts/accountStorage/accountMutations", () => ({
   accountMutations: {
     deleteAccounts: mockDeleteAccounts,
@@ -75,6 +90,9 @@ vi.mock("~/services/accounts/accountStorage/accountMutations", () => ({
 }))
 vi.mock("~/services/accounts/accountStorage/accountRefresh", () => ({
   accountRefresh: { refreshAccount: mockRefreshAccount },
+}))
+vi.mock("~/services/accounts/accountStorage/accountQueries", () => ({
+  accountQueries: { getAccountById: mockGetAccountById },
 }))
 vi.mock("~/services/accounts/accountStorage/accountCheckInState", () => ({
   accountCheckInState: {
@@ -205,6 +223,7 @@ const renderContext = async () => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mockGetAccountById.mockReset()
   mockGetCurrentTempWindowRequestSource.mockReturnValue(
     TEMP_WINDOW_REQUEST_SOURCES.Background,
   )
@@ -482,7 +501,10 @@ describe("AccountActionsContext", () => {
     expect(toastConfig.success("resolved-message")).toBe("resolved-message")
 
     await act(async () => {
-      resolveRefresh?.({ refreshed: false })
+      resolveRefresh?.({
+        refreshed: false,
+        skippedReason: "interval_not_elapsed",
+      } as never)
       await refreshResult
     })
 
@@ -520,6 +542,20 @@ describe("AccountActionsContext", () => {
         },
       },
     )
+  })
+
+  it("reports an account save failure as a refresh error", async () => {
+    const { getContext } = await renderContext()
+    mockRefreshAccount.mockResolvedValueOnce({ refreshed: false })
+    mockToast.promise.mockImplementationOnce((promise) => promise)
+    await act(async () => {
+      await getContext().handleRefreshAccount(
+        createAccount({ id: "failed-save", name: "Failed save" }),
+        false,
+      )
+    })
+    await expect(mockToast.promise.mock.calls[0]?.[0]).rejects.toThrow()
+    expect(mockLoggerError).toHaveBeenCalled()
   })
 
   it("blocks duplicate row refreshes while grant creation is pending", async () => {
@@ -597,6 +633,170 @@ describe("AccountActionsContext", () => {
     )
   })
 
+  it("guides APIONE users back to the saved browser login after a rejected refresh", async () => {
+    const { getContext } = await renderContext()
+    const account = createAccount({
+      siteType: SITE_TYPES.APIONE,
+      authType: AuthTypeEnum.Cookie,
+    })
+    mockRefreshAccount.mockResolvedValueOnce(null)
+    mockGetAccountById.mockResolvedValueOnce({
+      id: account.id,
+      site_type: SITE_TYPES.APIONE,
+      authType: AuthTypeEnum.Cookie,
+      health: {
+        status: SiteHealthStatus.Warning,
+        code: ACCOUNT_AUTH_HEALTH_STATUS_CODES.AUTHENTICATION_REQUIRED,
+      },
+    })
+    await act(async () => {
+      await getContext().handleRefreshAccount(account)
+    })
+    expect(mockToast.warning).toHaveBeenCalledWith(
+      "accountDialog:siteInfo.browserCookieSessionOnly",
+      { title: "messages:toast.error.refreshAccount" },
+    )
+  })
+
+  it.each(["returned", "persisted"] as const)(
+    "guides a rejected Cookie refresh using %s health to login configuration",
+    async (healthSource) => {
+      const { getContext } = await renderContext()
+      const account = createAccount({
+        siteType: SITE_TYPES.ANYROUTER,
+        authType: AuthTypeEnum.Cookie,
+      })
+      const refreshedAccount = {
+        id: account.id,
+        site_url: account.baseUrl,
+        site_type: SITE_TYPES.ANYROUTER,
+        authType: AuthTypeEnum.Cookie,
+        health: {
+          status: SiteHealthStatus.Warning,
+          code: ACCOUNT_AUTH_HEALTH_STATUS_CODES.AUTHENTICATION_REQUIRED,
+        },
+      }
+      mockRefreshAccount.mockResolvedValueOnce(
+        healthSource === "returned"
+          ? { refreshed: true, account: refreshedAccount }
+          : null,
+      )
+      mockGetAccountById.mockResolvedValueOnce(refreshedAccount)
+      await act(async () => {
+        await getContext().handleRefreshAccount(account)
+      })
+      expect(mockToast.warning).toHaveBeenCalledWith(
+        "accountDialog:login.recoveryFailureDescription",
+        expect.objectContaining({
+          action: expect.objectContaining({
+            label: "accountDialog:login.configureRecovery",
+            onClick: expect.any(Function),
+          }),
+        }),
+      )
+      await expect(
+        atIndex(mockToast.promise.mock.calls, 0)[0],
+      ).resolves.toBeNull()
+      expect(mockCompleteProductAnalyticsAction).toHaveBeenCalledWith(
+        PRODUCT_ANALYTICS_RESULTS.Failure,
+        expect.objectContaining({
+          errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Auth,
+          diagnostics: expect.objectContaining({
+            outcome: {
+              itemCount: 1,
+              successCount: 0,
+              failureCount: 1,
+              skippedCount: 0,
+            },
+          }),
+        }),
+      )
+      await act(async () => {
+        await atIndex(mockToast.warning.mock.calls, 0)[1].action.onClick()
+      })
+      expect(openTargetedOptionsPage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          inPageSearchParams: {
+            action: "edit",
+            accountId: account.id,
+            focusSection: "account-login",
+          },
+        }),
+      )
+      expect(mockRefreshAccount).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it("reports a failed recovery configuration navigation so the notification action can be retried", async () => {
+    const { getContext } = await renderContext()
+    const account = createAccount({
+      siteType: SITE_TYPES.ANYROUTER,
+      authType: AuthTypeEnum.Cookie,
+    })
+    mockRefreshAccount.mockResolvedValueOnce({
+      refreshed: true,
+      account: {
+        id: account.id,
+        site_url: account.baseUrl,
+        site_type: SITE_TYPES.ANYROUTER,
+        authType: AuthTypeEnum.Cookie,
+        health: {
+          status: SiteHealthStatus.Warning,
+          code: ACCOUNT_AUTH_HEALTH_STATUS_CODES.AUTHENTICATION_REQUIRED,
+        },
+      },
+    })
+    await act(async () => {
+      await getContext().handleRefreshAccount(account)
+    })
+    const navigationError = new Error("Unable to open account configuration")
+    vi.mocked(openTargetedOptionsPage).mockRejectedValueOnce(navigationError)
+    await expect(
+      atIndex(mockToast.warning.mock.calls, 0)[1].action.onClick(),
+    ).rejects.toBe(navigationError)
+    expect(mockToast.error).toHaveBeenCalledWith(navigationError.message)
+    expect(mockLoggerError).toHaveBeenCalledWith(
+      "Failed to open account login configuration",
+      expect.objectContaining({
+        accountId: account.id,
+        error: navigationError,
+      }),
+    )
+    expect(mockRefreshAccount).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    { site_type: SITE_TYPES.NEW_API, authType: AuthTypeEnum.Cookie },
+    { site_type: SITE_TYPES.ANYROUTER, authType: AuthTypeEnum.AccessToken },
+    {
+      site_type: SITE_TYPES.ANYROUTER,
+      authType: AuthTypeEnum.Cookie,
+      health: { status: SiteHealthStatus.Warning, reason: "HTTP 401 text" },
+    },
+  ])(
+    "keeps other refresh feedback outside login recovery (%j)",
+    async (overrides) => {
+      const { getContext } = await renderContext()
+      mockRefreshAccount.mockResolvedValueOnce({
+        refreshed: true,
+        account: {
+          health: {
+            status: SiteHealthStatus.Warning,
+            code: ACCOUNT_AUTH_HEALTH_STATUS_CODES.AUTHENTICATION_REQUIRED,
+          },
+          ...overrides,
+        },
+      })
+      await act(async () => {
+        await getContext().handleRefreshAccount(createAccount())
+      })
+      expect(mockToast.warning).not.toHaveBeenCalled()
+      await expect(atIndex(mockToast.promise.mock.calls, 0)[0]).resolves.toBe(
+        "messages:toast.success.refreshAccount",
+      )
+    },
+  )
+
   it("reports partial success when account data refreshed but the check-in query failed", async () => {
     const { getContext } = await renderContext()
     mockRefreshAccount.mockResolvedValueOnce({
@@ -630,6 +830,24 @@ describe("AccountActionsContext", () => {
     expect(mockLoadAccountData).not.toHaveBeenCalled()
     expect(mockStartProductAnalyticsAction).not.toHaveBeenCalled()
     expect(mockCompleteProductAnalyticsAction).not.toHaveBeenCalled()
+  })
+
+  it("reloads persisted failed health before reporting a failed refresh", async () => {
+    const { getContext } = await renderContext()
+    mockRefreshAccount.mockResolvedValueOnce(null)
+    await act(async () => {
+      await getContext().handleRefreshAccount(
+        createAccount({ id: "unauthorized", name: "PM-Plan" }),
+      )
+    })
+    await expect(atIndex(mockToast.promise.mock.calls, 0)[0]).rejects.toThrow(
+      "messages:toast.error.refreshAccount",
+    )
+    expect(mockLoadAccountData).toHaveBeenCalledOnce()
+    expect(mockCompleteProductAnalyticsAction).toHaveBeenCalledWith(
+      PRODUCT_ANALYTICS_RESULTS.Failure,
+      expect.anything(),
+    )
   })
 
   it("tracks failed single refresh outcomes when storage returns false", async () => {
@@ -881,6 +1099,29 @@ describe("AccountActionsContext", () => {
     expect(mockDeleteAccounts).not.toHaveBeenCalled()
     expect(mockLoadAccountData).not.toHaveBeenCalled()
     expect(mockToast.promise).not.toHaveBeenCalled()
+  })
+
+  it("reports a failed bulk deletion without reloading accounts", async () => {
+    const { getContext } = await renderContext()
+    const failure = new Error("Storage unavailable")
+    mockDeleteAccounts.mockRejectedValueOnce(failure)
+    mockToast.promise.mockImplementationOnce(
+      async (
+        promise: Promise<unknown>,
+        messages: { error: (error: unknown) => string },
+      ) =>
+        promise.catch((error) => {
+          mockToast.error(messages.error(error))
+          throw error
+        }),
+    )
+
+    await expect(
+      getContext().handleDeleteAccounts([createAccount({ id: "delete-a" })]),
+    ).rejects.toBe(failure)
+
+    expect(mockToast.error).toHaveBeenCalledWith("account:delete.deleteFailed")
+    expect(mockLoadAccountData).not.toHaveBeenCalled()
   })
 
   it("copies account URLs to the clipboard and reports success", async () => {

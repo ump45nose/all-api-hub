@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react"
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react"
 import { useTranslation } from "react-i18next"
 
 import {
@@ -15,6 +21,7 @@ import {
   fetchVercelTeams,
   type VercelTeam,
 } from "~/services/apiService/vercelAiGateway/identity"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 
 /** Team selection stays bound to the token that proved membership. */
@@ -22,10 +29,19 @@ export function VercelTeamSelector({
   accessToken,
   value,
   onChange,
+  validationProps,
+  feedback,
 }: {
   accessToken: string
   value: string
   onChange: (value: string) => void
+  validationProps?: Pick<
+    ComponentProps<typeof SelectTrigger>,
+    "aria-invalid" | "aria-describedby"
+  > & {
+    "data-account-validation-field"?: string
+  }
+  feedback?: ReactNode
 }) {
   const { t } = useTranslation("accountDialog")
   const callbacks = useRef({ value, onChange })
@@ -40,6 +56,7 @@ export function VercelTeamSelector({
     const controller = new AbortController()
     if (!accessToken.trim()) return
     void fetchVercelTeams({
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: VERCEL_WEB_ORIGIN,
       abortSignal: controller.signal,
       auth: { authType: AuthTypeEnum.AccessToken, accessToken },
@@ -59,7 +76,10 @@ export function VercelTeamSelector({
   }, [accessToken, retry])
   const loaded = state?.token === accessToken ? state : null
   return (
-    <FormField label={t("form.vercelTeam")} required>
+    <FormField
+      label={t("accountDialog:form.credentials.vercel.team.label")}
+      required
+    >
       <Select
         value={value}
         onValueChange={(selected) => {
@@ -71,10 +91,15 @@ export function VercelTeamSelector({
         disabled={!loaded || loaded.error}
       >
         <SelectTrigger
-          aria-label={t("form.vercelTeam")}
+          aria-label={t("accountDialog:form.credentials.vercel.team.label")}
           data-testid="account-management-vercel-team-select"
+          {...validationProps}
         >
-          <SelectValue placeholder={t("form.vercelTeamPlaceholder")} />
+          <SelectValue
+            placeholder={t(
+              "accountDialog:form.credentials.vercel.team.placeholder",
+            )}
+          />
         </SelectTrigger>
         <SelectContent>
           {loaded?.teams.map((team) => (
@@ -84,12 +109,13 @@ export function VercelTeamSelector({
           ))}
         </SelectContent>
       </Select>
-      <p className="text-muted-foreground text-xs">
-        {t("form.vercelTeamHelp")}
+      <p className="text-xs text-muted-foreground">
+        {t("accountDialog:form.credentials.vercel.team.help")}
       </p>
+      {feedback}
       {loaded?.error && (
         <div role="alert">
-          <p>{t("form.vercelTeamLoadFailed")}</p>
+          <p>{t("accountDialog:form.credentials.vercel.team.loadFailed")}</p>
           <Button
             type="button"
             variant="outline"

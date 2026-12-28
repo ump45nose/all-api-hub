@@ -1,4 +1,7 @@
-import { CHECK_IN_SELECTION_MODES } from "~/constants/checkIn"
+import {
+  AUTO_CHECKIN_METHOD_IDS,
+  CHECK_IN_SELECTION_MODES,
+} from "~/constants/checkIn"
 import { DEFAULT_USD_TO_CNY_RATE } from "~/constants/money"
 import { isAccountSiteType, SITE_TYPES } from "~/constants/siteType"
 import {
@@ -6,24 +9,59 @@ import {
   resolveAccountLogin,
 } from "~/services/accountLogin/configCodec"
 import { normalizeAccountSiteProfileUrlForStorage } from "~/services/accounts/accountSiteProfile/urls"
-import { parseManualQuotaFromUsd } from "~/services/accounts/editing/accountFormValidation"
-import { coerceAccountIdentity } from "~/services/accounts/identity/accountIdentity"
+import {
+  accountAllowanceSnapshotSchema,
+  bindAccountAllowances,
+} from "~/services/accounts/allowances"
+import { bindAccountBalance } from "~/services/accounts/balanceSnapshot"
+import { normalizeManualBalanceUsd } from "~/services/accounts/editing/accountFormValidation"
+import {
+  coerceAccountIdentity,
+  hasSameAccountRequestIdentity,
+} from "~/services/accounts/identity/accountIdentity"
 import { normalizeAccountTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStats"
 import {
   CURRENT_CONFIG_VERSION,
   migrateAccountsConfig,
 } from "~/services/accounts/migrations/accountDataMigration"
+import { migrateAccountFinancialInfo } from "~/services/accounts/migrations/accountFinancialMigration"
+import {
+  BALANCE_IDENTITY_CHANGED_REASON,
+  staleBalancePosition,
+} from "~/services/accounts/refresh/balanceAcceptance"
+import { staleUsageSummary } from "~/services/accounts/refresh/usageAcceptance"
+import { readSubscriptionActivation } from "~/services/accounts/subscriptionActivation"
+import {
+  ANYROUTER_CONSOLE,
+  isAnyRouterConsole,
+} from "~/services/accountSiteDefinitions/deployments"
+import { GPTGOD_WEB_ORIGIN } from "~/services/accountSiteDefinitions/identifiers"
+import { isBalanceOnlyAccountSite } from "~/services/accountSiteDefinitions/registry"
+import {
+  balanceSnapshotSchema,
+  staleObservation,
+  type UsageScope,
+} from "~/services/amounts/balance"
+import { staleBudgetConstraint } from "~/services/amounts/budgets"
+import {
+  FINANCIAL_COVERAGE,
+  FINANCIAL_SUBJECT_KINDS,
+} from "~/services/amounts/financialConstants"
+import { financialIncomeFactSchema } from "~/services/amounts/income"
+import {
+  financialConsumptionFactSchema,
+  reportedUsageCostSchema,
+} from "~/services/amounts/usage"
+import { createCompatibilityCheckInDetection } from "~/services/checkin/autoCheckin/configuration/compatibilityConfig"
 import { normalizeCheckInConfigV7 } from "~/services/checkin/autoCheckin/configuration/configCodec"
-import { quotaAssetSchema } from "~/services/quotaAssets/quotaAsset"
 import {
   ACCOUNT_SUBSCRIPTION_STATUSES,
   ACCOUNT_USAGE_SUMMARY_SCOPES,
   AuthTypeEnum,
   DELETED_ENTRY_KINDS,
+  MANUAL_BALANCE_OBSERVATION_KINDS,
   SiteHealthStatus,
-  type AccountBalanceComponent,
   type AccountInfo,
-  type AccountNativeBalance,
   type AccountStorageConfig,
   type AccountSubscriptionSummary,
   type AccountUsageRecord,
@@ -33,14 +71,19 @@ import {
   type HealthStatus,
   type SiteAccount,
 } from "~/types"
+import {
+  ACCOUNT_TODAY_METRIC_REASONS,
+  ACCOUNT_TODAY_METRIC_STATUSES,
+} from "~/types/accountTodayStats"
 import type { DeepPartial } from "~/types/utils"
 import { deepOverride } from "~/utils"
+import { parseDayKey } from "~/utils/core/dayKey"
+import { hasSameHttpOrigin } from "~/utils/core/urlParsing"
 
 const DEFAULT_ACCOUNT_INFO: AccountInfo = {
   id: "",
   access_token: "",
   username: "",
-  quota: 0,
   today_prompt_tokens: 0,
   today_completion_tokens: 0,
   today_quota_consumption: 0,
@@ -124,9 +167,23 @@ const normalizeAccountUsageSummary = (
 
   return {
     scope,
-    totalRequests: coerceNumber(raw.totalRequests, 0),
-    totalTokens: coerceNumber(raw.totalTokens, 0),
-    totalCost: coerceNumber(raw.totalCost, 0),
+    ...(typeof raw.observedAt === "number" &&
+    raw.observedAt > 0 &&
+    Number.isFinite(new Date(raw.observedAt).getTime())
+      ? { observedAt: raw.observedAt }
+      : {}),
+    ...(typeof raw.lastKnown === "boolean" ? { lastKnown: raw.lastKnown } : {}),
+    ...(raw.reportedDay && parseDayKey(raw.reportedDay)
+      ? { reportedDay: raw.reportedDay }
+      : {}),
+    totalRequests: coerceOptionalNumber(raw.totalRequests),
+    totalTokens: coerceOptionalNumber(raw.totalTokens),
+    totalCost: coerceOptionalNumber(raw.totalCost),
+    ...(raw.cost === undefined
+      ? {}
+      : {
+          cost: reportedUsageCostSchema.parse(raw.cost),
+        }),
     lastRequestTime: coerceOptionalString(raw.lastRequestTime),
   }
 }
@@ -135,8 +192,12 @@ const normalizeAccountSubscriptionSummary = (
   raw: AccountSubscriptionSummary | undefined,
 ): AccountSubscriptionSummary | undefined => {
   if (!raw || typeof raw !== "object") return undefined
+  const activation = readSubscriptionActivation(raw)
   return {
     name: coerceOptionalString(raw.name),
+    ...(typeof raw.nameObserved === "boolean"
+      ? { nameObserved: raw.nameObserved }
+      : {}),
     billingType: coerceOptionalString(raw.billingType),
     limit: coerceOptionalNumber(raw.limit),
     amountLimit: coerceOptionalNumber(raw.amountLimit),
@@ -149,89 +210,14 @@ const normalizeAccountSubscriptionSummary = (
     periodResetTime: coerceOptionalString(raw.periodResetTime),
     expireTime: coerceOptionalString(raw.expireTime),
     isLongTerm: coerceOptionalBoolean(raw.isLongTerm),
-    isActive: coerceOptionalBoolean(raw.isActive),
+    isActive: activation?.value ?? coerceOptionalBoolean(raw.isActive),
+    activationPlanId: coerceOptionalString(raw.activationPlanId),
+    activation,
     status: (
       Object.values(ACCOUNT_SUBSCRIPTION_STATUSES) as readonly string[]
     ).includes(raw.status ?? "")
       ? raw.status
       : undefined,
-  }
-}
-
-/** Validate both allowance summaries and detailed grants at the storage boundary. */
-const normalizeBalanceComponents = (
-  raw: AccountBalanceComponent[] | undefined,
-): AccountBalanceComponent[] | undefined => {
-  if (!Array.isArray(raw)) return undefined
-  return raw
-    .filter(
-      (item) =>
-        item &&
-        ["permanent", "timed", "subscription", "group"].includes(item.kind) &&
-        typeof item.amount === "number" &&
-        Number.isFinite(item.amount),
-    )
-    .map((item) => ({
-      kind: item.kind,
-      amount: item.amount,
-      name: coerceOptionalString(item.name),
-      scope: coerceOptionalString(item.scope),
-      unlockedModels: Array.isArray(item.unlockedModels)
-        ? item.unlockedModels.filter(
-            (model): model is string => typeof model === "string",
-          )
-        : undefined,
-      unlimited: coerceOptionalBoolean(item.unlimited),
-      expiresAt: coerceOptionalString(item.expiresAt),
-      resetAt: coerceOptionalString(item.resetAt),
-    }))
-}
-
-const normalizeNativeBalance = (
-  raw: AccountNativeBalance | undefined,
-): AccountNativeBalance | undefined => {
-  if (raw?.unit === "USD_XNO") {
-    return [raw.total, raw.nanoBalance].every(
-      (value) =>
-        typeof value === "number" && Number.isFinite(value) && value >= 0,
-    )
-      ? { unit: "USD_XNO", total: raw.total, nanoBalance: raw.nanoBalance }
-      : undefined
-  }
-  if (raw?.unit === "quota") {
-    const asset = quotaAssetSchema.safeParse(raw.asset)
-    return asset.success && Number.isSafeInteger(raw.total)
-      ? { unit: "quota", asset: asset.data, total: raw.total }
-      : undefined
-  }
-  if (
-    !raw ||
-    (raw.unit !== "credits" && raw.unit !== "USD") ||
-    [raw.total, raw.permanent, raw.daily].some(
-      (value) =>
-        typeof value !== "number" ||
-        !Number.isFinite(value) ||
-        (raw.unit === "credits" && value < 0),
-    ) ||
-    (raw.unit === "credits" && raw.total !== raw.permanent + raw.daily)
-  )
-    return undefined
-  return {
-    unit: raw.unit,
-    ...(raw.unit === "USD"
-      ? {
-          timedDetails: normalizeBalanceComponents(raw.timedDetails),
-          timedDetailsUnavailable: raw.timedDetailsUnavailable === true,
-        }
-      : {}),
-    ...(raw.unit === "USD" && Array.isArray(raw.components)
-      ? {
-          components: normalizeBalanceComponents(raw.components),
-        }
-      : {}),
-    total: raw.total,
-    permanent: raw.permanent,
-    daily: raw.daily,
   }
 }
 
@@ -324,6 +310,7 @@ export function createDefaultAccountStorageConfig(
   now: number = Date.now(),
 ): AccountStorageConfig {
   return {
+    schemaVersion: 1,
     accounts: [],
     bookmarks: [],
     pinnedAccountIds: [],
@@ -343,7 +330,18 @@ export function normalizeAccountStorageConfigForRead(
   raw: AccountStorageConfig | undefined,
   now: number = Date.now(),
 ): AccountStorageConfig {
+  if (
+    raw !== undefined &&
+    (raw === null ||
+      typeof raw !== "object" ||
+      Array.isArray(raw) ||
+      (raw.schemaVersion !== undefined && raw.schemaVersion !== 1) ||
+      !Array.isArray(raw.accounts) ||
+      (raw.bookmarks !== undefined && !Array.isArray(raw.bookmarks)))
+  )
+    throw new Error("unsupported_or_invalid_account_storage")
   return {
+    schemaVersion: 1,
     accounts: Array.isArray(raw?.accounts) ? raw.accounts : [],
     bookmarks: Array.isArray(raw?.bookmarks) ? raw.bookmarks : [],
     pinnedAccountIds: Array.isArray(raw?.pinnedAccountIds)
@@ -367,10 +365,11 @@ export function normalizeAccountStorageConfigForWrite(
   config: AccountStorageConfig,
   now: number = Date.now(),
 ): AccountStorageConfig {
+  normalizeAccountStorageConfigForRead(config, now)
   return {
     ...createDefaultAccountStorageConfig(now),
     ...config,
-    accounts: Array.isArray(config.accounts) ? config.accounts : [],
+    accounts: config.accounts.map(normalizeSiteAccount),
     bookmarks: Array.isArray(config.bookmarks) ? config.bookmarks : [],
     pinnedAccountIds: Array.isArray(config.pinnedAccountIds)
       ? config.pinnedAccountIds
@@ -393,24 +392,66 @@ export function normalizeAccountStorageConfigForWrite(
  */
 function normalizeAccountInfo(raw: Partial<AccountInfo> | undefined) {
   const merged = deepOverride(DEFAULT_ACCOUNT_INFO, raw ?? undefined)
+  const consumption = coerceOptionalNumber(raw?.today_quota_consumption)
+  const availability =
+    raw?.todayStatsAvailability === undefined
+      ? undefined
+      : normalizeAccountTodayStatsAvailability(raw.todayStatsAvailability)
+  // Keep the required numeric placeholder without promoting missing evidence to a known zero.
+  if (
+    consumption === undefined &&
+    availability &&
+    availability.consumption.status !==
+      ACCOUNT_TODAY_METRIC_STATUSES.Unavailable
+  ) {
+    availability.consumption = {
+      status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+      reason: ACCOUNT_TODAY_METRIC_REASONS.InvalidPayload,
+    }
+  }
   return {
     id: coerceAccountIdentity(merged.id, ""),
     access_token: coerceString(merged.access_token, ""),
     username: coerceString(merged.username, ""),
-    quota: coerceNumber(merged.quota, 0),
-    ...(raw?.balanceUnavailable === true ? { balanceUnavailable: true } : {}),
+    ...(raw?.allowances === undefined
+      ? {}
+      : { allowances: accountAllowanceSnapshotSchema.parse(raw.allowances) }),
+    ...(raw?.legacyFinancial ? { legacyFinancial: raw.legacyFinancial } : {}),
+    ...(raw?.reportedIncome === undefined
+      ? {}
+      : {
+          reportedIncome: financialIncomeFactSchema
+            .array()
+            .parse(raw.reportedIncome),
+        }),
+    ...(raw?.settledConsumption === undefined
+      ? {}
+      : {
+          settledConsumption: financialConsumptionFactSchema
+            .array()
+            .parse(raw.settledConsumption),
+        }),
+    ...(raw?.balance === undefined
+      ? {}
+      : { balance: balanceSnapshotSchema.parse(raw.balance) }),
     today_prompt_tokens: coerceNumber(merged.today_prompt_tokens, 0),
     today_completion_tokens: coerceNumber(merged.today_completion_tokens, 0),
-    today_quota_consumption: coerceNumber(merged.today_quota_consumption, 0),
+    today_quota_consumption: consumption ?? 0,
     today_requests_count: coerceNumber(merged.today_requests_count, 0),
     today_income: coerceNumber(merged.today_income, 0),
-    todayStatsAvailability:
-      raw?.todayStatsAvailability === undefined
-        ? undefined
-        : normalizeAccountTodayStatsAvailability(raw.todayStatsAvailability),
+    todayStatsAvailability: availability,
     usage: normalizeAccountUsageSummary(merged.usage),
+    ...(raw?.usageObservations === undefined
+      ? {}
+      : {
+          usageObservations: raw.usageObservations.map((usage) => {
+            const normalized = normalizeAccountUsageSummary(usage)
+            if (!normalized)
+              throw new Error("invalid_account_usage_observation")
+            return normalized
+          }),
+        }),
     subscription: normalizeAccountSubscriptionSummary(merged.subscription),
-    nativeBalance: normalizeNativeBalance(merged.nativeBalance),
     recentUsageRecords: normalizeAccountUsageRecords(merged.recentUsageRecords),
   }
 }
@@ -437,8 +478,8 @@ function normalizeHealthStatus(raw: Partial<HealthStatus> | undefined) {
  * Normalizes canonical check-in state and applies the independent custom
  * URL flow's backward-compatible open policy.
  */
-function normalizeCheckInConfig(raw: unknown): CheckInConfig {
-  const normalized = normalizeCheckInConfigV7(raw)
+function normalizeCheckInConfig(raw: unknown, siteUrl: string): CheckInConfig {
+  const normalized = normalizeCheckInConfigV7(raw, siteUrl)
   const customCheckIn = normalized.customCheckIn
     ? {
         ...normalized.customCheckIn,
@@ -472,6 +513,26 @@ export function canonicalizeAccountStorageConfig(
   }
 }
 
+/** Updates a retired check-in selection after the hosted account has migrated. */
+function upgradeAnyRouterCheckInSelection(account: SiteAccount): void {
+  const { checkIn } = account
+  if (
+    checkIn.selection.methodId !==
+      AUTO_CHECKIN_METHOD_IDS.AnyrouterDailyCheckIn ||
+    account.site_type !== ANYROUTER_CONSOLE.siteType ||
+    account.authType !== AuthTypeEnum.AccessToken ||
+    !account.account_info.access_token.trim() ||
+    !isAnyRouterConsole(account.site_url)
+  )
+    return
+
+  const methodId = AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn
+  checkIn.selection = { ...checkIn.selection, methodId }
+  checkIn.methodKnowledge.methods[methodId] ??= {
+    detection: createCompatibilityCheckInDetection(),
+  }
+}
+
 /**
  * Normalizes a persisted `SiteAccount` to the canonical runtime shape.
  *
@@ -499,11 +560,32 @@ export function normalizeSiteAccount(raw: SiteAccount): SiteAccount {
       url: coerceString(merged.site_url, ""),
     }),
     exchange_rate: coerceNumber(merged.exchange_rate, DEFAULT_USD_TO_CNY_RATE),
-    account_info: normalizeAccountInfo(merged.account_info),
+    account_info: normalizeAccountInfo(
+      migrateAccountFinancialInfo(raw.account_info, {
+        accountId: coerceString(merged.id, ""),
+        siteUrl: coerceString(merged.site_url, ""),
+        siteType: merged.site_type,
+        capturedAt: coerceNumber(merged.last_sync_time, 0),
+      }),
+    ),
     health: normalizeHealthStatus(merged.health),
     last_sync_time: coerceNumber(merged.last_sync_time, 0),
     updated_at: updatedAt,
     user_updated_at: coerceNumber(rawUserUpdatedAt, updatedAt),
+    manualBalanceObservation:
+      normalizeManualBalanceUsd(raw.manualBalanceUsd) === undefined
+        ? undefined
+        : raw.manualBalanceObservation &&
+            Number.isFinite(raw.manualBalanceObservation.at) &&
+            [
+              MANUAL_BALANCE_OBSERVATION_KINDS.Edit,
+              MANUAL_BALANCE_OBSERVATION_KINDS.LegacyReference,
+            ].includes(raw.manualBalanceObservation.kind)
+          ? raw.manualBalanceObservation
+          : {
+              at: coerceNumber(rawUserUpdatedAt, updatedAt),
+              kind: MANUAL_BALANCE_OBSERVATION_KINDS.LegacyReference,
+            },
     created_at: coerceNumber(merged.created_at, 0),
     notes: coerceString(merged.notes, ""),
     tagIds: coerceStringArray(merged.tagIds),
@@ -516,17 +598,24 @@ export function normalizeSiteAccount(raw: SiteAccount): SiteAccount {
     authType: VALID_AUTH_TYPES.has(merged.authType)
       ? merged.authType
       : AuthTypeEnum.AccessToken,
-    checkIn: normalizeCheckInConfig(merged.checkIn),
+    checkIn: normalizeCheckInConfig(merged.checkIn, merged.site_url),
     login: resolveAccountLogin(merged),
   }
 
-  // Older Requesty adapters duplicated the organization's monetary balance as
-  // a scoped allowance. Discard that projection on read as well as refresh.
-  if (normalized.site_type === SITE_TYPES.REQUESTY) {
-    delete normalized.account_info.nativeBalance
-  }
   delete normalized.passwordAuth
+  if (
+    normalized.site_type !== SITE_TYPES.GPTGOD ||
+    normalized.site_url !== GPTGOD_WEB_ORIGIN ||
+    normalized.authType !== AuthTypeEnum.Cookie ||
+    typeof normalized.gptGodBackupKey !== "string" ||
+    !normalized.gptGodBackupKey.trim()
+  )
+    delete normalized.gptGodBackupKey
   delete normalized.checkIn.loginCheckIn
+  // Keep links in the unsaved draft for switches back, never on a balance-only account.
+  if (isBalanceOnlyAccountSite(normalized.site_type))
+    delete normalized.checkIn.customCheckIn
+  upgradeAnyRouterCheckInSelection(normalized)
   delete (normalized as SiteAccount & { can_check_in?: unknown }).can_check_in
   delete (normalized as SiteAccount & { supports_check_in?: unknown })
     .supports_check_in
@@ -559,6 +648,49 @@ export function createPersistedSiteAccount(params: {
     } as DeepPartial<SiteAccount>,
   )
 
+  if (merged.account_info.balance)
+    merged.account_info.balance = bindAccountBalance(
+      merged.account_info.balance,
+      params.id,
+    )
+  if (merged.account_info.allowances)
+    merged.account_info.allowances = bindAccountAllowances(
+      merged.account_info.allowances,
+      params.id,
+    )
+  const bindFinancialScope = (scope: UsageScope): UsageScope => ({
+    ...scope,
+    subject: { kind: FINANCIAL_SUBJECT_KINDS.Account, accountId: params.id },
+  })
+  const bindScopedFacts = <T extends { scope: UsageScope }>(
+    facts?: T[],
+  ): T[] | undefined =>
+    facts?.map((fact) => ({ ...fact, scope: bindFinancialScope(fact.scope) }))
+  const bindUsage = (usage: AccountUsageSummary): AccountUsageSummary =>
+    usage.cost?.scope
+      ? {
+          ...usage,
+          cost: {
+            ...usage.cost,
+            scope: bindFinancialScope(usage.cost.scope),
+          },
+        }
+      : usage
+  if (merged.account_info.usage)
+    merged.account_info.usage = bindUsage(merged.account_info.usage)
+  merged.account_info.usageObservations =
+    merged.account_info.usageObservations?.map(bindUsage)
+  merged.account_info.settledConsumption = bindScopedFacts(
+    merged.account_info.settledConsumption,
+  )
+  merged.account_info.reportedIncome = bindScopedFacts(
+    merged.account_info.reportedIncome,
+  )
+  if (normalizeManualBalanceUsd(merged.manualBalanceUsd) !== undefined)
+    merged.manualBalanceObservation = {
+      at: params.now,
+      kind: MANUAL_BALANCE_OBSERVATION_KINDS.Edit,
+    }
   return normalizeSiteAccount(merged)
 }
 
@@ -599,18 +731,65 @@ export function applySiteAccountUpdates(params: {
       ? {}
       : { user_updated_at: params.now }),
   } as DeepPartial<SiteAccount>)
-
-  // Removing an override cannot reveal the provider balance it replaced. Apply
-  // this inside the storage update so deferred and failed-refresh saves agree.
+  // Replace the flag and its evidence together. A deep merge could revive a stale
+  // reason, source or timestamp on a later observation.
+  const subscription = params.updates.account_info?.subscription
   if (
-    Object.prototype.hasOwnProperty.call(params.updates, "manualBalanceUsd") &&
-    parseManualQuotaFromUsd(normalized.manualBalanceUsd) !== undefined &&
-    parseManualQuotaFromUsd(merged.manualBalanceUsd) === undefined &&
-    params.updates.account_info?.quota === undefined
+    subscription &&
+    merged.account_info.subscription &&
+    (Object.hasOwn(subscription, "activation") ||
+      Object.hasOwn(subscription, "isActive"))
   ) {
-    merged.account_info.quota = 0
-    merged.account_info.balanceUnavailable = true
+    // The accepted plan may explicitly clear an old name on a switch.
+    if (subscription.activationPlanId && Object.hasOwn(subscription, "name"))
+      merged.account_info.subscription.name = subscription.name
+    merged.account_info.subscription.activationPlanId =
+      subscription.activationPlanId
+    merged.account_info.subscription.activation =
+      readSubscriptionActivation(subscription)
+    merged.account_info.subscription.isActive = subscription.isActive
   }
+  const previousManual = normalizeManualBalanceUsd(normalized.manualBalanceUsd)
+  const nextManual = normalizeManualBalanceUsd(merged.manualBalanceUsd)
+  merged.manualBalanceObservation =
+    nextManual === undefined
+      ? undefined
+      : previousManual === nextManual
+        ? normalized.manualBalanceObservation
+        : { at: params.now, kind: MANUAL_BALANCE_OBSERVATION_KINDS.Edit }
+  if (
+    params.updates.account_info &&
+    Object.hasOwn(params.updates.account_info, "balance")
+  ) {
+    merged.account_info.balance = params.updates.account_info
+      .balance as AccountInfo["balance"]
+  }
+  if (
+    params.updates.account_info &&
+    Object.hasOwn(params.updates.account_info, "settledConsumption")
+  ) {
+    merged.account_info.settledConsumption = params.updates.account_info
+      .settledConsumption as AccountInfo["settledConsumption"]
+  }
+  if (
+    params.updates.account_info &&
+    Object.hasOwn(params.updates.account_info, "allowances")
+  )
+    merged.account_info.allowances = params.updates.account_info
+      .allowances as AccountInfo["allowances"]
+  for (const field of [
+    "usage",
+    "usageObservations",
+    "reportedIncome",
+    "legacyFinancial",
+  ] as const)
+    if (
+      params.updates.account_info &&
+      Object.hasOwn(params.updates.account_info, field)
+    )
+      Object.assign(merged.account_info, {
+        [field]: params.updates.account_info[field],
+      })
 
   if (
     params.updates.account_info &&
@@ -628,8 +807,28 @@ export function applySiteAccountUpdates(params: {
     merged.aimlApiAuth = params.updates
       .aimlApiAuth as SiteAccount["aimlApiAuth"]
   }
+  if (Object.hasOwn(params.updates, "gptGodBackupKey")) {
+    merged.gptGodBackupKey = params.updates.gptGodBackupKey
+  } else if (
+    String(merged.account_info.id) !== String(normalized.account_info.id) ||
+    merged.site_url !== normalized.site_url
+  ) {
+    delete merged.gptGodBackupKey
+  }
   if (Object.prototype.hasOwnProperty.call(params.updates, "login")) {
     merged.login = normalizeAccountLogin(params.updates.login)
+  }
+  if (
+    Object.hasOwn(params.updates, "cookieAuth") &&
+    params.updates.cookieAuth === undefined
+  ) {
+    delete merged.cookieAuth
+  }
+  if (
+    Object.hasOwn(params.updates, "sub2apiAuth") &&
+    params.updates.sub2apiAuth === undefined
+  ) {
+    delete merged.sub2apiAuth
   }
   // Route overrides are a complete map owned by the draft. Deep-merging it
   // resurrects deleted method entries (and ignores an explicit clear).
@@ -644,7 +843,109 @@ export function applySiteAccountUpdates(params: {
       params.updates.checkIn,
     ).routeOverrides
   }
+  // An explicit clear is authoritative; deep merge otherwise retains the old page.
+  if (
+    params.updates.checkIn &&
+    Object.prototype.hasOwnProperty.call(
+      params.updates.checkIn,
+      "nativePagePath",
+    )
+  ) {
+    merged.checkIn.nativePagePath = normalizeCheckInConfigV7(
+      params.updates.checkIn,
+    ).nativePagePath
+  }
   const result = normalizeSiteAccount(merged)
+  // Token edits can omit the Cookie. Only inherit it on the same saved
+  // origin, after any profile-specific URL rewrite has taken effect.
+  if (
+    result.cookieAuth &&
+    params.updates.cookieAuth?.sessionCookie === undefined &&
+    result.site_url !== normalized.site_url &&
+    !hasSameHttpOrigin(normalized.site_url, result.site_url)
+  ) {
+    delete result.cookieAuth
+  }
+  if (!hasSameAccountRequestIdentity(result, normalized)) {
+    if (result.account_info.legacyFinancial?.cashflow)
+      result.account_info.legacyFinancial = {
+        ...result.account_info.legacyFinancial,
+        identityInvalidated: true,
+      }
+    if (
+      params.updates.account_info?.allowances === undefined &&
+      result.account_info.allowances
+    )
+      result.account_info.allowances = {
+        ...result.account_info.allowances,
+        coverage: FINANCIAL_COVERAGE.Partial,
+        entries: result.account_info.allowances.entries.map((entry) => ({
+          ...entry,
+          constraint: staleBudgetConstraint(entry.constraint),
+        })),
+      }
+    if (
+      !subscription?.nameObserved &&
+      result.account_info.subscription?.nameObserved
+    )
+      result.account_info.subscription.nameObserved = false
+    if (
+      !subscription?.activation &&
+      result.account_info.subscription?.activation
+    )
+      result.account_info.subscription.activation = staleObservation(
+        result.account_info.subscription.activation,
+        BALANCE_IDENTITY_CHANGED_REASON,
+      )
+    if (
+      params.updates.account_info?.usage === undefined &&
+      result.account_info.usage
+    )
+      result.account_info.usage = staleUsageSummary(result.account_info.usage)
+    if (params.updates.account_info?.usageObservations === undefined)
+      result.account_info.usageObservations =
+        result.account_info.usageObservations?.map(staleUsageSummary)
+    if (params.updates.account_info?.settledConsumption === undefined)
+      result.account_info.settledConsumption =
+        result.account_info.settledConsumption?.map((fact) => ({
+          ...fact,
+          amount: staleObservation(fact.amount),
+        }))
+    if (params.updates.account_info?.reportedIncome === undefined)
+      result.account_info.reportedIncome =
+        result.account_info.reportedIncome?.map((fact) => ({
+          ...fact,
+          amount: staleObservation(fact.amount),
+        }))
+  }
+  if (
+    !hasSameAccountRequestIdentity(result, normalized) &&
+    params.updates.account_info?.balance === undefined &&
+    result.account_info.balance
+  ) {
+    result.account_info.balance = {
+      ...result.account_info.balance,
+      coverage: FINANCIAL_COVERAGE.Partial,
+      positions: result.account_info.balance.positions.map((position) =>
+        staleBalancePosition(position, BALANCE_IDENTITY_CHANGED_REASON),
+      ),
+    }
+  }
+  // Learned destinations are execution observations, not fields to deep-merge.
+  if (
+    result.checkIn.nativePagePath !== normalized.checkIn.nativePagePath ||
+    result.site_url !== normalized.site_url ||
+    result.site_type !== normalized.site_type ||
+    result.account_info.id !== normalized.account_info.id ||
+    (params.updates.checkIn &&
+      Object.prototype.hasOwnProperty.call(
+        params.updates.checkIn,
+        "nativePageHint",
+      ) &&
+      params.updates.checkIn.nativePageHint === undefined)
+  ) {
+    delete result.checkIn.nativePageHint
+  }
   if (
     !Object.prototype.hasOwnProperty.call(params.updates, "login") &&
     (result.site_url !== normalized.site_url ||
@@ -652,17 +953,6 @@ export function applySiteAccountUpdates(params: {
       result.account_info.id !== normalized.account_info.id)
   ) {
     delete result.login
-  }
-
-  if (
-    params.updates.account_info &&
-    Object.prototype.hasOwnProperty.call(
-      params.updates.account_info,
-      "nativeBalance",
-    ) &&
-    params.updates.account_info.nativeBalance === undefined
-  ) {
-    delete result.account_info.nativeBalance
   }
 
   if (

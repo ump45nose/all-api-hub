@@ -28,12 +28,47 @@ Auto-identification relies on you being logged into the target site in the same 
 2.  Confirm that you are not redirected back to the login page (refresh the page to verify).
 3.  Then return to the plugin and perform auto-identification.
 
+## Why do I still need an access token after the extension detects my New API account?
+
+The extension can identify your account from your browser session even when it can’t retrieve your access token. If prompted, paste the full access token for that account. If you don’t have one, follow the prompts to create one in the extension or [get one from the site](./add-account.md#manual-new-api-access-token).
+
+The extension checks the token you enter separately. A green check mark and “Access token verified” mean the user ID returned by the site matches the one in the form.
+
+You may see “Could not verify this access token right now” even if you can view your balance and masked keys. A network error or a challenge from the site’s web application firewall (WAF) can prevent the extension from checking the user ID. This message alone doesn’t mean the token is invalid.
+
+Click **Retry verification** in the token field to check again. If the site displays a verification page, complete that step first. You can also review the user ID and token and save without retrying.
+
 ## Identification Failed: Try Switching Authentication Methods
 
-Different sites/modified versions handle interfaces and login states differently. When identification fails, prioritize trying to switch authentication methods:
+If access token authentication fails and the site supports **Cookie authentication**, try switching to it and running auto-detection again.
 
--   **Access Token authentication failed**: Switch to **Cookie authentication** and auto-identify again.
--   **AnyRouter**: Must use **Cookie authentication**, and the Cookie must come from the currently logged-in account; Cookie authentication does not support multiple accounts on the same site simultaneously.
+Normal operations may use an access token or your current browser session, so success doesn’t confirm that the Cookie you entered is valid or has been renewed. The note about a saved token appears beside the Cookie field only if the account has a saved access token. Sites that rely solely on the browser session show their own login guidance.
+
+## Verify a Cookie and recover login automatically
+
+Cookie verification is available on sites that support Cookie authentication and can independently confirm the account identity.
+
+Click **Verify this Cookie** to independently check whether the entered Cookie is accepted for the expected account. This result is separate from account health: other credentials may still allow normal operations after Cookie rejection. Network errors, site verification or permission limits leave Cookie validity unconfirmed. Verification does not sign in, change credentials or alter normal request authentication. Verify again after editing the Cookie.
+
+The recovery steps below apply only if you see **Configure login recovery** beside the Cookie authentication field.
+
+1. In **Edit Account**, click **Configure login recovery** beside the Cookie authentication field, or choose **Account login** in the editor's section directory.
+2. Choose an available login method (such as GitHub, Linux DO or password login), enter the required details, then enable **Automatically recover login** and save. This setting is saved per account and is off by default. Password login requires the website's login username and password.
+3. Authentication failures during balance refresh, key loading or copying, and check-in also provide **Configure login recovery**, which opens that account's login settings. Save the configuration or corrections, then retry the original operation. Related authentication warnings in Overview provide the same entry point.
+
+If verification reports a rejected Cookie or a different account, you can recover manually with the configured login method, or open login settings if configuration is missing. Manual recovery independently verifies the returned Cookie and fills the editor draft only after confirming the expected account. Save to replace the stored credential; manual recovery does not enable automatic recovery. When the account identity is known, the extension also verifies a manually imported Cookie before replacing the draft. If verification fails, it keeps the previous value.
+
+When refreshing balances, reading keys or checking in, the extension attempts the selected login method after the website explicitly requires authentication. It verifies the account identity, updates the saved Cookie and continues the operation. The existing check-in method stays the same. Network errors and website verification pages do not trigger login recovery. Site verification, an identity mismatch or an unconfirmed login result stops the recovery attempt.
+
+If the site checks you in automatically when you sign in, login recovery may also trigger a check-in. If that check-in has completed, the subsequent check-in request keeps the site's “already checked in” result.
+
+## Sub2API: login recovery and automatic token renewal
+
+Manual setup can start with a JWT Access Token alone; obtaining a Refresh Token first is unnecessary. In **Edit account → Account login**, choose a supported login method (email and password for password login), enable **Automatic login recovery**, and save. Recovery is off by default and configured per account.
+
+The extension first tries the saved Refresh Token and saves the rotated Access Token, Refresh Token, and expiry together. If no Refresh Token is available, or renewal is rejected and the browser session cannot restore access, a confirmed authentication failure can trigger the configured login. The extension independently verifies the new Access Token's account identity, then saves the tokens and renewal information returned by the site. Future requests can renew automatically without asking you to enter a Refresh Token.
+
+Older or customized sites may omit the Refresh Token. In that case, only the verified Access Token is saved and obsolete renewal information is cleared. CAPTCHA, two-factor authentication, or OAuth authorization may still require your input. Identity mismatches, cancellation, or account edits prevent stale login results from overwriting the account. Deployments with separate console/API origins remain excluded when their existing login integration does not support them. Key mutations do not use the new login retry; supported check-in recovery retains its status and execution checks.
 
 ## The Identified Site Type Is Wrong
 
@@ -52,7 +87,7 @@ This hint is shown only while the account still carries the Site Type recorded a
 When required fields are missing, the submit button is disabled or saving fails. Requirements vary by site, so confirm the site type first and check the corresponding fields:
 
 -   **New API and compatible sites**: Check the Site Name, Username, User ID, Access Token, and a Recharge Amount Ratio greater than 0. When using Cookie authentication, import or enter the Session Cookie (Header Value).
--   **Sub2API**: Check the Site Name, User ID, JWT Access Token, and Recharge Amount Ratio. Cookie authentication is not supported. When "Extension-managed session (multiple accounts)" is enabled, you must also import or enter a Refresh Token.
+-   **Sub2API** uses the Site Name, User ID, JWT Access Token, and Recharge Amount Ratio. It uses Access Token authentication. With **Independent session** selected, set up Account Login and choose **Get session** in that section. If you already have a renewal token, expand **Manual import or paste Refresh Token**.
 -   **OpenRouter**: Check the Site Name, OpenRouter Management Key, and Recharge Amount Ratio. A User ID is not required, and Cookie authentication is not supported.
 -   **Other sites**: Follow the required markers currently shown in the form and the corresponding site instructions in the [Manual Account Addition Guide](./add-account.md#manual-addition).
 

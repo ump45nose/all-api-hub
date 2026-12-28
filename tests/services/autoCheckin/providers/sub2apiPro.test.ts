@@ -6,8 +6,8 @@ import {
   CHECK_IN_METHOD_STATUS_OUTCOMES,
   CHECK_IN_METHOD_TODAY_STATUSES,
 } from "~/constants/checkIn"
-import { QUOTA_PER_USD } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
+import { NATIVE_RESOURCE_MUTATION_CERTAINTIES } from "~/services/apiAdapters/contracts/resourceNative"
 import { SUB2API_AUTH_PERSISTENCE_STATUSES } from "~/services/apiService/sub2api/auth/authSession"
 import { fetchBaiApiCheckInStatus } from "~/services/apiService/sub2api/checkin/baiApiCheckIn"
 import { fetchClawhudDailyCheckInStatus } from "~/services/apiService/sub2api/checkin/clawhudCheckIn"
@@ -20,6 +20,7 @@ import {
   performSub2ApiProDailyCheckIn,
 } from "~/services/apiService/sub2api/checkin/proCheckInExecution"
 import { fetchToolcodeDailyCheckInStatus } from "~/services/apiService/sub2api/checkin/toolcodeCheckIn"
+import { Sub2ApiCheckInRecoveryBlockedError } from "~/services/apiService/sub2api/checkin/unauthorizedRecovery"
 import {
   probeXiaobaiCodeCheckInStatus,
   XIAOBAI_CODE_STATUS_OUTCOMES,
@@ -40,6 +41,8 @@ import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
 import { userCommandExecution } from "~~/tests/services/protectionBypass/fixtures"
 import { createAutoCheckinMutationLifecycle } from "~~/tests/test-utils/autoCheckin"
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
+
+import { mockSub2ApiSiblingProbes } from "./sub2apiSiblingProbes"
 
 vi.mock(
   "~/services/apiService/sub2api/checkin/baiApiCheckIn",
@@ -111,6 +114,26 @@ vi.mock(
   }),
 )
 
+vi.mock("~/services/apiService/sub2api/checkin/standaloneStatus", () => ({
+  createStandaloneStatusReader: () =>
+    vi
+      .fn()
+      .mockRejectedValue(new ApiError("unsupported standalone status", 404)),
+}))
+
+vi.mock(
+  "~/services/apiService/sub2api/checkin/chatflowsCheckIn",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/checkin/chatflowsCheckIn")
+    >()),
+    fetchChatflowsCheckInStatus: vi
+      .fn()
+      .mockRejectedValue(new ApiError("unsupported ChatflowsAI protocol", 404)),
+    performChatflowsCheckIn: vi.fn(),
+  }),
+)
+
 vi.mock(
   "~/services/apiService/sub2api/checkin/hiyoCheckIn",
   async (importOriginal) => ({
@@ -122,6 +145,13 @@ vi.mock(
       .mockRejectedValue(new ApiError("unsupported Hiyo protocol", 404)),
   }),
 )
+
+vi.mock("~/services/apiService/sub2api/checkin/bizdecipherCheckIn", () => ({
+  fetchBizDecipherDailyCheckInStatus: vi
+    .fn()
+    .mockRejectedValue(new ApiError("unsupported BizDecipher protocol", 404)),
+  performBizDecipherDailyCheckIn: vi.fn(),
+}))
 
 vi.mock(
   "~/services/apiService/sub2api/checkin/clawhudCheckIn",
@@ -166,6 +196,30 @@ vi.mock(
 )
 
 vi.mock(
+  "~/services/apiService/sub2api/checkin/xingchiCheckIn",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/checkin/xingchiCheckIn")
+    >()),
+    fetchXingchiDailyCheckInStatus: vi
+      .fn()
+      .mockRejectedValue(new ApiError("unsupported Xingchi protocol", 404)),
+  }),
+)
+
+vi.mock(
+  "~/services/apiService/sub2api/checkin/linxiCheckIn",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/checkin/linxiCheckIn")
+    >()),
+    fetchLinxiStatus: vi
+      .fn()
+      .mockRejectedValue(new ApiError("unsupported Linxi protocol", 404)),
+  }),
+)
+
+vi.mock(
   "~/services/apiService/sub2api/checkin/nexavlinksCheckIn",
   async (importOriginal) => ({
     ...(await importOriginal<
@@ -174,6 +228,32 @@ vi.mock(
     fetchNexaVlinksDailyCheckInStatus: vi
       .fn()
       .mockRejectedValue(new ApiError("unsupported NexaVlinks protocol", 404)),
+  }),
+)
+
+vi.mock(
+  "~/services/apiService/sub2api/checkin/loxoCheckIn",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/checkin/loxoCheckIn")
+    >()),
+    fetchLoxoCheckInStatus: vi
+      .fn()
+      .mockRejectedValue(new ApiError("unsupported Loxo protocol", 404)),
+    performLoxoCheckIn: vi.fn(),
+  }),
+)
+
+vi.mock(
+  "~/services/apiService/sub2api/checkin/apiKeyCasaCheckIn",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/checkin/apiKeyCasaCheckIn")
+    >()),
+    fetchApiKeyCasaDailyCheckInStatus: vi
+      .fn()
+      .mockRejectedValue(new ApiError("unsupported ApiKey Casa protocol", 404)),
+    performApiKeyCasaDailyCheckIn: vi.fn(),
   }),
 )
 
@@ -225,6 +305,53 @@ const notCheckedStatus = {
 }
 
 describe("Sub2API Pro daily check-in method Adapter", () => {
+  it("retains the identity and time of a recovered already-checked observation", async () => {
+    const account = createAccount()
+    const observedAt = Date.now()
+    vi.mocked(performSub2ApiProDailyCheckIn).mockRejectedValueOnce(
+      new Sub2ApiCheckInRecoveryBlockedError("already_checked", {
+        siteUrl: account.site_url,
+        userId: String(account.account_info.id),
+        observedAt,
+        observation: { enabled: true, checkedInToday: true },
+      }),
+    )
+    await expect(
+      sub2apiProProvider.checkIn(account, {
+        ...executionContext(),
+        statusProof: notCheckedStatus,
+      }),
+    ).resolves.toMatchObject({
+      status: "already_checked",
+      confirmation: {
+        kind: "observed",
+        siteUrl: account.site_url,
+        userId: String(account.account_info.id),
+        observedAt,
+        status: { today: "checked", evidence: { observedAt } },
+      },
+    })
+    expect(performSub2ApiProDailyCheckIn).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not accept recovered already-checked without the observation that established it", async () => {
+    vi.mocked(performSub2ApiProDailyCheckIn).mockRejectedValueOnce(
+      new Sub2ApiCheckInRecoveryBlockedError("already_checked"),
+    )
+    await expect(
+      sub2apiProProvider.checkIn(createAccount(), {
+        ...executionContext(),
+        statusProof: notCheckedStatus,
+      }),
+    ).resolves.toMatchObject({
+      status: "uncertain",
+      reasonCode: "status_unavailable",
+      confirmation: { kind: "unavailable" },
+    })
+    expect(performSub2ApiProDailyCheckIn).toHaveBeenCalledTimes(1)
+    expect(fetchSub2ApiProDailyCheckInStatus).not.toHaveBeenCalled()
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     // This fixture's host does not serve the daily rewards module.
@@ -258,7 +385,7 @@ describe("Sub2API Pro daily check-in method Adapter", () => {
       checkedInToday: false,
     })
     vi.mocked(performSub2ApiProDailyCheckIn).mockResolvedValue({
-      kind: "applied",
+      kind: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
       data: {
         rewardAmount: 2,
         newBalance: 10,
@@ -318,6 +445,7 @@ describe("Sub2API Pro daily check-in method Adapter", () => {
       checkedInToday: false,
     })
     const account = createAccount(false)
+    mockSub2ApiSiblingProbes(account.site_url)
     account.checkIn = {
       automaticExecutionEnabled: false,
       methodKnowledge: { methods: {} },
@@ -330,6 +458,16 @@ describe("Sub2API Pro daily check-in method Adapter", () => {
       observedAt: 200,
     })
 
+    expect(
+      result.detections[AUTO_CHECKIN_METHOD_IDS.GogogoDailyCheckIn],
+    ).toMatchObject({
+      outcome: "unknown",
+      reason: "invalid_response",
+    })
+    expect(
+      result.detections[AUTO_CHECKIN_METHOD_IDS.TokenFutureDailyCheckIn]
+        ?.outcome,
+    ).toBe("unsupported")
     expect(result.decision).toEqual({
       outcome: "resolved",
       methodId: METHOD_ID,
@@ -423,6 +561,29 @@ describe("Sub2API Pro daily check-in method Adapter", () => {
       today: CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
       evidence: { source: "probe", observedAt: 300 },
     })
+  })
+
+  it("keeps a healthy Pro status request direct and authorizes transport recovery on demand", async () => {
+    vi.mocked(fetchSub2ApiProDailyCheckInStatus).mockResolvedValue({
+      enabled: true,
+      checkedInToday: true,
+    })
+    const result = await executeSelectedCheckIn({
+      account: createAccount(),
+      globalAutomaticExecutionEnabled: true,
+      context: executionContext(),
+    })
+    expect(result).toMatchObject({ kind: "skipped", reason: "already_checked" })
+    const request = vi.mocked(fetchSub2ApiProDailyCheckInStatus).mock
+      .calls[0]?.[0]
+    expect(request).toBeDefined()
+    expect(request?.protectionBypassExecution).toBeUndefined()
+    const auth = vi.mocked(fetchSub2ApiProDailyCheckInStatus).mock.calls[0]?.[1]
+    expect(auth?.allowAuthenticationRecovery).toBe(true)
+    expect(
+      auth?.prepareRecoveryRequest?.(request!)?.protectionBypassExecution,
+    ).toEqual(executionContext().protectionBypassExecution)
+    expect(performSub2ApiProDailyCheckIn).not.toHaveBeenCalled()
   })
 
   it("preserves disabled and already-checked status dimensions", async () => {
@@ -665,7 +826,7 @@ describe("Sub2API Pro daily check-in method Adapter", () => {
         context: executionContext(),
       }),
     ).resolves.toMatchObject({ kind: "executed" })
-    expect(getStatus).toHaveBeenCalledTimes(2)
+    expect(getStatus).toHaveBeenCalledTimes(1)
     expect(checkIn).toHaveBeenCalledOnce()
   })
 
@@ -915,7 +1076,7 @@ describe("Sub2API Pro daily check-in method Adapter", () => {
       kind: "executed",
       result: { status: CHECKIN_RESULT_STATUS.SUCCESS },
     })
-    expect(order).toEqual(["GET", "POST", "GET", "GET", "POST", "GET"])
+    expect(order).toEqual(["GET", "POST", "GET", "GET", "POST"])
   })
 
   it.each([
@@ -946,7 +1107,7 @@ describe("Sub2API Pro daily check-in method Adapter", () => {
 
   it("omits an overflowing reward without failing the check-in", async () => {
     vi.mocked(performSub2ApiProDailyCheckIn).mockResolvedValue({
-      kind: "applied",
+      kind: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
       data: {
         rewardAmount: Number.MAX_VALUE,
         newBalance: 10,
@@ -961,9 +1122,9 @@ describe("Sub2API Pro daily check-in method Adapter", () => {
     expect(result.reward).toBeUndefined()
   })
 
-  it("reports the awarded USD amount as a quota reward", async () => {
+  it("reports the awarded USD amount as a native USD award", async () => {
     vi.mocked(performSub2ApiProDailyCheckIn).mockResolvedValue({
-      kind: "applied",
+      kind: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
       data: {
         rewardAmount: 1.5,
         newBalance: 10,
@@ -978,7 +1139,12 @@ describe("Sub2API Pro daily check-in method Adapter", () => {
       }),
     ).resolves.toMatchObject({
       status: CHECKIN_RESULT_STATUS.SUCCESS,
-      reward: { quota: 1.5 * QUOTA_PER_USD },
+      awards: [
+        {
+          asset: { kind: "currency", code: "USD" },
+          amount: { status: "known", value: "1.5" },
+        },
+      ],
     })
   })
 

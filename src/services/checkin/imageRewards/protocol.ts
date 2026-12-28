@@ -135,12 +135,18 @@ export async function inspectImageReward(
       redirect: "error",
     })
     if (!response.ok) {
-      if (response.status === 403 && response.headers.get("content-type")?.includes("text/html")) {
+      if (
+        response.status === 403 &&
+        response.headers.get("content-type")?.includes("text/html")
+      ) {
         // Cloudflare's WAF block is an HTML 403 that can occur before the app
         // runs, even with a signed-in token in storage. Keep it distinct from
         // a rejected session so scheduled runs retry instead of asking to log
         // in again. Read only the bounded error page, never a successful body.
-        const blockText = await response.clone().text().catch(() => "")
+        const blockText = await response
+          .clone()
+          .text()
+          .catch(() => "")
         if (
           /Sorry, you have been blocked|Attention Required!\s*\|\s*Cloudflare|You are unable to access/i.test(
             blockText.slice(0, 20_000),

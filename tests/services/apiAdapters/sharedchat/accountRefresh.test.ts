@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { ACCOUNT_USAGE_SCOPES } from "~/constants/accountUsage"
 import { SITE_TYPES } from "~/constants/siteType"
 import { sharedChatAccountRefresh } from "~/services/apiAdapters/sharedchat/accountRefresh"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum, SiteHealthStatus } from "~/types"
 
 import { createCheckInConfig } from "../checkInFixtures"
@@ -12,9 +14,11 @@ const { mockFetchAccountData } = vi.hoisted(() => ({
 
 vi.mock("~/services/apiService/sharedchat", () => ({
   fetchAccountData: mockFetchAccountData,
+  fetchUserInfo: async () => ({ id: "sharedchat-user" }),
 }))
 
 const refreshRequest = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://new.sharedchat.cc",
   accountId: "sharedchat-account",
   siteType: SITE_TYPES.SHAREDCHAT,
@@ -42,7 +46,7 @@ describe("sharedChatAccountRefresh", () => {
       today_requests_count: 8,
       today_income: 0,
       usage: {
-        scope: "current_period",
+        scope: ACCOUNT_USAGE_SCOPES.CurrentPeriod,
         totalRequests: 8,
         totalTokens: 4000,
         totalCost: 12.5,
@@ -62,7 +66,10 @@ describe("sharedChatAccountRefresh", () => {
       },
     })
 
-    expect(mockFetchAccountData).toHaveBeenCalledWith(refreshRequest)
+    expect(mockFetchAccountData).toHaveBeenCalledWith({
+      ...refreshRequest,
+      allowAccountCredentialRecovery: false,
+    })
   })
 
   it("returns a failed health result when the SharedChat quota fetch fails", async () => {

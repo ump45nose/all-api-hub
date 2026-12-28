@@ -5,6 +5,7 @@ import {
   ACCOUNT_KEY_RESOURCE_CONTROLLER_MODES as controllerModes,
   KEY_MANAGEMENT_ROUTE_PARAMS,
 } from "~/features/KeyManagement/constants"
+import { matchesKeyResourceSearch } from "~/features/KeyManagement/inventory/keyInventorySearch"
 import type {
   ActiveResourceBoundary,
   ControllerMode,
@@ -59,6 +60,7 @@ export function useAccountKeyResourceInventoryState({
   const [failures, setFailures] = useState<Record<string, ResourceFailure>>({})
   const [scopeInventoryFailure, setScopeInventoryFailure] =
     useState<ResourceFailure | null>(null)
+  const [scopeResolutionFailed, setScopeResolutionFailed] = useState(false)
   const [isScopeInventoryLoading, setIsScopeInventoryLoading] = useState(false)
   const [settledAccountIds, setSettledAccountIds] = useState<readonly string[]>(
     [],
@@ -144,6 +146,7 @@ export function useAccountKeyResourceInventoryState({
       }
       setFailures({})
       setScopeInventoryFailure(null)
+      setScopeResolutionFailed(false)
       setNotice(null)
       setIsLoading(!idle)
     },
@@ -198,6 +201,7 @@ export function useAccountKeyResourceInventoryState({
       setScopes(inventory.scopes)
       setSelectedScope(inventory.selectedScope)
       setScopeInventoryFailure(inventory.scopeFailure)
+      setScopeResolutionFailed(false)
       rememberResourceScopes(inventory.boundary, inventory.scopes)
       replaceAcceptedRows(inventory.rows)
     },
@@ -210,12 +214,12 @@ export function useAccountKeyResourceInventoryState({
     ) => {
       const currentScope = selectedScopeRef.current
       const nextSelectedScope = currentScope
-        ? availableScopes.find(
+        ? (availableScopes.find(
             (scope) => scope.scopeKey === currentScope.scopeKey,
-          ) ?? currentScope
-        : availableScopes.find((scope) => scope.isDefault) ??
+          ) ?? currentScope)
+        : (availableScopes.find((scope) => scope.isDefault) ??
           availableScopes[0] ??
-          null
+          null)
       const nextScopes =
         nextSelectedScope &&
         !availableScopes.some(
@@ -227,6 +231,7 @@ export function useAccountKeyResourceInventoryState({
       setScopes(nextScopes)
       setSelectedScope(nextSelectedScope)
       setScopeInventoryFailure(null)
+      setScopeResolutionFailed(false)
     },
     [rememberResourceScopes],
   )
@@ -261,18 +266,12 @@ export function useAccountKeyResourceInventoryState({
     [acceptedRows],
   )
   const rows = useMemo(() => {
-    const normalizedSearch = search.trim().toLowerCase()
     return acceptedRows.filter((row) => {
       const matchesStatus =
         statusFilter === ACCOUNT_KEY_STATUS_FILTERS.All ||
         row.status === statusFilter
       if (!matchesStatus) return false
-      if (!normalizedSearch) return true
-      return [
-        row.displayName,
-        row.maskedLabel,
-        ...(row.searchValues ?? []),
-      ].some((value) => value.toLowerCase().includes(normalizedSearch))
+      return matchesKeyResourceSearch(search, row)
     })
   }, [acceptedRows, search, statusFilter])
   const setSearch = useCallback(
@@ -315,6 +314,8 @@ export function useAccountKeyResourceInventoryState({
     setFailures,
     scopeInventoryFailure,
     setScopeInventoryFailure,
+    scopeResolutionFailed,
+    setScopeResolutionFailed,
     isScopeInventoryLoading,
     setIsScopeInventoryLoading,
     settledAccountIds,

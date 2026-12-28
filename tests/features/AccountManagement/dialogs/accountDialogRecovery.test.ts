@@ -12,7 +12,10 @@ import {
   prepareAccountDialogRecovery,
   receiveAccountDialogRecovery,
 } from "~/features/AccountManagement/dialogs/accountDialogRecovery"
+import { AutoDetectErrorType } from "~/services/accounts/utils/autoDetectUtils"
+import { CONSOLE_API_KEY_CREDENTIAL_MODES } from "~/services/apiService/consoleApiKeyCredentials"
 import { ACCOUNT_DIALOG_RECOVERY_STORAGE_KEYS } from "~/services/core/storageKeys"
+import { AuthTypeEnum } from "~/types"
 import { setSessionStorageValues } from "~/utils/browser/storage"
 import { getActiveTab } from "~/utils/browser/tabs"
 import { createDeferred } from "~~/tests/test-utils/deferred"
@@ -38,7 +41,8 @@ vi.mock("~/utils/browser/tabs", () => ({
   getActiveTab: vi.fn(async () => activeTab),
   createTab,
 }))
-vi.mock("~/utils/browser/runtime", () => ({
+vi.mock("~/utils/browser/runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/utils/browser/runtime")>()),
   getExtensionURL: (path: string) => `chrome-extension://test/${path}`,
 }))
 vi.mock("~/utils/browser/sidePanel", () => ({
@@ -77,6 +81,246 @@ const recoveryState = (siteType: AccountSiteType = SITE_TYPES.NEW_API) => ({
 })
 
 describe("account dialog recovery handoff", () => {
+  it("rejects an API key continuation if the site's key page is unavailable", async () => {
+    await expect(
+      prepareAccountDialogRecovery({
+        ...recoveryState(SITE_TYPES.CUBENCE),
+        url: "https://cubence.com",
+        recoveryAction: "access-token-site",
+      }),
+    ).rejects.toThrow("Invalid account recovery draft")
+  })
+
+  it("rejects a Sub2API login handoff for an unsupported account type", async () => {
+    await expect(
+      prepareAccountDialogRecovery({
+        ...recoveryState(SITE_TYPES.UNKNOWN),
+        recoveryAction: "sub2api-login",
+      }),
+    ).rejects.toThrow("Invalid account recovery draft")
+  })
+  it.each([
+    { accountId: undefined, siteType: SITE_TYPES.SUB2API, refreshToken: "old" },
+    { accountId: "edited", siteType: SITE_TYPES.NEW_API, refreshToken: "old" },
+    { accountId: "edited", siteType: SITE_TYPES.SUB2API, refreshToken: 123 },
+  ])(
+    "rejects misplaced or malformed Sub2API edit evidence (%#)",
+    async ({ accountId, siteType, refreshToken }) => {
+      const state = recoveryState(siteType)
+      await expect(
+        prepareAccountDialogRecovery({
+          ...state,
+          accountId,
+          loadedSub2ApiAuth: {
+            siteUrl: state.url,
+            userId: state.draft.userId,
+            accessToken: "original",
+            refreshToken,
+          },
+        } as AccountDialogRecoveryState),
+      ).rejects.toThrow("Invalid account recovery draft")
+      expect(sessionValues.size).toBe(0)
+    },
+  )
+  it.each([AuthTypeEnum.Cookie, AuthTypeEnum.None])(
+    "rejects Sub2API login handoff with incompatible auth %s",
+    async (authType) => {
+      const state = {
+        ...recoveryState(SITE_TYPES.SUB2API),
+        recoveryAction: "sub2api-login" as const,
+      }
+      state.draft.authType = authType
+      await expect(prepareAccountDialogRecovery(state)).rejects.toThrow(
+        "Invalid account recovery draft",
+      )
+    },
+  )
+  it("rejects an edited invalid URL before opening either recovery surface", async () => {
+    const state = recoveryState()
+    const prepared = await prepareAccountDialogRecovery(state)
+    await expect(
+      openAccountDialogRecovery(prepared, {
+        state: { ...state, url: "https://" },
+      }),
+    ).rejects.toThrow("Invalid account recovery draft")
+    expect(openSidePanel).not.toHaveBeenCalled()
+    expect(createTab).not.toHaveBeenCalled()
+  })
+  it("retains configured Sub2API acquisition when a popup hands its draft to a persistent view", async () => {
+    const state = {
+      ...recoveryState(SITE_TYPES.SUB2API),
+      recoveryAction: "sub2api-login" as const,
+    }
+    state.draft.login = {
+      methodId: "password",
+      credentials: { username: "member@example.com", password: "secret" },
+    }
+    const prepared = await prepareAccountDialogRecovery(state)
+    await openAccountDialogRecovery(prepared)
+    const accept = vi.fn(() => true)
+    await expect(
+      receiveAccountDialogRecovery(prepared.id, accept),
+    ).resolves.toBe(true)
+    expect(accept).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recoveryAction: "sub2api-login",
+        draft: expect.objectContaining({
+          login: state.draft.login,
+          accessToken: state.draft.accessToken,
+          userId: "42",
+        }),
+      }),
+    )
+  })
+  it.each([
+    null,
+    { type: "invalid", message: "failure" },
+    { type: AutoDetectErrorType.UNKNOWN, message: 42 },
+  ])("rejects malformed carried failure %j", async (detectionError) => {
+    await expect(
+      prepareAccountDialogRecovery({
+        ...recoveryState(),
+        detectionError,
+      } as AccountDialogRecoveryState),
+    ).rejects.toThrow("Invalid account recovery draft")
+    expect(sessionValues.size).toBe(0)
+  })
+  it("carries the original detection failure through the handoff", async () => {
+    const state = {
+      ...recoveryState(),
+      detectionError: {
+        type: AutoDetectErrorType.SERVER_ERROR,
+        message: "Server error. Please try again later",
+      },
+    }
+    const prepared = await prepareAccountDialogRecovery(state)
+    const accept = vi.fn(() => true)
+    await receiveAccountDialogRecovery(prepared.id, accept)
+    expect(accept).toHaveBeenCalledWith(state)
+  })
+  it("rejects a Cookie recovery handoff for a provider that has not adopted recovery", async () => {
+    const original = recoveryState(SITE_TYPES.NEW_API)
+    await expect(
+      prepareAccountDialogRecovery({
+        ...original,
+        recoveryAction: "cookie",
+        draft: { ...original.draft, authType: AuthTypeEnum.Cookie },
+      }),
+    ).rejects.toThrow("Invalid account recovery draft")
+    expect(sessionValues.size).toBe(0)
+  })
+  it("retains a Cookie recovery intent and unsaved login credentials across the persistent handoff", async () => {
+    const initial = recoveryState(SITE_TYPES.ANYROUTER)
+    const state = {
+      ...initial,
+      recoveryAction: "cookie" as const,
+      draft: {
+        ...initial.draft,
+        authType: AuthTypeEnum.Cookie,
+        cookieAuthSessionCookie: "session=expired",
+        login: {
+          methodId: "password",
+          credentials: { username: "member", password: "unsaved-password" },
+          automaticRecovery: false,
+        },
+        loginChanged: true,
+      },
+    }
+    const prepared = await prepareAccountDialogRecovery(state)
+    const accept = vi.fn(() => true)
+    await expect(
+      receiveAccountDialogRecovery(prepared.id, accept),
+    ).resolves.toBe(true)
+    expect(accept).toHaveBeenCalledWith(state)
+  })
+  it.each(["new-api-token-create", "new-api-token-site"] as const)(
+    "applies %s recovery intent during open while preserving synchronous side-panel activation",
+    async (recoveryAction) => {
+      const original = recoveryState(SITE_TYPES.NEW_API)
+      const prepared = await prepareAccountDialogRecovery(original)
+
+      const opening = openAccountDialogRecovery(prepared, { recoveryAction })
+      // Native open must still run before yielding user activation to async storage.
+      expect(openSidePanel).toHaveBeenCalledWith(activeTab)
+      await expect(opening).resolves.toBe("sidepanel")
+
+      const accept = vi.fn(() => true)
+      await expect(
+        receiveAccountDialogRecovery(prepared.id, accept, activeTab.windowId),
+      ).resolves.toBe(true)
+      expect(accept).toHaveBeenCalledWith({
+        ...original,
+        recoveryAction,
+      })
+    },
+  )
+  it("applies a New API token recovery intent before opening the full-page fallback", async () => {
+    supportsSidePanel.mockReturnValue(false)
+    const original = recoveryState(SITE_TYPES.NEW_API)
+    const prepared = await prepareAccountDialogRecovery(original)
+
+    await expect(
+      openAccountDialogRecovery(prepared, {
+        recoveryAction: "new-api-token-site",
+      }),
+    ).resolves.toBe("tab")
+
+    const accept = vi.fn(() => true)
+    await expect(
+      receiveAccountDialogRecovery(prepared.id, accept),
+    ).resolves.toBe(true)
+    expect(accept).toHaveBeenCalledWith({
+      ...original,
+      recoveryAction: "new-api-token-site",
+    })
+  })
+  it("rejects a New API token recovery intent for unsupported sites", async () => {
+    const original = recoveryState(SITE_TYPES.APIYI)
+    await expect(
+      prepareAccountDialogRecovery({
+        ...original,
+        recoveryAction: "new-api-token-create",
+      }),
+    ).rejects.toThrow("Invalid account recovery draft")
+    expect(sessionValues.size).toBe(0)
+  })
+  it.each([true, false])(
+    "preserves both TeamoRouter credentials when opening its key page through a persistent view (sidebar: %s)",
+    async (sidebar) => {
+      supportsSidePanel.mockReturnValue(sidebar)
+      const original = recoveryState(SITE_TYPES.TEAMO_ROUTER)
+      original.url = "https://teamorouter.com"
+      original.draft.accessToken =
+        'teamorouter-credentials:{"apiKey":"sk-teamo-draft","consoleToken":"console-session"}'
+      const prepared = await prepareAccountDialogRecovery(original)
+      await expect(
+        openAccountDialogRecovery(prepared, {
+          recoveryAction: "access-token-site",
+          state: original,
+        }),
+      ).resolves.toBe(sidebar ? "sidepanel" : "tab")
+      const accept = vi.fn(() => true)
+      await expect(
+        receiveAccountDialogRecovery(
+          prepared.id,
+          accept,
+          sidebar ? activeTab.windowId : undefined,
+        ),
+      ).resolves.toBe(true)
+      expect(accept).toHaveBeenCalledWith({
+        ...original,
+        recoveryAction: "access-token-site",
+      })
+    },
+  )
+  it("does not grant New API token creation to TeamoRouter when handing off its draft", async () => {
+    await expect(
+      prepareAccountDialogRecovery({
+        ...recoveryState(SITE_TYPES.TEAMO_ROUTER),
+        recoveryAction: "new-api-token-create",
+      }),
+    ).rejects.toThrow("Invalid account recovery draft")
+  })
   it("retains an explicit API-key method before any credential is pasted", async () => {
     const original = recoveryState(SITE_TYPES.NOVITA)
     const state = {
@@ -85,7 +329,7 @@ describe("account dialog recovery handoff", () => {
       draft: {
         ...original.draft,
         accessToken: "",
-        novitaCredentialMode: "api-key" as const,
+        novitaCredentialMode: CONSOLE_API_KEY_CREDENTIAL_MODES.ApiKey,
       },
     }
     const prepared = await prepareAccountDialogRecovery(state)
@@ -94,7 +338,7 @@ describe("account dialog recovery handoff", () => {
     expect(accept).toHaveBeenCalledWith(
       expect.objectContaining({
         draft: expect.objectContaining({
-          novitaCredentialMode: "api-key",
+          novitaCredentialMode: CONSOLE_API_KEY_CREDENTIAL_MODES.ApiKey,
           accessToken: "",
         }),
       }),
@@ -259,9 +503,8 @@ describe("account dialog recovery handoff", () => {
     const first = await prepareAccountDialogRecovery(recoveryState())
     await openAccountDialogRecovery(first)
     vi.resetModules()
-    const otherContext = await import(
-      "~/features/AccountManagement/dialogs/accountDialogRecovery"
-    )
+    const otherContext =
+      await import("~/features/AccountManagement/dialogs/accountDialogRecovery")
     const second =
       await otherContext.prepareAccountDialogRecovery(recoveryState())
     const cleanupRead = createDeferred<void>()
@@ -326,10 +569,11 @@ describe("account dialog recovery handoff", () => {
       draft: { ...original.draft, notes: "Latest notes", userId: "99" },
       transientAuth: { token: "private-dashboard-auth" },
     }
-    const updated = await prepareAccountDialogRecovery(edited, prepared)
-    expect(updated.id).toBe(prepared.id)
+    const opening = openAccountDialogRecovery(prepared, { state: edited })
+    expect(openSidePanel).toHaveBeenCalledWith(activeTab)
+    await expect(opening).resolves.toBe("sidepanel")
     const accept = vi.fn(() => true)
-    await receiveAccountDialogRecovery(updated.id, accept)
+    await receiveAccountDialogRecovery(prepared.id, accept, activeTab.windowId)
     expect(accept).toHaveBeenCalledWith({
       ...original,
       draft: { ...original.draft, notes: "Latest notes", userId: "99" },
@@ -428,6 +672,22 @@ describe("account dialog recovery handoff", () => {
       receiveAccountDialogRecovery(prepared.id, accept),
     ).resolves.toBe(true)
     expect(accept).toHaveBeenCalledWith(original)
+  })
+
+  it("drops a failed token action when the same draft is opened generically", async () => {
+    supportsSidePanel.mockReturnValue(false)
+    createTab.mockResolvedValueOnce(undefined)
+    const original = recoveryState()
+    const prepared = await prepareAccountDialogRecovery(original)
+    await expect(
+      openAccountDialogRecovery(prepared, {
+        recoveryAction: "new-api-token-create",
+      }),
+    ).rejects.toThrow("Account recovery tab unavailable")
+    await expect(openAccountDialogRecovery(prepared)).resolves.toBe("tab")
+    const accept = vi.fn(() => true)
+    await receiveAccountDialogRecovery(prepared.id, accept)
+    expect(accept).toHaveBeenCalledExactlyOnceWith(original)
   })
 
   it("restores the edited account identity and the user's check-in selection", async () => {

@@ -26,6 +26,8 @@ on:
       - "wxt.config.ts"
       - ".github/workflows/e2e-smoke.yml"
       - ".github/workflows/e2e-build.yml"
+      - ".github/actions/validate-firefox-package/**"
+      - "tests/scripts/firefoxPackageValidation.test.ts"
       - ".github/actions/setup-unit-test-browser/**"
       - "scripts/e2e-ci-build-cache.mjs"
       - "scripts/mobile/adapters.*"
@@ -52,6 +54,8 @@ on:
       - "wxt.config.ts"
       - ".github/workflows/e2e-smoke.yml"
       - ".github/workflows/e2e-build.yml"
+      - ".github/actions/validate-firefox-package/**"
+      - "tests/scripts/firefoxPackageValidation.test.ts"
       - ".github/actions/setup-unit-test-browser/**"
       - "scripts/e2e-ci-build-cache.mjs"
       - "scripts/mobile/adapters.*"
@@ -105,6 +109,48 @@ jobs:
   release-changes:
     if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')
     uses: ./.github/workflows/release-pr-check.yml
+
+  firefox-amo-validation:
+    name: Firefox AMO package
+    # Validate release candidates before release-please creates the GitHub Release.
+    # Ordinary PRs retain their existing checks without another production build.
+    needs: release-changes
+    if: ${{ !cancelled() && needs.release-changes.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
+      - name: Build Firefox store package
+        shell: bash
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+          AAH_DISTRIBUTION_CHANNEL: firefox-amo
+          AAH_DISTRIBUTION_OUT_DIR: .output/firefox-amo-pr
+          VITE_PUBLIC_POSTHOG_PROJECT_TOKEN: ${{ secrets.VITE_PUBLIC_POSTHOG_PROJECT_TOKEN || vars.VITE_PUBLIC_POSTHOG_PROJECT_TOKEN }}
+          VITE_PUBLIC_POSTHOG_HOST: ${{ secrets.VITE_PUBLIC_POSTHOG_HOST || vars.VITE_PUBLIC_POSTHOG_HOST }}
+        run: |
+          node node_modules/wxt/bin/wxt.mjs zip -b firefox
+          shopt -s nullglob
+          archives=(.output/firefox-amo-pr/*-firefox.zip)
+          if [ "${#archives[@]}" -ne 1 ]; then
+            echo "Expected exactly one Firefox store archive."
+            exit 1
+          fi
+          mkdir -p .output/stores
+          cp -- "${archives[0]}" .output/stores/firefox-amo.zip
+      - name: Validate Firefox store package
+        uses: ./.github/actions/validate-firefox-package
+      - name: Retain Firefox store package
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: firefox-amo-package-${{ github.run_attempt }}
+          path: .output/stores/firefox-amo.zip
+          retention-days: 7
 
   e2e-build:
     # One build produces every artifact: the variants only differ in the manifest's
@@ -166,6 +212,26 @@ jobs:
             build_variant: default
             extension_dir: chrome-mv3-test
             shard: 6
+          - name: default-shard-7
+            e2e_type: default
+            build_variant: default
+            extension_dir: chrome-mv3-test
+            shard: 7
+          - name: default-shard-8
+            e2e_type: default
+            build_variant: default
+            extension_dir: chrome-mv3-test
+            shard: 8
+          - name: default-shard-9
+            e2e_type: default
+            build_variant: default
+            extension_dir: chrome-mv3-test
+            shard: 9
+          - name: default-shard-10
+            e2e_type: default
+            build_variant: default
+            extension_dir: chrome-mv3-test
+            shard: 10
           - name: dnr-required
             e2e_type: dnr-required
             build_variant: dnr-required
@@ -177,7 +243,7 @@ jobs:
             extension_dir: chrome-mv3-test-bookmarks-required
             shard: ""
     env:
-      AAH_E2E_SHARD_TOTAL: "6"
+      AAH_E2E_SHARD_TOTAL: "10"
 
     steps:
       - name: Checkout code
@@ -204,6 +270,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --prefer-offline
 
+      - name: Record runner capacity
+        run: node -e 'const os = require("node:os"); console.log(JSON.stringify({node:process.version,cpus:os.availableParallelism(),memoryBytes:os.totalmem(),cpuModel:os.cpus()[0]?.model}))'
+
       - name: Prepare E2E Chromium
         uses: ./.github/actions/setup-unit-test-browser
         with:
@@ -218,10 +287,10 @@ jobs:
           path: .e2e-durations
           name: e2e-shard-duration-profile
 
-      # Cold-cache count shards completed 105 tests in 8.2m; allow reporting and
-      # additional specs while retaining a bounded 12m deadline.
+      # Retain the existing deadlines while splitting the work more finely;
+      # the enclosing job also leaves room for setup and diagnostic uploads.
       - name: Run E2E smoke
-        timeout-minutes: ${{ matrix.e2e_type == 'default' && 12 || 5 }}
+        timeout-minutes: ${{ matrix.e2e_type == 'default' && 15 || 5 }}
         env:
           AAH_E2E_BUILD_VARIANT: ${{ matrix.build_variant }}
           AAH_E2E_SMOKE_ONLY: ${{ matrix.e2e_type == 'default' && '1' || '' }}
@@ -249,7 +318,7 @@ jobs:
           if [ "${AAH_E2E_TYPE}" = "default" ]; then
             spec_args+=(--grep-invert="major pages with")
           fi
-          pnpm run "e2e:${AAH_E2E_TYPE}" "${spec_args[@]}"
+          time pnpm run "e2e:${AAH_E2E_TYPE}" "${spec_args[@]}"
 
       - name: Upload E2E spec durations
         # Only push runs publish timings; pull requests restore the base branch's copy.
@@ -261,10 +330,19 @@ jobs:
           retention-days: 1
           overwrite: true
 
-      # Keep timing and virtualization assertions free of competing contexts,
-      # as in the browser compatibility workflow. Run the complete file once.
+      # The short permission suite finishes well before the default shards.
+      # Reuse its runner for isolated measurements instead of extending a shard's tail.
+      - name: Download default extension for performance E2E
+        if: ${{ !cancelled() && matrix.e2e_type == 'bookmarks-required' }}
+        uses: actions/download-artifact@v7
+        with:
+          name: e2e-extension-default
+          path: .output/chrome-mv3-test
+
+      # Keep timing and virtualization assertions free of competing contexts.
+      # Run the complete file once with the default permission manifest.
       - name: Run isolated performance E2E
-        if: ${{ !cancelled() && matrix.e2e_type == 'default' && matrix.shard == 2 }}
+        if: ${{ !cancelled() && matrix.e2e_type == 'bookmarks-required' }}
         timeout-minutes: 8
         env:
           AAH_E2E_BUILD_VARIANT: default
@@ -272,10 +350,10 @@ jobs:
           AAH_E2E_SMOKE_ONLY: "1"
           AAH_E2E_WORKERS: "1"
           PLAYWRIGHT_HTML_OUTPUT_DIR: playwright-report/performance
-        run: pnpm exec playwright test e2e/multiAccountPerformance.spec.ts --project=chromium --output=test-results/performance --reporter=list,github,html
+        run: time pnpm exec playwright test e2e/multiAccountPerformance.spec.ts --project=chromium --output=test-results/performance --reporter=list,github,html
 
       - name: Upload performance measurements
-        if: ${{ !cancelled() && matrix.e2e_type == 'default' && matrix.shard == 2 }}
+        if: ${{ !cancelled() && matrix.e2e_type == 'bookmarks-required' }}
         uses: actions/upload-artifact@v7
         with:
           name: playwright-performance-${{ matrix.name }}-${{ github.run_attempt }}

@@ -51,11 +51,21 @@ export type AccountSiteModelListDisplayCapabilitySource =
 
 export const ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS = {
   ACCOUNT_OR_RUNTIME_KEY: "account-or-runtime-key",
+  /** Public price candidates establish neither personal access nor withdrawal. */
+  PUBLIC_CANDIDATES: "public-candidates",
+  PUBLISHED_CATALOG: "published-catalog",
   NOT_APPLICABLE: "not-applicable",
+} as const
+
+export const ACCOUNT_SITE_MODEL_LIST_PRESENTATIONS = {
+  ACCOUNT_VISIBLE_PLAZA: "account-visible-plaza",
 } as const
 
 export type AccountSiteModelListGroupSemantics =
   (typeof ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS)[keyof typeof ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS]
+
+export type AccountSiteModelListPresentation =
+  (typeof ACCOUNT_SITE_MODEL_LIST_PRESENTATIONS)[keyof typeof ACCOUNT_SITE_MODEL_LIST_PRESENTATIONS]
 
 export type AccountSiteInferenceProtocols = {
   openAiCompatible?: string
@@ -67,11 +77,15 @@ export type AccountSiteUrlProfile = {
   /** Apply canonical URL rules without an explicit site-type hint. */
   inferFromHostname?: boolean
   loginOrigin?: string
+  /** Console routes are rooted at the selected deployment, even for pasted dashboard URLs. */
+  storeOriginOnly?: boolean
   storageOrigin?: string
   /** Canonical browser/API origin used by automatic account detection. */
   autoDetectOrigin?: string
   /** Client-facing API base URL; it may include a required path prefix. */
   managedChannelOrigin?: string
+  /** Use the declared gateway for account-row Kelivo exports and channel search fallbacks. */
+  useGatewayForAccountRowActions?: boolean
   duplicateOrigin?: string
   /** Declared protocol mount URLs for supported inference engines. */
   inferenceApiBaseUrls?: AccountSiteInferenceProtocols
@@ -86,6 +100,10 @@ export type AccountSiteIdentityProfile = {
 export type AccountSiteAuthProfile = {
   /** The provider verifies the browser cookie session rather than saved credentials. */
   usesBrowserCookieSession?: boolean
+  /** Reads the wallet and verifies its owner together in the signed-in console. */
+  readsWalletFromConsole?: boolean
+  /** False when copying a Cookie would break the provider's rotating session. */
+  supportsStoredCookie?: boolean
   allowedAuthTypes: readonly AuthTypeEnum[]
   defaultAuthType: AuthTypeEnum
   defaultAuthHostnames: readonly string[]
@@ -108,10 +126,15 @@ export type AccountSiteTokenFormProfile = {
   networkLimitPolicy: AccountSiteTokenFormNetworkLimitPolicy
 }
 
+export const MODEL_LIST_ROUTE_DETAILS = { SELECTED: "selected" } as const
+
 export type AccountSiteModelListProfile = {
   statusScope: AccountSiteModelListStatusScope
   displayCapabilitiesSource: AccountSiteModelListDisplayCapabilitySource
   groupSemantics: AccountSiteModelListGroupSemantics
+  /** Compare routes in one list and show only the active schedule below it. */
+  routeDetails?: typeof MODEL_LIST_ROUTE_DETAILS.SELECTED
+  presentation?: AccountSiteModelListPresentation
 }
 
 export type AccountSiteMetricProfile = {
@@ -137,7 +160,9 @@ type AccountSiteProductProfileOverrideSource = Omit<
 >
 
 export type AccountSiteProductProfileOverride = {
-  [Key in keyof AccountSiteProductProfileOverrideSource]?: AccountSiteProductProfileOverrideSource[Key] extends readonly (infer Item)[]
+  [
+    Key in keyof AccountSiteProductProfileOverrideSource
+  ]?: AccountSiteProductProfileOverrideSource[Key] extends readonly (infer Item)[]
     ? readonly Item[]
     : AccountSiteProductProfileOverrideSource[Key] extends object
       ? Partial<AccountSiteProductProfileOverrideSource[Key]>

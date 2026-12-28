@@ -29,10 +29,12 @@ import {
   fetchNovitaModelPolicy,
 } from "~/services/apiService/novita/keyManagement"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 import { server } from "~~/tests/msw/server"
 
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://novita.ai",
   auth: {
     authType: AuthTypeEnum.AccessToken,
@@ -49,6 +51,21 @@ const policy = {
 }
 
 describe("Novita boundary validation", () => {
+  it("reports verification guidance without exposing a challenge response", () => {
+    const error = new ApiError(
+      "<html>private credential details</html>",
+      403,
+      "/openapi/v1/user/info",
+      API_ERROR_CODES.ROBOT_CHALLENGE,
+    )
+    expect(novitaAccountPersistence.getValidationFailureMessage(error)).toBe(
+      "messages:errors.api.verificationRequired",
+    )
+    expect(novitaAccountPersistence.getHealthFailureReason(error)).toBe(
+      "messages:errors.api.verificationRequired",
+    )
+  })
+
   it("keeps completion identity failures in controlled local copy", () => {
     expect(
       getNovitaSafeErrorMessage(
@@ -98,7 +115,7 @@ describe("Novita boundary validation", () => {
     })
     expect((await refreshAccountData(request as never)).success).toBe(false)
   })
-  it("does not add a zero credit limit to cash components", async () => {
+  it("keeps a zero credit limit separate from cash", async () => {
     server.use(
       http.get("https://api.novita.ai/openapi/v1/billing/balance/detail", () =>
         HttpResponse.json({
@@ -109,8 +126,20 @@ describe("Novita boundary validation", () => {
       ),
     )
     expect(
-      (await fetchAccountData(request as never)).nativeBalance,
-    ).toMatchObject({ components: [{ kind: "permanent", amount: 1 }] })
+      (await fetchAccountData(request as never)).balance?.positions,
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "cash",
+          amount: expect.objectContaining({ value: "1" }),
+        }),
+        expect.objectContaining({
+          id: "credit-limit",
+          role: "credit-limit",
+          amount: expect.objectContaining({ value: "0" }),
+        }),
+      ]),
+    )
   })
   it("verifies a credential pair independently and rejects an unexpected account", async () => {
     const reads: string[] = []

@@ -2,13 +2,17 @@ import {
   ArrowDownUp,
   Binary,
   Braces,
+  Fingerprint,
+  FlaskConical,
   GitBranch,
   Globe,
   Image,
   List,
+  MessageCircleQuestionMark,
   MessageSquareText,
   Palette,
-  Terminal,
+  ScanText,
+  Search,
   Video,
   Wrench,
   type LucideIcon,
@@ -19,13 +23,19 @@ import {
   API_VERIFICATION_PROBE_IDS,
   type ApiVerificationProbeId,
 } from "~/services/verification/aiApiVerification"
-import type { CliToolId } from "~/services/verification/cliSupportVerification"
 import { PELICAN_PROMPT_ID } from "~/services/verification/modelQuality/constants"
+import { CONTEXT_CAPACITY_TEST_ID } from "~/services/verification/modelQuality/contextCapacityConstants"
+import { IDENTITY_TEST_ID } from "~/services/verification/modelQuality/identityConstants"
+import { NEEDLE_TEST_ID } from "~/services/verification/modelQuality/needleConstants"
+import { QUESTION_ANSWER_TEST_ID } from "~/services/verification/modelQuality/questionAnswerConstants"
 
-type VerificationTestId =
+export type VerificationTestId =
   | ApiVerificationProbeId
-  | CliToolId
   | typeof PELICAN_PROMPT_ID
+  | typeof CONTEXT_CAPACITY_TEST_ID
+  | typeof NEEDLE_TEST_ID
+  | typeof IDENTITY_TEST_ID
+  | typeof QUESTION_ANSWER_TEST_ID
 
 const TEST_ICONS: Record<VerificationTestId, LucideIcon> = {
   [API_VERIFICATION_PROBE_IDS.Models]: List,
@@ -39,12 +49,25 @@ const TEST_ICONS: Record<VerificationTestId, LucideIcon> = {
   [API_VERIFICATION_PROBE_IDS.VideoGeneration]: Video,
   [API_VERIFICATION_PROBE_IDS.Decision]: GitBranch,
   [PELICAN_PROMPT_ID]: Palette,
-  claude: Terminal,
-  codex: Terminal,
-  gemini: Terminal,
+  [CONTEXT_CAPACITY_TEST_ID]: ScanText,
+  [NEEDLE_TEST_ID]: Search,
+  [IDENTITY_TEST_ID]: Fingerprint,
+  [QUESTION_ANSWER_TEST_ID]: MessageCircleQuestionMark,
 }
 
 /** Consistent decorative test icons without changing translated labels. */
+export function VerificationTestIcon({
+  testId,
+  className,
+}: {
+  testId?: VerificationTestId
+  className?: string
+}) {
+  const Icon = (testId && TEST_ICONS[testId]) || FlaskConical
+  return <Icon className={className} aria-hidden="true" />
+}
+
+/** Pairs the shared decorative icon with a readable test label. */
 export function VerificationTestLabel({
   testId,
   children,
@@ -52,14 +75,13 @@ export function VerificationTestLabel({
   testId: VerificationTestId
   children: ReactNode
 }) {
-  const Icon = TEST_ICONS[testId]
   return (
-    <span className="inline-flex max-w-full min-w-0 items-center gap-2">
-      <Icon
-        className="text-muted-foreground size-4 shrink-0"
-        aria-hidden="true"
+    <span className="flex max-w-full min-w-0 items-center gap-2">
+      <VerificationTestIcon
+        testId={testId}
+        className="size-4 shrink-0 text-muted-foreground"
       />
-      <span className="truncate">{children}</span>
+      <span className="min-w-0 break-words whitespace-normal">{children}</span>
     </span>
   )
 }

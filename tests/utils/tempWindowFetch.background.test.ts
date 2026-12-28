@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { tempWindowOpenRouterManagementKeyAction } from "~/services/apiAdapters/openrouter/keys/managementKeyActionClient"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import {
   PROTECTION_BYPASS_AUTOMATIC_TRIGGERS,
   PROTECTION_BYPASS_FEATURES,
@@ -9,8 +10,10 @@ import {
   PROTECTION_BYPASS_USER_COMMANDS,
   TEMP_CONTEXT_TASK_KINDS,
 } from "~/services/protectionBypass/contracts"
+import { AuthTypeEnum } from "~/types/auth"
 import * as tempWindowFetchClient from "~/utils/browser/tempWindowFetch"
 import {
+  registerBackgroundProtectionBypassExecutor,
   tempWindowFetch,
   tempWindowGetRenderedTitle,
   tempWindowTriggerCheckinPageAction,
@@ -42,30 +45,128 @@ function expectNoTaskLevelExecutionDuplicate(): void {
   expect(envelope?.task?.params).not.toHaveProperty("tempWindowRequestSource")
 }
 
-vi.mock("~/utils/browser", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("~/utils/browser")>()
-  return {
-    ...actual,
-    isExtensionBackground: () => true,
-  }
-})
-
 vi.mock("~/utils/browser/runtimeMessages", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("~/utils/browser/runtimeMessages")>()
   return { ...actual, sendRuntimeMessage: sendRuntimeMessageMock }
 })
 
-vi.mock("~/entrypoints/background/protectionBypassCoordinator", () => ({
-  protectionBypassCoordinator: {
-    execute: executeProtectionBypassTaskMock,
-  },
-}))
-
 describe("tempWindowFetch helpers (background context)", () => {
+  let unregisterExecutor: () => void
+
+  it("rejects a guarded fetch in extension pages before sending a runtime message", async () => {
+    unregisterExecutor()
+    await expect(
+      tempWindowFetch(
+        {
+          protectionBypassExecution: testExecution,
+          originUrl: "https://example.invalid",
+          fetchUrl: "https://example.invalid/api/test",
+          fetchOptions: { method: "POST" },
+        },
+        { beforeFetchDispatch: vi.fn() },
+      ),
+    ).rejects.toThrow("Browser fetch guards require background execution")
+    expect(sendRuntimeMessageMock).not.toHaveBeenCalled()
+    expect(executeProtectionBypassTaskMock).not.toHaveBeenCalled()
+  })
+
+  it("keeps a bound check-in in the background even when the page has no executor", async () => {
+    unregisterExecutor()
+    const origin = "https://luna-ai.shop"
+    await expect(
+      tempWindowTurnstileFetch(
+        {
+          protectionBypassExecution: testExecution,
+          originUrl: origin,
+          pageUrl: origin + "/points",
+          fetchUrl: origin + "/api/v1/user/points/check-in",
+          fetchOptions: { method: "POST" },
+        },
+        {
+          boundCheckIn: {
+            request: {
+              baseUrl: origin,
+              auth: { authType: AuthTypeEnum.Cookie, userId: "7" },
+              directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
+            },
+            beforeResume: vi.fn(),
+            prepareDispatch: vi.fn(),
+          },
+        },
+      ),
+    ).rejects.toThrow("Browser fetch guards require background execution")
+    expect(sendRuntimeMessageMock).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])(
+    "keeps native admission guards local (background: %s)",
+    async (isBackground) => {
+      // Shared Firefox chunks can have the same build-time value as extension pages.
+      vi.stubEnv("ENTRYPOINT", "html")
+      if (!isBackground) unregisterExecutor()
+      const localHooks = {
+        beforeNativePageAction: async () => "account_unavailable" as const,
+      }
+      const task = tempWindowTriggerCheckinPageAction(
+        {
+          protectionBypassExecution: testExecution,
+          originUrl: "https://example.invalid",
+          pageUrl: "https://example.invalid/check-in",
+          siteType: "sub2api",
+          expectedUserId: "42",
+        },
+        localHooks,
+      )
+      if (!isBackground) {
+        await expect(task).rejects.toThrow(
+          "Native mutation guards require background execution",
+        )
+        expect(sendRuntimeMessageMock).not.toHaveBeenCalled()
+      } else {
+        await task
+        const [envelope, hooks] = executeProtectionBypassTaskMock.mock.calls[0]!
+        expect(hooks).toBe(localHooks)
+        expect(envelope.task.params).not.toHaveProperty(
+          "beforeNativePageAction",
+        )
+      }
+    },
+  )
+
+  afterEach(() => {
+    unregisterExecutor()
+    vi.unstubAllEnvs()
+  })
   beforeEach(() => {
     vi.clearAllMocks()
+    executeProtectionBypassTaskMock.mockReset()
+    sendRuntimeMessageMock.mockReset()
+    unregisterExecutor = registerBackgroundProtectionBypassExecutor({
+      execute: executeProtectionBypassTaskMock,
+    })
   })
+
+  it.each([true, false])(
+    "routes protected tasks by runtime context (background: %s)",
+    async (isBackground) => {
+      vi.stubEnv("ENTRYPOINT", "html")
+      if (!isBackground) unregisterExecutor()
+      const expected = { success: true, data: "protected-result" }
+      executeProtectionBypassTaskMock.mockResolvedValueOnce(expected)
+      sendRuntimeMessageMock.mockResolvedValueOnce(expected)
+      const response = await tempWindowFetch({
+        protectionBypassExecution: testExecution,
+        originUrl: "https://example.invalid",
+        fetchUrl: "https://example.invalid/api/test",
+      })
+      expect(response).toEqual(expected)
+      expect(executeProtectionBypassTaskMock).toHaveBeenCalledTimes(
+        isBackground ? 1 : 0,
+      )
+      expect(sendRuntimeMessageMock).toHaveBeenCalledTimes(isBackground ? 0 : 1)
+    },
+  )
 
   it("keeps provider-specific OpenRouter transport out of the generic facade", () => {
     expect(tempWindowFetchClient).not.toHaveProperty(

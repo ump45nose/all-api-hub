@@ -1,5 +1,6 @@
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { setupRuntimeMessageListeners } from "~/entrypoints/background/runtimeMessages"
+import { setupAddJobs } from "~/services/accounts/accountKeyAutoProvisioning/runAddJobs"
 import { accountDataTransfer } from "~/services/accounts/accountStorage/accountDataTransfer"
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
 import { migrateAccountsConfig } from "~/services/accounts/migrations/accountDataMigration"
@@ -34,8 +35,11 @@ import {
 } from "~/services/productAnalytics/runtime/runtime"
 import { tagStorage } from "~/services/tags/tagStorage"
 import { uninstallSurveyService } from "~/services/uninstallSurvey/uninstallSurvey"
-import { shouldAutoOpenChangelogForUpdate } from "~/services/updates/changelogIndex"
 import { changelogOnUpdateState } from "~/services/updates/changelogOnUpdateState"
+import {
+  compareDottedVersions,
+  normalizeDottedVersion,
+} from "~/services/updates/versionComparison"
 import {
   getExtensionVersion,
   getRuntimeId,
@@ -43,6 +47,7 @@ import {
   onStartup,
   onSuspend,
 } from "~/utils/browser/runtime"
+import { registerBackgroundProtectionBypassExecutor } from "~/utils/browser/tempWindowFetch"
 import { isTestMode } from "~/utils/core/environment"
 import { createLogger, setLogHistoryWriter } from "~/utils/core/logger"
 import { openOrFocusOptionsMenuItem } from "~/utils/navigation/optionsPage"
@@ -52,6 +57,7 @@ import {
   setupCookieInterceptorListeners,
 } from "./cookieInterceptor"
 import { applyDevActionBranding } from "./devActionBranding"
+import { protectionBypassCoordinator } from "./protectionBypassCoordinator"
 import { initializeServices } from "./servicesInit"
 import {
   reclaimOrphanedTempPages,
@@ -76,6 +82,7 @@ function shouldAutoOpenPermissionsOnboarding(): boolean {
 }
 
 export default defineBackground(() => {
+  registerBackgroundProtectionBypassExecutor(protectionBypassCoordinator)
   setLogHistoryWriter(appendLogHistory)
   logger.debug("Hello background", { id: getRuntimeId() })
 
@@ -89,6 +96,10 @@ export default defineBackground(() => {
    */
   setupCheckInFeedbackTabHints()
   setupRuntimeMessageListeners()
+  setupAddJobs()
+  void import("~/services/devBridge/nativeHost")
+    .then(({ setupDevBridge }) => setupDevBridge())
+    .catch((error) => logger.warn("Developer bridge setup failed", error))
   setupTempWindowListeners()
   // Registered before the first await so an alarm wake is handled in this
   // activation rather than the next one.
@@ -156,13 +167,10 @@ export default defineBackground(() => {
         }
 
         if (details.reason === "update") {
-          const version = getExtensionVersion("")
+          const version = normalizeDottedVersion(getExtensionVersion(""))
           if (
             version &&
-            (await shouldAutoOpenChangelogForUpdate({
-              currentVersion: version,
-              previousVersion: details.previousVersion,
-            }))
+            (compareDottedVersions(version, details.previousVersion) ?? 1) > 0
           ) {
             await changelogOnUpdateState.setPendingVersion(version)
           }

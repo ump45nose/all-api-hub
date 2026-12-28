@@ -15,6 +15,7 @@ import {
   triggerAutoCheckinDailyAlarmNow,
   triggerAutoCheckinRetryAlarmNow,
   updateAutoCheckinSettings,
+  verifyAutoCheckinAccountStatus,
 } from "~/services/checkin/autoCheckin/scheduling/schedulerMessaging"
 import {
   INVALID_PROTECTION_BYPASS_EXECUTION_ERROR,
@@ -34,14 +35,30 @@ import {
 import { userCommandExecution } from "~~/tests/services/protectionBypass/fixtures"
 
 describe("scheduling/schedulerMessaging", () => {
+  it("only forwards the explicit verification command for an authenticated status read", async () => {
+    const verify = vi
+      .spyOn(autoCheckinScheduler, "verifyAccountStatus")
+      .mockResolvedValue({ outcome: "verified", verifiedStatus: "checked" })
+    const execution = userCommandExecution(
+      PROTECTION_BYPASS_USER_COMMANDS.VerifyCheckinStatus,
+    )
+    await expect(
+      verifyAutoCheckinAccountStatus("account", OPTIONS_MANUAL_EXECUTION),
+    ).resolves.toMatchObject({ success: false })
+    expect(verify).not.toHaveBeenCalled()
+    await expect(
+      verifyAutoCheckinAccountStatus("account", execution),
+    ).resolves.toMatchObject({ success: true, verifiedStatus: "checked" })
+    expect(verify).toHaveBeenCalledWith("account", execution)
+  })
   beforeEach(() => {
     vi.restoreAllMocks()
     vi.clearAllMocks()
   })
   it("should run checkins on autoCheckin:runNow", async () => {
     const runSpy = vi
-      .spyOn(autoCheckinScheduler as any, "runCheckins")
-      .mockResolvedValueOnce(undefined)
+      .spyOn(autoCheckinScheduler, "runCheckins")
+      .mockResolvedValueOnce({ persisted: true })
     await expect(
       runAutoCheckinNow({
         protectionBypassExecution: OPTIONS_MANUAL_EXECUTION,
@@ -54,6 +71,28 @@ describe("scheduling/schedulerMessaging", () => {
       tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Options,
       protectionBypassExecution: OPTIONS_MANUAL_EXECUTION,
     })
+  })
+
+  it("returns the current manual run's summary with its response", async () => {
+    const summary = {
+      totalEligible: 1,
+      executed: 1,
+      successCount: 0,
+      failedCount: 1,
+      skippedCount: 0,
+      needsRetry: true,
+    }
+    vi.spyOn(autoCheckinScheduler, "runCheckins").mockResolvedValueOnce({
+      persisted: true,
+      summary,
+    })
+
+    await expect(
+      runAutoCheckinNow({
+        accountIds: ["account-1"],
+        protectionBypassExecution: OPTIONS_MANUAL_EXECUTION,
+      }),
+    ).resolves.toEqual({ success: true, summary })
   })
 
   it("rejects automatic account-refresh execution at the manual run boundary", async () => {
@@ -90,8 +129,8 @@ describe("scheduling/schedulerMessaging", () => {
 
   it("should pass accountIds for targeted manual runs", async () => {
     const runSpy = vi
-      .spyOn(autoCheckinScheduler as any, "runCheckins")
-      .mockResolvedValueOnce(undefined)
+      .spyOn(autoCheckinScheduler, "runCheckins")
+      .mockResolvedValueOnce({ persisted: true })
     await expect(
       runAutoCheckinNow({
         accountIds: ["a"],
@@ -109,8 +148,8 @@ describe("scheduling/schedulerMessaging", () => {
 
   it("should trim and dedupe targeted accountIds before running", async () => {
     const runSpy = vi
-      .spyOn(autoCheckinScheduler as any, "runCheckins")
-      .mockResolvedValueOnce(undefined)
+      .spyOn(autoCheckinScheduler, "runCheckins")
+      .mockResolvedValueOnce({ persisted: true })
     await expect(
       runAutoCheckinNow({
         accountIds: [" a ", "a", "b "],
@@ -128,8 +167,8 @@ describe("scheduling/schedulerMessaging", () => {
 
   it("should return an error for invalid accountIds payload", async () => {
     const runSpy = vi
-      .spyOn(autoCheckinScheduler as any, "runCheckins")
-      .mockResolvedValueOnce(undefined)
+      .spyOn(autoCheckinScheduler, "runCheckins")
+      .mockResolvedValueOnce({ persisted: true })
     await expect(runAutoCheckinNow({ accountIds: [] })).resolves.toEqual({
       success: false,
       error: "Invalid payload: accountIds must be a non-empty string[]",
@@ -140,8 +179,8 @@ describe("scheduling/schedulerMessaging", () => {
 
   it("should reject non-array accountIds payloads before running", async () => {
     const runSpy = vi
-      .spyOn(autoCheckinScheduler as any, "runCheckins")
-      .mockResolvedValueOnce(undefined)
+      .spyOn(autoCheckinScheduler, "runCheckins")
+      .mockResolvedValueOnce({ persisted: true })
     await expect(
       runAutoCheckinNow({
         accountIds: "account-1" as any,
@@ -157,8 +196,8 @@ describe("scheduling/schedulerMessaging", () => {
 
   it("should reject targeted manual runs when accountIds contain blank or non-string values", async () => {
     const runSpy = vi
-      .spyOn(autoCheckinScheduler as any, "runCheckins")
-      .mockResolvedValueOnce(undefined)
+      .spyOn(autoCheckinScheduler, "runCheckins")
+      .mockResolvedValueOnce({ persisted: true })
     await expect(
       runAutoCheckinNow({ accountIds: ["account-1", " ", 42] as any }),
     ).resolves.toEqual({
@@ -471,8 +510,8 @@ describe("scheduling/schedulerMessaging", () => {
 
   it("derives the manual run source from the execution intent", async () => {
     const runSpy = vi
-      .spyOn(autoCheckinScheduler as any, "runCheckins")
-      .mockResolvedValueOnce(undefined)
+      .spyOn(autoCheckinScheduler, "runCheckins")
+      .mockResolvedValueOnce({ persisted: true })
     vi.spyOn(autoCheckinScheduler as any, "scheduleNextRun").mockResolvedValue(
       undefined,
     )
@@ -565,8 +604,8 @@ describe("scheduling/schedulerMessaging", () => {
 
   it("should keep the manual run response successful when post-run rescheduling fails", async () => {
     const runSpy = vi
-      .spyOn(autoCheckinScheduler as any, "runCheckins")
-      .mockResolvedValueOnce(undefined)
+      .spyOn(autoCheckinScheduler, "runCheckins")
+      .mockResolvedValueOnce({ persisted: true })
     const scheduleSpy = vi
       .spyOn(autoCheckinScheduler as any, "scheduleNextRun")
       .mockRejectedValueOnce(new Error("reschedule failed"))

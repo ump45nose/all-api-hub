@@ -11,6 +11,7 @@ import {
   handleCompleteNewApiOAuth,
   handlePrepareNewApiOAuth,
 } from "~/services/apiService/newApiFamily/oauth/newApiContent"
+import { readNewApiDashboardSessionAuth } from "~/services/apiService/newApiFamily/passwordUi"
 
 const request = {
   requestId: "login-1",
@@ -40,6 +41,21 @@ const run = (
 ) => new Promise((resolve) => handler(input, resolve))
 
 describe("New API OAuth protocol", () => {
+  it.each([200, 403])(
+    "reports a challenge from any deployment before decoding the OAuth response (HTTP %s)",
+    async (httpStatus) => {
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(
+          new Response('<meta name="aliyun_waf_aa">', { status: httpStatus }),
+        )
+      expect(await run(handlePrepareNewApiOAuth)).toEqual({
+        success: false,
+        reason: "verification_required",
+      })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    },
+  )
   beforeEach(() => {
     localStorage.clear()
     sessionStorage.clear()
@@ -73,7 +89,7 @@ describe("New API OAuth protocol", () => {
         userId: "17",
       })
       expect(fetch).toHaveBeenLastCalledWith(
-        "/api/user/self",
+        "https://gateway.example/api/user/self",
         expect.objectContaining({
           headers: { Accept: "application/json", [userIdHeader]: "17" },
         }),
@@ -152,12 +168,12 @@ describe("New API OAuth protocol", () => {
         "https://github.com/login/oauth/authorize?client_id=test-client&state=signed-state&scope=user%3Aemail",
     })
     expect(fetch.mock.calls.map((call) => call[0])).toEqual([
-      "/api/status",
-      "/api/user/auth/logout",
-      "/api/oauth/state",
+      "https://gateway.example/api/status",
+      "https://gateway.example/api/user/auth/logout",
+      "https://gateway.example/api/oauth/state",
     ])
     expect(fetch).toHaveBeenLastCalledWith(
-      "/api/oauth/state",
+      "https://gateway.example/api/oauth/state",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ provider: "github", intent: "login" }),
@@ -182,10 +198,10 @@ describe("New API OAuth protocol", () => {
       expect(
         fetch.mock.calls.map((call) => [call[0], call[1]?.method]),
       ).toEqual([
-        ["/api/status", "GET"],
-        ["/api/user/auth/logout", "POST"],
-        ["/api/user/logout", "GET"],
-        ["/api/oauth/state", "GET"],
+        ["https://gateway.example/api/status", "GET"],
+        ["https://gateway.example/api/user/auth/logout", "POST"],
+        ["https://gateway.example/api/user/logout", "GET"],
+        ["https://gateway.example/api/oauth/state", "GET"],
       ])
     },
   )
@@ -279,7 +295,7 @@ describe("New API OAuth protocol", () => {
           : { success: false, reason: "identity_mismatch" },
       )
       expect(fetch).toHaveBeenLastCalledWith(
-        "/api/user/self",
+        "https://gateway.example/api/user/self",
         expect.objectContaining({
           headers: {
             Accept: "application/json",
@@ -288,6 +304,11 @@ describe("New API OAuth protocol", () => {
         }),
       )
       expect(JSON.stringify(result)).not.toContain("transient-secret")
+      if (matching)
+        expect(readNewApiDashboardSessionAuth(request.origin)).toMatchObject({
+          success: true,
+          data: { access_token: "transient-secret", user: { id: 17 } },
+        })
       expect(localStorage.length).toBe(0)
       expect(sessionStorage.getItem("all-api-hub:oauth")).not.toContain(
         "transient-secret",
@@ -320,7 +341,7 @@ describe("New API OAuth protocol", () => {
       userId: "17",
     })
     expect(fetch).toHaveBeenCalledWith(
-      "/api/user/self",
+      "https://gateway.example/api/user/self",
       expect.objectContaining({
         headers: { Accept: "application/json", "New-Api-User": "17" },
       }),
@@ -397,10 +418,10 @@ describe("New API OAuth protocol", () => {
     })
 
     expect(fetch.mock.calls.map(([path]) => path)).toEqual([
-      "/api/user/auth/refresh",
-      "/api/user/self",
-      "/api/user/auth/refresh",
-      "/api/user/auth/logout",
+      "https://gateway.example/api/user/auth/refresh",
+      "https://gateway.example/api/user/self",
+      "https://gateway.example/api/user/auth/refresh",
+      "https://gateway.example/api/user/auth/logout",
     ])
     expect(sessionStorage.getItem("all-api-hub:oauth")).toBeNull()
   })
@@ -426,9 +447,9 @@ describe("New API OAuth protocol", () => {
     await run(handleClearNewApiOAuthEvidence)
 
     expect(fetch.mock.calls.map(([path]) => path)).toEqual([
-      "/api/user/auth/refresh",
-      "/api/user/self",
-      "/api/user/auth/refresh",
+      "https://gateway.example/api/user/auth/refresh",
+      "https://gateway.example/api/user/self",
+      "https://gateway.example/api/user/auth/refresh",
     ])
     expect(sessionStorage.getItem("all-api-hub:oauth")).toBeNull()
   })
@@ -489,6 +510,21 @@ describe("New API OAuth protocol", () => {
     expect(sessionStorage.getItem("all-api-hub:oauth")).toBeNull()
   })
 
+  it("skips remote legacy logout if the cached identity disappeared after verification", async () => {
+    history.replaceState({}, "", "/dashboard")
+    storeFlow(false)
+    localStorage.setItem("user", JSON.stringify({ id: 17 }))
+    const fetch = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(ok({ id: 17 }))
+    expect(await run(handleCompleteNewApiOAuth)).toMatchObject({
+      success: true,
+    })
+    localStorage.removeItem("user")
+    expect(await run(handleClearNewApiOAuthEvidence)).toEqual({ success: true })
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
   it("revokes only the observed legacy session after failed identity verification", async () => {
     history.replaceState({}, "", "/dashboard")
     storeFlow(false)
@@ -503,8 +539,8 @@ describe("New API OAuth protocol", () => {
     })
     expect(await run(handleClearNewApiOAuthEvidence)).toEqual({ success: true })
     expect(fetch.mock.calls.map(([path]) => path)).toEqual([
-      "/api/user/self",
-      "/api/user/logout",
+      "https://gateway.example/api/user/self",
+      "https://gateway.example/api/user/logout",
     ])
     expect(localStorage.getItem("user")).toBeNull()
   })

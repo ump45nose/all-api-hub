@@ -2,6 +2,9 @@ import { http, HttpResponse } from "msw"
 import { beforeEach, describe, expect, it } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
+import { getSiteDayReadings } from "~/services/accounts/metrics/accountTodayStats"
+import { getDisplayConsumptionProjection } from "~/services/accounts/metrics/consumptionProjection"
+import { acceptBalanceRefresh } from "~/services/accounts/refresh/balanceAcceptance"
 import { ACCOUNT_BOOTSTRAP_ROUTE_KINDS } from "~/services/apiAdapters/contracts/accountBootstrap"
 import { grsaiAccountBootstrap } from "~/services/apiAdapters/grsai/accountBootstrap"
 import { grsaiAccountRefresh } from "~/services/apiAdapters/grsai/accountRefresh"
@@ -16,6 +19,7 @@ import {
 } from "~/services/apiService/grsai"
 import { GRSAI_ENDPOINTS } from "~/services/apiService/grsai/constants"
 import { API_ERROR_CODES } from "~/services/apiTransport/errors"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 import { server } from "~~/tests/msw/server"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
@@ -24,6 +28,7 @@ import { GRSAI_SIGNATURE_MATERIAL } from "./signatureFixture"
 
 const origin = "https://eb.grsaiapi.com"
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://grsai.com",
   auth: { authType: AuthTypeEnum.AccessToken, accessToken: "stored" },
   checkIn: buildCheckInConfig(),
@@ -39,6 +44,77 @@ const handle = (endpoint: string, data: unknown) =>
   http.post(`${origin}${endpoint}`, () => HttpResponse.json({ code: 0, data }))
 
 describe("Grsai protocol operations", () => {
+  it("retains exact native credit strings beyond numeric integer precision", async () => {
+    server.use(
+      handle(GRSAI_ENDPOINTS.userInfo, {
+        id: "user",
+        credits: "9007199254740993",
+      }),
+      handle(GRSAI_ENDPOINTS.dashboard, {
+        credits: "20",
+        todayConsumed: "9007199254740993",
+      }),
+    )
+    const data = await fetchAccountData(request)
+    expect(data.balance?.positions[0]?.amount).toMatchObject({
+      status: "known",
+      value: "9007199254740993",
+    })
+    expect(
+      data.usageObservations?.find((usage) => usage.scope === "site_today")
+        ?.cost?.amount,
+    ).toMatchObject({
+      status: "known",
+      value: "9007199254740993",
+    })
+    expect(data.todayStatsAvailability?.consumption.status).toBe("unavailable")
+  })
+  it("replaces one wallet when its balance moves between user-info and dashboard endpoints", async () => {
+    const primary = await fetchAccountData(request)
+    server.use(
+      handle(GRSAI_ENDPOINTS.userInfo, { id: "user" }),
+      handle(GRSAI_ENDPOINTS.dashboard, { credits: "800" }),
+    )
+    const fallback = await fetchAccountData(request)
+    const merged = acceptBalanceRefresh(
+      primary.balance,
+      fallback.balanceRefreshParts!,
+      fallback.balance!.subject,
+      Date.now(),
+    )
+    expect(merged.positions).toHaveLength(1)
+    expect(merged.positions[0]?.amount).toMatchObject({
+      value: "800",
+      status: "known",
+    })
+    expect(primary.balance?.positions[0]?.amount.source.inputs).toContain(
+      `${GRSAI_ENDPOINTS.userInfo}:credits`,
+    )
+    expect(merged.positions[0]?.amount.source.inputs).toContain(
+      `${GRSAI_ENDPOINTS.dashboard}:credits`,
+    )
+  })
+  it("keeps native provider-day spending in daily presentation without joining local-day monetary totals", async () => {
+    const data = await fetchAccountData(request)
+    expect(getSiteDayReadings(data)).toMatchObject([
+      {
+        lastKnown: false,
+        observedAt: expect.any(Number),
+        usage: {
+          scope: "site_today",
+          cost: {
+            asset: { kind: "quota", id: "grsai:credits" },
+            amount: { status: "known", value: "10" },
+          },
+        },
+      },
+    ])
+    expect(
+      getDisplayConsumptionProjection([
+        { id: "grsai", settledConsumption: data.settledConsumption },
+      ]).groups,
+    ).toEqual([])
+  })
   it("reads all 101 keys across successive inventory pages", async () => {
     const inventory = Array.from({ length: 101 }, (_, index) => ({
       ...key,
@@ -131,9 +207,19 @@ describe("Grsai protocol operations", () => {
         }),
       ),
     )
+    let admissions = 0
     await expect(
-      createGrsaiKey(request, { name: "Test", type: 1, credits: 500 }),
+      createGrsaiKey(
+        {
+          ...request,
+          beforeMutationDispatch: async () => {
+            admissions++
+          },
+        },
+        { name: "Test", type: 1, credits: 500 },
+      ),
     ).resolves.toEqual(key)
+    expect(admissions).toBe(1)
     await updateGrsaiKey(request, {
       apiKey: key.key,
       name: "Renamed",
@@ -233,7 +319,7 @@ describe("Grsai protocol operations", () => {
     })
   })
 
-  it("rejects invalid identity and dashboard data instead of saving it", async () => {
+  it("rejects invalid identity while keeping wallet when dashboard credits are absent", async () => {
     server.use(handle(GRSAI_ENDPOINTS.userInfo, { id: "" }))
     await expect(fetchUserInfo(request)).rejects.toThrow(
       "invalid_grsai_user_info",
@@ -242,9 +328,24 @@ describe("Grsai protocol operations", () => {
       handle(GRSAI_ENDPOINTS.userInfo, { id: "user", credits: 5000 }),
       handle(GRSAI_ENDPOINTS.dashboard, { credits: null }),
     )
-    await expect(fetchAccountData(request)).rejects.toThrow(
-      "invalid_grsai_dashboard",
+    const data = await fetchAccountData(request)
+    expect(data.balance?.positions[0]?.amount).toMatchObject({
+      status: "known",
+      value: "5000",
+    })
+    expect(data.usage?.cost?.amount).toMatchObject({ status: "unavailable" })
+  })
+
+  it("rejects an expired dashboard session even when the wallet read returns credits", async () => {
+    server.use(
+      handle(GRSAI_ENDPOINTS.userInfo, { id: "user", credits: 5000 }),
+      http.post(`${origin}${GRSAI_ENDPOINTS.dashboard}`, () =>
+        HttpResponse.json({}, { status: 401 }),
+      ),
     )
+    await expect(fetchAccountData(request)).rejects.toMatchObject({
+      statusCode: 401,
+    })
   })
 
   it("falls back to dashboard credits and marks missing consumption unavailable", async () => {
@@ -253,11 +354,14 @@ describe("Grsai protocol operations", () => {
       handle(GRSAI_ENDPOINTS.dashboard, { credits: "66600" }),
     )
     const data = await fetchAccountData(request)
-    expect(data.quota).toBe(500000)
+    expect(data.balance?.positions[0]?.amount).toMatchObject({
+      status: "known",
+      value: "66600",
+    })
     expect(data.today_quota_consumption).toBe(0)
     expect(data.todayStatsAvailability?.consumption).toMatchObject({
       status: "unavailable",
-      reason: "request_failed",
+      reason: "unsupported",
     })
     await expect(fetchUserInfo(request)).resolves.toMatchObject({
       username: "user",

@@ -3,16 +3,33 @@ import { describe, expect, it } from "vitest"
 
 import { fetchTokenSecretKeyById } from "~/services/apiService/newApiFamily/default/tokenKeyResolver"
 import { API_ERROR_CODES } from "~/services/apiTransport/errors"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 import { server } from "~~/tests/msw/server"
 
 const baseUrl = "https://new-api.example.invalid"
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl,
   auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
 }
 
 describe("New API token secret resolution", () => {
+  it("sends the Qulink reveal header to the distribution endpoint", async () => {
+    const origin = "https://qulink.cyou"
+    let header: string | null = null
+    server.use(
+      http.post(origin + "/api/dist/token/7/key", ({ request }) => {
+        header = request.headers.get("X-Qulink-Reveal")
+        return HttpResponse.json({ success: true, data: { key: "fixture" } })
+      }),
+    )
+    await expect(
+      fetchTokenSecretKeyById({ ...request, baseUrl: origin }, 7),
+    ).resolves.toBe("fixture")
+    expect(header).toBe("1")
+  })
+
   it("uses POST and unwraps the documented secret response", async () => {
     let method = ""
     server.use(

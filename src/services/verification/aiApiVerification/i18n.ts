@@ -12,6 +12,7 @@ import {
   API_TYPES,
   API_VERIFICATION_MODES,
   API_VERIFICATION_PROBE_IDS,
+  REQUEST_TIMEOUT_SUMMARY_KEY,
 } from "./types"
 
 /** Returns the localized label for the explicitly selected generation mode. */
@@ -113,6 +114,13 @@ export function translateApiVerificationSummary(
       : localized
   }
   switch (summaryKey) {
+    case REQUEST_TIMEOUT_SUMMARY_KEY:
+      return withHttpDetails(
+        t(
+          "aiApiVerification:verifyDialog.summaries.requestTimedOut",
+          summaryParams,
+        ),
+      )
     case "verifyDialog.errors.unexpected":
       return t(
         "aiApiVerification:verifyDialog.errors.unexpected",

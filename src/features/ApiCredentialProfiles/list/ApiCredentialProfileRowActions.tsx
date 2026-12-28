@@ -175,10 +175,13 @@ export function ApiCredentialProfileRowActions({
           data-testid={API_CREDENTIAL_PROFILES_TEST_IDS.verifyButton}
           analyticsAction={PRODUCT_ANALYTICS_ACTION_IDS.VerifyApiCredential}
         >
-          <Wrench className="text-link h-4 w-4" />
+          <Wrench className="h-4 w-4 text-link" />
         </IconButton>
         <IconButton
           aria-label={t("apiCredentialProfiles:actions.verifyCliSupport")}
+          tooltip={t(
+            "aiApiVerification:verifyDialog.requestProfiles.shortcutTooltip",
+          )}
           size="sm"
           variant="ghost"
           onClick={() => onVerifyCliSupport(profile)}
@@ -187,7 +190,7 @@ export function ApiCredentialProfileRowActions({
             PRODUCT_ANALYTICS_ACTION_IDS.VerifyApiCredentialCliSupport
           }
         >
-          <Terminal className="text-link h-4 w-4" />
+          <Terminal className="h-4 w-4 text-link" />
         </IconButton>
       </KeyResourceActionGroup>
       <KeyResourceActionGroup
@@ -223,7 +226,7 @@ export function ApiCredentialProfileRowActions({
             PRODUCT_ANALYTICS_ACTION_IDS.OpenUpdateApiCredentialProfileDialog
           }
         >
-          <Pencil className="text-theme-500 dark:text-theme-400 h-4 w-4" />
+          <Pencil className="h-4 w-4 text-theme-500 dark:text-theme-400" />
         </IconButton>
         <IconButton
           aria-label={t("common:actions.delete")}

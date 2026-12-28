@@ -5,6 +5,7 @@ import {
   withSiteApiRequestTask,
 } from "~/services/apiTransport/siteRequestLimiter"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
+import { observePricingWire } from "~/services/modelPricing/audit/session"
 import { t } from "~/utils/i18n/core"
 
 import { extractAIHubMixData, fetchAIHubMixData } from "./transport"
@@ -13,11 +14,7 @@ const AIHUBMIX_MODEL_CATALOG_ENDPOINT = "/api/v1/models"
 const AIHUBMIX_USER_AVAILABLE_MODELS_ENDPOINT = "/api/user/available_models"
 const AIHUBMIX_WEB_AVAILABLE_MODELS_ENDPOINT = "/call/usr/avail_mdls"
 
-type AIHubMixUserAvailableModel = {
-  model: string
-  developer_id?: number
-  order?: number
-}
+type CatalogDataReader = (endpoint: string) => Promise<unknown>
 
 export type AIHubMixModelCatalogItem = {
   promotion?: unknown
@@ -119,10 +116,10 @@ const normalizeUserScopedModelIds = (
   )
 }
 
-export const fetchAIHubMixModelCatalog = async (): Promise<
-  AIHubMixModelCatalogItem[]
-> => {
-  const payload = await fetchAIHubMixPublicData(AIHUBMIX_MODEL_CATALOG_ENDPOINT)
+export const fetchAIHubMixModelCatalog = async (
+  read: CatalogDataReader = fetchAIHubMixPublicData,
+): Promise<AIHubMixModelCatalogItem[]> => {
+  const payload = await read(AIHUBMIX_MODEL_CATALOG_ENDPOINT)
 
   if (Array.isArray(payload)) {
     return payload.filter(
@@ -153,10 +150,10 @@ export const fetchAIHubMixModelCatalog = async (): Promise<
  * Verified /call/mdl_info against /model/qwen-flash on 2026-09-09. Fetch once
  * for all rows; this enrichment never changes the account's available models.
  */
-export async function fetchAIHubMixWebsiteModels(): Promise<
-  Map<string, AIHubMixWebsiteModel>
-> {
-  const payload = await fetchAIHubMixPublicData("/call/mdl_info")
+export async function fetchAIHubMixWebsiteModels(
+  read: CatalogDataReader = fetchAIHubMixPublicData,
+): Promise<Map<string, AIHubMixWebsiteModel>> {
+  const payload = await read("/call/mdl_info")
   if (!Array.isArray(payload))
     throw new ApiError(
       t("messages:errors.api.invalidResponseFormat"),
@@ -196,34 +193,44 @@ async function fetchAIHubMixPublicData(endpoint: string): Promise<unknown> {
           response.status,
           endpoint,
         )
-      return extractAIHubMixData<unknown>(await response.json(), endpoint)
+      const body: unknown = await response.json()
+      if (
+        import.meta.env.MODE === "development" ||
+        import.meta.env.MODE === "test"
+      )
+        observePricingWire(
+          SITE_TYPES.AIHUBMIX,
+          AIHUBMIX_API_ORIGIN + endpoint,
+          body,
+        )
+      return extractAIHubMixData<unknown>(body, endpoint)
     },
     undefined,
     undefined,
     SITE_TYPES.AIHUBMIX,
   )
 }
-/** Parse each native user-model endpoint independently; adapters choose fallback order. */
-export async function fetchAIHubMixApiUserModelIds(
-  request: ApiServiceRequest,
-): Promise<string[]> {
-  return normalizeUserScopedModelIds(
-    await fetchAIHubMixData<AIHubMixUserAvailableModel[]>(
-      request,
-      AIHUBMIX_USER_AVAILABLE_MODELS_ENDPOINT,
-    ),
-    AIHUBMIX_USER_AVAILABLE_MODELS_ENDPOINT,
-  )
+
+/** Parse both user endpoints independently. The adapter decides when to retry. */
+export function aiHubMixUserCatalogRequests(read: CatalogDataReader) {
+  const load = async (endpoint: string) =>
+    normalizeUserScopedModelIds(await read(endpoint), endpoint)
+  return {
+    api: () => load(AIHUBMIX_USER_AVAILABLE_MODELS_ENDPOINT),
+    web: () => load(AIHUBMIX_WEB_AVAILABLE_MODELS_ENDPOINT),
+  }
 }
-/** Fetch and parse the native website user-model endpoint. */
-export async function fetchAIHubMixWebUserModelIds(
-  request: ApiServiceRequest,
-): Promise<string[]> {
-  return normalizeUserScopedModelIds(
-    await fetchAIHubMixData<AIHubMixUserAvailableModel[]>(
-      request,
-      AIHUBMIX_WEB_AVAILABLE_MODELS_ENDPOINT,
-    ),
-    AIHUBMIX_WEB_AVAILABLE_MODELS_ENDPOINT,
-  )
+
+/** Load the account's available models through the primary API. */
+export function fetchAIHubMixApiUserModelIds(request: ApiServiceRequest) {
+  return aiHubMixUserCatalogRequests((endpoint) =>
+    fetchAIHubMixData(request, endpoint),
+  ).api()
+}
+
+/** Load the account's available models through the website endpoint. */
+export function fetchAIHubMixWebUserModelIds(request: ApiServiceRequest) {
+  return aiHubMixUserCatalogRequests((endpoint) =>
+    fetchAIHubMixData(request, endpoint),
+  ).web()
 }

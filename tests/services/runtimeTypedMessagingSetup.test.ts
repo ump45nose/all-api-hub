@@ -551,9 +551,8 @@ describe("typed runtime messaging setup", () => {
       },
     }))
 
-    const repair = await import(
-      "~/services/accounts/accountKeyAutoProvisioning/repair"
-    )
+    const repair =
+      await import("~/services/accounts/accountKeyAutoProvisioning/repair")
 
     repair.setupAccountKeyRepairMessagingListeners()
     repair.setupAccountKeyRepairMessagingListeners()
@@ -713,9 +712,8 @@ describe("typed runtime messaging setup", () => {
       },
     }))
 
-    const repair = await import(
-      "~/services/accounts/accountKeyAutoProvisioning/repair"
-    )
+    const repair =
+      await import("~/services/accounts/accountKeyAutoProvisioning/repair")
     repair.setupAccountKeyRepairMessagingListeners()
     const recordImportResultsHandler = getRegisteredHandler(
       onAccountKeyRepairMessage,
@@ -754,12 +752,10 @@ describe("typed runtime messaging setup", () => {
       onWebdavAutoSyncMessage,
     }))
 
-    const service_webdavAutoSyncService = await import(
-      "~/services/webdav/autoSync/webdavAutoSyncService"
-    )
-    const service_webdavAutoSyncMessageHandlers = await import(
-      "~/services/webdav/autoSync/webdavAutoSyncMessageHandlers"
-    )
+    const service_webdavAutoSyncService =
+      await import("~/services/webdav/autoSync/webdavAutoSyncService")
+    const service_webdavAutoSyncMessageHandlers =
+      await import("~/services/webdav/autoSync/webdavAutoSyncMessageHandlers")
     vi.spyOn(
       service_webdavAutoSyncService.webdavAutoSyncService,
       "setupAutoSync",
@@ -870,9 +866,8 @@ describe("typed runtime messaging setup", () => {
       onBalanceHistoryMessage,
     }))
 
-    const scheduler = await import(
-      "~/services/history/dailyBalanceHistory/scheduler"
-    )
+    const scheduler =
+      await import("~/services/history/dailyBalanceHistory/scheduler")
     vi.spyOn(
       scheduler.dailyBalanceHistoryScheduler,
       "updateSettings",
@@ -989,9 +984,8 @@ describe("typed runtime messaging setup", () => {
       },
     )
     const refreshAllAccounts = vi.fn(async (_force, options) => {
-      const { protectionBypassCoordinator } = await import(
-        "~/entrypoints/background/protectionBypassCoordinator"
-      )
+      const { protectionBypassCoordinator } =
+        await import("~/entrypoints/background/protectionBypassCoordinator")
       const response = await protectionBypassCoordinator.execute({
         task: {
           kind: "api_fallback_fetch",
@@ -1010,6 +1004,7 @@ describe("typed runtime messaging setup", () => {
         failed: 0,
         refreshedCount: 1,
         latestSyncTime: Date.now(),
+        balanceHistoryCapturedCount: 1,
       }
     })
 
@@ -1042,9 +1037,8 @@ describe("typed runtime messaging setup", () => {
     const execution = userCommandExecution(
       PROTECTION_BYPASS_USER_COMMANDS.RefreshAllAccounts,
     )
-    const scheduler = await import(
-      "~/services/history/dailyBalanceHistory/scheduler"
-    )
+    const scheduler =
+      await import("~/services/history/dailyBalanceHistory/scheduler")
     scheduler.setupDailyBalanceHistoryMessagingListeners()
 
     await expect(
@@ -1081,7 +1075,7 @@ describe("typed runtime messaging setup", () => {
     vi.doMock("~/services/preferences/userPreferences", () => ({
       DEFAULT_PREFERENCES: { usageHistory: { retentionDays: 30 } },
       userPreferences: {
-        getPreferences: vi.fn().mockResolvedValue({
+        getPreferencesStrict: vi.fn().mockResolvedValue({
           usageHistory: { retentionDays: 14 },
         }),
       },
@@ -1110,7 +1104,13 @@ describe("typed runtime messaging setup", () => {
     scheduler.setupUsageHistoryMessagingListeners()
     scheduler.setupUsageHistoryMessagingListeners()
 
-    expect(onUsageHistoryMessage).toHaveBeenCalledTimes(3)
+    expect(onUsageHistoryMessage).toHaveBeenCalledTimes(4)
+    expect(
+      getRegisteredHandler(
+        onUsageHistoryMessage,
+        "usageHistory:controlSync",
+      )({ data: { runId: "unknown" } }),
+    ).toBeNull()
     await expect(
       getRegisteredHandler(
         onUsageHistoryMessage,
@@ -1246,9 +1246,8 @@ describe("typed runtime messaging setup", () => {
       },
     }))
 
-    const background = await import(
-      "~/services/integrations/ldohSiteLookup/background"
-    )
+    const background =
+      await import("~/services/integrations/ldohSiteLookup/background")
 
     background.setupLdohSiteLookupMessagingListeners()
     background.setupLdohSiteLookupMessagingListeners()
@@ -1420,9 +1419,8 @@ describe("typed runtime messaging setup", () => {
     }))
     vi.doMock("~/services/apiTransport/request", () => ({
       fetchApi: vi.fn(async (request) => {
-        const { protectionBypassCoordinator } = await import(
-          "~/entrypoints/background/protectionBypassCoordinator"
-        )
+        const { protectionBypassCoordinator } =
+          await import("~/entrypoints/background/protectionBypassCoordinator")
         const response = await protectionBypassCoordinator.execute({
           task: {
             kind: "api_fallback_fetch",
@@ -1440,9 +1438,8 @@ describe("typed runtime messaging setup", () => {
       }),
     }))
 
-    const background = await import(
-      "~/services/integrations/ldohSiteLookup/background"
-    )
+    const background =
+      await import("~/services/integrations/ldohSiteLookup/background")
     background.setupLdohSiteLookupMessagingListeners()
 
     await expect(
@@ -1492,9 +1489,8 @@ describe("typed runtime messaging setup", () => {
       },
     }))
 
-    const scheduler = await import(
-      "~/services/checkin/autoCheckin/scheduling/schedulerMessaging"
-    )
+    const scheduler =
+      await import("~/services/checkin/autoCheckin/scheduling/schedulerMessaging")
 
     scheduler.setupAutoCheckinMessagingListeners()
     scheduler.setupAutoCheckinMessagingListeners()
@@ -1512,7 +1508,7 @@ describe("typed runtime messaging setup", () => {
 
   it("routes auto check-in typed listeners through each scheduler action", async () => {
     const onAutoCheckinMessage: OnMessageMock = vi.fn(() => vi.fn())
-    const runCheckins = vi.fn().mockResolvedValue(undefined)
+    const runCheckins = vi.fn().mockResolvedValue({ persisted: true })
     const debugTriggerDailyAlarmNow = vi.fn().mockResolvedValue(undefined)
     const debugTriggerRetryAlarmNow = vi.fn().mockResolvedValue(undefined)
     const debugResetLastDailyRunDay = vi.fn().mockResolvedValue(undefined)
@@ -1550,12 +1546,10 @@ describe("typed runtime messaging setup", () => {
       },
     }))
 
-    const scheduler = await import(
-      "~/services/checkin/autoCheckin/scheduling/schedulerMessaging"
-    )
-    const { autoCheckinScheduler } = await import(
-      "~/services/checkin/autoCheckin/scheduling/schedulerCore"
-    )
+    const scheduler =
+      await import("~/services/checkin/autoCheckin/scheduling/schedulerMessaging")
+    const { autoCheckinScheduler } =
+      await import("~/services/checkin/autoCheckin/scheduling/schedulerCore")
     vi.spyOn(autoCheckinScheduler, "runCheckins").mockImplementation(
       runCheckins,
     )
@@ -1615,6 +1609,10 @@ describe("typed runtime messaging setup", () => {
         "autoCheckin:verifyAccountStatus",
       )({ data: { accountId: "account-1" } }),
     ).resolves.toEqual({ success: true, outcome: "verified" })
+    expect(verifyAccountStatus).toHaveBeenLastCalledWith("account-1", undefined)
+    const verifyExecution = userCommandExecution(
+      PROTECTION_BYPASS_USER_COMMANDS.VerifyCheckinStatus,
+    )
     verifyAccountStatus.mockResolvedValueOnce({
       outcome: "verified",
       verifiedStatus: "checked",
@@ -1623,12 +1621,22 @@ describe("typed runtime messaging setup", () => {
       getRegisteredHandler(
         onAutoCheckinMessage,
         "autoCheckin:verifyAccountStatus",
-      )({ data: { accountId: "account-1" } }),
+      )({
+        data: {
+          accountId: "account-1",
+          protectionBypassExecution: verifyExecution,
+        },
+        sender: OPTIONS_SENDER,
+      }),
     ).resolves.toEqual({
       success: true,
       outcome: "verified",
       verifiedStatus: "checked",
     })
+    expect(verifyAccountStatus).toHaveBeenLastCalledWith(
+      "account-1",
+      verifyExecution,
+    )
     verifyAccountStatus.mockResolvedValueOnce({
       outcome: "unsupported",
       error: "autoCheckin:messages.error.statusVerificationUnsupported",
@@ -1853,7 +1861,6 @@ describe("typed runtime messaging setup", () => {
       protectionBypassExecution: MANUAL_CHECKIN_EXECUTION,
     })
     expect(runCheckins).toHaveBeenCalledTimes(1)
-    expect(verifyAccountStatus).toHaveBeenCalledWith("account-1")
     expect(scheduleNextRun).toHaveBeenCalledWith({ preserveExisting: true })
     expect(debugScheduleDailyAlarmForToday).toHaveBeenCalledWith({
       minutesFromNow: 5,
@@ -2047,9 +2054,8 @@ describe("typed runtime messaging setup", () => {
       })),
       getSelectedCheckInStatus: vi.fn(() => null),
       executeSelectedCheckIn: vi.fn(async ({ context }) => {
-        const { protectionBypassCoordinator } = await import(
-          "~/entrypoints/background/protectionBypassCoordinator"
-        )
+        const { protectionBypassCoordinator } =
+          await import("~/entrypoints/background/protectionBypassCoordinator")
         const response = await protectionBypassCoordinator.execute({
           task: {
             kind: "turnstile_fetch",
@@ -2075,9 +2081,8 @@ describe("typed runtime messaging setup", () => {
     const execution = userCommandExecution(
       PROTECTION_BYPASS_USER_COMMANDS.ManualCheckin,
     )
-    const scheduler = await import(
-      "~/services/checkin/autoCheckin/scheduling/schedulerMessaging"
-    )
+    const scheduler =
+      await import("~/services/checkin/autoCheckin/scheduling/schedulerMessaging")
     scheduler.setupAutoCheckinMessagingListeners()
 
     await expect(
@@ -2091,7 +2096,17 @@ describe("typed runtime messaging setup", () => {
         },
         sender: OPTIONS_SENDER,
       }),
-    ).resolves.toEqual({ success: true })
+    ).resolves.toEqual({
+      success: true,
+      summary: {
+        totalEligible: 1,
+        executed: 1,
+        successCount: 1,
+        failedCount: 0,
+        skippedCount: 0,
+        needsRetry: false,
+      },
+    })
     expect(executeAuthorizedTempContextTask).toHaveBeenCalledTimes(1)
     expect(authorizeDecisions).toEqual([
       expect.objectContaining({
@@ -2135,12 +2150,10 @@ describe("typed runtime messaging setup", () => {
       },
     }))
 
-    const scheduler = await import(
-      "~/services/checkin/autoCheckin/scheduling/schedulerMessaging"
-    )
-    const { autoCheckinScheduler } = await import(
-      "~/services/checkin/autoCheckin/scheduling/schedulerCore"
-    )
+    const scheduler =
+      await import("~/services/checkin/autoCheckin/scheduling/schedulerMessaging")
+    const { autoCheckinScheduler } =
+      await import("~/services/checkin/autoCheckin/scheduling/schedulerCore")
     vi.spyOn(autoCheckinScheduler, "runCheckins").mockRejectedValue(
       new Error("run failed"),
     )

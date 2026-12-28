@@ -1,4 +1,5 @@
 import { SITE_TYPES } from "~/constants/siteType"
+import type { AccountBrowserSessionScope } from "~/services/accountBrowserSession"
 import {
   createBrowserTokenResync,
   type BrowserResyncedToken,
@@ -23,10 +24,14 @@ export async function resyncVoApiV2AuthToken(
   baseUrl: string,
   tempWindowRequestSource?: TempWindowRequestSource,
   protectionBypassExecution?: ProtectionBypassExecution,
+  expectedUserId?: string | number,
+  browserContext?: AccountBrowserSessionScope,
 ): Promise<BrowserResyncedToken | null> {
   return resyncToken({
     baseUrl,
     tempWindowRequestSource,
     protectionBypassExecution,
+    expectedUserId,
+    browserContext,
   })
 }

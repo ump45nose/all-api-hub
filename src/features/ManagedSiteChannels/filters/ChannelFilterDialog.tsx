@@ -117,7 +117,9 @@ export default function ChannelFilterDialog({
         } catch (error) {
           if (session !== sessionRef.current) return
           toast.error(
-            t("filters.messages.loadFailed", { error: getErrorMessage(error) }),
+            t("managedSiteChannels:modelRules.messages.loadFailed", {
+              error: getErrorMessage(error),
+            }),
           )
           onCloseRef.current()
         } finally {
@@ -135,9 +137,9 @@ export default function ChannelFilterDialog({
   }
   const probeRulesSupported = Boolean(
     channel.resourceRef &&
-      getSiteTypeCapabilities(
-        channel.resourceRef.managedSiteType,
-      ).managedSites?.models?.resolveVerificationProtocol?.(channel.type),
+    getSiteTypeCapabilities(
+      channel.resourceRef.managedSiteType,
+    ).managedSites?.models?.resolveVerificationProtocol?.(channel.type),
   )
 
   const handleSave = async () => {
@@ -161,7 +163,9 @@ export default function ChannelFilterDialog({
         rulesToSave = parseJsonFilters(jsonText)
       } catch (error) {
         toast.error(
-          t("filters.messages.jsonInvalid", { error: getErrorMessage(error) }),
+          t("managedSiteChannels:modelRules.messages.jsonInvalid", {
+            error: getErrorMessage(error),
+          }),
         )
         tracker.complete(PRODUCT_ANALYTICS_RESULTS.Failure, {
           errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Validation,
@@ -217,7 +221,7 @@ export default function ChannelFilterDialog({
       if (session !== sessionRef.current) return
       setFilters(payload)
       setJsonText(JSON.stringify(payload, null, 2))
-      toast.success(t("filters.messages.saved"))
+      toast.success(t("managedSiteChannels:modelRules.messages.saved"))
       onClose()
     } catch (error) {
       tracker.complete(PRODUCT_ANALYTICS_RESULTS.Failure, {
@@ -230,7 +234,9 @@ export default function ChannelFilterDialog({
       })
       if (session === sessionRef.current) {
         toast.error(
-          t("filters.messages.saveFailed", { error: getErrorMessage(error) }),
+          t("managedSiteChannels:modelRules.messages.saveFailed", {
+            error: getErrorMessage(error),
+          }),
         )
       }
     } finally {
@@ -247,13 +253,18 @@ export default function ChannelFilterDialog({
       showCloseButton={!isSaving}
       closeOnEsc={!isSaving}
       closeOnBackdropClick={!isSaving}
+      focusFallbackKey={isSaving ? "saving" : "editing"}
       size="lg"
       panelClassName="max-h-[85vh]"
       header={
         <div>
-          <p className="text-base font-semibold">{t("filters.title")}</p>
-          <p className="text-muted-foreground text-sm">
-            {t("filters.subtitle", { channel: channel.name })}
+          <p className="text-base font-semibold">
+            {t("managedSiteChannels:modelRules.title")}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {t("managedSiteChannels:modelRules.subtitle", {
+              channel: channel.name,
+            })}
           </p>
         </div>
       }
@@ -265,7 +276,7 @@ export default function ChannelFilterDialog({
             onClick={onClose}
             disabled={isSaving}
           >
-            {t("filters.actions.cancel")}
+            {t("common:actions.cancel")}
           </Button>
           <Button
             onClick={handleSave}
@@ -275,7 +286,9 @@ export default function ChannelFilterDialog({
               MANAGED_SITE_CHANNELS_TEST_IDS.channelFiltersSaveButton
             }
           >
-            {isSaving ? t("common:status.saving") : t("filters.actions.save")}
+            {isSaving
+              ? t("common:status.saving")
+              : t("managedSiteChannels:modelRules.actions.save")}
           </Button>
         </ActionGroup>
       }
@@ -283,18 +296,18 @@ export default function ChannelFilterDialog({
       <fieldset
         disabled={isLoading || isSaving}
         aria-busy={isLoading || isSaving}
-        className="space-y-density-4 min-w-0"
+        className="min-w-0 space-y-density-4"
       >
-        <div className="gap-y-density-2 flex items-start justify-between gap-x-4">
+        <div className="flex items-start justify-between gap-x-4 gap-y-density-2">
           <div className="space-y-density-1">
             <label htmlFor={exclusionId} className="text-sm font-medium">
               {t("managedSiteModelSync:execution.exclusions.title")}
             </label>
             <p
               id={`${exclusionId}-help`}
-              className="text-muted-foreground text-sm"
+              className="text-sm text-muted-foreground"
             >
-              {t("filters.modelSyncExclusionHelp")}
+              {t("managedSiteChannels:modelRules.modelSyncExclusionHelp")}
             </p>
           </div>
           <Switch
@@ -312,7 +325,7 @@ export default function ChannelFilterDialog({
           isLoading={isLoading}
           probeRulesSupported={probeRulesSupported}
           probeRulesUnsupportedMessage={t(
-            "filters.hints.unsupportedChannelType",
+            "managedSiteChannels:modelRules.hints.unsupportedChannelType",
           )}
           onAddFilter={handleAddFilter}
           onMoveFilter={handleMoveFilter}

@@ -19,6 +19,7 @@
       "add_account": "Thêm tài khoản",
       "checkin_feedback": "Thu thập thông tin phản hồi điểm danh",
       "detect_account": "Nhận diện tài khoản",
+      "find_checkin_page": "Tìm trang điểm danh",
       "manage_api_keys": "Quản lý khóa API",
       "manage_site_channels": "Quản lý kênh trang web",
       "manual_checkin": "Điểm danh thủ công",
@@ -90,7 +91,6 @@
       "dispatched_unconfirmed": "Đã gửi yêu cầu, chưa xác nhận kết quả; hãy kiểm tra trạng thái trang web trước",
       "not_dispatched": "Chưa gửi yêu cầu tạo"
     },
-    "newRecords_one": "Xem {{count}} bản ghi mới",
     "newRecords_other": "Xem {{count}} bản ghi mới",
     "noMatches": "Không có bản ghi phù hợp với bộ lọc",
     "noOriginalError": "Trang tạm đã được yêu cầu; bên gọi không cung cấp chi tiết lỗi trước đó.",
@@ -130,7 +130,11 @@
     "unexpectedContent": "Phản hồi có định dạng không mong đợi và có thể là trang xác minh của trang web."
   },
   "notification": {
+    "authorizationBody": "Mở cửa sổ đăng nhập trước {{deadline}} để xác minh bạn là người trên {{provider}}.",
+    "checkInAuthorization": "Điểm danh tự động {{site}} · {{account}}",
     "loginAssistBody": "Đang chờ đăng nhập. Mở cửa sổ đăng nhập để hoàn tất xác minh hoặc xác thực hai yếu tố; tiện ích sẽ kiểm tra tài khoản và kết quả tác vụ.",
+    "loginAuthorization": "Đăng nhập {{site}} · {{account}}",
+    "loginFocusFailed": "Không thể đưa cửa sổ đăng nhập lên trước. Hãy tự chuyển sang cửa sổ đó hoặc thử lại.",
     "loginSessionBody": "Cửa sổ này đã có phiên đăng nhập. Để tránh đăng xuất tài khoản ở các cửa sổ khác, hãy mở cửa sổ đăng nhập và tự đăng xuất sau khi xác nhận; tiện ích sẽ đăng nhập tài khoản đích.",
     "openLogin": "Mở cửa sổ đăng nhập",
     "openVerification": "Mở cửa sổ xác minh",
@@ -139,6 +143,19 @@
     "turnstileAssistTitle": "All API Hub · Nhắc xác minh",
     "turnstilePageBody": "Trang đang chờ xác minh con người. Mở cửa sổ xác minh để hoàn thành captcha. Tiện ích sẽ kiểm tra kết quả sau đó.",
     "verificationEnded": "Lần xác minh này đã kết thúc. Không cần thao tác thêm."
+  },
+  "tempWindowFallbackReminder": {
+    "actions": {
+      "neverRemind": "Không nhắc lại",
+      "notNow": "Để sau",
+      "openSettings": "Mở cài đặt"
+    },
+    "descriptionDisabledTempWindowOnly": "Tính năng làm mới tự động cho {{accountName}} gặp bước xác minh trang web, nhưng tác vụ tự động hiện không được phép mở trang tạm. Hãy bật tùy chọn này trong Cài đặt > Làm mới dữ liệu.",
+    "descriptionDisabledWithCookieInterceptor": "Tính năng làm mới tự động cho {{accountName}} gặp bước xác minh trang web, nhưng tác vụ tự động hiện không được phép mở trang tạm. Hãy bật tùy chọn này trong Cài đặt > Làm mới dữ liệu.",
+    "descriptionPermissionTempWindowOnly": "Tính năng làm mới tự động cho {{accountName}} cần mở trang tạm để xác minh trang web. Hãy cấp quyền cần thiết trong Cài đặt > Quyền.",
+    "descriptionPermissionWithCookieInterceptor": "Tính năng làm mới tự động cho {{accountName}} cần các quyền Cookies, Web Request và Web Request Blocking để xác minh trang web. Hãy cấp trong Cài đặt > Quyền.",
+    "titleTempWindowOnly": "Làm mới tự động cần xác minh trang web",
+    "titleWithCookieInterceptor": "Làm mới tự động cần xác minh trang web"
   },
   "titlePrefix": "All API Hub · Trợ lý Vượt Rào",
   "toast": {

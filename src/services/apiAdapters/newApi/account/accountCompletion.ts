@@ -1,15 +1,20 @@
 import { AUTO_DETECT_FAILURE_REASONS } from "~/constants/autoDetect"
 import { DEFAULT_USD_TO_CNY_RATE } from "~/constants/money"
-import type { AccountSiteType } from "~/constants/siteType"
+import { SITE_TYPES, type AccountSiteType } from "~/constants/siteType"
 import { isAgentRouterLoginUrl } from "~/services/accountLogin/providers/agentrouter/config"
 import { AutoDetectCompletionError } from "~/services/accounts/autoDetectCompletion/types"
+import { isAnyRouterConsole } from "~/services/accountSiteDefinitions/deployments"
 import type { AccountCompletionCapability } from "~/services/apiAdapters/contracts/accountCompletion"
 import { createNewApiAccountBootstrap } from "~/services/apiAdapters/newApi/account/accountBootstrap"
 import {
   createSafeCredentialError,
   resolveNewApiAccountCredentialVariant,
 } from "~/services/apiAdapters/newApi/account/accountCredentialVariant"
-import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
+import {
+  API_ERROR_CODES,
+  ApiError,
+  isAuthenticationRequiredError,
+} from "~/services/apiTransport/errors"
 import { AuthTypeEnum } from "~/types"
 
 const MODERN_AUTH_FRESHNESS_MARGIN_SECONDS = 30
@@ -17,6 +22,12 @@ const MODERN_AUTH_INVALID_MESSAGE =
   "New API dashboard authentication is invalid"
 const EXISTING_TOKEN_VERIFICATION_FAILED_MESSAGE =
   "Existing account access token could not be verified"
+const COOKIE_SESSION_REJECTED_MESSAGE =
+  "The deployment rejected the cookie session"
+const ANYROUTER_RETIRED_TOKEN_CODES = new Set([
+  "ACCESS_TOKEN_EXPIRED",
+  "ACCESS_TOKEN_LEGACY_RETIRED",
+])
 
 export const createNewApiAccountCompletion = (
   siteType: AccountSiteType,
@@ -31,6 +42,8 @@ export const createNewApiAccountCompletion = (
       detected,
       context,
     } = request
+    const requiresScopedToken =
+      siteType === SITE_TYPES.NEW_API && isAnyRouterConsole(url)
     const modernDashboardAuth = credentials.selectDashboardAuth(
       detected.transientAuth,
     )
@@ -115,7 +128,9 @@ export const createNewApiAccountCompletion = (
               error instanceof ApiError &&
               error.statusCode === 401 &&
               (!error.upstreamCode ||
-                error.upstreamCode === "AUTH_UNAUTHORIZED")
+                error.upstreamCode === "AUTH_UNAUTHORIZED" ||
+                (requiresScopedToken &&
+                  ANYROUTER_RETIRED_TOKEN_CODES.has(error.upstreamCode)))
             ) {
               return
             }
@@ -142,6 +157,20 @@ export const createNewApiAccountCompletion = (
         }
       }
 
+      if (
+        requiresScopedToken &&
+        requestedAuthType === AuthTypeEnum.AccessToken
+      ) {
+        validateModernDashboardAuth()
+        helpers.captureRecoveryData({ authType: AuthTypeEnum.AccessToken })
+        throw helpers.createCompletionError(
+          AUTO_DETECT_FAILURE_REASONS.AccessTokenVerificationRequired,
+          new Error(
+            "Create a scoped access token in the site security settings",
+          ),
+        )
+      }
+
       if (modernDashboardAuth) {
         validateModernDashboardAuth()
         // New API rc.22 dashboard Bearers are completion-only; exchange one
@@ -156,12 +185,34 @@ export const createNewApiAccountCompletion = (
       }
 
       if (requestedAuthType === AuthTypeEnum.Cookie) {
-        return accountBootstrap.fetchUserInfo(
-          createRequest({
-            authType: AuthTypeEnum.Cookie,
-            userId: detected.userId,
-          }),
-        )
+        try {
+          return await accountBootstrap.fetchUserInfo(
+            createRequest({
+              authType: AuthTypeEnum.Cookie,
+              userId: detected.userId,
+            }),
+          )
+        } catch (error) {
+          // Transport/protection failures do not establish credential rejection.
+          if (
+            error instanceof ApiError &&
+            error.code === API_ERROR_CODES.ACCOUNT_IDENTITY_MISMATCH
+          ) {
+            throw error
+          }
+          const sessionRejected = isAuthenticationRequiredError(error)
+          throw helpers.createCompletionError(
+            sessionRejected
+              ? AUTO_DETECT_FAILURE_REASONS.CookieSessionRejected
+              : AUTO_DETECT_FAILURE_REASONS.CookieSessionUnavailable,
+            createSafeCredentialError(
+              error,
+              sessionRejected
+                ? COOKIE_SESSION_REJECTED_MESSAGE
+                : "The cookie session could not be checked",
+            ),
+          )
+        }
       }
 
       if (requestedAuthType === AuthTypeEnum.AccessToken) {

@@ -9,7 +9,7 @@ import {
   withCheckInRouteOverride,
 } from "~/services/checkin/autoCheckin/configuration/routeOverrides"
 import { autoCheckinMethodRegistry } from "~/services/checkin/autoCheckin/providers"
-import { collectFeedbackCluesInBrowser } from "~/services/checkin/feedback/scanClient"
+import { collectCheckInEvidenceInBrowser } from "~/services/checkin/discovery/evidence/scanClient"
 import type { ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
 import { AuthTypeEnum } from "~/types"
 import type { SiteAccount } from "~/types"
@@ -101,7 +101,11 @@ export async function discoverCheckInRouteOverrides(input: {
   context: RouteDiscoveryContext
 }): Promise<CheckInConfig> {
   const registrations = autoCheckinMethodRegistry
-    .getCandidates(input.account.site_type, input.account.site_url)
+    .getCandidates(
+      input.account.site_type,
+      input.account.site_url,
+      input.account.authType,
+    )
     .filter(
       (registration) =>
         registration.provider.supportsRouteOverride === true &&
@@ -129,14 +133,12 @@ export async function discoverCheckInRouteOverrides(input: {
     if (input.context.signal?.aborted || probes >= MAX_ROUTE_PROBES) break
     const probeRouteOverride = registration.provider.probeRouteOverride
     if (!probeRouteOverride) continue
-    const currentOverride = readCheckInRouteOverride(
-      input.config,
-      registration.id,
-    )
     const candidates = selectCandidatePaths({
       routes,
-      excludedPath:
-        currentOverride?.path ?? registration.provider.canonicalRoutePath,
+      excludedPath: registration.provider.resolveRoutePath?.({
+        ...input.account,
+        checkIn: input.config,
+      }),
     })
     for (const path of candidates) {
       if (probes >= MAX_ROUTE_PROBES) break
@@ -163,7 +165,7 @@ async function collectSiteRoutes(
   account: SiteAccount,
   context: RouteDiscoveryContext,
 ): Promise<string[]> {
-  const clues = await collectFeedbackCluesInBrowser(
+  const clues = await collectCheckInEvidenceInBrowser(
     {
       baseUrl: account.site_url,
       siteType: account.site_type,

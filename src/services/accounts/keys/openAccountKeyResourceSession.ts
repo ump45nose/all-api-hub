@@ -1,3 +1,4 @@
+import { buildAccountKeyResourceOpenInput } from "~/services/accounts/keys/accountKeyResourceOpenInput"
 import { createDisplayAccountApiContext } from "~/services/accounts/utils/apiServiceRequest"
 import type { ResourceOperationOptions } from "~/services/apiAdapters/contracts/resourceNative"
 import type { ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
@@ -9,17 +10,13 @@ export async function openAccountKeyResourceSession(
   protectionBypassExecution: ProtectionBypassExecution,
   options: ResourceOperationOptions,
 ) {
-  const context = createDisplayAccountApiContext(account)
+  const context = createDisplayAccountApiContext(
+    account,
+    protectionBypassExecution,
+  )
   if (!context.accountKeyResources) return null
   return context.accountKeyResources.open(
-    {
-      account: {
-        id: account.id,
-        name: account.name,
-        siteType: account.siteType,
-      },
-      request: { ...context.request, protectionBypassExecution },
-    },
+    buildAccountKeyResourceOpenInput(account, context.request),
     options,
   )
 }

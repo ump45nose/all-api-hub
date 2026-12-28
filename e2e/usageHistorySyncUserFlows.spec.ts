@@ -2,8 +2,9 @@ import type { BrowserContext } from "@playwright/test"
 
 import { OPTIONS_PAGE_PATH } from "~/constants/extensionPages"
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
-import { BASIC_SETTINGS_TEST_IDS } from "~/features/BasicSettings/testIds"
-import { STORAGE_KEYS } from "~/services/core/storageKeys"
+import { SETTINGS_ANCHORS } from "~/constants/settingsAnchors"
+import { USAGE_ANALYTICS_TEST_IDS } from "~/features/UsageAnalytics/testIds"
+import { STORAGE_KEYS, STORAGE_LOCKS } from "~/services/core/storageKeys"
 import { USAGE_HISTORY_STORAGE_KEYS } from "~/services/history/usageHistory/constants"
 import { LogType } from "~/services/history/usageHistory/usageLogModel"
 import {
@@ -26,9 +27,14 @@ import {
   expectPermissionOnboardingHidden,
   getPlasmoStorageJsonValue,
   getServiceWorker,
+  setPlasmoStorageValue,
 } from "~~/e2e/utils/extensionState"
 import { waitForExtensionRoot } from "~~/e2e/utils/lazyLoading"
+import { checkSelectionDock } from "~~/e2e/utils/selectionDock"
+import { captureVisualViews } from "~~/e2e/utils/visualCapture"
 
+const analytics = (id: string) =>
+  `chrome-extension://${id}/${OPTIONS_PAGE_PATH}#${MENU_ITEM_IDS.USAGE_ANALYTICS}`
 const USAGE_HISTORY_SYNC_URL = (extensionId: string) =>
   `chrome-extension://${extensionId}/${OPTIONS_PAGE_PATH}?tab=accountUsage&anchor=usage-history-sync#${MENU_ITEM_IDS.BASIC}`
 
@@ -106,15 +112,142 @@ async function stubUsageHistoryLogRoute(
 
 test.beforeEach(async ({ context, page }) => {
   installExtensionPageGuards(page)
-  await forceExtensionLanguage(page, "en")
   await stubLlmMetadataIndex(context)
+})
+
+test("reloads accounts locally and spans the compact search result", async ({
+  context,
+  extensionId,
+  extensionDir,
+  page,
+}) => {
+  await forceExtensionLanguage(page, "en")
+  const worker = await getServiceWorker(context)
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.setViewportSize({ width: 390, height: 850 })
+  await seedUserPreferences(worker, {
+    autoRefresh: false,
+    usageHistory: {
+      enabled: true,
+      scheduleMode: USAGE_HISTORY_SCHEDULE_MODE.MANUAL,
+      retentionDays: 7,
+      syncIntervalMinutes: 360,
+    },
+  })
+  await seedStoredAccounts(worker, [])
+  await page.goto(analytics(extensionId))
+  await waitForExtensionRoot(page)
+  const addAccount = page.getByRole("button", {
+    name: "Add account",
+    exact: true,
+  })
+  await expect(addAccount).toBeVisible()
+  await captureVisualViews({
+    page,
+    extensionDir,
+    id: "usage-sync-no-targets",
+    ready: addAccount,
+  })
+  await seedStoredAccounts(worker, [
+    createStoredAccount({
+      id: "local",
+      site_name: "Local account",
+      site_url: "https://local.example.com",
+    }),
+  ])
+  await page.getByRole("button", { name: "Refresh", exact: true }).click()
+  await page.getByRole("button", { name: "Sync health" }).click()
+  const panel = page.getByRole("dialog")
+  await panel.getByRole("textbox").fill("missing")
+  const message = panel.getByText("No accounts match the current search.")
+  await expect(message).toBeVisible()
+  expect(
+    await message.evaluate(
+      (el) => el.clientWidth / el.closest("tr")!.clientWidth,
+    ),
+  ).toBeGreaterThan(0.9)
+  await captureVisualViews({
+    page,
+    extensionDir,
+    id: "usage-sync-compact-search",
+    ready: message,
+    captureTarget: panel,
+  })
+})
+
+test("keeps account controls available when history cannot be read and recovers on retry", async ({
+  context,
+  extensionId,
+  extensionDir,
+  page,
+}) => {
+  await forceExtensionLanguage(page, "en")
+  const worker = await getServiceWorker(context)
+  await seedStoredAccounts(worker, [
+    createStoredAccount({
+      id: "usage-sync-recovery",
+      site_name: "Usage Sync Recovery",
+      site_url: "https://usage-sync-recovery.example.com",
+    }),
+  ])
+  await setPlasmoStorageValue(
+    worker,
+    USAGE_HISTORY_STORAGE_KEYS.STORE,
+    { schemaVersion: 999 },
+    { lock: STORAGE_LOCKS.USAGE_HISTORY },
+  )
+  await page.goto(analytics(extensionId))
+  await waitForExtensionRoot(page)
+  const historyError = page
+    .getByRole("alert")
+    .filter({ hasText: "History could not be loaded" })
+  await expect(historyError).toBeVisible()
+  await page.getByRole("button", { name: "Sync health" }).click()
+  const account = page.getByRole("row", { name: /Usage Sync Recovery/ })
+  await expect(account.getByRole("button")).toBeEnabled()
+  const status = account.getByText("Unknown", { exact: true })
+  await expect(status).toBeVisible()
+  const viewport = page.viewportSize()!
+  await page.setViewportSize({ width: 390, height: 900 })
+  const statusFit = await status.evaluate((badge) => {
+    const label = document.createRange()
+    label.selectNodeContents(badge)
+    return {
+      lines: label.getClientRects().length,
+      clearOfActions:
+        label.getBoundingClientRect().right <=
+        badge.closest("tr")!.lastElementChild!.getBoundingClientRect().left,
+    }
+  })
+  expect(statusFit).toEqual({ lines: 1, clearOfActions: true })
+  await page.setViewportSize(viewport)
+  await captureVisualViews({
+    page,
+    extensionDir,
+    id: "usage-sync-history-recovery",
+    ready: account,
+  })
+  await seedUsageHistoryStore(worker, {
+    "usage-sync-recovery": createUsageHistoryAccountStore({
+      status: {
+        state: "success",
+        lastSyncAt: Date.now(),
+        lastSuccessAt: Date.now(),
+      },
+    }),
+  })
+  await page.getByRole("dialog").getByRole("button", { name: "Retry" }).click()
+  await expect(historyError).toBeHidden()
+  await expect(account.getByText("Success", { exact: true })).toBeVisible()
 })
 
 test("updates usage-history sync settings and syncs only the selected account", async ({
   context,
+  extensionDir,
   extensionId,
   page,
-}) => {
+}, testInfo) => {
+  await forceExtensionLanguage(page, "en")
   const serviceWorker = await getServiceWorker(context)
   const selectedAccountId = "usage-sync-account-a"
   const unselectedAccountId = "usage-sync-account-b"
@@ -197,21 +330,25 @@ test("updates usage-history sync settings and syncs only the selected account", 
   await page.goto(USAGE_HISTORY_SYNC_URL(extensionId))
   await waitForExtensionRoot(page)
   await expectPermissionOnboardingHidden(page)
-  await expect(page.locator("#usage-history-sync")).toBeVisible()
-
-  await page.locator("#usage-history-sync").getByRole("switch").click()
-  await page.locator("#usage-history-sync-retention-days input").fill("14")
-  await page.locator("#usage-history-sync-schedule-mode").click()
-  await page
-    .getByTestId(
-      BASIC_SETTINGS_TEST_IDS.usageHistorySyncScheduleModeAfterRefreshOption,
-    )
-    .click()
-  await page.locator("#usage-history-sync-interval-hours input").fill("2")
   await expect(
-    page.locator("#usage-history-sync-retention-days input"),
+    page.locator(`#${SETTINGS_ANCHORS.USAGE_HISTORY_SYNC}`),
+  ).toBeVisible()
+
+  await expect(page.getByRole("table")).toHaveCount(0)
+  await page.getByRole("switch", { name: "Usage history sync" }).click()
+  await page
+    .locator(`#${SETTINGS_ANCHORS.USAGE_HISTORY_RETENTION_DAYS} input`)
+    .fill("14")
+  await page.locator(`#${SETTINGS_ANCHORS.USAGE_HISTORY_MANUAL}`).click()
+  await page
+    .locator(`#${SETTINGS_ANCHORS.USAGE_HISTORY_INTERVAL_HOURS} input`)
+    .fill("2")
+  await expect(
+    page.locator(`#${SETTINGS_ANCHORS.USAGE_HISTORY_RETENTION_DAYS} input`),
   ).toHaveValue("14")
-  await page.locator("#usage-history-sync-apply-settings").click()
+  await page
+    .locator(`#${SETTINGS_ANCHORS.USAGE_HISTORY_APPLY_SETTINGS}`)
+    .click()
 
   await expect
     .poll(async () => {
@@ -227,15 +364,50 @@ test("updates usage-history sync settings and syncs only the selected account", 
       syncIntervalMinutes: 120,
     })
 
+  await page.locator(`#${SETTINGS_ANCHORS.USAGE_HISTORY_MANUAL}`).click()
+  await expect(
+    page.locator(`#${SETTINGS_ANCHORS.USAGE_HISTORY_MANUAL}`),
+  ).toBeChecked()
+  await page.goto(analytics(extensionId))
+  await page.getByRole("button", { name: "Sync health" }).click()
+  const sourceRow = page.locator("tr").filter({ hasText: "Usage Sync Hub A" })
+  const actionCell = sourceRow.locator("td").last()
+  const idleRow = await sourceRow.evaluate(
+    (el) => getComputedStyle(el).backgroundColor,
+  )
+  const idleCell = await actionCell.evaluate(
+    (el) => getComputedStyle(el).backgroundColor,
+  )
+  await sourceRow.locator('button[aria-haspopup="menu"]').click()
+  await page.getByRole("menuitem").hover()
+  await expect(sourceRow).not.toHaveCSS("background-color", idleRow)
+  await expect(actionCell).not.toHaveCSS("background-color", idleCell)
+  await page.screenshot({
+    path: testInfo.outputPath("expanded-sync-row.png"),
+    animations: "disabled",
+  })
+  await page.keyboard.press("Escape")
+  await page.mouse.move(0, 0)
+  await expect(sourceRow).toHaveCSS("background-color", idleRow)
+
   await page
     .getByTestId(
-      `${BASIC_SETTINGS_TEST_IDS.usageHistorySyncAccountCheckboxPrefix}-${selectedAccountId}`,
+      `${USAGE_ANALYTICS_TEST_IDS.usageHistorySyncAccountCheckboxPrefix}-${selectedAccountId}`,
     )
     .click()
+  await checkSelectionDock(
+    page.getByTestId(USAGE_ANALYTICS_TEST_IDS.usageHistorySyncSelectedButton),
+    extensionDir,
+    "usage",
+  )
   await page
-    .getByTestId(BASIC_SETTINGS_TEST_IDS.usageHistorySyncSelectedButton)
+    .getByTestId(USAGE_ANALYTICS_TEST_IDS.usageHistorySyncSelectedButton)
     .click()
 
+  const nativeCharge = expect.objectContaining({
+    asset: { kind: "currency", code: "USD" },
+    amount: expect.objectContaining({ value: "0.001308" }),
+  })
   await expect
     .poll(async () => {
       const store = await getPlasmoStorageJsonValue<UsageHistoryStore>(
@@ -256,14 +428,14 @@ test("updates usage-history sync settings and syncs only the selected account", 
             promptTokens: 123,
             completionTokens: 456,
             totalTokens: 579,
-            quotaConsumed: 654,
+            consumption: [nativeCharge],
           }),
         }),
         dailyByToken: expect.objectContaining({
           "501": expect.objectContaining({
             [usageDayKey]: expect.objectContaining({
               requests: 1,
-              quotaConsumed: 654,
+              consumption: [nativeCharge],
             }),
           }),
         }),
@@ -282,4 +454,168 @@ test("updates usage-history sync settings and syncs only the selected account", 
   )
   expect(selectedLogRequestTypes).toContain(String(LogType.Consume))
   expect(unselectedLogRequestTypes).toHaveLength(0)
+
+  await expect(sourceRow.getByText("Success")).toBeVisible()
+  await page.keyboard.press("Escape")
+  const summary = page.getByTestId(USAGE_ANALYTICS_TEST_IDS.chartsSection)
+  await expect(summary.getByText(/^USD\s+0\.001308$/u)).toBeVisible()
+  await expect(
+    summary.getByText("Reference costs", { exact: true }),
+  ).toHaveCount(0)
+  await page.getByRole("button", { name: "Cost", exact: true }).click()
+  await expect(
+    page.getByRole("button", { name: /gpt-4o-mini/ }).first(),
+  ).toContainText("0.001308")
+  await summary.screenshot({
+    path: testInfo.outputPath("synced-model-cost.png"),
+    animations: "disabled",
+  })
+})
+
+test("opens with cached data, cancels a stale import, resumes only that account and leaves fresh accounts alone", async ({
+  context,
+  page,
+  extensionId,
+  extensionDir,
+}) => {
+  await forceExtensionLanguage(page, "en")
+  const worker = await getServiceWorker(context)
+  const now = Date.now()
+  const day = getDayKeyFromUnixSeconds(now / 1000)
+  const calls: string[] = []
+  const old = createUsageHistoryAccountStore({
+    status: {
+      state: "success",
+      lastSuccessAt: now - 7200000,
+      lastWarning: "2000 items",
+    },
+    daily: {
+      [day]: {
+        totalTokens: 20,
+        requests: 3,
+        promptTokens: 15,
+        completionTokens: 5,
+      },
+    },
+  })
+  await seedStoredAccounts(
+    worker,
+    ["old", "recent"].map((id) =>
+      createStoredAccount({
+        id,
+        site_name: id,
+        site_url: `https://${id}.example.com`,
+      }),
+    ),
+  )
+  await seedUserPreferences(worker, {
+    autoRefresh: false,
+    usageHistory: {
+      enabled: true,
+      retentionDays: 7,
+      scheduleMode: "afterRefresh",
+      syncIntervalMinutes: 360,
+    },
+  })
+  await seedUsageHistoryStore(worker, {
+    old,
+    recent: createUsageHistoryAccountStore({
+      status: { state: "success", lastSuccessAt: now },
+    }),
+  })
+  let release!: () => void
+  const hold = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await context.route("**/api/log/self**", async (route) => {
+    calls.push(new URL(route.request().url()).hostname)
+    await hold
+    await route.fulfill({
+      json: { success: true, data: { total: 0, items: [] } },
+    })
+  })
+  await page.goto(analytics(extensionId))
+  const trend = page.getByTestId(USAGE_ANALYTICS_TEST_IDS.chartsSection)
+  try {
+    await expect(
+      trend.getByRole("button", { name: "Requests", exact: true }),
+    ).toContainText("3")
+    await expect.poll(() => calls).toEqual(["old.example.com"])
+    const syncHealth = page.getByRole("button", { name: "Sync health" })
+    await expect(syncHealth).toContainText("0/1")
+    await captureVisualViews({
+      page,
+      extensionDir,
+      id: "usage-sync-queued",
+      ready: syncHealth,
+    })
+    await page.getByRole("button", { name: "Cancel", exact: true }).click()
+    await expect(
+      page.getByRole("button", { name: "Cancel", exact: true }),
+    ).toBeDisabled()
+  } finally {
+    release()
+  }
+  await expect(
+    page.getByRole("button", { name: "Sync now", exact: true }),
+  ).toBeEnabled()
+  await page.getByRole("button", { name: "Sync health" }).click()
+  const panel = page.getByRole("dialog")
+  const row = panel.getByRole("row", { name: /old/ })
+  await expect(row).toContainText("2000 items")
+  await row.getByRole("button", { name: "Continue import" }).click()
+  await expect(row).not.toContainText("2000 items")
+  await expect.poll(() => calls).toEqual(["old.example.com", "old.example.com"])
+  await page.keyboard.press("Escape")
+  await page.reload()
+  await expect(
+    trend.getByRole("button", { name: "Requests", exact: true }),
+  ).toContainText("3")
+  await expect(page.getByRole("button", { name: "Sync health" })).toContainText(
+    "2/2",
+  )
+  expect(calls).toHaveLength(2)
+})
+
+test("keeps the Spanish sync selection count visible at 320px", async ({
+  context,
+  page,
+  extensionId,
+  extensionDir,
+}) => {
+  const worker = await getServiceWorker(context)
+  await forceExtensionLanguage(page, "es-419")
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await page.setViewportSize({ width: 320, height: 740 })
+  await seedStoredAccounts(worker, [
+    createStoredAccount({ id: "local", site_name: "Cuenta local" }),
+  ])
+  await seedUserPreferences(worker, {
+    usageHistory: {
+      enabled: true,
+      scheduleMode: USAGE_HISTORY_SCHEDULE_MODE.MANUAL,
+      retentionDays: 7,
+      syncIntervalMinutes: 360,
+    },
+  })
+  await page.goto(analytics(extensionId))
+  await page.getByRole("button", { name: "Estado de sincronización" }).click()
+  await page
+    .getByRole("checkbox", { name: "Seleccionar todas las cuentas" })
+    .click()
+  const dock = page.getByRole("group", { name: "Cuentas seleccionadas: 1" })
+  const summary = dock.getByRole("status")
+  await expect(summary).toBeVisible()
+  await captureVisualViews({
+    page,
+    extensionDir,
+    ready: dock,
+    id: "usage-es-320",
+  })
+  expect(
+    await summary.evaluate((node) => node.scrollWidth <= node.clientWidth),
+  ).toBe(true)
+  await expect(dock).toBeInViewport({ ratio: 1 })
+  await dock.getByRole("button", { name: "Limpiar selección" }).click()
+  await expect(dock).toBeHidden()
 })

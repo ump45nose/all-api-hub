@@ -59,9 +59,10 @@ export const createChannel = async (
     basePayload.multi_key_mode = draft.multiKeyMode ?? "random"
   }
   const result = await attributeCreatedNativeResource({
+    options,
     attributionKey: `${SITE_TYPES.NEW_API}:${nativeConfig.scopeKey}`,
-    listInventory: async () =>
-      (await listCompleteChannelInventory(nativeConfig, options)).items,
+    listInventory: async (readOptions) =>
+      (await listCompleteChannelInventory(nativeConfig, readOptions)).items,
     create: async () =>
       await channels.create(
         nativeConfig.config,
@@ -300,8 +301,8 @@ export const updateChannel = async (
           entry.fields.enabled !== undefined &&
           entry.fields.enabled !==
             (replacesAll
-              ? metadata[index]?.fields.enabled ?? "true"
-              : old?.fields.enabled ?? "true")
+              ? (metadata[index]?.fields.enabled ?? "true")
+              : (old?.fields.enabled ?? "true"))
         )
           keyActions.push({
             action:

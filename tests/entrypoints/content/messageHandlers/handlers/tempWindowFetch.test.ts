@@ -1,10 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { RuntimeActionIds } from "~/constants/runtimeActions"
+import { getRequestProtocol } from "~/services/apiAdapters/requestProtocol"
 import {
+  COOKIE_AUTH_HEADER_NAME,
+  COOKIE_SESSION_OVERRIDE_HEADER_NAME,
   EXTENSION_HEADER_NAME,
   EXTENSION_HEADER_VALUE,
 } from "~/utils/browser/cookieHelper"
+import { createDeferred } from "~~/tests/test-utils/deferred"
+
+vi.mock("~/services/apiAdapters/requestProtocol", () => ({
+  getRequestProtocol: vi.fn(),
+}))
 
 const { logger, mockLogCloudflareGuard, mockSendRuntimeMessage } = vi.hoisted(
   () => ({
@@ -32,8 +40,124 @@ vi.mock("~/entrypoints/content/messageHandlers/utils/cloudflareGuard", () => ({
 describe("handlePerformTempWindowFetch", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.mocked(getRequestProtocol).mockReset()
     vi.unstubAllGlobals()
     vi.stubGlobal("location", { origin: "https://example.com" })
+  })
+
+  it.each([
+    {
+      credentials: "include",
+      useNativeSessionCookies: true,
+      scriptChallengeRead: false,
+    },
+    {
+      credentials: "omit",
+      useNativeSessionCookies: false,
+      scriptChallengeRead: true,
+    },
+  ])(
+    "preserves $credentials without invoking the Firefox cookie interceptor",
+    async ({ credentials, useNativeSessionCookies, scriptChallengeRead }) => {
+      const fetchMock = vi.fn().mockResolvedValue(new Response("{}"))
+      vi.stubGlobal("fetch", fetchMock)
+      const { handlePerformTempWindowFetch } =
+        await import("~/entrypoints/content/messageHandlers/handlers/tempWindowFetch")
+      const sendResponse = vi.fn()
+
+      handlePerformTempWindowFetch(
+        {
+          scriptChallengeRead,
+          expectedOrigin: "https://example.com",
+          fetchUrl: "https://example.com/api/data",
+          fetchOptions: {
+            credentials,
+            useNativeSessionCookies,
+            headers: {
+              [EXTENSION_HEADER_NAME]: EXTENSION_HEADER_VALUE,
+              [COOKIE_AUTH_HEADER_NAME]: "token",
+              [COOKIE_SESSION_OVERRIDE_HEADER_NAME]: "session=override",
+              Cookie: "session=override",
+              Authorization: "Bearer token",
+              "New-API-User": "1",
+            },
+          },
+        },
+        sendResponse,
+      )
+
+      await vi.waitFor(() =>
+        expect(sendResponse).toHaveBeenCalledWith(
+          expect.objectContaining({ success: true }),
+        ),
+      )
+      expect(fetchMock).toHaveBeenCalledWith("https://example.com/api/data", {
+        credentials,
+        redirect: "error",
+        headers: { authorization: "Bearer token", "new-api-user": "1" },
+      })
+    },
+  )
+
+  it("rechecks the page origin after async transport preparation", async () => {
+    const preparation = createDeferred<undefined>()
+    vi.mocked(getRequestProtocol).mockReturnValueOnce(preparation.promise)
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"))
+    vi.stubGlobal("fetch", fetchMock)
+    const { handlePerformTempWindowFetch } =
+      await import("~/entrypoints/content/messageHandlers/handlers/tempWindowFetch")
+    const sendResponse = vi.fn()
+    handlePerformTempWindowFetch(
+      {
+        expectedOrigin: "https://example.com",
+        fetchUrl: "https://example.com/api/data",
+        requestId: "page-navigation",
+      },
+      sendResponse,
+    )
+    vi.stubGlobal("location", { origin: "https://next.example.com" })
+    preparation.resolve(undefined)
+
+    await vi.waitFor(() =>
+      expect(sendResponse).toHaveBeenCalledWith({
+        success: false,
+        error: "Temporary context origin changed before fetch",
+        transportLifecycle: {
+          upstreamRequestDispatched: false,
+          upstreamResponseReceived: false,
+        },
+      }),
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+  })
+
+  it("rejects an expired request before dispatch in the browser context", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response("{}"))
+    vi.stubGlobal("fetch", fetchMock)
+    const { handlePerformTempWindowFetch } =
+      await import("~/entrypoints/content/messageHandlers/handlers/tempWindowFetch")
+    const sendResponse = vi.fn()
+    handlePerformTempWindowFetch(
+      {
+        expectedOrigin: "https://example.com",
+        fetchUrl: "https://example.com/api/data",
+        fetchOptions: { method: "POST", dispatchDeadlineAt: Date.now() - 1 },
+        requestId: "expired-request",
+      },
+      sendResponse,
+    )
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+    expect(sendResponse).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: false,
+        transportLifecycle: {
+          upstreamRequestDispatched: false,
+          upstreamResponseReceived: false,
+        },
+      }),
+    )
   })
 
   it("adds the extension header, defaults credentials to include, and relays json responses", async () => {
@@ -48,9 +172,8 @@ describe("handlePerformTempWindowFetch", () => {
     )
     vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch)
 
-    const { handlePerformTempWindowFetch } = await import(
-      "~/entrypoints/content/messageHandlers/handlers/tempWindowFetch"
-    )
+    const { handlePerformTempWindowFetch } =
+      await import("~/entrypoints/content/messageHandlers/handlers/tempWindowFetch")
 
     const sendResponse = vi.fn()
     const shouldKeepChannelOpen = handlePerformTempWindowFetch(
@@ -132,9 +255,8 @@ describe("handlePerformTempWindowFetch", () => {
     )
     vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch)
 
-    const { handlePerformTempWindowFetch } = await import(
-      "~/entrypoints/content/messageHandlers/handlers/tempWindowFetch"
-    )
+    const { handlePerformTempWindowFetch } =
+      await import("~/entrypoints/content/messageHandlers/handlers/tempWindowFetch")
 
     const sendResponse = vi.fn()
     handlePerformTempWindowFetch(
@@ -187,9 +309,8 @@ describe("handlePerformTempWindowFetch", () => {
     )
     vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch)
 
-    const { handlePerformTempWindowFetch } = await import(
-      "~/entrypoints/content/messageHandlers/handlers/tempWindowFetch"
-    )
+    const { handlePerformTempWindowFetch } =
+      await import("~/entrypoints/content/messageHandlers/handlers/tempWindowFetch")
 
     const sendResponse = vi.fn()
     handlePerformTempWindowFetch(
@@ -229,9 +350,8 @@ describe("handlePerformTempWindowFetch", () => {
     )
     vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch)
 
-    const { handlePerformTempWindowFetch } = await import(
-      "~/entrypoints/content/messageHandlers/handlers/tempWindowFetch"
-    )
+    const { handlePerformTempWindowFetch } =
+      await import("~/entrypoints/content/messageHandlers/handlers/tempWindowFetch")
 
     const sendResponse = vi.fn()
     handlePerformTempWindowFetch(
@@ -275,9 +395,8 @@ describe("handlePerformTempWindowFetch", () => {
     const fetchMock = vi.fn().mockResolvedValue(response)
     vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch)
 
-    const { handlePerformTempWindowFetch } = await import(
-      "~/entrypoints/content/messageHandlers/handlers/tempWindowFetch"
-    )
+    const { handlePerformTempWindowFetch } =
+      await import("~/entrypoints/content/messageHandlers/handlers/tempWindowFetch")
 
     const sendResponse = vi.fn()
     handlePerformTempWindowFetch(
@@ -324,9 +443,8 @@ describe("handlePerformTempWindowFetch", () => {
     const fetchMock = vi.fn().mockResolvedValue(response)
     vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch)
 
-    const { handlePerformTempWindowFetch } = await import(
-      "~/entrypoints/content/messageHandlers/handlers/tempWindowFetch"
-    )
+    const { handlePerformTempWindowFetch } =
+      await import("~/entrypoints/content/messageHandlers/handlers/tempWindowFetch")
 
     const sendResponse = vi.fn()
     handlePerformTempWindowFetch(
@@ -365,9 +483,8 @@ describe("handlePerformTempWindowFetch", () => {
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch)
 
-    const { handlePerformTempWindowFetch } = await import(
-      "~/entrypoints/content/messageHandlers/handlers/tempWindowFetch"
-    )
+    const { handlePerformTempWindowFetch } =
+      await import("~/entrypoints/content/messageHandlers/handlers/tempWindowFetch")
 
     const sendResponse = vi.fn()
     handlePerformTempWindowFetch({}, sendResponse)
@@ -393,9 +510,8 @@ describe("handlePerformTempWindowFetch", () => {
     vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch)
     vi.stubGlobal("location", { origin: "https://navigated.example.com" })
 
-    const { handlePerformTempWindowFetch } = await import(
-      "~/entrypoints/content/messageHandlers/handlers/tempWindowFetch"
-    )
+    const { handlePerformTempWindowFetch } =
+      await import("~/entrypoints/content/messageHandlers/handlers/tempWindowFetch")
 
     const sendResponse = vi.fn()
     handlePerformTempWindowFetch(
@@ -427,9 +543,8 @@ describe("handlePerformTempWindowFetch", () => {
     vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch)
     vi.stubGlobal("location", { origin: "https://example.com" })
 
-    const { handlePerformTempWindowFetch } = await import(
-      "~/entrypoints/content/messageHandlers/handlers/tempWindowFetch"
-    )
+    const { handlePerformTempWindowFetch } =
+      await import("~/entrypoints/content/messageHandlers/handlers/tempWindowFetch")
 
     const sendResponse = vi.fn()
     handlePerformTempWindowFetch(
@@ -460,9 +575,8 @@ describe("handlePerformTempWindowFetch", () => {
     const fetchMock = vi.fn().mockRejectedValue(new Error("network down"))
     vi.stubGlobal("fetch", fetchMock as unknown as typeof fetch)
 
-    const { handlePerformTempWindowFetch } = await import(
-      "~/entrypoints/content/messageHandlers/handlers/tempWindowFetch"
-    )
+    const { handlePerformTempWindowFetch } =
+      await import("~/entrypoints/content/messageHandlers/handlers/tempWindowFetch")
 
     const sendResponse = vi.fn()
     handlePerformTempWindowFetch(

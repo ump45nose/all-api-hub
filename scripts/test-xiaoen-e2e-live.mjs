@@ -8,9 +8,9 @@ import { expect } from "@playwright/test"
 
 import { ACCOUNT_MANAGEMENT_TEST_IDS as accounts } from "../src/features/AccountManagement/testIds.ts"
 import { KEY_MANAGEMENT_TEST_IDS as keys } from "../src/features/KeyManagement/testIds.ts"
-import { XIAOEN_WEB_ORIGIN as origin } from "../src/services/accountSiteDefinitions/identifiers.ts"
 import { connectDevBrowser, connectWorktreeExtension } from "./cdp/client.mjs"
 import { applyIsolateFlag } from "./cdp/dev-profile.mjs"
+import { createCdpRunDirectory } from "./cdp/run-directory.mjs"
 import { getAccounts, withStoredValue } from "./cdp/sandbox.mjs"
 import { preflightSession, probePageSession } from "./cdp/session-preflight.mjs"
 import {
@@ -20,6 +20,9 @@ import {
 } from "./cdp/ui-driver.mjs"
 import { readModelCatalog } from "./flows/model-catalog.mjs"
 import { loadLocalEnv } from "./utils/local-env.mjs"
+
+// Keep this live fixture on its original deployment regardless of detection order.
+const origin = "https://free.supxh.xin"
 
 // Provider reads by default; --sync-message-read acknowledges one already-read message.
 // Requires an authenticated Xiaoen session in the dedicated dev browser.
@@ -36,11 +39,9 @@ if (process.argv.includes("--prepare-login")) {
   )
   process.exit(0)
 }
-const evidenceDir = path.resolve(
-  process.env.XIAOEN_EVIDENCE_DIR ||
-    `.scratch/supxh-adaptation/evidence/cdp-${Date.now()}`,
-)
-await fs.mkdir(evidenceDir, { recursive: true })
+const evidenceDir = await createCdpRunDirectory("supxh-adaptation", "cdp-ui", {
+  directory: process.env.XIAOEN_EVIDENCE_DIR,
+})
 const dev = await connectWorktreeExtension({
   extensionPath: path.resolve(".output/chrome-mv3"),
 })

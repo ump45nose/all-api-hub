@@ -15,10 +15,14 @@ export default defineConfig({
     defaultNS: "common",
     keySeparator: ".",
     nsSeparator: ":",
-    functions: ["t", "*.t", "i18next.t"],
+    // i18nT is the bound instance translator used by language-independent callbacks.
+    functions: ["t", "*.t", "i18next.t", "i18nT"],
     transComponents: ["Trans"],
     useTranslationNames: ["useTranslation"],
     preservePatterns: [
+      // Check-in labels and localized source names are selected by the method registry.
+      "autoCheckin:methods.*",
+      "autoCheckin:providerFallback.verificationAssistanceDisabled",
       // Skip-reason labels are resolved from the reason-code map, so the
       // extractor never sees them in a t() call.
       "autoCheckin:skipReasons.*",
@@ -31,14 +35,18 @@ export default defineConfig({
       "settings:refresh.shieldAutomaticFeature*",
       "modelList:displayFacts.*",
       // Account credential presentation comes from the site definition registry.
-      "accountDialog:form.openrouterManagementKey*",
-      "accountDialog:form.requestyManageKey*",
-      "accountDialog:form.autoCreateAccessToken*",
-      "accountDialog:form.vercelAccessToken*",
-      "accountDialog:form.novitaApiKey*",
-      "accountDialog:form.aimlApiManagementKey*",
-      "accountDialog:form.nanoGptApiKey*",
+      "accountDialog:form.credentials.openrouter.*",
+      "accountDialog:form.credentials.requesty.managementKey.*",
+      "accountDialog:form.credentials.creation.*",
+      "accountDialog:form.credentials.vercel.accessToken.*",
+      "accountDialog:form.credentials.novita.*",
+      "accountDialog:form.credentials.aimlApi.managementKey.*",
+      "accountDialog:form.credentials.nanoGpt.*",
+      "accountDialog:form.credentials.teamoRouter.*",
+      "accountDialog:form.credentials.midcode.*",
       "productTour:search.keywords.*",
+      // Built-in Q&A examples are selected through i18n resource lookup.
+      "aiApiVerification:verifyDialog.tools.questionAnswer.default.*",
     ],
     primaryLanguage: DEFAULT_LANG,
     secondaryLanguages,

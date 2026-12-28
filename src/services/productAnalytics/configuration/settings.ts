@@ -145,6 +145,7 @@ export function buildAggregateSettingsSnapshotEvent(
     open_changelog_on_update_enabled: app.open_changelog_on_update_enabled,
     active_tab: display.active_tab,
     currency_type: display.currency_type,
+    currency_display: display.currency_display,
     show_today_cashflow_enabled: display.show_today_cashflow_enabled,
     sort_field: display.sort_field,
     sort_order: display.sort_order,
@@ -279,6 +280,8 @@ export function buildAggregateSettingsSnapshotEvent(
       taskNotifications.balance_history_capture_task_enabled,
     task_notifications_site_announcements_task_enabled:
       taskNotifications.site_announcements_task_enabled,
+    task_notifications_credential_allowance_task_enabled:
+      taskNotifications.credential_allowance_task_enabled,
     task_notifications_third_party_channel_count:
       taskNotifications.third_party_channel_count,
     task_notifications_task_enabled_count: taskNotifications.task_enabled_count,

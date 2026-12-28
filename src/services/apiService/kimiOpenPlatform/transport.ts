@@ -1,10 +1,12 @@
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
 import { persistKimiOpenPlatformAuth } from "~/services/accounts/accountStorage/kimiAuthPersistence"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
+import { bindApiTransportRequest } from "~/services/apiTransport/recovery"
 import {
   executePreparedRequest,
   fetchPreparedJsonResponse,
 } from "~/services/apiTransport/requestExecution"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import type {
   ApiServiceRequest,
   ApiTransportResponse,
@@ -19,6 +21,7 @@ import {
   resolveKimiOpenPlatformDeployment,
   type KimiOpenPlatformDeployment,
 } from "~/services/kimiOpenPlatform/deployments"
+import { observePricingWire } from "~/services/modelPricing/audit/session"
 import type { SiteAccount } from "~/types"
 import { getErrorMessage } from "~/utils/core/error"
 import { joinUrl } from "~/utils/core/url"
@@ -44,7 +47,10 @@ export function withKimiOpenPlatformAuth(
   request: ApiServiceRequest,
   auth: KimiAuthState,
 ): ApiServiceRequest {
-  return { ...request, kimiOpenPlatformAuth: { ...auth } } as ApiServiceRequest
+  return bindApiTransportRequest(
+    { ...request, kimiOpenPlatformAuth: { ...auth } },
+    API_DIRECT_REQUEST_REASONS.CallerManaged,
+  )
 }
 
 /** Reads a complete mutable console session from the request. */
@@ -367,7 +373,7 @@ export async function fetchKimiPlatformText(
     },
     async ({ dispatch }) => {
       const response = await dispatch()
-      let text = ""
+      let text: string
       try {
         text = await response.text()
       } catch {
@@ -381,6 +387,15 @@ export async function fetchKimiPlatformText(
           statusToErrorCode(response.status),
         )
       }
+      if (
+        import.meta.env.MODE === "development" ||
+        import.meta.env.MODE === "test"
+      )
+        observePricingWire(
+          deployment.siteType,
+          deployment.consoleOrigin + path,
+          text,
+        )
       return text
     },
   )

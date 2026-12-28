@@ -1,39 +1,36 @@
-import {
-  CHECK_IN_EXECUTION_SKIP_REASONS,
-  CHECK_IN_PROVIDER_READINESS_REASONS,
-} from "~/constants/checkIn"
+import { CHECK_IN_EXECUTION_SKIP_REASONS } from "~/constants/checkIn"
 import { normalizeAccountSiteProfileUrlForOriginKey } from "~/services/accounts/accountSiteProfile/urls"
 import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
 import { inspectAccountCheckIn } from "~/services/checkin/autoCheckin/discovery/inspection"
 import type { AutoCheckinMethodRegistration } from "~/services/checkin/autoCheckin/providers/registry"
-import type { SiteAccount } from "~/types"
+import type { DisplaySiteData, SiteAccount } from "~/types"
 import type { CheckInExecutionSkipReason } from "~/types/checkIn"
 
-export const toProviderReadinessSkipReason = (
-  reason:
-    | typeof CHECK_IN_PROVIDER_READINESS_REASONS.AccountDataMissing
-    | typeof CHECK_IN_PROVIDER_READINESS_REASONS.CredentialsMissing,
-): CheckInExecutionSkipReason =>
-  reason === CHECK_IN_PROVIDER_READINESS_REASONS.CredentialsMissing
-    ? CHECK_IN_EXECUTION_SKIP_REASONS.CredentialsMissing
-    : CHECK_IN_EXECUTION_SKIP_REASONS.AccountDataMissing
+/** A saved account can be edited to point at another deployment or user. */
+export function checkInAccountIdentity(
+  account: SiteAccount | DisplaySiteData,
+): string {
+  const stored = "site_type" in account
+  const siteType = stored ? account.site_type : account.siteType
+  return JSON.stringify([
+    siteType,
+    normalizeAccountIdentity(
+      stored ? account.account_info?.id : account.userId,
+    ),
+    normalizeAccountSiteProfileUrlForOriginKey({
+      siteType,
+      url: stored ? account.site_url : account.baseUrl,
+    }),
+  ])
+}
 
-const hasSameCheckInAccountIdentity = (
+export const hasSameCheckInAccountIdentity = (
   currentAccount: SiteAccount,
   latestAccount: SiteAccount,
 ): boolean =>
   latestAccount.id === currentAccount.id &&
-  latestAccount.site_type === currentAccount.site_type &&
-  normalizeAccountIdentity(latestAccount.account_info?.id) ===
-    normalizeAccountIdentity(currentAccount.account_info?.id) &&
-  normalizeAccountSiteProfileUrlForOriginKey({
-    siteType: latestAccount.site_type,
-    url: latestAccount.site_url,
-  }) ===
-    normalizeAccountSiteProfileUrlForOriginKey({
-      siteType: currentAccount.site_type,
-      url: currentAccount.site_url,
-    })
+  checkInAccountIdentity(latestAccount) ===
+    checkInAccountIdentity(currentAccount)
 
 /** Shared POST policy; callers own account reload and their failure presentation. */
 export async function inspectCheckInMutationAdmission(input: {
@@ -41,42 +38,69 @@ export async function inspectCheckInMutationAdmission(input: {
   account: SiteAccount | null
   registration: AutoCheckinMethodRegistration
   globalAutomaticExecutionEnabled: boolean
+  loginProviderClaimedByAnother?: boolean
   isAutomaticExecutionEnabled?: () => Promise<boolean>
 }): Promise<
   | { eligible: true; account: SiteAccount }
   | { eligible: false; reason: CheckInExecutionSkipReason }
 > {
-  const account = input.account
+  const { account, expectedAccount, registration } = input
+  const { id: methodId, provider } = registration
+  const accountUnavailable = {
+    eligible: false,
+    reason: CHECK_IN_EXECUTION_SKIP_REASONS.AccountUnavailable,
+  } as const
   if (
     !account ||
-    !hasSameCheckInAccountIdentity(input.expectedAccount, account)
-  ) {
-    return {
-      eligible: false,
-      reason: CHECK_IN_EXECUTION_SKIP_REASONS.AccountUnavailable,
-    }
-  }
+    !hasSameCheckInAccountIdentity(expectedAccount, account) ||
+    provider.resolveRoutePath?.(expectedAccount) !==
+      provider.resolveRoutePath?.(account)
+  )
+    return accountUnavailable
+
+  const expectedToOwnStatus =
+    provider.ownsStatusAdmission?.(expectedAccount) === true
+  const ownsStatusAdmission = provider.ownsStatusAdmission?.(account) === true
+  if (expectedToOwnStatus !== ownsStatusAdmission) return accountUnavailable
+
+  const knowledge = account.checkIn.methodKnowledge.methods[methodId]
+  // Session-owned providers obtain fresh status before POST; stale cache is not admission proof.
+  const config =
+    ownsStatusAdmission && knowledge?.status
+      ? {
+          ...account.checkIn,
+          methodKnowledge: {
+            ...account.checkIn.methodKnowledge,
+            methods: {
+              ...account.checkIn.methodKnowledge.methods,
+              [methodId]: { ...knowledge, status: undefined },
+            },
+          },
+        }
+      : account.checkIn
   const state = inspectAccountCheckIn({
-    config: account.checkIn,
+    config,
     siteType: account.site_type,
     siteUrl: account.site_url,
+    authType: account.authType,
     accountDisabled: account.disabled,
     globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
+    loginProviderClaimedByAnother: input.loginProviderClaimedByAnother,
   })
   if (!state.executionEligibility.eligible) {
     return { eligible: false, reason: state.executionEligibility.skipReason }
   }
-  if (state.executionEligibility.methodId !== input.registration.id) {
+  if (state.executionEligibility.methodId !== methodId) {
     return {
       eligible: false,
       reason: CHECK_IN_EXECUTION_SKIP_REASONS.MethodNotMatched,
     }
   }
-  const readiness = input.registration.provider.getReadiness(account)
+  const readiness = provider.getReadiness(account)
   if (!readiness.ready) {
     return {
       eligible: false,
-      reason: toProviderReadinessSkipReason(readiness.reason),
+      reason: readiness.reason,
     }
   }
   if (

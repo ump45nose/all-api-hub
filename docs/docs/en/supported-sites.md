@@ -13,16 +13,21 @@ Sites built on mainstream open-source LLM API management and distribution system
 | Site / System            | Site Overview                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Official Link                                                                                                                                                            |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | New API                  | Unified AI model aggregation and distribution center.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | [Official Website](https://www.newapi.ai/) / [GitHub](https://github.com/QuantumNous/new-api)                                                                            |
-| Sub2API                  | Sub2API-CRS2 one-stop open-source relay service, providing unified access to Claude, OpenAI, Gemini, and Antigravity subscriptions, with shared plans, more efficient cost sharing, and seamless use of native tools. | [GitHub](https://github.com/Wei-Shaw/sub2api)                                                                                                                            |
+| Sub2API                  | Sub2API-CRS2 one-stop open-source relay service, providing unified access to Claude, OpenAI, Gemini, and Antigravity subscriptions, with shared plans, more efficient cost sharing, and seamless use of native tools. AI-ROUTER also uses Sub2API. | [GitHub](https://github.com/Wei-Shaw/sub2api)                                                                                                                            |
 | One API                  | LLM API management and distribution system, supporting mainstream models such as OpenAI, Azure, Anthropic Claude, Google Gemini, DeepSeek, etc. Unified API adaptation, can be used for Key management and secondary distribution.                                                                                                                                                                                                                                                                                                                                                                                                                                                            | [GitHub](https://github.com/songquanpeng/one-api)                                                                                                                        |
 | one-hub                  | OpenAI interface management and distribution system, modified from songquanpeng/one-api, supports more models, adds a statistics page, and improves function calls for non-OpenAI models.                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | [Official Website](https://one-hub.xiao5.info/) / [GitHub](https://github.com/MartialBE/one-hub)                                                                         |
 | Veloera                  | This project has been discontinued.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | [GitHub](https://github.com/Veloera/Veloera)                                                                                                                             |
 | VoAPI / VoAPI v2         | The new VoAPI is a modern AI model management and distribution system based on the original VoAPI, while maintaining legacy deployment compatibility.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | [GitHub](https://github.com/VoAPI/VoAPI)                                                                                                                                 |
 | DoneHub                  | This project is a secondary development based on one-hub.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | [GitHub](https://github.com/deanxv/done-hub)                                                                                                                             |
+| Shell API | An AI model API management and distribution system derived from One API. | [Public repository](https://github.com/akl7777777/shell-api) |
 | Super-API                | Super-Api brand new AI model interface management and distribution system based on NewAPI.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | [GitHub](https://github.com/SuperAI-Api/Super-API)                                                                                                                       |
-| APIyi                    | A commercial AI model relay service platform based on the New API architecture.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | —                                                                                                                                                                        |
+| PM-Plan | An open-source Token Plan distribution platform built from scratch, with model access governed by plan tiers and channel permissions. | [Repository](https://github.com/gh7mk2l2/pm-plan) · [Site](https://plan.pmcat.top/) |
+| APIyi | A commercial AI model relay using the Shell API-compatible protocol. | — |
 | ModelFlare               | A high-performance AI model relay platform derived from New API.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | —                                                                                                                                                                        |
 | v-api                    | A powerful intermediate platform based on the secondary development of one-api.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | No data available                                                                                                                                                        |
+| Qulink | A points-based model relay with New API-compatible accounts. | — |
+| Weiwan | An AI model relay that charges points per call. Mujian and Manliao use the same architecture. | — |
+| Luna AI | An AI model relay built on Sub2API with a model catalog and a points system. | — |
 
 ### Independent Platforms and Commercial Relays
 
@@ -55,6 +60,15 @@ AI model platforms and relay services with independent account systems, dedicate
 | Novita AI | AI model API cloud for developers and agents, with OpenAI/Anthropic-compatible endpoints and key management. | [Website](https://novita.ai/) / [Docs](https://docs.novita.ai/) |
 | AI/ML API | An independent AI model aggregation gateway with unified model APIs, an account console and key management. | [Site](https://aimlapi.com/) / [Docs](https://docs.aimlapi.com/) |
 | NanoGPT | Independent AI model aggregation platform offering a unified API across multiple provider models and its own account console. | — |
+| BananaRouter | Unified API gateway focused on Gemini image models, with balance, usage, token and per-group pricing management. | [Website](https://bananarouter.com/) |
+| TeamoRouter | Independent AI model routing gateway for coding clients and agents, with prepaid balance, usage reporting and key management. | [Website](https://teamorouter.com/) / [Docs](https://teamorouter.com/docs/api-integration) |
+| Refable AI | A hosted AI model relay platform with multi-protocol-compatible endpoints, account balance and native key management. | — |
+| MidCode | Independent AI API aggregation gateway with multi-protocol model access, credit billing, group routing and key management. | [Website](https://midcode.cc/) |
+| Router Park | Independent AI relay platform with model APIs and a developer forum. | [Website](https://routerpark.com/) |
+| GPT-GOD | Independent platform offering multi-model chat and APIs compatible with OpenAI and Anthropic. | [Website](https://gptgod.online/) |
+| NofxOne | AI model API platform with points-based usage and developer integration tools. | [Website](https://nofxone.com/) |
+| WorkBuddy | Tencent’s AI assistant for documents, data analysis and routine office tasks. | [Website](https://www.workbuddy.cn/) |
+| APIONE | API gateway for chat, image and video models. Sign in to your personal workspace in the same browser. A temporary tab reads your personal USD balance, excluding plan allowances and team funds. Manage personal API keys, browse reference prices, copy invite links and read announcements. Save the full key when you create it. | [Website](https://apione.ai/) |
 
 ## ❤️ Recommended Sponsored Sites
 
@@ -62,22 +76,11 @@ If you are looking for stable, efficient, and highly compatible AI relay service
 
 <div class="sponsor-list">
   <section class="sponsor-item">
-    <a class="sponsor-logo" href="https://s.qiniu.com/qE3eai">
-      <img src="../../../resources/partners/qiniu.png" alt="Qiniu Cloud AI">
+    <a class="sponsor-logo" href="https://apinebula.cc/ref/97b659cbbcbd035f">
+      <img src="../../../resources/partners/apinebula.png" alt="APINEBULA">
     </a>
     <p>
-      <strong>Qiniu Cloud AI</strong> is Qiniu Cloud's enterprise MaaS platform, offering one-stop access to 150+ mainstream models worldwide with compatibility across major provider protocols and full-modal processing for text, image, audio, video, and files. Enterprise users can claim <strong>12 million free tokens</strong> via <a href="https://s.qiniu.com/qE3eai">this link</a>, with referral rewards up to tens of billions of tokens.
-    </p>
-  </section>
-
-  <hr>
-
-  <section class="sponsor-item">
-    <a class="sponsor-logo" href="https://api.fenno.ai/s/DCGC">
-      <img src="../../../resources/partners/fennoai.jpg" alt="FennoAI">
-    </a>
-    <p>
-      <strong>FennoAI</strong> is a stable and efficient API relay provider focused on Codex relay services. It supports the OpenAI and Anthropic protocols, integrates with popular coding tools such as Codex, Claude Code, and OpenCode, reliably handles enterprise demand at the scale of 100 billion tokens per day, and supports business-to-business settlement and invoicing for entities in China and overseas. Subscribe through <a href="https://api.fenno.ai/s/DCGC">the dedicated link</a> for just <strong>$1.99</strong> to receive $50 in Coding Plan credits. Referral purchases earn up to 20% commission, with higher rewards as you invite more people (<a href="./service-guides/fenno.md">setup guide</a>).
+      <strong>APINEBULA</strong> is an enterprise AI platform from 银河录像局. It offers Claude, GPT, Gemini and other models through one API, with support for high concurrency, formal contracts, corporate bank transfers and invoicing. Model prices start at 6% of the regular price, with 6.3 Astra at 4.7% for a limited time. <a href="https://apinebula.cc/ref/97b659cbbcbd035f">Sign up here</a> and enter <code>AIHUB</code> when you top up for 10% off.
     </p>
   </section>
 
@@ -95,11 +98,11 @@ If you are looking for stable, efficient, and highly compatible AI relay service
   <hr>
 
   <section class="sponsor-item">
-    <a class="sponsor-logo sponsor-logo-small" href="https://ai.centos.hk">
-      <img src="../../../resources/partners/xingchen.png" alt="Xingchen AI">
+    <a class="sponsor-logo" href="https://apione.ai/?source=all-api-hub">
+      <img src="../../../resources/partners/apione.png" alt="APIONE">
     </a>
     <p>
-      <strong>Xingchen AI</strong> is a stable and efficient API relay provider offering services for Claude Code, Codex, Gemini, and more. It supports 1:1 top-ups, provides invoices, and offers Claude at as low as 40% of the standard price. Learn more and start using it through <a href="https://ai.centos.hk">this link</a> (<a href="./sponsor-guides/xingchen.md">setup guide</a>).
+      Thank you to <strong><a href="https://apione.ai/?source=all-api-hub">APIONE</a></strong> for sponsoring this project! Worried about model substitution, prompt injection or unreliable upstream providers? APIONE pledges zero model substitution and zero prompt injection. It supports Claude, GPT, Gemini and other major models and works with AI coding tools such as Claude Code and Codex. API relay operators and individual users are welcome. APIONE offers special reseller rates and volume discounts.
     </p>
   </section>
 
@@ -117,22 +120,33 @@ If you are looking for stable, efficient, and highly compatible AI relay service
   <hr>
 
   <section class="sponsor-item">
-    <a class="sponsor-logo" href="https://88api.ai/register?aff=XcTj">
+    <a class="sponsor-logo" href="https://88api.net/sign-up?aff=XcTj">
       <img src="../../../resources/partners/88api.jpg" alt="88API Token Aggregation Platform">
     </a>
     <p>
-      <strong>88API Token Aggregation Platform</strong> A one-stop multi-model API platform operated by a Hong Kong company for developers, creators, and AI application users. Its unified API connects text, image, speech, and video models for AI coding, translation, content creation, voiceovers, image generation, and video generation. Add and switch providers directly in CC Switch, with major international payment methods, invoicing, and stable enterprise services. <a href="https://88api.ai/register?aff=XcTj">Register through the dedicated link to receive bonus credits!</a>
+      <strong>88API Token Aggregation Platform</strong> A one-stop multi-model API platform operated by a Hong Kong company for developers, creators, and AI application users. Its unified API connects text, image, speech, and video models for AI coding, translation, content creation, voiceovers, image generation, and video generation. Add and switch providers directly in CC Switch, with major international payment methods, invoicing, and stable enterprise services. <a href="https://88api.net/sign-up?aff=XcTj">Register through the dedicated link to receive bonus credits!</a>
     </p>
   </section>
 
   <hr>
 
   <section class="sponsor-item">
-    <a class="sponsor-logo sponsor-logo-small" href="https://dzhsmartai.com/">
-      <img src="../../../resources/partners/ccccccapi.jpg" alt="ccccccapi">
+    <a class="sponsor-logo" href="https://noonoo.ai/login?aff=Y3u6">
+      <img src="../../../resources/partners/noonoo-ai.jpg" alt="noonoo.ai">
     </a>
     <p>
-      <strong>ccccccapi</strong> Supports ChatGPT, Claude, Gemini, Deepseek, and more at the lowest prices online. Use AI without burning a hole in your wallet—<a href="https://dzhsmartai.com/">come grab a bargain!</a>
+      noonoo.ai is a one-stop AI API platform for developers and businesses, offering Claude, GPT, Gemini, and other leading models through OpenAI- and Anthropic-compatible APIs. With low prices, stability, and easy integration, several Claude models cost as little as approximately 7.5% of official list prices, while input or output rates for some GPT models are as low as approximately 7%. It helps reduce API costs and provides reliable model services for AI-assisted coding, AI applications, and automated workflows. Visit <a href="https://noonoo.ai/login?aff=Y3u6">noonoo.ai</a> to learn more and get started.
+    </p>
+  </section>
+
+  <hr>
+
+  <section class="sponsor-item">
+    <a class="sponsor-logo" href="https://kejicode.com/register?aff=ALLAPIHUB26">
+      <img class="sponsor-logo-small" src="../../../resources/partners/kejicode.png" alt="KejiCode">
+    </a>
+    <p>
+      <a href="https://kejicode.com/register?aff=ALLAPIHUB26">KejiCode</a> — Get full model quality with transparent rates and 1:1 top-ups. GPT rates are 0.12x for the special offer, 0.22x for standard, 0.32x for high-speed flagship, 0.35x for the exclusive “破甲” route and 0.50x for Ultrafst “破甲”. Claude starts at 0.12x, with kiro Enterprise at 0.60x and full-power ccmax at 1.50x. Kimi and DeepSeek each start at 0.28x, K3.2 Flash via the official API costs 0.60x, and GLM is on offer at 0.15x. Gemini Ultra costs 0.80x. Generate true 4K images for CNY 0.03 each. Pay with Alipay or WeChat Pay and request an invoice.
     </p>
   </section>
 
@@ -167,11 +181,11 @@ If you are also building your own backend system, All API Hub supports importing
 
 | Backend System                                    | Site Overview                                                                                                                                                                                  | Official Link                                                                                         |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| [OmniRoute](./omniroute-integration.md)           | Self-hosted AI gateway with a large built-in provider catalogue, scoped access tokens, and connection-level upstream address overrides.                                                               | [GitHub](https://github.com/diegosouzapw/OmniRoute)                                                   |
+| [OmniRoute](./omniroute-integration.md)           | Self-hosted AI gateway with a large built-in provider catalogue, scoped access tokens, and connection-level upstream address overrides.                                                               | [GitHub](https://github.com/cheaper-inference/OmniRoute)                                                   |
 | [CLIProxyAPI](./cliproxyapi-integration.md)       | Encapsulates Gemini CLI, Antigravity, ChatGPT Codex, Claude Code, Qwen Code, and iFlow into API services compatible with OpenAI / Gemini / Claude / Codex.                                            | [Documentation](https://help.router-for.me/) / [GitHub](https://github.com/router-for-me/CLIProxyAPI) |
 | New API                                           | Unified AI model aggregation and distribution center.                                                                                                                                                 | [Official Website](https://www.newapi.ai/) / [GitHub](https://github.com/QuantumNous/new-api)         |
-| Sub2API                                           | Sub2API-CRS2 one-stop open-source relay service, providing unified access to Claude, OpenAI, Gemini, and Antigravity subscriptions, with support for shared plans and native tools.                   | [GitHub](https://github.com/Wei-Shaw/sub2api)                                                         |
 | Magpie | A model gateway for AI coding tools, with menu-bar controls to switch models for Codex, Claude Code and other agents. | [GitHub](https://github.com/yetone/magpie)                                                            |
+| Sub2API                                           | Sub2API-CRS2 one-stop open-source relay service, providing unified access to Claude, OpenAI, Gemini, and Antigravity subscriptions, with support for shared plans and native tools.                   | [GitHub](https://github.com/Wei-Shaw/sub2api)                                                         |
 | [gpt-load](./gpt-load-integration.md)             | Lightweight self-hosted AI gateway (Go); a group is one channel driver plus its credential pool.                                                                                                      | [GitHub](https://github.com/tbphp/gpt-load)                                                           |
 | AxonHub                                           | Open-source AI Gateway, callable via any SDK for 100+ LLMs, with built-in failover, load balancing, cost control, and full-link tracing.                                                              | [Official Website](https://axonhub.onrender.com/) / [GitHub](https://github.com/looplj/axonhub)       |
 | Claude Code Hub                                   | A multi-vendor AI API proxy and operating platform for teams, unifying access to Claude, OpenAI Compatible, Codex, and Gemini, with support for elastic scheduling, monitoring, and price management. | [GitHub](https://github.com/ding113/claude-code-hub)                                                  |

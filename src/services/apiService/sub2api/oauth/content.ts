@@ -1,13 +1,20 @@
 import {
+  BROWSER_OAUTH_CONTENT_FAILURE_REASONS,
+  BROWSER_OAUTH_REQUEST_FAILURE_REASONS,
+} from "~/constants/browserOAuth"
+import {
   readIdentityJwtExpiry,
   readIdentityStorageRecord,
   readIdentityStorageString,
 } from "~/services/accountBrowserSession/localIdentityState"
+import { LOXO_ORIGIN } from "~/services/accountSiteDefinitions/identifiers"
 import {
   clearSub2ApiBrowserSession,
   readSub2ApiBrowserToken,
   SUB2API_AUTH_STORAGE_KEYS,
 } from "~/services/apiService/sub2api/auth/browserSession"
+import { acceptGeniusProgrammerRegionPrompt } from "~/services/apiService/sub2api/auth/loginConsent"
+import { normalizeSub2ApiLoginIdentity } from "~/services/apiService/sub2api/parsing"
 import {
   BrowserOAuthRequestError,
   fetchBrowserOAuthRequest,
@@ -16,6 +23,7 @@ import {
 import { isRecord } from "~/utils/core/object"
 
 import {
+  SUB2API_AUTH_LOGOUT_ENDPOINT,
   SUB2API_AUTH_ME_ENDPOINT,
   SUB2API_PUBLIC_SETTINGS_ENDPOINT,
 } from "../type"
@@ -24,13 +32,11 @@ import {
   discoverSub2ApiOAuthMethods,
   isSub2ApiOAuthCompletionUrl,
   isSub2ApiOAuthProvider,
-  normalizeSub2ApiLoginIdentity,
   requiresSub2ApiOAuthInteraction,
 } from "./protocol"
 
 const FLOW_KEY = "all-api-hub:sub2api-oauth"
 const EMAIL_PROVIDER_KEY = "email_oauth_pending_provider"
-const LOGOUT_ENDPOINT = "/api/v1/auth/logout"
 
 type Request = {
   origin?: unknown
@@ -51,7 +57,9 @@ function validate(request: Request): string {
     typeof request.requestId !== "string" ||
     !request.requestId.trim()
   ) {
-    throw new BrowserOAuthRequestError("request_failed")
+    throw new BrowserOAuthRequestError(
+      BROWSER_OAUTH_REQUEST_FAILURE_REASONS.RequestFailed,
+    )
   }
   return request.requestId
 }
@@ -70,7 +78,6 @@ function readFlow(requestId: string) {
 /** Fetches a fixed same-origin route without automatic refresh or mutation replay. */
 async function requestApi(path: string, options: RequestInit = {}) {
   const mutates = options.method === "POST"
-  const uncertainReason = mutates ? "uncertain" : "request_failed"
   const response = await fetchBrowserOAuthRequest(
     path,
     {
@@ -84,8 +91,8 @@ async function requestApi(path: string, options: RequestInit = {}) {
     { mutationRisk: mutates },
   )
   if (!response.ok) {
-    throw new BrowserOAuthRequestError(
-      response.status >= 500 ? uncertainReason : "request_failed",
+    throw BrowserOAuthRequestError.fromMutationRisk(
+      response.status >= 500 && mutates,
       response.status,
     )
   }
@@ -93,12 +100,15 @@ async function requestApi(path: string, options: RequestInit = {}) {
   try {
     body = await response.json()
   } catch {
-    throw new BrowserOAuthRequestError(uncertainReason)
+    throw BrowserOAuthRequestError.fromMutationRisk(mutates)
   }
   if (!isRecord(body) || typeof body.code !== "number") {
-    throw new BrowserOAuthRequestError(uncertainReason)
+    throw BrowserOAuthRequestError.fromMutationRisk(mutates)
   }
-  if (body.code !== 0) throw new BrowserOAuthRequestError("request_failed")
+  if (body.code !== 0)
+    throw new BrowserOAuthRequestError(
+      BROWSER_OAUTH_REQUEST_FAILURE_REASONS.RequestFailed,
+    )
   return body.data
 }
 
@@ -114,17 +124,31 @@ export function handlePrepareSub2ApiOAuth(
   return runBrowserOAuthContentAction(reply, async () => {
     const requestId = validate(request)
     if (!isSub2ApiOAuthProvider(request.loginProvider)) {
-      return { success: false, reason: "unsupported" }
+      return {
+        success: false,
+        reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.Unsupported,
+      }
     }
     const provider = request.loginProvider
     const settings = await requestApi(SUB2API_PUBLIC_SETTINGS_ENDPOINT)
     if (!isRecord(settings))
-      throw new BrowserOAuthRequestError("request_failed")
+      throw new BrowserOAuthRequestError(
+        BROWSER_OAUTH_REQUEST_FAILURE_REASONS.RequestFailed,
+      )
     if (discoverSub2ApiOAuthMethods(settings, [provider]).length === 0) {
-      return { success: false, reason: "unsupported" }
+      return {
+        success: false,
+        reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.Unsupported,
+      }
     }
-    if (requiresSub2ApiOAuthInteraction(settings)) {
-      return { success: false, reason: "interaction_required" }
+    if (
+      requiresSub2ApiOAuthInteraction(settings) ||
+      !(await acceptGeniusProgrammerRegionPrompt())
+    ) {
+      return {
+        success: false,
+        reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.InteractionRequired,
+      }
     }
 
     sessionStorage.removeItem(FLOW_KEY)
@@ -133,7 +157,7 @@ export function handlePrepareSub2ApiOAuth(
       SUB2API_AUTH_STORAGE_KEYS.refreshToken,
     )
     try {
-      await requestApi(LOGOUT_ENDPOINT, {
+      await requestApi(SUB2API_AUTH_LOGOUT_ENDPOINT, {
         method: "POST",
         body: JSON.stringify(
           refreshToken ? { refresh_token: refreshToken } : {},
@@ -146,6 +170,8 @@ export function handlePrepareSub2ApiOAuth(
       // this exact no-credential case; an existing browser session must never
       // proceed after an unconfirmed logout, and network loss stays uncertain.
       const anonymous =
+        location.origin === LOXO_ORIGIN &&
+        provider === "linuxdo" &&
         !refreshToken &&
         !readSub2ApiBrowserToken().token &&
         !readIdentityStorageString(SUB2API_AUTH_STORAGE_KEYS.authUser)
@@ -206,7 +232,10 @@ export function handleCompleteSub2ApiOAuth(
         requestId,
       )
     ) {
-      return { success: false, reason: "unexpected_page" }
+      return {
+        success: false,
+        reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.UnexpectedPage,
+      }
     }
     const { token, expiresAt } = readSub2ApiBrowserToken()
     if (
@@ -215,26 +244,38 @@ export function handleCompleteSub2ApiOAuth(
       (readIdentityJwtExpiry(token) ?? Infinity) <= Date.now() ||
       readIdentityStorageString(SUB2API_AUTH_STORAGE_KEYS.pendingAuthSession)
     ) {
-      return { success: false, reason: "interaction_required" }
+      return {
+        success: false,
+        reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.InteractionRequired,
+      }
     }
     observedSession = { requestId, token }
     const cachedIdentity = normalizeSub2ApiLoginIdentity(
       readIdentityStorageRecord(SUB2API_AUTH_STORAGE_KEYS.authUser)?.id,
     )
     if (!cachedIdentity) {
-      return { success: false, reason: "identity_mismatch" }
+      return {
+        success: false,
+        reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.IdentityMismatch,
+      }
     }
     const user = await requestApi(SUB2API_AUTH_ME_ENDPOINT, {
       headers: { Authorization: "Bearer " + token },
     })
     if (readSub2ApiBrowserToken().token !== token) {
-      return { success: false, reason: "interaction_required" }
+      return {
+        success: false,
+        reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.InteractionRequired,
+      }
     }
     const identity = normalizeSub2ApiLoginIdentity(
       isRecord(user) ? user.id : null,
     )
     if (identity !== cachedIdentity) {
-      return { success: false, reason: "identity_mismatch" }
+      return {
+        success: false,
+        reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.IdentityMismatch,
+      }
     }
     observedSession = undefined
     sessionStorage.removeItem(FLOW_KEY)

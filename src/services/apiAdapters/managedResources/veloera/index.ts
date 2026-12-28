@@ -201,9 +201,10 @@ const createChannel = async (
   options?: ResourceOperationOptions,
 ): Promise<ManagedSiteMutationResult<VeloeraChannel>> =>
   await attributeCreatedNativeResource({
+    options,
     attributionKey: `${SITE_TYPES.VELOERA}:${nativeConfig.scopeKey}`,
-    listInventory: async () =>
-      (await listCompleteChannelInventory(nativeConfig, options)).items,
+    listInventory: async (readOptions) =>
+      (await listCompleteChannelInventory(nativeConfig, readOptions)).items,
     create: async () =>
       await channels.create(
         nativeConfig.config,

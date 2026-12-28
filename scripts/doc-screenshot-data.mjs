@@ -355,9 +355,12 @@ function getMockAccounts() {
   }))
 }
 
-/** Seed product-owned catalog snapshots so comparison never uses live prices. */
 /** Seed admitted provider catalogs with distinct prices for cross-site comparisons. */
 function getMockModelPricingCache() {
+  const cacheVersions = {
+    aimlapi: "structured-pricing-v13",
+    sub2api: "plaza-1",
+  }
   const providerSources = {
     openrouter: "openrouter-public",
     requesty: "requesty-public",
@@ -375,9 +378,9 @@ function getMockModelPricingCache() {
   ]
   const cache = {}
   getMockAccounts().forEach((account, index) => {
-    if (account.site_type === "sub2api") return
+    const version = cacheVersions[account.site_type]
     const sourceId = providerSources[account.site_type]
-    const grouped = ["laozhang", "anyrouter", "new-api"].includes(
+    const grouped = ["laozhang", "anyrouter", "sub2api", "new-api"].includes(
       account.site_type,
     )
     const catalogModels =
@@ -440,7 +443,7 @@ function getMockModelPricingCache() {
       account.account_info.id,
       account.site_type,
       account.authType,
-      ...(account.site_type === "aimlapi" ? ["structured-pricing-v13"] : []),
+      ...(version ? [version] : []),
     ].join("|")
     cache[accountKey] = entry
     if (sourceId) cache[`provider-catalog|${sourceId}`] = entry
@@ -660,19 +663,45 @@ function getMockBookmarks(t) {
   ]
 }
 
+/** Use the same reported USD amounts for the balance, spending and award views. */
+function demoAmount(account, quota, observedAt, operation) {
+  return {
+    asset: { kind: "currency", code: "USD" },
+    amount: {
+      status: "known",
+      value: String(quota / QUOTA_PER_USD),
+      observedAt,
+      source: {
+        adapter: "demo",
+        operation,
+        contractVersion: "1",
+        kind: "reported",
+      },
+    },
+    scope: {
+      subject: { kind: "account", accountId: account.id },
+      authority: account.site_url,
+      projects: { kind: "all" },
+      keys: { kind: "all" },
+      models: { kind: "all" },
+      groups: { kind: "all" },
+    },
+  }
+}
+
 /** Generate seven days of snapshots whose cashflow reconciles with account balances. */
 function getMockBalanceHistory() {
   const demoAccounts = getMockAccounts()
-  const snapshotsByAccountId = {}
+  const financialSnapshotsByAccountId = {}
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const now = new Date()
 
   demoAccounts.forEach((account, index) => {
-    const snapshots = (snapshotsByAccountId[account.id] = {})
+    const snapshots = (financialSnapshotsByAccountId[account.id] = [])
     let quota = account.account_info.quota
     for (let i = 0; i < 7; i++) {
       const d = new Date(now)
       d.setDate(d.getDate() - i)
-      const dayKey = getDayKey(d)
       // The first snapshot precedes demo activity, so period cashflow also
       // matches the change between the displayed start and end balances.
       const today_quota_consumption =
@@ -693,27 +722,62 @@ function getMockBalanceHistory() {
               ? Math.round(quota * (0.18 + (index % 3) * 0.07))
               : account.account_info.today_income
 
-      snapshots[dayKey] = {
-        quota,
-        today_income,
-        today_quota_consumption,
-        capturedAt: d.getTime(),
-        source: "alarm",
+      const start = d.setHours(0, 0, 0, 0)
+      const end =
+        i === 0
+          ? Math.max(now.getTime(), start + 1)
+          : d.setHours(23, 59, 59, 999)
+      const period = { coverage: "complete", window: { start, end, timeZone } }
+      const position = {
+        ...demoAmount(account, quota, end, "balance"),
+        id: "balance",
+        collectionKey: "wallet",
+        role: "ledger",
+        nature: "prepaid",
+        funding: "mixed",
+        cashClassification: "not-cash",
+        validity: { kind: "unknown" },
       }
+      snapshots.unshift({
+        source: "alarm",
+        balance: {
+          schemaVersion: 2,
+          subject: position.scope.subject,
+          positions: [position],
+          capturedAt: end,
+          coverage: "complete",
+        },
+        settledConsumption: [
+          {
+            ...demoAmount(account, today_quota_consumption, end, "usage"),
+            ...period,
+            settlement: "settled",
+          },
+        ],
+        reportedIncome: [
+          {
+            ...demoAmount(account, today_income, end, "income"),
+            ...period,
+            classification: "unclassified",
+          },
+        ],
+      })
       quota += today_quota_consumption - today_income
     }
   })
 
   return {
-    schemaVersion: 1,
-    snapshotsByAccountId,
+    schemaVersion: 4,
+    referenceSnapshotsByAccountId: {},
+    financialSnapshotsByAccountId,
   }
 }
 
-/** Seed completed check-ins with a stable displayed run time and current-day status. */
+/** Show a recent run and the following daily schedule on every capture date. */
 function getMockAutoCheckinStatus(t) {
-  // Keep displayed run timestamps stable; daily eligibility still uses capture day.
-  const now = Date.parse("2026-11-04T02:22:31.000Z")
+  const lastRun = Date.now() - 5 * 60_000
+  const nextRun = new Date(lastRun)
+  nextRun.setDate(nextRun.getDate() + 1)
   const accounts = getMockAccounts().filter(
     (account) => account.checkIn.automaticExecutionEnabled,
   )
@@ -724,12 +788,25 @@ function getMockAutoCheckinStatus(t) {
         accountId: account.id,
         accountName: account.site_name,
         status: account.id === "acc-sub2api" ? "already_checked" : "success",
-        timestamp: now - 2 * 3600000,
+        timestamp: lastRun,
         ...(account.id === "acc-sub2api"
           ? { message: t("Already checked in today") }
           : {
               messageKey: "autoCheckin:providerFallback.checkinSuccessful",
-              reward: { quota: account.account_info.today_income },
+              awards: [
+                {
+                  ...demoAmount(
+                    account,
+                    account.account_info.today_income,
+                    lastRun,
+                    "check-in",
+                  ),
+                  id: "daily",
+                  validity: { kind: "unknown" },
+                  target: "wallet",
+                  fulfillment: "credited",
+                },
+              ],
             }),
         methodId: account.checkIn.selection.methodId,
         methodName: t("Daily API Check-in"),
@@ -737,8 +814,8 @@ function getMockAutoCheckinStatus(t) {
     ]),
   )
   return {
-    lastRunAt: new Date(now - 2 * 3600000).toISOString(),
-    nextDailyScheduledAt: new Date(now + 22 * 3600000).toISOString(),
+    lastRunAt: new Date(lastRun).toISOString(),
+    nextDailyScheduledAt: nextRun.toISOString(),
     lastRunResult: "success",
     lastDailyRunDay: getDayKey(),
     summary: {
@@ -762,6 +839,31 @@ function getMockAutoCheckinStatus(t) {
       lastCheckInDate: getDayKey(),
     })),
   }
+}
+
+/** Derive all latency facts from the same synthetic observations. */
+function demoLatency(buckets) {
+  const samples = [0.15, 0.38, 0.75, 1.5, 2.5, 4, 6, 10, 18.2, 28, 40]
+  return {
+    count: buckets.reduce((sum, n) => sum + n, 0),
+    sum: Number(
+      buckets.reduce((sum, n, i) => sum + n * samples[i], 0).toFixed(2),
+    ),
+    max: samples[buckets.findLastIndex((n) => n > 0)] ?? 0,
+    slowCount: buckets.slice(6).reduce((sum, n) => sum + n, 0),
+    unknownCount: 0,
+    buckets,
+  }
+}
+
+/** Round cumulative boundaries to keep each allocation and its total consistent. */
+function allocateDemoBuckets(counts, project) {
+  let cumulative = 0
+  return counts.map((count) => {
+    const previous = project(cumulative)
+    cumulative += count
+    return project(cumulative) - previous
+  })
 }
 
 /** Build localized usage history with reconciled daily, hourly and token aggregates. */
@@ -880,30 +982,14 @@ function getMockUsageHistory(t = createTranslator("en")) {
         dayTotalTokens += mData.totalTokens
         dayQuota += mData.quotaConsumed
 
-        latencyDailyByModel[model][day] = {
-          count: mData.requests,
-          sum: +(
-            mData.requests * (model.includes("reasoner") ? 2.5 : 0.8)
-          ).toFixed(2),
-          max: model.includes("reasoner") ? 18.2 : 4.5,
-          slowCount: model.includes("reasoner")
-            ? Math.round(12 * factor)
-            : Math.round(2 * factor),
-          unknownCount: 0,
-          buckets: [
-            Math.round(20 * factor),
-            Math.round(40 * factor),
-            Math.round(30 * factor),
-            Math.round(15 * factor),
-            Math.round(8 * factor),
-            Math.round(4 * factor),
-            Math.round(2 * factor),
-            Math.round(1 * factor),
-            0,
-            0,
-            0,
-          ],
-        }
+        const weights = model.includes("reasoner")
+          ? [4, 12, 20, 22, 16, 14, 7, 4, 1, 0, 0]
+          : [22, 36, 21, 11, 5, 4, 1, 0, 0, 0, 0]
+        latencyDailyByModel[model][day] = demoLatency(
+          allocateDemoBuckets(weights, (percent) =>
+            Math.round((mData.requests * percent) / 100),
+          ),
+        )
       }
 
       daily[day] = {
@@ -936,26 +1022,12 @@ function getMockUsageHistory(t = createTranslator("en")) {
         allocatedWeight = nextWeight
       }
 
-      latencyDaily[day] = {
-        count: dayRequests,
-        sum: +(dayRequests * 1.2).toFixed(2),
-        max: 18.2,
-        slowCount: Math.round(16 * factor),
-        unknownCount: 0,
-        buckets: [
-          Math.round(80 * factor),
-          Math.round(150 * factor),
-          Math.round(110 * factor),
-          Math.round(65 * factor),
-          Math.round(35 * factor),
-          Math.round(18 * factor),
-          Math.round(8 * factor),
-          Math.round(4 * factor),
-          Math.round(1 * factor),
-          0,
-          0,
-        ],
-      }
+      const buckets = Array(11).fill(0)
+      for (const days of Object.values(latencyDailyByModel))
+        days[day].buckets.forEach((count, i) => {
+          buckets[i] += count
+        })
+      latencyDaily[day] = demoLatency(buckets)
 
       const tokenKeys = ["101", "102", "103"]
       const tokenBoundaries = [0, 0.5, 0.8, 1]
@@ -963,6 +1035,9 @@ function getMockUsageHistory(t = createTranslator("en")) {
       const share = (total, index) =>
         Math.round(total * tokenBoundaries[index + 1]) -
         Math.round(total * tokenBoundaries[index])
+      // Allocate only from remaining samples so no rounded share can go negative.
+      let remainingBuckets = buckets
+      let remainingRequests = dayRequests
       tokenKeys.forEach((tId, tIdx) => {
         dailyByToken[tId][day] = {
           requests: share(dayRequests, tIdx),
@@ -971,14 +1046,13 @@ function getMockUsageHistory(t = createTranslator("en")) {
           totalTokens: share(dayPrompt, tIdx) + share(dayCompletion, tIdx),
           quotaConsumed: share(dayQuota, tIdx),
         }
-        latencyDailyByToken[tId][day] = {
-          count: share(dayRequests, tIdx),
-          sum: share(Math.round(latencyDaily[day].sum * 100), tIdx) / 100,
-          max: 18.2,
-          slowCount: share(latencyDaily[day].slowCount, tIdx),
-          unknownCount: 0,
-          buckets: latencyDaily[day].buckets.map((count) => share(count, tIdx)),
-        }
+        const requests = dailyByToken[tId][day].requests
+        const tokenBuckets = allocateDemoBuckets(remainingBuckets, (total) =>
+          Math.round((total * requests) / Math.max(1, remainingRequests)),
+        )
+        latencyDailyByToken[tId][day] = demoLatency(tokenBuckets)
+        remainingBuckets = remainingBuckets.map((n, i) => n - tokenBuckets[i])
+        remainingRequests -= requests
       })
     })
 

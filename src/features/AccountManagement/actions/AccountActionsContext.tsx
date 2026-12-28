@@ -9,11 +9,17 @@ import {
 } from "react"
 
 import { CHECK_IN_STATUS_REFRESH_OUTCOMES } from "~/constants/checkIn"
+import {
+  hasCredentialRecoveryAuthenticationFailure,
+  openAccountCredentialRecoverySettings,
+} from "~/features/AccountManagement/credentialRecovery/guidance"
 import { useAccountDataContext } from "~/features/AccountManagement/data/AccountDataContext"
 import { openExternalCheckIns } from "~/features/AccountManagement/utils/openExternalCheckIns"
 import toast from "~/lib/notify"
+import { getAccountSiteProductProfile } from "~/services/accounts/accountSiteProfile"
 import { accountCheckInState } from "~/services/accounts/accountStorage/accountCheckInState"
 import { accountMutations } from "~/services/accounts/accountStorage/accountMutations"
+import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
 import { accountRefresh } from "~/services/accounts/accountStorage/accountRefresh"
 import {
   startProductAnalyticsAction,
@@ -32,7 +38,7 @@ import {
 import { buildAccountRefreshDiagnostics } from "~/services/productAnalytics/facts/accountRefresh"
 import { withProtectionBypassUserCommand } from "~/services/protectionBypass/client"
 import { PROTECTION_BYPASS_USER_COMMANDS } from "~/services/protectionBypass/contracts"
-import type { DisplaySiteData } from "~/types"
+import { ACCOUNT_AUTH_HEALTH_STATUS_CODES, type DisplaySiteData } from "~/types"
 import { getCurrentTempWindowRequestSource } from "~/utils/browser/tempWindowRequestSource"
 import { getErrorMessage } from "~/utils/core/error"
 import { createLogger } from "~/utils/core/logger"
@@ -124,22 +130,15 @@ export const AccountActionsProvider = ({
                   protectionBypassExecution: execution,
                 },
               )
-              if (result) {
-                await loadAccountData()
-                return result
-              } else {
-                throw new Error(
-                  t("messages:toast.error.refreshAccount", {
-                    accountName: account.name,
-                  }),
-                )
-              }
+              // A failed refresh may still persist health and attempt timestamps.
+              await loadAccountData()
+              return result
             }
 
             try {
               await toast.promise(
                 refreshPromise().then(async (result) => {
-                  if (!result.refreshed) {
+                  if (result && !result.refreshed && result.skippedReason) {
                     analyticsCompleted = true
                     tracker.complete(PRODUCT_ANALYTICS_RESULTS.Skipped, {
                       diagnostics: buildAccountRefreshDiagnostics({
@@ -155,6 +154,75 @@ export const AccountActionsProvider = ({
                     })
                     return t("messages:toast.success.refreshSkipped")
                   }
+                  // Failed requests return null but can persist actionable health.
+                  const refreshedAccount = result
+                    ? result.account
+                    : await accountQueries.getAccountById(account.id)
+                  const needsConsoleLogin =
+                    refreshedAccount &&
+                    getAccountSiteProductProfile(refreshedAccount.site_type)
+                      .auth.readsWalletFromConsole &&
+                    refreshedAccount.health?.code ===
+                      ACCOUNT_AUTH_HEALTH_STATUS_CODES.AUTHENTICATION_REQUIRED
+                  if (
+                    refreshedAccount &&
+                    (needsConsoleLogin ||
+                      hasCredentialRecoveryAuthenticationFailure({
+                        siteType: refreshedAccount.site_type,
+                        baseUrl: refreshedAccount.site_url,
+                        authType: refreshedAccount.authType,
+                        disabled: refreshedAccount.disabled,
+                        health: refreshedAccount.health,
+                      }))
+                  ) {
+                    analyticsCompleted = true
+                    tracker.complete(PRODUCT_ANALYTICS_RESULTS.Failure, {
+                      errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Auth,
+                      diagnostics: buildAccountRefreshDiagnostics({
+                        sourceKind: PRODUCT_ANALYTICS_SOURCE_KINDS.Row,
+                        mode: PRODUCT_ANALYTICS_MODE_IDS.Single,
+                        siteType: account.siteType,
+                        requestedAuthMode: account.authType,
+                        itemCount: 1,
+                        successCount: 0,
+                        failureCount: 1,
+                        skippedCount: 0,
+                      }),
+                    })
+                    if (needsConsoleLogin) {
+                      toast.warning(
+                        t("accountDialog:siteInfo.browserCookieSessionOnly"),
+                        {
+                          title: t("messages:toast.error.refreshAccount", {
+                            accountName: account.name,
+                          }),
+                        },
+                      )
+                      return null
+                    }
+                    toast.warning(
+                      t("accountDialog:login.recoveryFailureDescription"),
+                      {
+                        title: t("messages:toast.error.refreshAccount", {
+                          accountName: account.name,
+                        }),
+                        action: {
+                          label: t("accountDialog:login.configureRecovery"),
+                          onClick: () =>
+                            openAccountCredentialRecoverySettings(
+                              refreshedAccount.id,
+                            ),
+                        },
+                      },
+                    )
+                    return null
+                  }
+                  if (!result?.refreshed)
+                    throw new Error(
+                      t("messages:toast.error.refreshAccount", {
+                        accountName: account.name,
+                      }),
+                    )
                   const partial =
                     result.checkInStatusRefreshOutcome ===
                     CHECK_IN_STATUS_REFRESH_OUTCOMES.Unavailable
@@ -191,7 +259,6 @@ export const AccountActionsProvider = ({
               )
             } catch (error) {
               if (!analyticsCompleted) {
-                analyticsCompleted = true
                 tracker.complete(PRODUCT_ANALYTICS_RESULTS.Failure, {
                   errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unknown,
                   diagnostics: buildAccountRefreshDiagnostics({
@@ -316,7 +383,7 @@ export const AccountActionsProvider = ({
               count: deleteResult.deletedCount,
             }),
           error: (error) =>
-            t("ui:dialog.delete.deleteFailed", {
+            t("account:delete.deleteFailed", {
               error: getErrorMessage(error),
             }),
         },

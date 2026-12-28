@@ -1,5 +1,306 @@
 # Changelog
 
+## [4.16.0](https://github.com/qixing-jk/all-api-hub/compare/v4.15.0...v4.16.0) (2026-12-24)
+
+
+### Features
+
+* **account:** add NofxOne account detection, points and read-only keys ([#2136](https://github.com/qixing-jk/all-api-hub/issues/2136)) ([0644495](https://github.com/qixing-jk/all-api-hub/commit/0644495fd7a45f972fc8123ee6f340a7ee5648c2))
+* **accounts:** help users identify and fix unrecognized site types ([#2169](https://github.com/qixing-jk/all-api-hub/issues/2169)) ([bf64f81](https://github.com/qixing-jk/all-api-hub/commit/bf64f8137f0853f0a19245bf1ae5de35996efc16))
+* **accounts:** show WorkBuddy personal credits with origin-bound Cookie authentication ([#2171](https://github.com/qixing-jk/all-api-hub/issues/2171)) ([00d1324](https://github.com/qixing-jk/all-api-hub/commit/00d13248a9cffa135baae82af70ea4666790aa9d))
+* **accounts:** support Weiwan storefronts ([#2122](https://github.com/qixing-jk/all-api-hub/issues/2122)) ([b7766f6](https://github.com/qixing-jk/all-api-hub/commit/b7766f66cd4f9be6d7afd07c4a933568040b3962))
+* **check-in:** support Xishu API daily check-in for Sub2API accounts ([#2150](https://github.com/qixing-jk/all-api-hub/issues/2150)) ([213ff69](https://github.com/qixing-jk/all-api-hub/commit/213ff69ba8a85b82bfc8a033e14a0a4e26f7b0d4))
+* **checkin:** add daily credit check-in for personal WorkBuddy accounts ([#2178](https://github.com/qixing-jk/all-api-hub/issues/2178)) ([bdb900a](https://github.com/qixing-jk/all-api-hub/commit/bdb900a324f1f8f0628985496bd4b9fd32760688))
+* **checkin:** let users take over verification and choose how to be reminded ([#2140](https://github.com/qixing-jk/all-api-hub/issues/2140)) ([626e710](https://github.com/qixing-jk/all-api-hub/commit/626e71089d990173bff6ba52d5b4653b16612cc0))
+* **checkin:** support Cap verification for New API daily check-ins ([#2166](https://github.com/qixing-jk/all-api-hub/issues/2166)) ([32aae84](https://github.com/qixing-jk/all-api-hub/commit/32aae840a533696ffa48906acc1203f7232b37bb))
+* **checkin:** support daily balance top-ups on openminds.one ([#2145](https://github.com/qixing-jk/all-api-hub/issues/2145)) ([ced3a5d](https://github.com/qixing-jk/all-api-hub/commit/ced3a5df45af0acb8926161f041e064e02899dcb))
+* **checkin:** support daily check-in for JarvisAI Sub2API accounts ([#2153](https://github.com/qixing-jk/all-api-hub/issues/2153)) ([5c9d0ad](https://github.com/qixing-jk/all-api-hub/commit/5c9d0ad5d70f750a37dad1d2e9a60712000a6977))
+* **checkin:** support GuGuGa API daily check-in on Sub2API ([#2149](https://github.com/qixing-jk/all-api-hub/issues/2149)) ([255794d](https://github.com/qixing-jk/all-api-hub/commit/255794d6f68d0c10dbed7416f61109c8c8ee98f6))
+* **checkin:** support Hanhegufei daily check-in for Sub2API accounts ([#2155](https://github.com/qixing-jk/all-api-hub/issues/2155)) ([b1a495d](https://github.com/qixing-jk/all-api-hub/commit/b1a495d555c3978c33a3ab739d15f16d237304d6))
+* **checkin:** support Kakou AI daily web check-in ([#2152](https://github.com/qixing-jk/all-api-hub/issues/2152)) ([706a8ac](https://github.com/qixing-jk/all-api-hub/commit/706a8ac228fd25bda4df2ce7bb0bbd13ae4937d0))
+* **checkin:** support Suixiang daily check-in with manual verification ([#2179](https://github.com/qixing-jk/all-api-hub/issues/2179)) ([66de6bf](https://github.com/qixing-jk/all-api-hub/commit/66de6bf87d54c613e9e67a48e5e9fe58f3361f4d))
+* **checkin:** support Wuxiankeneng daily check-in for Sub2API accounts ([#2154](https://github.com/qixing-jk/all-api-hub/issues/2154)) ([e8f1402](https://github.com/qixing-jk/all-api-hub/commit/e8f140231f8a405d2cae98d050d293e15186f8ec))
+* **checkin:** support YBO daily check-in for Sub2API accounts ([#2146](https://github.com/qixing-jk/all-api-hub/issues/2146)) ([0700f3c](https://github.com/qixing-jk/all-api-hub/commit/0700f3cb51bcd48248a901f8f0b5b7457dd75bdb))
+* **export:** unify gateway and Kilo Code batch exports for keys and credentials ([#2144](https://github.com/qixing-jk/all-api-hub/issues/2144)) ([7a27276](https://github.com/qixing-jk/all-api-hub/commit/7a2727643e362c6c978bb10d5bd9fb2a8cfaa47d))
+* **gptgod:** support accounts, native keys, route pricing and redemption ([#2130](https://github.com/qixing-jk/all-api-hub/issues/2130)) ([b21099b](https://github.com/qixing-jk/all-api-hub/commit/b21099bd7148d751e4a45e65f029667d12895985))
+* **model-list:** compare route prices by meter within one account ([#2162](https://github.com/qixing-jk/all-api-hub/issues/2162)) ([2ddf602](https://github.com/qixing-jk/all-api-hub/commit/2ddf6020e94dc4fe42b579d408f1b3628a223b0f))
+* **model-list:** simplify source selection and keep quotes visible while filtering ([#2142](https://github.com/qixing-jk/all-api-hub/issues/2142)) ([ac038be](https://github.com/qixing-jk/all-api-hub/commit/ac038beed7178c30167843741217351597992fd1))
+* **models:** preview scheduled prices and compare tiers on model cards ([c0c441d](https://github.com/qixing-jk/all-api-hub/commit/c0c441d239e0a4f3f0eb78226dc226f4fa892525))
+* **models:** search groups and compare routes on model cards ([#2159](https://github.com/qixing-jk/all-api-hub/issues/2159)) ([3416194](https://github.com/qixing-jk/all-api-hub/commit/3416194bd2204a20bb0c3c440fec312721337183))
+* **sub2api:** support Luna AI browser sessions, daily check-in and model pricing ([#2123](https://github.com/qixing-jk/all-api-hub/issues/2123)) ([a854af1](https://github.com/qixing-jk/all-api-hub/commit/a854af12695f0f58ee231d591b9ca3e96ff218c0))
+* **ui:** keep list selection actions within reach in a shared bottom bar ([#2143](https://github.com/qixing-jk/all-api-hub/issues/2143)) ([3197c85](https://github.com/qixing-jk/all-api-hub/commit/3197c8538b66fcec39d615ee6de2e331aff9e87d))
+* **usage:** refresh stale history and unify usage analytics ([9618f01](https://github.com/qixing-jk/all-api-hub/commit/9618f01e4d573bc3f660335ff44be2443ac5b5c8))
+* **usage:** separate first-token and streaming response timing in history v4 ([6086d90](https://github.com/qixing-jk/all-api-hub/commit/6086d90e1ed72825c374a16be74f60e13b8a7ee8))
+* **usage:** separate first-token latency and streaming response time ([8a61afa](https://github.com/qixing-jk/all-api-hub/commit/8a61afa160b15ba62684c3eee50bd7d788009837))
+
+
+### Bug Fixes
+
+* **accounts:** keep Browser mode after saving a Sub2API account ([#2180](https://github.com/qixing-jk/all-api-hub/issues/2180)) ([dc036da](https://github.com/qixing-jk/all-api-hub/commit/dc036da63c83c52fe4aaf61af1be1843ec38d42e))
+* **accounts:** keep bulk actions inside narrow Chrome pages and stabilize compatibility checks ([#2182](https://github.com/qixing-jk/all-api-hub/issues/2182)) ([fe483f5](https://github.com/qixing-jk/all-api-hub/commit/fe483f52ed3ee884fe4d8c1882ac6b740fb073f2))
+* **accounts:** verify saved EMRank and VoAPI v2 sessions before recovery ([#2181](https://github.com/qixing-jk/all-api-hub/issues/2181)) ([ffb7b26](https://github.com/qixing-jk/all-api-hub/commit/ffb7b2648081a2412edd9425a9b9616a54eaa38e))
+* **balance-history:** show signed balances and net changes in pie charts ([#2158](https://github.com/qixing-jk/all-api-hub/issues/2158)) ([786deea](https://github.com/qixing-jk/all-api-hub/commit/786deea561e925f0f75b53d40db613405beac063))
+* **checkin:** serialize grant history writes with account edits ([#2157](https://github.com/qixing-jk/all-api-hub/issues/2157)) ([327d031](https://github.com/qixing-jk/all-api-hub/commit/327d031bbd542e2efaaa731ecf744bb02a461f30))
+* **detection:** recognize branded New API consoles for daily check-in ([#2172](https://github.com/qixing-jk/all-api-hub/issues/2172)) ([c671b8f](https://github.com/qixing-jk/all-api-hub/commit/c671b8f1eb66066b9a9a7374bbf40ea0e2b323a0))
+* **emrank:** recover saved account refreshes after session expiry ([#2175](https://github.com/qixing-jk/all-api-hub/issues/2175)) ([eea3886](https://github.com/qixing-jk/all-api-hub/commit/eea3886802420da52dd89bf0fc2eecd60e92710b))
+* **keys:** resume interrupted key checks and limit concurrency in account batches ([#2151](https://github.com/qixing-jk/all-api-hub/issues/2151)) ([8bd54ae](https://github.com/qixing-jk/all-api-hub/commit/8bd54aeeb569a9cd8175fde6f33aafc16449a9e5))
+* **models:** keep grouped prices in view after switching groups ([#2147](https://github.com/qixing-jk/all-api-hub/issues/2147)) ([749cf01](https://github.com/qixing-jk/all-api-hub/commit/749cf01895c48a426eb0c258b6924028505b14ac))
+* **models:** preserve preview times and compare applicable route rates ([d2643e5](https://github.com/qixing-jk/all-api-hub/commit/d2643e51b252d74437518ae0f5828ee49c4c93ed))
+* **models:** qualify partial comparisons and restore live base rates ([18e0799](https://github.com/qixing-jk/all-api-hub/commit/18e079982136cd660affa33ea3f021a03b04e610))
+* **models:** retain inherited tier rates and live route comparisons ([992ad90](https://github.com/qixing-jk/all-api-hub/commit/992ad90b43c3bdd483d11eecca46781b47b360d1))
+* **models:** scope preview meter requirements to comparable routes ([fcae528](https://github.com/qixing-jk/all-api-hub/commit/fcae528e1ce1fddef9c0aae5d1d95b517beae045))
+* **models:** sync main and align previewed route rates with comparison prices ([8951b22](https://github.com/qixing-jk/all-api-hub/commit/8951b22d50c19f099c51191e282d4951edb8e3d8))
+* **models:** withhold the minimum when timed route prices are missing ([80bb65c](https://github.com/qixing-jk/all-api-hub/commit/80bb65c4df22b015995b76cddbcc69a5ac79bdd4))
+* **nofxone:** recover signed-out saved refreshes with a verified browser session ([#2177](https://github.com/qixing-jk/all-api-hub/issues/2177)) ([46ee207](https://github.com/qixing-jk/all-api-hub/commit/46ee2075ceeb78449bab6b3d5fe0185026751dc1))
+* **oauth:** wait for verification and surface sign-in reminders ([#2164](https://github.com/qixing-jk/all-api-hub/issues/2164)) ([97c66f1](https://github.com/qixing-jk/all-api-hub/commit/97c66f1bb134b8329b9f24d8230d9baf12a8029c))
+* recover challenged API key reads and New API access token checks ([#2137](https://github.com/qixing-jk/all-api-hub/issues/2137)) ([c220b1a](https://github.com/qixing-jk/all-api-hub/commit/c220b1a35ab713a8aa74970da98f47e697af5c02))
+* restore Luna sessions on older Chrome and keep model controls responsive ([#2139](https://github.com/qixing-jk/all-api-hub/issues/2139)) ([0bc9ced](https://github.com/qixing-jk/all-api-hub/commit/0bc9ced38f4c5e80952bca9ed403748630fa60bf))
+* **ui:** keep account actions visible and preserve keyboard focus in Chrome ([#2160](https://github.com/qixing-jk/all-api-hub/issues/2160)) ([d36109a](https://github.com/qixing-jk/all-api-hub/commit/d36109abd841f86edf1bbe8828726fe47947ada8))
+* **usage-history:** guard sync writes against account changes and cancellation ([#2176](https://github.com/qixing-jk/all-api-hub/issues/2176)) ([c0afd3e](https://github.com/qixing-jk/all-api-hub/commit/c0afd3e6e54388885d23253a8c941cb2240948d1))
+* **usage:** distinguish missing token counts from measured zeros ([0f3598b](https://github.com/qixing-jk/all-api-hub/commit/0f3598b909fc84c4ae23d8b750306f981b4c5e50))
+* **usage:** honor sync controls and report incomplete imports ([3ea3897](https://github.com/qixing-jk/all-api-hub/commit/3ea3897202da3556cc6bf4cc4cdd1156fd546f97))
+* **usage:** preserve cursor identity and withhold unverifiable token rates ([62325a4](https://github.com/qixing-jk/all-api-hub/commit/62325a4d17a4c345fd0c66ab1d4f7fa2b5debbbd))
+* **usage:** preserve readable history and mixed-source durations during migration ([e0fa28c](https://github.com/qixing-jk/all-api-hub/commit/e0fa28c9a078ed34cc670dce1202b3b13f9ee0b6))
+* **usage:** preserve token gaps and timing samples across imports ([4362e98](https://github.com/qixing-jk/all-api-hub/commit/4362e981852e7d608eb8d3b2d849814ff51f7600))
+* **usage:** retain missing charges when importing into legacy history ([d6c5a04](https://github.com/qixing-jk/all-api-hub/commit/d6c5a04d3299d5772c2a996d6f6fbe954c372fd5))
+* **verification:** clarify authenticity outcomes and retry costs ([#2165](https://github.com/qixing-jk/all-api-hub/issues/2165)) ([388f545](https://github.com/qixing-jk/all-api-hub/commit/388f545b2bdf8284c66afbb812fb6cfbbcca57b7))
+* **verification:** isolate workspace sizing from host root fonts ([b73ff23](https://github.com/qixing-jk/all-api-hub/commit/b73ff23af1a9b712cbf68ea5e48454ff7d7c34ef))
+* **verification:** keep webpage API checks readable on sites with large root fonts ([bdc5ca1](https://github.com/qixing-jk/all-api-hub/commit/bdc5ca1b92949b9be35cbb283e25ace3c32c56d5))
+* **voapi-v2:** prevent account switches during session recovery ([#2173](https://github.com/qixing-jk/all-api-hub/issues/2173)) ([8fef13d](https://github.com/qixing-jk/all-api-hub/commit/8fef13d13f27e75d4687b1d7840be1740465fea7))
+
+## [4.15.0](https://github.com/qixing-jk/all-api-hub/compare/v4.14.0...v4.15.0) (2026-12-18)
+
+
+### Features
+
+* **accounts:** compare route prices and use eligible keys for each action ([#2105](https://github.com/qixing-jk/all-api-hub/issues/2105)) ([10d01c8](https://github.com/qixing-jk/all-api-hub/commit/10d01c8caa95e50f7df80148d1e89d45debda5a0))
+* **accounts:** support BananaRouter accounts, keys and route pricing ([#2087](https://github.com/qixing-jk/all-api-hub/issues/2087)) ([2705fab](https://github.com/qixing-jk/all-api-hub/commit/2705fabafa3e97d210efaf9375462dbd7d24085b))
+* **balance-history:** group chart controls and explain pie chart availability ([ed74214](https://github.com/qixing-jk/all-api-hub/commit/ed74214a2bde49abc7c25b4ea3be365b9fcea3cd))
+* **balance-history:** guide empty states and clarify refresh scope ([4ab1881](https://github.com/qixing-jk/all-api-hub/commit/4ab1881c0327487b8671e09373a15a05ddd70d65))
+* **balance-history:** summarize native balances and refresh missing accounts ([346ecf3](https://github.com/qixing-jk/all-api-hub/commit/346ecf398ddee2ccaf35bb5793f810cf45021451))
+* **balance-history:** 按原币汇总余额与收支，支持补抓缺失账户并优化图表布局 ([05e2768](https://github.com/qixing-jk/all-api-hub/commit/05e276836f18832a0c422e60d03c8b8d21bc9eb9))
+* **checkin:** support Qingxiang AI daily check-in on Sub2API ([8f240a1](https://github.com/qixing-jk/all-api-hub/commit/8f240a19e3524ecc1490204d5188585b398c56ed))
+* **checkin:** support Qingxiang AI daily check-in on Sub2API ([6ea1aae](https://github.com/qixing-jk/all-api-hub/commit/6ea1aae95f415065c997ef0273d5f1371c64fbb2))
+* **dev-bridge:** align settings, dialogs and terminal handoff controls ([bfb644d](https://github.com/qixing-jk/all-api-hub/commit/bfb644de52509bd07562d1c824bfcd518cf60882))
+* **dev-bridge:** allow normal networking for an explicit check-in run ([6478e95](https://github.com/qixing-jk/all-api-hub/commit/6478e95beec9dd3bef0b7ded44d6f122e37ad7f3))
+* **dev-bridge:** authorize selected accounts and generate bridge and backup passwords ([27203c1](https://github.com/qixing-jk/all-api-hub/commit/27203c1e647c049a85bd95fb72f2c4a9d0733826))
+* **dev-bridge:** guide local setup and recovery from the enable switch ([0369666](https://github.com/qixing-jk/all-api-hub/commit/036966648fcdc8239e5c4fa142229da1bb0d93b5))
+* **dev-bridge:** guide setup, scope account access and unify password generation ([2a11698](https://github.com/qixing-jk/all-api-hub/commit/2a116983d179a5058dea9ee43acb19c7338cf16a))
+* **dev-bridge:** observe check-in recovery and configure the result wait ([f749a52](https://github.com/qixing-jk/all-api-hub/commit/f749a526fca3675ac382338f281b1d80a192fcc3))
+* **dev-bridge:** optionally preserve account login during verification ([be87177](https://github.com/qixing-jk/all-api-hub/commit/be8717708bc4b179ae8f663200416a42865b3a68))
+* **dev-bridge:** separate snapshot and raw grants for account verification ([#2095](https://github.com/qixing-jk/all-api-hub/issues/2095)) ([35819ba](https://github.com/qixing-jk/all-api-hub/commit/35819baf26371dbe17293fb3ed9efd901b14950c))
+* **dev:** detect pricing field drift before catalog projection ([#2094](https://github.com/qixing-jk/all-api-hub/issues/2094)) ([61287e2](https://github.com/qixing-jk/all-api-hub/commit/61287e27a6d6e9545f030a76d68cb0ba345fc879))
+* **model-list:** choose price currency and compare complete quotes across accounts ([#2086](https://github.com/qixing-jk/all-api-hub/issues/2086)) ([2839309](https://github.com/qixing-jk/all-api-hub/commit/283930956236259fc96f1928a1889e875ea11efa))
+* **model-list:** compare group and route quotes on cards and preview them by site ([#2092](https://github.com/qixing-jk/all-api-hub/issues/2092)) ([c952e4b](https://github.com/qixing-jk/all-api-hub/commit/c952e4b5edba97c28790738b7168839f1cc45fd5))
+* **qulink:** support points accounts, merchant pricing, keys and daily check-in ([#2106](https://github.com/qixing-jk/all-api-hub/issues/2106)) ([0203644](https://github.com/qixing-jk/all-api-hub/commit/02036448bf01157b978e43a64303029e3b37bbdf))
+* **sub2api:** browse the account model plaza and recover with a key ([#2088](https://github.com/qixing-jk/all-api-hub/issues/2088)) ([787ad3b](https://github.com/qixing-jk/all-api-hub/commit/787ad3bc4e2275d1a48d67661b2d8913f91aa928))
+* **ui:** guide Balance History, unify page headers and refine empty states ([a1886e6](https://github.com/qixing-jk/all-api-hub/commit/a1886e61fcb9be10610e0a1b4e0ea3cc7d2ca61c))
+* **ui:** unify inline password generation for DevBridge and backups ([065d539](https://github.com/qixing-jk/all-api-hub/commit/065d5399972145030d9cf2c34dbf7fa923d0085b))
+
+
+### Bug Fixes
+
+* **accounts:** recover saved sessions for pricing, keys and usage history ([#2089](https://github.com/qixing-jk/all-api-hub/issues/2089)) ([c9db030](https://github.com/qixing-jk/all-api-hub/commit/c9db030ca9dc381b41b4f8e2fb03d6d2e68ee3a7))
+* **balance-history:** explain paused recording after the last account is removed ([59ef193](https://github.com/qixing-jk/all-api-hub/commit/59ef19324296d28d260b3da73bd8ce63fe19f567))
+* **balance-history:** keep wallet exclusions and verify missing balances ([5e2c04b](https://github.com/qixing-jk/all-api-hub/commit/5e2c04bd7dafd9a7a8a04b52aaf6c97e28d09b25))
+* **balance-history:** preserve wallet totals, drawer focus and readable chart controls ([e5fb6e9](https://github.com/qixing-jk/all-api-hub/commit/e5fb6e9d32ecef1bd6af14c0393436bed2531d6c))
+* **checkin:** keep Qingxiang claims and confirmations on the admitted day ([f88a399](https://github.com/qixing-jk/all-api-hub/commit/f88a3997c874c82f588242e27158bca3a1f444b7))
+* **checkin:** keep verification and daily runs tied to Qingxiang dates ([09c9b45](https://github.com/qixing-jk/all-api-hub/commit/09c9b457860a4d6ad1f85320b1b10676ed4c9dd9))
+* **checkin:** recover New API daily check-ins with account login configured ([#2093](https://github.com/qixing-jk/all-api-hub/issues/2093)) ([796d3b6](https://github.com/qixing-jk/all-api-hub/commit/796d3b61e9e168f5b0f4b4a96313d059d0df9ff4))
+* **checkin:** separate Qingxiang grant dates from current account status ([280aae2](https://github.com/qixing-jk/all-api-hub/commit/280aae2a5500cd57fdb8e58ebfbdcdf7c226a770))
+* **ci:** retry browser store publications independently ([#2082](https://github.com/qixing-jk/all-api-hub/issues/2082)) ([8c8f771](https://github.com/qixing-jk/all-api-hub/commit/8c8f77109344f8c172d4956972f34ca9d219f372))
+* **dev-bridge:** bind verification handoffs to the current grant ([3dbb767](https://github.com/qixing-jk/all-api-hub/commit/3dbb7676a4c0fde1b3bb17fc787f20769cedc10b))
+* **dev-bridge:** preserve migrated handoffs across worker restarts ([aaf5443](https://github.com/qixing-jk/all-api-hub/commit/aaf544381ca26420aaf2587221f96ce163656565))
+* **dev-bridge:** refresh permissions and keep account state current ([7eccc6d](https://github.com/qixing-jk/all-api-hub/commit/7eccc6d99405384e394da0320af4852b05ede38f))
+* **dev:** make React DevTools opt-in and verify the backend before injection ([#2098](https://github.com/qixing-jk/all-api-hub/issues/2098)) ([37e4184](https://github.com/qixing-jk/all-api-hub/commit/37e4184856fd7f9cc5a18c2e5ac47b714aca3192))
+* **e2e:** restore tabular model prices and stabilize Chrome compatibility checks ([#2097](https://github.com/qixing-jk/all-api-hub/issues/2097)) ([1653fac](https://github.com/qixing-jk/all-api-hub/commit/1653fac5b45893e791910d733682191c4f4ad22b))
+* **e2e:** select the temporary Sub2API key in both catalog fallback pickers ([#2096](https://github.com/qixing-jk/all-api-hub/issues/2096)) ([6492988](https://github.com/qixing-jk/all-api-hub/commit/6492988044372343fb64a37831bc6716ffa681c4))
+* **model-list:** separate route selection from rate comparisons ([3e2fdfc](https://github.com/qixing-jk/all-api-hub/commit/3e2fdfc8787838a1f5074739a71e4b86f919f340))
+* **model-list:** separate route selection from rate comparisons ([7e4b1f8](https://github.com/qixing-jk/all-api-hub/commit/7e4b1f88d0f92d16ebe963606c1cfd55e74d0738))
+* **model-list:** use icon-only site actions for every selected account ([#2099](https://github.com/qixing-jk/all-api-hub/issues/2099)) ([ff11fab](https://github.com/qixing-jk/all-api-hub/commit/ff11fabcd728f0fda466a6f7a8e2fb1658710f25))
+* **sub2api:** preserve 12h cache write prices in model pricing ([#2090](https://github.com/qixing-jk/all-api-hub/issues/2090)) ([80c120d](https://github.com/qixing-jk/all-api-hub/commit/80c120dc12fc729e5b57dc6375a877426af57c8d))
+* **ui:** align empty state icons and size actions to their labels ([b5bdb5c](https://github.com/qixing-jk/all-api-hub/commit/b5bdb5c1a5f77f2eb763163d3728bdd210e8cdf9))
+* **verification:** support model authenticity checks on Chrome 114 ([#2084](https://github.com/qixing-jk/all-api-hub/issues/2084)) ([b34183d](https://github.com/qixing-jk/all-api-hub/commit/b34183d0ea920c5751ff71f8a111cb6b3e74f0e2))
+
+## [4.14.0](https://github.com/qixing-jk/all-api-hub/compare/v4.13.0...v4.14.0) (2026-12-13)
+
+
+### Features
+
+* **account-dialog:** present protocol migration summary ([#2030](https://github.com/qixing-jk/all-api-hub/issues/2030)) ([c1da666](https://github.com/qixing-jk/all-api-hub/commit/c1da666d74f18cb0441722ef9eea62c7f66dec9d))
+* **account-management:** add searchable compact key list ([#2023](https://github.com/qixing-jk/all-api-hub/issues/2023)) ([496ad7c](https://github.com/qixing-jk/all-api-hub/commit/496ad7c9d29d59aa89e64517644b918b7d440507))
+* **accounts:** explain quota states in expandable financial summaries ([#2076](https://github.com/qixing-jk/all-api-hub/issues/2076)) ([a0764df](https://github.com/qixing-jk/all-api-hub/commit/a0764df06eaa32461ee40c158ae7e25737b033e3))
+* **accounts:** use compact site type search picker ([#2064](https://github.com/qixing-jk/all-api-hub/issues/2064)) ([57f12ed](https://github.com/qixing-jk/all-api-hub/commit/57f12ed73762af6858392203c16e35db98e7ce77))
+* **ccswitch:** select and explain supported API formats ([#2028](https://github.com/qixing-jk/all-api-hub/issues/2028)) ([931afcd](https://github.com/qixing-jk/all-api-hub/commit/931afcd5717affbd78d2c263a44bf1019ba8579f))
+* **credentials:** batch export saved API credentials to gateways and Kilo Code ([#2077](https://github.com/qixing-jk/all-api-hub/issues/2077)) ([340c9a7](https://github.com/qixing-jk/all-api-hub/commit/340c9a70da9dea9b631916189dfea8bc68b51924))
+* **dev-bridge:** add authenticated local data bridge ([#2021](https://github.com/qixing-jk/all-api-hub/issues/2021)) ([176e4ff](https://github.com/qixing-jk/all-api-hub/commit/176e4ff03ef16269001bcc0957023404c64073bc))
+* **logging:** export filtered recent logs ([#2029](https://github.com/qixing-jk/all-api-hub/issues/2029)) ([331d492](https://github.com/qixing-jk/all-api-hub/commit/331d4921526beef9edadce45ad31cbfaa8c5bcaa))
+* **verification:** check model authenticity and show per-request diagnostics ([#2081](https://github.com/qixing-jk/all-api-hub/issues/2081)) ([f17fa06](https://github.com/qixing-jk/all-api-hub/commit/f17fa06f88af92897c7ba70d9f24c372b7d97965))
+
+
+### Bug Fixes
+
+* **accounts:** confirm AnyRouter migrations when identity checks are inconclusive ([#2067](https://github.com/qixing-jk/all-api-hub/issues/2067)) ([cb9ca2a](https://github.com/qixing-jk/all-api-hub/commit/cb9ca2a923e283317b6feca0b96ef4d44398d000))
+* **announcements:** correct account management links ([77cd840](https://github.com/qixing-jk/all-api-hub/commit/77cd840a37c685b9dda0bf039eb5b559b940fe79))
+* **cdp:** isolate worktree profiles and hide Windows WXT ([#2027](https://github.com/qixing-jk/all-api-hub/issues/2027)) ([34b72aa](https://github.com/qixing-jk/all-api-hub/commit/34b72aadcb6788497da136ca73959d1065554b71))
+* **checkin:** restore AnyRouter daily check-in ([#2065](https://github.com/qixing-jk/all-api-hub/issues/2065)) ([3d87ac2](https://github.com/qixing-jk/all-api-hub/commit/3d87ac28d690e022f37c834b8273be59da085e82))
+* **ci:** respect documentation translation rate limits and allow replay without a PR ([#2078](https://github.com/qixing-jk/all-api-hub/issues/2078)) ([1b5e777](https://github.com/qixing-jk/all-api-hub/commit/1b5e77798a5dae00d0d6ff24ac538e70c672d248))
+* **sub2api:** restore Genius Programmer account detection and check-in ([#2066](https://github.com/qixing-jk/all-api-hub/issues/2066)) ([78ece90](https://github.com/qixing-jk/all-api-hub/commit/78ece90ee1f56331c39fa41fadd302a68ee228bb))
+* **web-ai-api-check:** avoid inferring base URLs from filenames ([#2068](https://github.com/qixing-jk/all-api-hub/issues/2068)) ([cb0ac0f](https://github.com/qixing-jk/all-api-hub/commit/cb0ac0f54ead11ca92723b3ef0b7f16f5fdf1f8b))
+
+## [4.13.0](https://github.com/qixing-jk/all-api-hub/compare/v4.12.0...v4.13.0) (2026-12-03)
+
+
+### Features
+
+* **accounts:** support Router Park ([#1988](https://github.com/qixing-jk/all-api-hub/issues/1988)) ([aa98bc1](https://github.com/qixing-jk/all-api-hub/commit/aa98bc14f7568236e7054363dec5c59dd11c17a0))
+* **announcements:** surface unread updates across extension headers ([#1997](https://github.com/qixing-jk/all-api-hub/issues/1997)) ([5b014dd](https://github.com/qixing-jk/all-api-hub/commit/5b014dd2cf56e35b013dc1f97a33e4e376913478))
+* **checkin:** support ChatflowsAI noon-reset daily claims ([#1930](https://github.com/qixing-jk/all-api-hub/issues/1930)) ([1e29a17](https://github.com/qixing-jk/all-api-hub/commit/1e29a17fe751dd761c0d1447e1f66265f0d162f1))
+* **checkin:** support HUBWAY daily check-in ([#1981](https://github.com/qixing-jk/all-api-hub/issues/1981)) ([a7f311e](https://github.com/qixing-jk/all-api-hub/commit/a7f311e7558e308f59c0b16a3a85abe5c6eda8cd))
+* **checkin:** support Huihui daily check-in ([#1982](https://github.com/qixing-jk/all-api-hub/issues/1982)) ([69efb22](https://github.com/qixing-jk/all-api-hub/commit/69efb22a7a4ce6c921057e89fbf5d22f2330a1a8))
+* **checkin:** support Loxo daily check-in ([#1931](https://github.com/qixing-jk/all-api-hub/issues/1931)) ([7489e92](https://github.com/qixing-jk/all-api-hub/commit/7489e922f9df7fa47169db78d7170a0cb3de11c7))
+* **checkin:** support TokenFuture daily check-in ([#1980](https://github.com/qixing-jk/all-api-hub/issues/1980)) ([763fcd6](https://github.com/qixing-jk/all-api-hub/commit/763fcd64024510fb2408818cda6adccaf80b8567))
+* **checkin:** support VC daily gifts and structured reward facts ([#1978](https://github.com/qixing-jk/all-api-hub/issues/1978)) ([28746c1](https://github.com/qixing-jk/all-api-hub/commit/28746c1ed5f025f597a468d8bedd407e51bf2a73))
+* **key-management:** search full and masked keys locally ([#2019](https://github.com/qixing-jk/all-api-hub/issues/2019)) ([4883b0d](https://github.com/qixing-jk/all-api-hub/commit/4883b0d272bec3777bb68c913862dd93ab61c07e))
+* **midcode:** support MidCode accounts, keys, and pricing ([#1972](https://github.com/qixing-jk/all-api-hub/issues/1972)) ([d725e32](https://github.com/qixing-jk/all-api-hub/commit/d725e32c3843e06ad09f92063acf6c1803188483))
+* **model-list:** add a free-model filter ([#1974](https://github.com/qixing-jk/all-api-hub/issues/1974)) ([0464c59](https://github.com/qixing-jk/all-api-hub/commit/0464c592f34a50dde2eb80ab348c3ac480caec19))
+* **popup:** show compact site usage in the popup ([#2016](https://github.com/qixing-jk/all-api-hub/issues/2016)) ([a0f1ff1](https://github.com/qixing-jk/all-api-hub/commit/a0f1ff16131a2e086fa4e1803d7feceac6f946d1))
+* **pricing:** decouple payment assets from metered units ([#2007](https://github.com/qixing-jk/all-api-hub/issues/2007)) ([8c337fa](https://github.com/qixing-jk/all-api-hub/commit/8c337fa5a470699f9a0d28a35b0905e89b135dec))
+* **refable:** support Refable AI accounts and native keys ([#1970](https://github.com/qixing-jk/all-api-hub/issues/1970)) ([a3a0d71](https://github.com/qixing-jk/all-api-hub/commit/a3a0d717046f3506e0a71d2a00dcf1c4143dbe9e))
+* share account key actions and model offers ([#1998](https://github.com/qixing-jk/all-api-hub/issues/1998)) ([7db2170](https://github.com/qixing-jk/all-api-hub/commit/7db21708dbf8a37889346fa30d68558a23834498))
+* target product announcements by browser ([#1995](https://github.com/qixing-jk/all-api-hub/issues/1995)) ([2d5c89b](https://github.com/qixing-jk/all-api-hub/commit/2d5c89b49cf09be9c713b49bd8b0eb6046deffc5))
+* **verification:** browse and select discovered models ([#2009](https://github.com/qixing-jk/all-api-hub/issues/2009)) ([cccabe2](https://github.com/qixing-jk/all-api-hub/commit/cccabe29d984cf555481f77478ed189d6672148a))
+* **verification:** grade Q&A answers with the selected model ([#2008](https://github.com/qixing-jk/all-api-hub/issues/2008)) ([01485dd](https://github.com/qixing-jk/all-api-hub/commit/01485dd8bbbb4e74f9d7d288e6a7bd2cbd15d2b8))
+
+
+### Bug Fixes
+
+* **accounts:** scope key-list errors to sites that support scopes ([#2010](https://github.com/qixing-jk/all-api-hub/issues/2010)) ([34afca1](https://github.com/qixing-jk/all-api-hub/commit/34afca1d0f457eac842f9fcbd1b0caa499ea7d1f))
+* **accounts:** show disabled check-in status ([#2015](https://github.com/qixing-jk/all-api-hub/issues/2015)) ([a8aa794](https://github.com/qixing-jk/all-api-hub/commit/a8aa79433479b744553c1f7fe007fafaf4747df0))
+* **anyrouter:** restore check-in and account recovery ([#2004](https://github.com/qixing-jk/all-api-hub/issues/2004)) ([065005e](https://github.com/qixing-jk/all-api-hub/commit/065005e935906f9562dd4b1586b527c4b16fb124))
+* **auth:** recover expired Sub2API sessions and classify 401s ([#2012](https://github.com/qixing-jk/all-api-hub/issues/2012)) ([e6a7eb1](https://github.com/qixing-jk/all-api-hub/commit/e6a7eb14ee6c31c2e732c2f9ff0c200e0b2db694))
+* **auth:** restore Firefox browser session requests ([#1971](https://github.com/qixing-jk/all-api-hub/issues/1971)) ([3d923e1](https://github.com/qixing-jk/all-api-hub/commit/3d923e1c0408fb15b6f37acd76283feeebba550d))
+* **auth:** scope OAuth identity claims to account deployments ([#1979](https://github.com/qixing-jk/all-api-hub/issues/1979)) ([5b65219](https://github.com/qixing-jk/all-api-hub/commit/5b6521929b79cac5eb5036b18387e90be3603810))
+* **checkin:** restore Firefox native-page recovery dispatch ([#1987](https://github.com/qixing-jk/all-api-hub/issues/1987)) ([e7cd637](https://github.com/qixing-jk/all-api-hub/commit/e7cd637e0ad5195ba7b489770a95fb70baf33a6d))
+* sanitize Pelican SVG previews ([#2003](https://github.com/qixing-jk/all-api-hub/issues/2003)) ([73cf777](https://github.com/qixing-jk/all-api-hub/commit/73cf777f9d4cb3f6a49ed59082f171a37ac3bd16))
+* **ui:** align notice copy and actions across layouts ([#1966](https://github.com/qixing-jk/all-api-hub/issues/1966)) ([91e6f75](https://github.com/qixing-jk/all-api-hub/commit/91e6f75d6ff7f023c597fa3fd4380bdd07243ce2))
+
+
+### Performance Improvements
+
+* **ci:** reduce checkout and browser compatibility CI overhead ([#1989](https://github.com/qixing-jk/all-api-hub/issues/1989)) ([a739392](https://github.com/qixing-jk/all-api-hub/commit/a739392e74721e368fd13a95547ecc6686312bb5))
+* **ci:** reduce required-check wall time ([#2001](https://github.com/qixing-jk/all-api-hub/issues/2001)) ([8fac31f](https://github.com/qixing-jk/all-api-hub/commit/8fac31fed4a8102a37548d76cf3a53908243a4cc))
+* **test:** reduce fixture waits and CI scheduling overhead ([#1976](https://github.com/qixing-jk/all-api-hub/issues/1976)) ([03024ff](https://github.com/qixing-jk/all-api-hub/commit/03024ff200db2bc35271bdf92379753f77d0a8a6))
+
+## [4.12.0](https://github.com/qixing-jk/all-api-hub/compare/v4.11.0...v4.12.0) (2026-11-28)
+
+
+### Features
+
+* **accounts:** preserve native balances and cashflow ([#1915](https://github.com/qixing-jk/all-api-hub/issues/1915)) ([d056e4b](https://github.com/qixing-jk/all-api-hub/commit/d056e4b32543f1df3fad8466564453f3c6d6474b))
+* **accounts:** unblock New API setup without a token page ([#1945](https://github.com/qixing-jk/all-api-hub/issues/1945)) ([f7120eb](https://github.com/qixing-jk/all-api-hub/commit/f7120eb82f8710c32319a36deb29f4434bcd157f))
+* **checkin:** add Linxi daily check-in support ([#1928](https://github.com/qixing-jk/all-api-hub/issues/1928)) ([c8f77a2](https://github.com/qixing-jk/all-api-hub/commit/c8f77a29a5cc126c03deaf211c2e7e33a4a504c1))
+* **checkin:** discover native pages and support Flowbee check-in ([#1954](https://github.com/qixing-jk/all-api-hub/issues/1954)) ([1b4db58](https://github.com/qixing-jk/all-api-hub/commit/1b4db58315c40273a7fec3d8bf9f04afb7084ffb))
+* **checkin:** preview descriptive feedback titles ([#1942](https://github.com/qixing-jk/all-api-hub/issues/1942)) ([0fca8d8](https://github.com/qixing-jk/all-api-hub/commit/0fca8d82203ad847e7b2c1a377619d55dd87295e))
+* **checkin:** support ApiKey Casa daily check-in ([#1932](https://github.com/qixing-jk/all-api-hub/issues/1932)) ([32fe229](https://github.com/qixing-jk/all-api-hub/commit/32fe22928614bc620f507c136d5b99e9cb9ff3b3))
+* **checkin:** support BizDecipher free daily gifts ([#1934](https://github.com/qixing-jk/all-api-hub/issues/1934)) ([7303a7c](https://github.com/qixing-jk/all-api-hub/commit/7303a7cd0b27aa776191579e8753c27fe2ca570f))
+* **checkin:** support FreeGG daily allowance claims ([#1933](https://github.com/qixing-jk/all-api-hub/issues/1933)) ([137403e](https://github.com/qixing-jk/all-api-hub/commit/137403eef477625f343c068a0cc27de2a25a0f55))
+* **checkin:** support Xingchi daily check-in ([#1935](https://github.com/qixing-jk/all-api-hub/issues/1935)) ([7887220](https://github.com/qixing-jk/all-api-hub/commit/788722016d6f2720051f5d41a5ad97036ca6c4a4))
+* **credentials:** preserve source-aware balances and usage ([a4012c8](https://github.com/qixing-jk/all-api-hub/commit/a4012c8f0e1987768eaa37b7746e78279347e15c))
+* expand browser-tab site pickers with favicons ([#1946](https://github.com/qixing-jk/all-api-hub/issues/1946)) ([f797bb0](https://github.com/qixing-jk/all-api-hub/commit/f797bb00a75f43814b9219c71163eb0b6d336baa))
+* **finance:** add native usage reports and display preferences ([#1917](https://github.com/qixing-jk/all-api-hub/issues/1917)) ([1703749](https://github.com/qixing-jk/all-api-hub/commit/1703749206e9dd3a47a5b53607cb3660388f0bf5))
+* **finance:** preserve native key budgets, prices and rewards ([#1911](https://github.com/qixing-jk/all-api-hub/issues/1911)) ([5acf84b](https://github.com/qixing-jk/all-api-hub/commit/5acf84b5c34334252fe9b8489b1fee4149a9dd11))
+* **finance:** record native account observations and balance history ([#1916](https://github.com/qixing-jk/all-api-hub/issues/1916)) ([e2d035e](https://github.com/qixing-jk/all-api-hub/commit/e2d035e41e3cf1d3a59d382bddb2afde0f098761))
+* **i18n:** add Russian locale ([#1964](https://github.com/qixing-jk/all-api-hub/issues/1964)) ([a02649d](https://github.com/qixing-jk/all-api-hub/commit/a02649d5fc15a8f14ba67b0789e23501269aa28c))
+* **pmplan:** add account support and reset-card redemption ([#1959](https://github.com/qixing-jk/all-api-hub/issues/1959)) ([c029258](https://github.com/qixing-jk/all-api-hub/commit/c02925879e4c756754209a043383fd4aeeb86aaa))
+* **shell-api:** support compatible Shell API accounts ([#1925](https://github.com/qixing-jk/all-api-hub/issues/1925)) ([39360d5](https://github.com/qixing-jk/all-api-hub/commit/39360d5c6454495d340e0666ef9f7f47661e203d))
+* **sub2api:** support panel-proof sessions ([#1950](https://github.com/qixing-jk/all-api-hub/issues/1950)) ([f6a22a4](https://github.com/qixing-jk/all-api-hub/commit/f6a22a442aa8ccd8e6efb699f6f954fdb91a1ca2))
+* **teamorouter:** add account and credential telemetry support ([#1963](https://github.com/qixing-jk/all-api-hub/issues/1963)) ([c5ad3f9](https://github.com/qixing-jk/all-api-hub/commit/c5ad3f9b25ad3127280bf91b73140ea76e7d7595))
+* **ui:** unify relative and absolute time presentation ([#1962](https://github.com/qixing-jk/all-api-hub/issues/1962)) ([eb37ae1](https://github.com/qixing-jk/all-api-hub/commit/eb37ae12e3c902973f91330d3a52821ff7eb4834))
+
+
+### Bug Fixes
+
+* align financial summaries and stabilize scheduled E2E checks ([#1929](https://github.com/qixing-jk/all-api-hub/issues/1929)) ([1c1bd0c](https://github.com/qixing-jk/all-api-hub/commit/1c1bd0cb23e8421ebc90d5753f848027b5dfee08))
+* **checkin:** align verification reminders with challenge progress ([#1957](https://github.com/qixing-jk/all-api-hub/issues/1957)) ([430f466](https://github.com/qixing-jk/all-api-hub/commit/430f46609e08c165e7b485d460a52b55c4ca671a))
+* **checkin:** discover Linxi by protocol across Sub2API sites ([#1951](https://github.com/qixing-jk/all-api-hub/issues/1951)) ([b4b52d8](https://github.com/qixing-jk/all-api-hub/commit/b4b52d8eebd4cce57a0b42c6a84754a262527006))
+* **checkin:** resolve Facai's check-in page and improve discovery ([#1956](https://github.com/qixing-jk/all-api-hub/issues/1956)) ([168624c](https://github.com/qixing-jk/all-api-hub/commit/168624c75b5febfa2e41b5e472b8f8ca5cdc813c))
+* **ci:** prevent incomplete shard runs and reduce E2E overhead ([#1960](https://github.com/qixing-jk/all-api-hub/issues/1960)) ([fb66c34](https://github.com/qixing-jk/all-api-hub/commit/fb66c34006e76f262b867190295967c6f0b1690b))
+* improve account and WebDAV reliability and analytics accuracy ([#1955](https://github.com/qixing-jk/all-api-hub/issues/1955)) ([7dce5bd](https://github.com/qixing-jk/all-api-hub/commit/7dce5bd68a427fed5640452398004cf77177e3e6))
+
+
+### Performance Improvements
+
+* **extension:** reduce background startup work and fix Firefox AMO packaging ([#1918](https://github.com/qixing-jk/all-api-hub/issues/1918)) ([c058947](https://github.com/qixing-jk/all-api-hub/commit/c058947641ee4c3e3c2d2d5efcc2a31128c8a714))
+
+## [4.11.0](https://github.com/qixing-jk/all-api-hub/compare/v4.10.1...v4.11.0) (2026-11-20)
+
+
+### Features
+
+* **checkin:** add Xingya claims and New API session fallback ([#1881](https://github.com/qixing-jk/all-api-hub/issues/1881)) ([e19d6d1](https://github.com/qixing-jk/all-api-hub/commit/e19d6d15eb419e78809dc04c1dd6da0d17c927cb))
+* **checkin:** share endpoint metadata and localize method sources ([#1883](https://github.com/qixing-jk/all-api-hub/issues/1883)) ([20d7837](https://github.com/qixing-jk/all-api-hub/commit/20d783705d14c5526056fefbaf1ff6b607c1dc21))
+* **verification:** stream results in a responsive test workspace ([#1876](https://github.com/qixing-jk/all-api-hub/issues/1876)) ([65ae160](https://github.com/qixing-jk/all-api-hub/commit/65ae1609a6cbbd5c3bac2a3c662444b2e01866e9))
+
+
+### Bug Fixes
+
+* **checkin:** confirm outcomes within account and day boundaries ([#1888](https://github.com/qixing-jk/all-api-hub/issues/1888)) ([510d14e](https://github.com/qixing-jk/all-api-hub/commit/510d14e7a2c796d50a330ae2c66df6315cc58bd8))
+* clarify check-in reports and simplify contextual feedback ([#1886](https://github.com/qixing-jk/all-api-hub/issues/1886)) ([3896b25](https://github.com/qixing-jk/all-api-hub/commit/3896b25e2cd756648e1c07327a6849c000ce3cde))
+* **e2e:** retry transient Safari screen capture failures ([#1899](https://github.com/qixing-jk/all-api-hub/issues/1899)) ([6126068](https://github.com/qixing-jk/all-api-hub/commit/612606832c93af5b3b4ae3cc4b455742acfedc90))
+* **new-api:** bind session verification to an existing channel ([#1901](https://github.com/qixing-jk/all-api-hub/issues/1901)) ([ce9b664](https://github.com/qixing-jk/all-api-hub/commit/ce9b6646b9cabf15ae97d59f444c8378534e3260))
+* preserve verification focus and stabilize browser compatibility checks ([#1884](https://github.com/qixing-jk/all-api-hub/issues/1884)) ([17830de](https://github.com/qixing-jk/all-api-hub/commit/17830de3474e3f0100f23b31943314c1c043539c))
+* recognize Firefox notification grants and organize contributor guides ([#1894](https://github.com/qixing-jk/all-api-hub/issues/1894)) ([5c4101d](https://github.com/qixing-jk/all-api-hub/commit/5c4101d93143df6b3b112ccd819a29f3f4ada78c))
+* **updates:** retry changelog reminders after notes are published ([#1870](https://github.com/qixing-jk/all-api-hub/issues/1870)) ([6dca549](https://github.com/qixing-jk/all-api-hub/commit/6dca5496b495f74c33186cecb1d885a617864157))
+
+
+### Performance Improvements
+
+* reduce extension loading footprint and preserve dialog recovery ([#1878](https://github.com/qixing-jk/all-api-hub/issues/1878)) ([145ca3a](https://github.com/qixing-jk/all-api-hub/commit/145ca3a01a621021234fd3c9551a692475bcf926))
+
+## [4.10.1](https://github.com/qixing-jk/all-api-hub/compare/v4.10.0...v4.10.1) (2026-11-11)
+
+
+### Bug Fixes
+
+* **release:** keep Firefox scripts within AMO file limits ([#1865](https://github.com/qixing-jk/all-api-hub/issues/1865)) ([48adfa0](https://github.com/qixing-jk/all-api-hub/commit/48adfa073162d85dd4a7527bb69f6418710ab0f4))
+
+## [4.10.0](https://github.com/qixing-jk/all-api-hub/compare/v4.9.0...v4.10.0) (2026-11-11)
+
+
+### Features
+
+* **accounts:** verify Cookies and recover AnyRouter login ([#1839](https://github.com/qixing-jk/all-api-hub/issues/1839)) ([b586a36](https://github.com/qixing-jk/all-api-hub/commit/b586a36f560151076eeff5dab125b8e6b3761ab6))
+* **balance-history:** streamline filters and trend charts ([#1838](https://github.com/qixing-jk/all-api-hub/issues/1838)) ([c15993a](https://github.com/qixing-jk/all-api-hub/commit/c15993a5f40de2a0ec4e96c3ff2725db34951cee))
+* **dev:** persist browser data and organize cleanup tools ([#1836](https://github.com/qixing-jk/all-api-hub/issues/1836)) ([fc9ca64](https://github.com/qixing-jk/all-api-hub/commit/fc9ca64bc3dfff18cc9112812ca65059578a129d))
+* expand CC Switch provider export targets ([#1828](https://github.com/qixing-jk/all-api-hub/issues/1828)) ([c4c20d2](https://github.com/qixing-jk/all-api-hub/commit/c4c20d2a17f4c5547e88adc3fff3e672fa179c44))
+* **sub2api:** recover login and retain renewable tokens ([#1852](https://github.com/qixing-jk/all-api-hub/issues/1852)) ([1c17f28](https://github.com/qixing-jk/all-api-hub/commit/1c17f28f9cc19292ef1cba1a86f0e0e8d13db542))
+* **ui:** add quick dialog fade transitions ([#1834](https://github.com/qixing-jk/all-api-hub/issues/1834)) ([adbd219](https://github.com/qixing-jk/all-api-hub/commit/adbd21980a0941128ea9b9985515698cd2f6b7e6))
+* **verification:** add planned needle-in-haystack tests ([#1845](https://github.com/qixing-jk/all-api-hub/issues/1845)) ([2593b39](https://github.com/qixing-jk/all-api-hub/commit/2593b399a2e47a196aa753c9862fecaed60045bd))
+* **verification:** add Q&A tests and clarify test panels ([#1856](https://github.com/qixing-jk/all-api-hub/issues/1856)) ([1740dca](https://github.com/qixing-jk/all-api-hub/commit/1740dca289904efd158f0aa8e2b7eecdb04ff188))
+* **verification:** add resumable model context capacity probes ([#1833](https://github.com/qixing-jk/all-api-hub/issues/1833)) ([2c8e4af](https://github.com/qixing-jk/all-api-hub/commit/2c8e4afdda00b69bdbf66365b420559f181f26f3))
+* **verification:** unify API and CLI testing and redesign the workspace ([#1843](https://github.com/qixing-jk/all-api-hub/issues/1843)) ([f929526](https://github.com/qixing-jk/all-api-hub/commit/f9295263e1c73fa5b2c544c8c5dc5e54c63ef15e))
+
+
+### Bug Fixes
+
+* **accounts:** preserve credential failure guidance during recovery ([#1851](https://github.com/qixing-jk/all-api-hub/issues/1851)) ([7d55a1d](https://github.com/qixing-jk/all-api-hub/commit/7d55a1d875bf10c50fcf38acf9b032a254a5bb79))
+* confirm AgentRouter password check-ins and report WAF challenges ([#1850](https://github.com/qixing-jk/all-api-hub/issues/1850)) ([3809fa3](https://github.com/qixing-jk/all-api-hub/commit/3809fa326df7153da4875cb5436327418cddf4df))
+* coordinate concurrent check-ins and stabilize browser tests ([#1844](https://github.com/qixing-jk/all-api-hub/issues/1844)) ([69f8187](https://github.com/qixing-jk/all-api-hub/commit/69f81879a0c8a75158c78b531df0cdbd6fb60c9b))
+* **dev:** keep browser opening manual in no-browser mode ([#1864](https://github.com/qixing-jk/all-api-hub/issues/1864)) ([0e5a5df](https://github.com/qixing-jk/all-api-hub/commit/0e5a5dfb5530252245e59442880ad64aedda2ccd))
+* **kimi:** correct console balance and consumption units ([#1860](https://github.com/qixing-jk/all-api-hub/issues/1860)) ([46e3821](https://github.com/qixing-jk/all-api-hub/commit/46e382199c6132d872419e59ea8fa72c60323d07))
+* **magpie:** prevent HTTP management 403 errors ([#1846](https://github.com/qixing-jk/all-api-hub/issues/1846)) ([f732fd5](https://github.com/qixing-jk/all-api-hub/commit/f732fd5f240eb91a4831db7d9f568ba365253e37))
+* preserve login outcomes through website verification ([#1862](https://github.com/qixing-jk/all-api-hub/issues/1862)) ([af38290](https://github.com/qixing-jk/all-api-hub/commit/af38290894f34722818f4ec1d64d84dc404355cb))
+* preserve WAF failures across shared API requests ([#1861](https://github.com/qixing-jk/all-api-hub/issues/1861)) ([e8c8dad](https://github.com/qixing-jk/all-api-hub/commit/e8c8dad6dcc07841c7bd954de45333dd46205e61))
+* restore shadow-root tooltips and upgrade CI tooling ([#1849](https://github.com/qixing-jk/all-api-hub/issues/1849)) ([3e5f40d](https://github.com/qixing-jk/all-api-hub/commit/3e5f40dc8f4e201eeba82327bf3e31596b5005db))
+* **ui:** flatten credential and account key lists ([#1847](https://github.com/qixing-jk/all-api-hub/issues/1847)) ([55080ad](https://github.com/qixing-jk/all-api-hub/commit/55080ada34d88406036b1924725516cdde393eb9))
+* **verification:** recognize provider context overflow across HTTP and SSE ([#1848](https://github.com/qixing-jk/all-api-hub/issues/1848)) ([d1bb127](https://github.com/qixing-jk/all-api-hub/commit/d1bb12718107f481329cd5a7c3d37137e8f9955a))
+
+
+### Performance Improvements
+
+* **model-list:** reduce repeated work in large catalogs ([#1858](https://github.com/qixing-jk/all-api-hub/issues/1858)) ([526b095](https://github.com/qixing-jk/all-api-hub/commit/526b0953bfc8560417efca8e4100ba3736362e99))
+
 ## [4.9.0](https://github.com/qixing-jk/all-api-hub/compare/v4.8.0...v4.9.0) (2026-11-05)
 
 

@@ -7,6 +7,7 @@ import {
   resolveActiveModelGroupContext,
 } from "~/features/ModelList/groups/groupContext"
 import { normalizeGroupRatios } from "~/services/modelCatalog/groupFacts"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
 import {
   MODEL_PRICE_PRECISION_KINDS,
   MODEL_PRICE_SOURCE_KINDS,
@@ -53,11 +54,17 @@ describe("resolveModelGroupContext", () => {
   it("uses explicit model access without inheriting other source groups", () => {
     const context = createModelGroupResolver({
       groupSemantics: MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
-      groupAccess: { kind: "authoritative", usableGroups: ["default"] },
+      groupAccess: {
+        kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+        usableGroups: ["default"],
+      },
       groupRatios: { default: 1, vip: 0 },
     })({
       ...BASE_MODEL,
-      groupAccess: { kind: "authoritative", usableGroups: ["vip"] },
+      groupAccess: {
+        kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+        usableGroups: ["vip"],
+      },
     })
     expect(context.usableGroups).toEqual(["vip"])
     expect(context.priceableGroups).toEqual(["vip"])
@@ -65,7 +72,10 @@ describe("resolveModelGroupContext", () => {
   it("keeps an explicit empty permission scope even when a price ratio exists", () => {
     const context = createModelGroupResolver({
       groupSemantics: MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
-      groupAccess: { kind: "authoritative", usableGroups: [] },
+      groupAccess: {
+        kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+        usableGroups: [],
+      },
       groupRatios: { default: 1 },
     })(BASE_MODEL)
     expect(context).toMatchObject({
@@ -80,7 +90,7 @@ describe("resolveModelGroupContext", () => {
         groupSemantics: MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
         groupRatios: { default: 1 },
         groupAccess: {
-          kind: "authoritative",
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
           usableGroups: ["default"],
         },
       })(BASE_MODEL),
@@ -92,13 +102,48 @@ describe("resolveModelGroupContext", () => {
     })
   })
 
+  it("keeps empty channel plans usable without choosing an automatic route", () => {
+    const emptyPlan = {
+      rates: {},
+      rules: [],
+      groupMultiplier: "included" as const,
+      source: { kind: "account" as const },
+      issues: [],
+    }
+    const context = createModelGroupResolver({
+      groupSemantics: MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
+      groupAccess: {
+        kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+        usableGroups: ["default", "vip"],
+      },
+      groupRatios: {},
+    })({
+      ...BASE_MODEL,
+      publishedOffers: ["default", "vip"].map((group, browsePriority) => ({
+        scope: { kind: "route" as const, id: group, label: group },
+        pricingPlan: emptyPlan,
+        billingType: 0,
+        browsePriority,
+      })),
+    })
+
+    expect(context).toMatchObject({
+      usableGroups: ["default", "vip"],
+      priceableGroups: [],
+    })
+    expect(resolveActiveModelGroupContext({ context }).actionGroups).toEqual([
+      "default",
+      "vip",
+    ])
+  })
+
   it("normalizes group names without sorting and leaves usable unpriced groups usable", () => {
     expect(
       createModelGroupResolver({
         groupSemantics: MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
         groupRatios: { default: 1 },
         groupAccess: {
-          kind: "authoritative",
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
           usableGroups: [" vip ", "default"],
         },
       })({ enable_groups: [" vip ", "", "default", "vip"] }),
@@ -116,7 +161,7 @@ describe("resolveModelGroupContext", () => {
         groupSemantics: MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
         groupRatios: { default: 0 },
         groupAccess: {
-          kind: "compatible-priced-fallback",
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.COMPATIBLE_PRICED_FALLBACK,
           candidateGroups: ["default"],
         },
       })(BASE_MODEL),
@@ -128,13 +173,26 @@ describe("resolveModelGroupContext", () => {
     })
   })
 
+  it("keeps unmatched candidates unconfirmed instead of declaring access denied", () => {
+    const context = createModelGroupResolver({
+      groupSemantics: MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
+      groupRatios: { default: 1 },
+      groupAccess: {
+        kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.COMPATIBLE_PRICED_FALLBACK,
+        candidateGroups: ["default"],
+      },
+    })({ enable_groups: ["vip"] })
+    expect(context.accessState).toBe(MODEL_GROUP_ACCESS_STATES.UNKNOWN)
+    expect(context.priceableGroups).toEqual([])
+  })
+
   it("keeps a nonempty usable map authoritative when it does not support the model", () => {
     expect(
       createModelGroupResolver({
         groupSemantics: MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
         groupRatios: { vip: 1 },
         groupAccess: {
-          kind: "authoritative",
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
           usableGroups: ["default"],
         },
       })({ enable_groups: ["vip"] }),
@@ -150,7 +208,7 @@ describe("resolveModelGroupContext", () => {
     const unknown = createModelGroupResolver({
       groupSemantics: MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
       groupRatios: {},
-      groupAccess: { kind: "unavailable" },
+      groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE },
     })({
       ...BASE_MODEL,
       price_metadata: {
@@ -161,7 +219,10 @@ describe("resolveModelGroupContext", () => {
     const knownEmpty = createModelGroupResolver({
       groupSemantics: MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
       groupRatios: {},
-      groupAccess: { kind: "authoritative", usableGroups: [] },
+      groupAccess: {
+        kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+        usableGroups: [],
+      },
     })(BASE_MODEL)
 
     expect(unknown.accessState).toBe(MODEL_GROUP_ACCESS_STATES.UNKNOWN)
@@ -176,7 +237,7 @@ describe("resolveModelGroupContext", () => {
     const context = createModelGroupResolver({
       groupSemantics: MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
       groupRatios: {},
-      groupAccess: { kind: "unavailable" },
+      groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE },
     })(BASE_MODEL)
 
     expect(context.accessState).toBe(MODEL_GROUP_ACCESS_STATES.UNKNOWN)
@@ -188,7 +249,7 @@ describe("resolveModelGroupContext", () => {
         groupSemantics: MODEL_LIST_GROUP_SEMANTICS.NOT_APPLICABLE,
         groupRatios: { default: 1 },
         groupAccess: {
-          kind: "authoritative",
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
           usableGroups: ["default"],
         },
       })(BASE_MODEL),

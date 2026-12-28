@@ -8,6 +8,7 @@ import {
   OPTIONS_OVERVIEW_AUTO_CHECKIN_ACTION_IDS as CHECKIN_ACTION_IDS,
   OPTIONS_OVERVIEW_AUTO_CHECKIN_PANEL_STATUSES as CHECKIN_STATUSES,
   OPTIONS_OVERVIEW_AUTOMATION_ITEM_IDS as ITEM_IDS,
+  OPTIONS_OVERVIEW_SEVERITIES,
   OPTIONS_OVERVIEW_AUTOMATION_STATUS_LABELS as STATUS_LABELS,
 } from "~/features/OptionsOverview/ids"
 import type { OptionsOverviewAutoCheckinPanel } from "~/features/OptionsOverview/types"
@@ -19,6 +20,7 @@ import {
   type SiteAnnouncementRecord,
   type SiteAnnouncementSiteState,
 } from "~/types/siteAnnouncements"
+import { WEBDAV_SYNC_STATUSES } from "~/types/webdav"
 
 const basePreferences: UserPreferences = {
   ...DEFAULT_PREFERENCES,
@@ -27,7 +29,7 @@ const basePreferences: UserPreferences = {
 
 const autoCheckinPanel: OptionsOverviewAutoCheckinPanel = {
   status: CHECKIN_STATUSES.partial,
-  severity: "warning",
+  severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
   totalEligible: 3,
   executed: 2,
   successCount: 1,
@@ -119,10 +121,10 @@ describe("overview automation model", () => {
   )
 
   it.each([
-    ["idle", false, "not_run"],
-    ["success", false, "success"],
-    ["error", false, "failed"],
-    ["error", true, "running"],
+    [WEBDAV_SYNC_STATUSES.Idle, false, "not_run"],
+    [WEBDAV_SYNC_STATUSES.Success, false, "success"],
+    [WEBDAV_SYNC_STATUSES.Error, false, "failed"],
+    [WEBDAV_SYNC_STATUSES.Error, true, "running"],
   ] as const)(
     "uses WebDAV result %s and running=%s",
     (lastSyncStatus, isSyncing, expected) => {
@@ -178,7 +180,7 @@ describe("overview automation model", () => {
         isInitialized: true,
         isSyncing: false,
         lastSyncTime: 1,
-        lastSyncStatus: "error",
+        lastSyncStatus: WEBDAV_SYNC_STATUSES.Error,
         lastSyncError: "offline",
       },
     })
@@ -252,7 +254,7 @@ describe("overview automation model", () => {
         isInitialized: true,
         isSyncing: false,
         lastSyncTime: 1780450200000,
-        lastSyncStatus: "error",
+        lastSyncStatus: WEBDAV_SYNC_STATUSES.Error,
         lastSyncError: "Connection failed",
       },
     })

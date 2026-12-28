@@ -2,7 +2,10 @@
   "description": "対象アカウントのチェックインを定期実行し、実行済みの記録の確認や失敗したタスクの再試行を行います。",
   "execution": {
     "actions": {
+      "checkOnSite": "Check on site",
+      "continueOnPage": "チェックインページで続行",
       "devModeHint": "開発モード: テスト用にアクションボタンを常に表示します。",
+      "openAccountCheckInPage": "アカウントのチェックインページを開く",
       "openExternal": "外部チェックイン",
       "openFailedManual": "失敗した全アカウントのチェックインページを開く",
       "openManual": "手動チェックイン",
@@ -10,6 +13,29 @@
       "retryAccount": "再試行",
       "verifyStatus": "状態を確認"
     },
+    "awards": {
+      "amountUnknown": "金額不明 · {{asset}}",
+      "credited": "入金済み",
+      "details": "報酬の詳細",
+      "entitlement": "利用権の報酬",
+      "exchangedFrom": "交換元：{{event}}",
+      "fulfillmentUnknown": "受取状況不明",
+      "giftCredit": "ボーナス残高",
+      "noExpiry": "有効期限なし",
+      "observedAt": "確認日時：{{date}}",
+      "pendingRedemption": "交換待ち",
+      "redeemed": "交換済み",
+      "restrictions": {
+        "eligibleGroupsOnly": "対象グループでのみ利用可能",
+        "nonTransferable": "譲渡不可",
+        "nonWithdrawable": "出金不可"
+      },
+      "targetUnknown": "報酬の受取先不明",
+      "title": "確認済みの報酬",
+      "unknownAsset": "不明な資産",
+      "wallet": "ウォレット報酬"
+    },
+    "browserSessionReconnect": "ブラウザーのセッションを確認できませんでした。再接続するには、アカウントの編集画面で「{{action}}」を選択してください。{{message}}",
     "debug": {
       "evaluateUiOpenPretrigger": "開発用: 「UI を開いた時に今日のチェックインを事前起動」の条件を評価",
       "resetLastDailyRunDay": "開発用: 「本日のデイリーチェックイン実行済み」フラグをクリア",
@@ -60,13 +86,16 @@
       "uncertain": "確認待ち"
     },
     "hints": {
+      "authorizationVerification": "「再試行」を選び、{{provider}} の認証ウィンドウで本人確認を完了すると、チェックインが続行されます。",
       "invalidAccessToken": "対処方法: Access Token の有効期限が切れている可能性があります。サイトに再ログインしてから、「アカウント管理 → アカウント編集」で Access Token を自動再認識 / 更新してください。自動認識後も問題が続く場合は、Access Token を手動で取得して更新してください。",
-      "manualVerificationRequired": "まず「サイトを開く」をクリックし、サイト上でログイン、Turnstile、PoW などの基本的な認証を完了して、ブラウザーに有効なセッションを作成してから自動チェックインを再試行してください。認証後も繰り返し失敗する場合は、現在の自動チェックインフローがこのサイトにまだ対応していない可能性があるため、当面は手動チェックインを利用してください。",
+      "manualVerificationRequired": "サイトを開いて自動チェックが終わるまで待ち、手動認証を求められた場合はご自身で完了してください。本日すでにチェックイン済みの場合は、再度送信する必要はありません。",
       "noTabWithId": "ヒント: 拡張機能が自動で開いたタブ / ウィンドウは閉じないでください。短時間後に拡張機能が自動で閉じます。手動で閉じる必要がある場合は、少なくとも 1 分待ってから閉じてください。",
+      "oauthVerification": "次回のチェックイン時に {{provider}} の認証ウィンドウで本人確認を完了してください。",
       "openExternalCheckIn": "既定では未完了の外部チェックインだけを開きます。Ctrl/Cmd で全件、Shift で新しいウィンドウに開きます。",
       "openFailedManualNewWindow": "直近の自動チェックインに失敗した全アカウントについて、各サイトのチェックインページを開きます。Shift キーを押しながらクリックすると、新しいウィンドウで開きます。",
       "siteTypeCheckinUnsupported": "対処方法: まず「アカウント管理 → アカウント編集」でサイト種別が実際のサイトと一致しているか確認してください。ページのタイトルは共通の外枠（たとえば New API）のままで、実際のバックエンドが別物ということがあるため、自動判定が誤った種別を選ぶ場合があります。自動判定の結果であれば、対象サイトに再ログインして再度判定するか、正しい種別を選んでからもう一度実行してください。種別が正しいのに失敗が続く場合、そのサイトはまだ自動チェックイン未対応の可能性があるため、「サイトを開く」または「手動チェックイン」を利用してください。",
-      "siteTypeMismatch": "このサイトは {{suggestedType}} に該当しますが、選択中の「サイト種別」{{storedType}} と一致しません。「アカウント編集」でサイト種別を {{suggestedType}} に変更してから再実行してください。"
+      "siteTypeMismatch": "このサイトは {{suggestedType}} に該当しますが、選択中の「サイト種別」{{storedType}} と一致しません。「アカウント編集」でサイト種別を {{suggestedType}} に変更してから再実行してください。",
+      "uncertainReconciliationUnavailable": "The request was sent, confirmation is unavailable, and no retry was performed. Check the site before trying again."
     },
     "manualTitle": "一括チェックイン",
     "pagination": {
@@ -75,10 +104,7 @@
       "rowsPerPage": "1 ページの表示件数",
       "summary": "{{total}} 件中 {{start}}–{{end}} 件を表示"
     },
-    "refresh": "更新",
-    "reward": {
-      "title": "今回のチェックイン報酬"
-    },
+    "retryStatusLoad": "結果の読み込みを再試行",
     "runNow": "今すぐ実行",
     "statistics": {
       "result": "結果"
@@ -90,6 +116,7 @@
       "success": "今回チェックイン成功",
       "uncertain": "確認待ち"
     },
+    "statusLoadError": "チェックイン結果を読み込めませんでした。再試行してください。表示中の結果は前回正常に読み込まれたものです。",
     "table": {
       "accountName": "アカウント名",
       "actions": "操作",
@@ -97,7 +124,9 @@
       "status": "状態",
       "time": "時刻"
     },
-    "title": "自動チェックイン"
+    "title": "自動チェックイン",
+    "uncertainUnavailable": "Request sent, but confirmation is unavailable. No retry was performed to avoid a duplicate.",
+    "uncertainUnknown": "Request sent, but the result is still uncertain. Verify the status or open the site before trying again."
   },
   "manualDescription": "対象アカウントのチェックインを手動で一括実行し、実行済みの記録の確認や失敗したタスクの再試行を行います。",
   "messages": {
@@ -119,6 +148,7 @@
       "retryFailed": "再試行に失敗しました: {{error}}",
       "runFailed": "自動チェックインの実行に失敗しました: {{error}}",
       "statusVerificationFailed": "選択したチェックイン状態を確認できませんでした。もう一度試すか、アカウントサイトを開いてください。",
+      "statusVerificationMethodChanged": "チェックイン方法が変更されました。この結果は以前の方法のものです。",
       "statusVerificationNotSaved": "チェックイン状態は読み取れましたが保存できませんでした",
       "statusVerificationUnsupported": "このチェックイン方法は当日の状態を読み取れません",
       "uiOpenPretriggerDidNotStart": "UI 起動時の事前起動は開始されませんでした: {{reason}}",
@@ -148,6 +178,119 @@
       "settingsSaved": "自動チェックイン設定を保存しました。",
       "statusVerified": "選択したチェックイン状態を確認しました。",
       "uiOpenPretriggerEligible": "UI 起動時の事前起動条件を満たしています。"
+    },
+    "warning": {
+      "quickWebsiteCheckIn": "公式サイトでチェックインした後、「{{page}} → {{results}}」でこのアカウントの行から「{{more}} → {{verify}}」を選択してください。",
+      "runCompletedPendingConfirmation": "確認待ちのチェックインがあります。実行結果を確認してください。",
+      "runCompletedWithFailures": "自動チェックインに失敗したアカウントがあります。実行結果を確認してください。",
+      "websiteCheckInPending": "今日のチェックイン記録はまだありません。"
+    }
+  },
+  "methods": {
+    "a6ApiFreeToken": {
+      "description": "今日の無料モデルを解放する Free Tokens デイリーチェックインを受け取ります。サイトのスライダー検証は自動で完了し、サイトの状態を読み取って結果を確認します。",
+      "name": "{{source}} Free Tokens デイリーチェックイン"
+    },
+    "bizDecipherFreeGift": {
+      "description": "毎日無料ギフトのみを受け取ります。ポイントや残高を消費する抽選にはサイト上で参加してください。",
+      "name": "{{source}} の毎日無料ギフト"
+    },
+    "daily": {
+      "description": "この方式はサードパーティーの {{source}} チェックインプロトコルを使用し、対応する環境でのみ利用できます。",
+      "name": "{{source}} のデイリーチェックイン"
+    },
+    "freeGgAllowance": {
+      "description": "毎日の付与枠を受け取ります。UTC+8 の午前0時にリセットされます。サイトへのアクセスやアカウントの更新でも付与される場合があります。実行前に履歴を確認し、受取済みならスキップします。",
+      "name": "{{source}} の毎日付与枠"
+    },
+    "generic": {
+      "name": "デイリーチェックイン"
+    },
+    "hanhegufei": {
+      "hold": "以前のチェックイン記録を確認中です。サイトで確認が完了してから再試行してください。",
+      "ineligible": "このアカウントは現在チェックインの条件を満たしていません。詳細はサイト管理者にお問い合わせください。",
+      "migration": "以前の記録の移行が完了するとチェックインできるようになります。"
+    },
+    "infistar": {
+      "blocked": "このアカウントでは現在この報酬を受け取れません。",
+      "checked": "前回の確認時点で当日のチェックインは完了していました。",
+      "description": "拡張機能は報酬センターの状態を読み取り、条件を満たすと毎日の報酬を自動で受け取ります。保存後、アカウント一覧のチェックインアイコンから通常は報酬センターが開きます。チェックインページを指定した場合はそちらが優先されます。",
+      "exhausted": "今月の報酬枠はなくなりました。翌月1日に再開します。",
+      "manual": "毎日のチェックインを受け取れます。",
+      "paymentRequired": "公式サイトでの対象の支払いが必要です。交換コードやキャンペーン特典は対象外です。"
+    },
+    "kakouAi": {
+      "assistanceOff": "特典ページで手動チェックインするか、このアカウントで「認証の完了を待つ」を選択してください。",
+      "description": "同じブラウザーで Kakou AI にログインしてください。ウェブ支援を有効にすると、拡張機能が特典ページのチェックインボタンを押します。ウェブで受け取ると、当日はアプリで受け取れません。アプリの報酬の方が高い場合があります。"
+    },
+    "login": {
+      "description": "{{source}} にログインしてチェックイン結果を確認します。",
+      "name": "{{source}} ログインチェックイン"
+    },
+    "sources": {
+      "a6Api": "A6API",
+      "agentRouter": "Agent Router",
+      "aiRouter": "AI-ROUTER",
+      "apiKeyCasa": "ApiKey Casa",
+      "baiApi": "Bai API",
+      "bizDecipher": "BizDecipher",
+      "chatflows": "ChatflowsAI",
+      "clawhud": "Clawhud",
+      "daigua": "DaiGua",
+      "denxio": "Denxio",
+      "freeApi": "Luna",
+      "freeGg": "FreeGG",
+      "geniusProgrammer": "天才プログラマー中継サイト",
+      "gogogo": "軽享AI",
+      "guguga": "GuGuGa API",
+      "hanhegufei": "Hanhegufei",
+      "hiyo": "Hiyo Free",
+      "hqb": "Huaqiangbei AI",
+      "hubway": "HUBWAY",
+      "huihui": "慧慧雲",
+      "infistar": "Infistar",
+      "jarvisAi": "JarvisAI",
+      "kakouAi": "Kakou AI",
+      "linxi": "100xLabs",
+      "loxo": "Loxo",
+      "nbapi": "NBAPI",
+      "nexavlinks": "NexaVlinks",
+      "omniAi": "OmniAi",
+      "openMinds": "OpenMinds",
+      "sidrune": "Sidrune",
+      "sub2apiPro": "Sub2API Pro",
+      "suixiang": "Suixiang",
+      "tokenFuture": "TokenFuture",
+      "toolcode": "ToolCode",
+      "vc": "VC",
+      "wuxiankeneng": "無限可能",
+      "xiaobaiCode": "Xiaobai Code",
+      "xingchi": "Xingchi",
+      "xingya": "星芽",
+      "xishuApi": "Xishu API",
+      "xmiaom": "小喵",
+      "ybo": "YBO",
+      "zdxjl": "ZDXJL"
+    },
+    "stellaisle": {
+      "monthlyRecharge": "このサイトでは、今月中に任意の金額をチャージすると毎日のチェックインが利用できます。"
+    },
+    "vcGift": {
+      "description": "報酬はギフト残高に入り、対象グループでのみ利用できます。出金や譲渡はできません。セキュリティ認証が必要な場合はサイトのダッシュボードでチェックインしてください。"
+    },
+    "websiteCheckIn": {
+      "description": "拡張機能は状況のみ確認します。{{source}} の公式サイトでチェックインしてください。"
+    },
+    "wuxiankeneng": {
+      "alreadyCheckedOn": "{{day}} にチェックインを試みたところ、サイトからチェックイン済みとの回答がありました。",
+      "completed": "7日分の報酬をすべて受け取りました。",
+      "creditLabel": "{{source}}の利用枠（人民元）",
+      "creditUnit": "元分の利用枠",
+      "description": "初回のチェックインから7日間連続で参加できます。各アカウントにつき1回限りです。北京時間の午前0時に日付が変わり、1日でも逃すと終了します。自動チェックインの時間帯は、北京時間の午前0時をまたがないように設定してください。",
+      "ended": "キャンペーンは終了しました。このアカウントでは自動チェックインは実行されません。",
+      "missed": "チェックインを逃したため、今回のキャンペーンは終了しました。",
+      "unconfirmed": "{{reason}}本日のチェックインは確認できませんでした。",
+      "unconfirmedOn": "{{reason}}{{day}} のチェックインは確認できませんでした。"
     }
   },
   "personalGroup": {
@@ -166,16 +309,36 @@
   },
   "providerFallback": {
     "alreadyCheckedToday": "本日はすでにチェックイン済みです",
+    "authorizationVerification": "AgentRouter へのログイン中に {{provider}} の人間認証が完了しませんでした。",
+    "checkinAppRequired": "サイトがチェックインを拒否しました。公式アプリで受け取り条件を確認してください。",
     "checkinFailed": "チェックインに失敗しました。サイトから理由は返っていません。しばらくして再試行するか、手動でチェックインしてください。",
+    "checkinRulesConfirmation": "サイトでチェックインのルールをお読みください。同意する場合は、サイトで確認してチェックインし、拡張機能でアカウントを更新してください。{{checkInUrl}}",
+    "checkinSessionUnconfirmed": "チェックインの結果を確認できません。このアカウントでサイトにログインし、試行日の記録を確認してから再試行してください。",
     "checkinSuccessful": "チェックインに成功しました",
-    "endpointNotSupported": "このサイトには拡張機能が使えるチェックイン方法がありません。多くの場合、アカウントの「サイト種別」が実際のサイトと一致していません。",
+    "checkinVerificationLimited": "サイトが認証の試行回数を一時的に制限しています{{cooldown}}。しばらくしてからチェックインページで再試行してください。{{checkInUrl}}",
+    "checkinVerificationMinutes": "（{{cooldown}}分）",
+    "checkinVerificationRequired": "チェックインページで認証を完了し、本日の記録を確認してから、拡張機能でアカウントを更新してください。{{checkInUrl}}",
+    "checkinVerificationSeconds": "（{{cooldown}}秒）",
+    "creditDelayed": "チェックインしました。ポイントは後ほど反映されます。",
+    "dailyLoginCookie": "本日中に同じアカウントでサイトに再ログインし、「アカウントを編集」で現在のセッションをインポートしてください。保存後に再度チェックインしてください。",
+    "dailyLoginRequired": "本日中に同じアカウントでサイトに再ログインしてください。「アカウントを編集」で、Cookie 認証の場合は現在のセッションをインポートし、トークン認証の場合はログイン方法を設定してください。保存後に再度チェックインしてください。",
+    "dailyLoginToken": "本日中に同じアカウントでサイトに再ログインし、「アカウントを編集」でログイン方法を設定してください。保存後に再度チェックインしてください。",
+    "dashboardSessionRequired": "チェックインには、このアカウントでのサイトへのログインが必要です。アカウントを編集し、Cookie 認証に切り替えるか、ログインを設定してください。",
+    "endpointNotSupported": "チェックイン中に要求したエンドポイントが利用できないか、対応していません。サイトを開いてログインとチェックインの手順を確認し、問題が続く場合は新しい実行レポートを提供してください。",
+    "linuxDoLogin": "AgentRouter へのログインが Linux DO のログイン画面で止まりました。このブラウザーで Linux DO にログインしてから再試行してください。",
+    "linuxDoTimeout": "Linux DO 経由の AgentRouter ログインがタイムアウトしました。再試行の前に Linux DO のログイン状態と本日のチェックイン結果を確認してください。",
     "loginProviderRequired": "アカウントログインが未設定です。アカウントを編集してログインを設定してください。",
+    "nativePageClickUnconfirmed": "チェックインボタンをクリックできたか確認できませんでした。二重送信を避けるため、チェックインページで本日の記録を確認してください。 {{checkInUrl}}",
     "nativePageIdentityMismatch": "このサイトのチェックインページを開いたところ、ログインしていたのは別のアカウントで、チェックインしたいアカウントではありませんでした。このアカウントでサイトにログインしてから再試行してください: {{checkInUrl}}",
     "nativePageIdentityMissing": "このサイトのチェックインページを開きましたが、ログインしているアカウントを確認できませんでした。チェックインしたいアカウントでこのサイトにログインしてから再試行してください。繰り返す場合は「アカウントを編集」で再検出してください: {{checkInUrl}}",
     "nativePageStatusUnconfirmed": "チェックインの成功は未確認です。ボタンはクリックしましたが、本日の記録を確認できませんでした。チェックインページを開き、未完了ならページ上でチェックインしてください：{{checkInUrl}}",
     "nativePageTargetNotFound": "このサイトのチェックインページにチェックインボタンが見つかりませんでした（読み込み中か、サイトの作りが変わった可能性があります）。このページを開いて手動でチェックインしてください: {{checkInUrl}}",
     "nativePageTriggerFailed": "このサイトのチェックインページのボタンをクリックできませんでした（ページの応答が遅いか、操作が一時的に制限された可能性があります）。このページを開いて手動でチェックインしてください: {{checkInUrl}}",
-    "nativePageVerificationRequired": "人間による認証でチェックインが止まり、待機中に認証の完了を確認できませんでした。ページを開いて認証を完了し、本日のチェックインを確認してください。拡張機能の状態が更新されない場合は再試行してください：{{checkInUrl}}",
+    "nativePageVerificationRequired": "待機時間内に人間による認証の完了を確認できませんでした。サイトでチェックインを続け、本日のチェックイン結果を確認してください。{{checkInUrl}}",
+    "oauthPreparationFailed": "外部サービスの認証を開始できず、チェックインが中断されました。しばらくしてから再試行するか、サイトを開いて手動でチェックインしてください。",
+    "oauthVerification": "ログイン時に {{provider}} の認証ウィンドウで人間による操作の確認が完了しませんでした。",
+    "openMindsFull": "チェックイン時点でその日の利用枠は満額でした。",
+    "openMindsFullHint": "本日の利用枠は満額です。少し使うと、本日中に受け取れます。",
     "relayForBenefits": "受け取った特典：{{details}}",
     "relayForMakeup": "本日の受取はありません。補填日は公式カレンダーで選択：{{url}}",
     "relayForPartial": "{{completed}} / {{total}} 件受取済み。残りの結果：{{error}}",
@@ -185,7 +348,14 @@
     "turnstileBrowserRelayUnavailable": "Turnstile の自動認証に必要なローカル Browser Relay に接続できません。チェックインは未確認です: {{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "このサイトには別のアカウントがログイン済みのため、拡張機能はシークレットウィンドウでこのアカウントのチェックインページを開く必要がありますが、シークレットモードでの実行が許可されていません。ブラウザの拡張機能設定で「シークレットモードでの実行を許可」を有効にして再試行するか、ご自身でチェックインページを開いて認証を完了してください: {{checkInUrl}}",
     "turnstileManualRequired": "拡張機能はログイン済みページで Cloudflare Turnstile の自動認証を試みましたが、サイトから有効な結果が返されませんでした。今回のチェックインは未確認です: {{checkInUrl}}",
-    "unknownError": "不明なエラーが発生しました。しばらくして再試行してください。"
+    "unknownError": "不明なエラーが発生しました。しばらくして再試行してください。",
+    "verificationAssistanceDisabled": "人間による認証が必要です。チェックインページを開いて認証を完了してください：{{checkInUrl}}"
+  },
+  "providerJarvisAi": {
+    "capped": "チェックインしました。チェックイン報酬が上限に達しました。連続日数は加算されます。",
+    "disabled": "JarvisAI がこのアカウントを無効にしました。",
+    "noCredit": "今回の付与なし",
+    "partial": "チェックインしました。上限に達したため、報酬の一部のみが付与されました。連続日数は加算されます。"
   },
   "providerWong": {
     "checkinDisabled": "チェックイン機能は無効です"
@@ -195,8 +365,8 @@
     "label": "自動チェックインのリスクについて"
   },
   "settings": {
-    "continueWhenVerificationRequired": "認証で止まった場合にページでチェックインを試す",
-    "continueWhenVerificationRequiredDesc": "既定ではオフです。オンにしてもページを開いてチェックインボタンを押してみるだけです。通常は CAPTCHA の手動操作が必要で、成功は保証されません。「サイト認証の補助 → 手動確認が必要なとき」で通知を有効にしてください。オフではページを開かずに今回のチェックインを終了します。アカウントごとに変更できます。",
+    "continueWhenVerificationRequired": "手動認証が必要なときもチェックインを続ける",
+    "continueWhenVerificationRequiredDesc": "既定ではオフです。アカウントごとに変更できます。オンにするとチェックインページを開いたまま、認証の完了を待ちます。オフでも自動認証は試みます。",
     "deterministicTimeDesc": "固定モード有効時にチェックインを開始する正確な時刻（HH:mm）を指定します。",
     "deterministicTimeTitle": "固定時刻",
     "enable": "自動チェックインを有効化",
@@ -238,18 +408,23 @@
     "checkin_unconfirmed": "チェックイン結果は未確認です。サイトで確認してください。",
     "credentials_missing": "ログイン情報が不足しています。「アカウントを編集」で更新または再検出してください。",
     "detection_disabled": "このアカウントのチェックイン検出はオフです。",
+    "device_claimed_today": "この端末では本日の報酬を受け取り済みです。このアカウントはまだチェックインしていません。",
+    "endpoint_unavailable": "チェックイン要求のエンドポイントが利用できません",
     "execution_context_invalid": "使用できるログインセッションを取得できませんでした。チェックインをやり直してください。",
     "login_provider_in_use": "このログイン方法は別の AgentRouter アカウントが使用中です。変更してください。",
     "login_provider_required": "アカウントログインが未設定です。アカウントを編集してログインを設定してください。",
+    "manual_checkin_required": "公式サイトでチェックインし、「その他」→「状態を確認」を選んでください。",
     "manual_verification_required": "人間による認証が未完了です。サイトで対応してください。",
     "method_disabled": "このサイトは現在チェックイン機能がオフです。",
     "method_not_matched": "チェックイン方法がサイトと一致しなくなりました。再検出してください。",
     "method_unavailable": "選択したチェックイン方法が利用できません。再検出してください。",
     "method_unsupported": "このサイトは選択したチェックイン方法に対応していません。再検出してください。",
+    "mutation_outcome_unknown": "チェックイン結果は未確認です。再試行前に対象日の記録をご確認ください。",
     "network_error": "ネットワーク接続に失敗し、チェックインは完了しませんでした。確認して再試行してください。",
     "no_available_method": "利用可能な内蔵チェックイン方法がありません。外部URLの設定か対応申請をご利用ください。",
     "no_provider": "このアカウントのサイト種別は自動チェックインに対応していません。",
     "no_selected_method": "チェックイン方法が未選択です。「アカウントを編集」で再検出または選択してください。",
+    "origin_rejected": "リクエスト元が拒否されました。サイトで本日分を確認し、未完了なら手動でチェックインしてください。",
     "permission_denied": "サイトがチェックインを拒否しました。ログインし直してから再試行してください。",
     "session_busy": "別のログイン処理が進行中です。しばらくして再試行してください。",
     "site_ineligible": "サイトのチェックイン条件を満たしていません",
@@ -267,7 +442,8 @@
       "methodSelected": "選択済み",
       "pending": "保留中",
       "providerAvailable": "利用可能",
-      "providerUnavailable": "利用不可"
+      "providerUnavailable": "利用不可",
+      "statusOnly": "状態の確認のみ"
     },
     "description": "前回の実行で記録されたアカウントの準備状況を表示します。保留中のアカウントは、「今すぐ実行」をクリックするか予定時刻になるとチェックインに参加します。",
     "filters": {
@@ -288,6 +464,7 @@
       "statusAll": "すべての最新状態",
       "statusLabel": "最新状態で絞り込む"
     },
+    "manualRewardUnconfirmed": "報酬の受け取り条件を満たしているか確認できません。チェックイン方法を再検出してください。",
     "table": {
       "autoCheckin": "自動チェックイン",
       "lastResult": "更新日時",
@@ -322,7 +499,6 @@
     }
   },
   "uiOpenPretrigger": {
-    "close": "閉じる",
     "completedToast": "自動チェックイン完了：今回 {{success}} · チェックイン済み {{alreadyChecked}} · 未実行 {{skipped}}。",
     "dialogDescription": "本日予定されていたデイリー実行が、UI を開いた際に前倒しで起動されました。",
     "dialogTitle": "自動チェックインが完了しました",

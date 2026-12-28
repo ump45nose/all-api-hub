@@ -3,13 +3,17 @@ import {
   type ModelListGroupSemantics,
 } from "~/features/ModelList/catalog/modelManagementSources"
 import { normalizeGroupNames } from "~/services/modelCatalog/groupFacts"
-import type {
-  ModelCatalogModel,
-  ModelGroupAccessEvidence,
+import {
+  MODEL_GROUP_ACCESS_EVIDENCE_KINDS,
+  type ModelCatalogModel,
+  type ModelGroupAccessEvidence,
 } from "~/services/modelCatalog/snapshot"
+import { resolveModelGroupMultiplier } from "~/services/modelPricing/modelOffers"
+import { hasPricingPlanRates } from "~/services/modelPricing/pricingRates"
 
 export const MODEL_GROUP_ACCESS_STATES = {
   KNOWN: "known",
+  PUBLISHED: "published",
   COMPATIBLE_PRICED_FALLBACK: "compatible-priced-fallback",
   UNKNOWN: "unknown",
   NOT_APPLICABLE: "not-applicable",
@@ -24,6 +28,12 @@ export interface ModelGroupContext {
   usableGroups: string[]
   priceableGroups: string[]
 }
+
+/**
+ * Arrays are confirmed action groups (including an explicit empty scope).
+ * Model support alone can filter existing keys but cannot authorize creation.
+ */
+export type ModelActionGroups = string[] | { supportedGroups: string[] }
 
 export interface ActiveModelGroupContext {
   activeUsableGroups: string[]
@@ -59,21 +69,25 @@ export function createModelGroupResolver(params: {
 }) {
   const groupsForEvidence = (evidence: ModelGroupAccessEvidence) =>
     new Set(
-      evidence.kind === "authoritative"
+      evidence.kind === MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE
         ? normalizeGroupNames(evidence.usableGroups)
-        : evidence.kind === "compatible-priced-fallback"
+        : evidence.kind ===
+            MODEL_GROUP_ACCESS_EVIDENCE_KINDS.COMPATIBLE_PRICED_FALLBACK
           ? normalizeGroupNames(evidence.candidateGroups)
           : [],
     )
   const sourceUsable = groupsForEvidence(params.groupAccess)
-  const priced = new Set(Object.keys(params.groupRatios))
   return (
     model: Pick<
       ModelCatalogModel,
-      "enable_groups" | "price_metadata" | "groupAccess"
+      "enable_groups" | "price_metadata" | "groupAccess" | "publishedOffers"
     >,
   ): ModelGroupContext => {
     const evidence = model.groupAccess ?? params.groupAccess
+    // Directory membership permits browsing a route. It says nothing about
+    // the signed-in account, whose keys still need a separate match.
+    const published =
+      params.groupSemantics === MODEL_LIST_GROUP_SEMANTICS.PUBLISHED_CATALOG
     const usable =
       evidence === params.groupAccess
         ? sourceUsable
@@ -81,7 +95,8 @@ export function createModelGroupResolver(params: {
     const supportedGroups = normalizeGroupNames(model.enable_groups)
     if (
       params.groupSemantics === MODEL_LIST_GROUP_SEMANTICS.NOT_APPLICABLE ||
-      evidence.kind === "not-applicable"
+      (!published &&
+        evidence.kind === MODEL_GROUP_ACCESS_EVIDENCE_KINDS.NOT_APPLICABLE)
     ) {
       return {
         accessState: MODEL_GROUP_ACCESS_STATES.NOT_APPLICABLE,
@@ -90,18 +105,37 @@ export function createModelGroupResolver(params: {
         priceableGroups: [],
       }
     }
-    const usableGroups = supportedGroups.filter((group) => usable.has(group))
+    const usableGroups = published
+      ? supportedGroups
+      : supportedGroups.filter((group) => usable.has(group))
     return {
-      accessState:
-        evidence.kind === "unavailable"
+      accessState: published
+        ? MODEL_GROUP_ACCESS_STATES.PUBLISHED
+        : evidence.kind === MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE
           ? MODEL_GROUP_ACCESS_STATES.UNKNOWN
-          : evidence.kind === "compatible-priced-fallback" &&
-              usableGroups.length > 0
-            ? MODEL_GROUP_ACCESS_STATES.COMPATIBLE_PRICED_FALLBACK
-            : MODEL_GROUP_ACCESS_STATES.KNOWN,
+          : evidence.kind === MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE
+            ? MODEL_GROUP_ACCESS_STATES.KNOWN
+            : usableGroups.length
+              ? MODEL_GROUP_ACCESS_STATES.COMPATIBLE_PRICED_FALLBACK
+              : MODEL_GROUP_ACCESS_STATES.UNKNOWN,
       supportedGroups,
       usableGroups,
-      priceableGroups: usableGroups.filter((group) => priced.has(group)),
+      priceableGroups: usableGroups.filter((group) => {
+        const publishedOffer = model.publishedOffers?.find(
+          (offer) =>
+            offer.scope.kind !== "reference" && offer.scope.id === group,
+        )
+        if (
+          publishedOffer?.pricingPlan &&
+          !hasPricingPlanRates(publishedOffer.pricingPlan)
+        ) {
+          return false
+        }
+        return (
+          resolveModelGroupMultiplier(model, group, params.groupRatios) !==
+          undefined
+        )
+      }),
     }
   }
 }

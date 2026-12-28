@@ -31,8 +31,8 @@
     "saveToApiProfiles": "Save and associate with API credential library",
     "showKey": "Show Key",
     "useInCherry": "Use in Cherry Studio",
-    "verifyApi": "Verify API",
-    "verifyCliSupport": "Verify CLI Support"
+    "verifyApi": "Test API",
+    "verifyCliSupport": "CLI compatibility test"
   },
   "actionToolbar": {
     "apiCredential": "API credential",
@@ -83,10 +83,10 @@
       "secretResolutionFailed": "Could not resolve the real token secret."
     },
     "confirm": {
-      "description": "This will create channels for {{selectedCount}} selected keys. Existing exact matches and blocked rows will not be created.",
+      "description": "Import the selected keys ({{selectedCount}})? Exact matches and blocked rows will be skipped.",
       "title": "Import selected keys"
     },
-    "description": "Review {{selectedCount}} selected keys before creating channels in {{site}}.",
+    "description": "Review the selected keys ({{selectedCount}}) before importing to {{site}}.",
     "fallbackLabels": {
       "createdKey": "Created key"
     },
@@ -96,7 +96,7 @@
       "groups": "Groups",
       "models": "Models"
     },
-    "gatewayDescription": "This imports account keys as self-hosted AI gateway channels. After import, multiple keys can be used by clients through one AI API.",
+    "gatewayDescription": "This imports API keys as self-hosted AI gateway channels. After import, multiple keys can be used by clients through one AI API.",
     "importMode": {
       "appendTo": "Add to existing channel: {{name}}",
       "chooseTarget": "Choose a channel for these keys",
@@ -120,7 +120,7 @@
       "target": "Channel to add keys to",
       "unsupported": "This resource type does not support combined keys and will be created separately."
     },
-    "loadingDescription": "Preparing preview for {{selectedCount}} selected keys.",
+    "loadingDescription": "Preparing a preview for the selected keys ({{selectedCount}}).",
     "messages": {
       "batchDuplicate": "Duplicates {{item}} in this batch and has been skipped.",
       "completed": "Keys: {{created}} imported, {{failed}} failed, {{uncertain}} uncertain, {{skipped}} skipped.",
@@ -134,7 +134,7 @@
       "loading": "Preparing channel preview...",
       "selected_one": "{{count}} key selected",
       "selected_other": "{{count}} keys selected",
-      "summary": "Preview: {{ready}} ready, {{warning}} warnings, {{skipped}} skipped, {{blocked}} blocked, {{total}} total."
+      "summary": "Preview: {{ready}} ready, {{warning}} flagged, {{skipped}} skipped, {{blocked}} blocked, {{total}} total."
     },
     "repairTrusted": {
       "description": "These keys were just created. The simplified review omits duplicate and exact-key checks; use complete checks if you want to verify them before importing.",
@@ -154,7 +154,7 @@
     "selection": {
       "accountGroup": "Select visible keys for account {{name}}",
       "rowLabel": "Select {{name}} for batch import",
-      "visible": "{{selected}}/{{total}} visible selected"
+      "visible": "{{selected}}/{{total}} eligible keys selected"
     },
     "status": {
       "blocked": "Blocked",
@@ -180,6 +180,40 @@
     "eligibilityHint": "Batch actions select only exportable inference keys. Management keys and keys whose full value is unavailable are excluded.",
     "helpLabel": "About batch selection",
     "unavailableReason": "This key does not support batch actions."
+  },
+  "clearAccountFilter": "Clear account filter",
+  "clearFilters": "Clear filters",
+  "clearSearch": "Clear search",
+  "copyKeyDialog": {
+    "copied": "Copied",
+    "copy": "Copy",
+    "copyFailedManual": "Copy failed, please copy manually",
+    "createCustomKey": "Create custom key",
+    "createFailed": "Failed to create key: {{error}}",
+    "createKey": "Create default key",
+    "createNotSupported": "This account does not support creating keys from this dialog.",
+    "createSuccess": "Key created",
+    "creatingKey": "Creating default key...",
+    "defaultGroup": "Default Group",
+    "details": {
+      "allowedModels": "Allowed models",
+      "excludedModels": "Excluded models",
+      "groups": "Model groups",
+      "notes": "Notes"
+    },
+    "getFailed": "Failed to get",
+    "keyCopied": "Key copied to clipboard",
+    "loadFailed": "Failed to load key list: {{error}}",
+    "loading": "Loading key list...",
+    "managementConfigurationRequired": "Loading and managing the site’s key list requires a management token. Saved API keys can still be used independently.",
+    "noKeyFoundAfterCreate": "No key was found after creating one. Please try again.",
+    "noKeys": "No key data yet",
+    "noKeysDescription": "Create a default key quickly, or create a custom key with advanced settings.",
+    "searchPlaceholderCompact": "Search keys",
+    "serviceCredentialGroup": "Service Credential",
+    "title": "Key List",
+    "totalKeys_one": "Total {{count}} key",
+    "totalKeys_other": "Total {{count}} keys"
   },
   "createdKey": {
     "subtitle": "{{name}} has been created. You can copy it now or reveal it again later.",
@@ -221,6 +255,7 @@
     "groupLabel": "Group",
     "ipLimits": "IP Limits",
     "ipPlaceholder": "Leave empty for no limit, separate multiple IPs with commas",
+    "lifecycle": "Lifecycle",
     "modelLimits": "Model Limits",
     "novitaConsoleRequired": "Creating keys requires console authorization. Edit this account to acquire a console credential for the same Novita account, or create the key in the Novita console.",
     "quotaPlaceholder": "Please enter quota amount (USD)",
@@ -242,25 +277,60 @@
       "gateways": "Gateways and routing tools"
     }
   },
+  "financial": {
+    "alertOnly": "Alert only",
+    "allocation": "Allocated balance",
+    "budget": "Spending budget",
+    "disabled": "Budget inactive",
+    "excludesByok": "BYOK excluded",
+    "hardLimit": "Hard limit",
+    "includesByok": "BYOK included",
+    "inherited": "Inherited account budget",
+    "lifetime": "All time",
+    "limit": "Limit",
+    "nativeQuota": "Native quota",
+    "partial": "Partial",
+    "period": {
+      "5h": "5 hours",
+      "day": "Daily",
+      "month": "Monthly",
+      "week": "Weekly",
+      "year": "Yearly"
+    },
+    "remaining": "Remaining",
+    "reserved": "Reserved",
+    "reset": "Resets",
+    "rolling": "Rolling",
+    "stale": "Stale",
+    "unconfigured": "No budget configured",
+    "unknownEnforcement": "Limit enforcement unknown",
+    "unknownWindow": "Window unknown",
+    "used": "Used"
+  },
   "keyDetails": {
     "channels": "Channels",
     "createResponseOnlySecret": "This site shows the full key only when it is created. If you did not save it, open Key Management and create a replacement key.",
     "createTime": "Create Time:",
     "defaultChannels": "Default channels",
     "expireTime": "Expire Time:",
+    "fixedProvider": "Fixed provider",
     "followsAccountGroup": "Follows account group",
     "group": "Group:",
     "ipLimits": "IP Limits:",
     "key": "Key:",
     "lastUsedTime": "Last Used:",
+    "modelCount_one": "{{count}} model",
+    "modelCount_other": "{{count}} models",
     "models": "Model Restrictions:",
     "neverExpires": "Never Expires",
     "note": "Note:",
-    "remainingQuota": "Remaining Quota:",
+    "owner": "Owner",
+    "priceFirst": "Price first",
+    "requestCount": "Requests used",
+    "secretUnavailable": "Qulink cannot show this key in full.",
+    "stabilityFirst": "Success rate first",
     "tools": "Allowed tools",
-    "totalQuota": "Total Quota:",
     "ungrouped": "Ungrouped",
-    "usedQuota": "Used Quota:",
     "websiteVerificationSecret": "The management API does not provide full keys. Visit the NanoGPT API page and complete the required sign-in verification to view or copy an existing key again."
   },
   "knownTotalKeys_one": "{{count}} key read",
@@ -274,9 +344,9 @@
     "retryDescription": "Unfinished cleanup is saved for retry. Cleanup only continues after the source key is confirmed deleted."
   },
   "loadError": {
-    "description": "The extension could not load keys for this account. The session may have expired, permissions may be insufficient, or the site may be temporarily unavailable. Sign in to the site again, then retry.\n\nError: {{error}}",
+    "description": "Keys could not be loaded. Check this account's access, then refresh the list or open the site to review your account.",
     "openSite": "Open site",
-    "title": "Failed to load keys"
+    "title": "Keys are temporarily unavailable"
   },
   "managedSiteSetupRecovery": {
     "configureManagedSite": "Configure self-hosted AI gateway",
@@ -303,6 +373,7 @@
     "descriptions": {
       "backendSearchFailed": "Managed-site checks could not be completed.",
       "baseUrlSearchUnsupported": "This feature is not supported on the current managed site because it does not support base URL search for channel lookup.",
+      "cachedSource": "Compared with a cached source key. If you rotated the key on the site, reload this page to check again.",
       "configMissingOptional": "Optional managed-site channel checks are not enabled yet. Viewing, copying, and creating keys still work.",
       "inputPreparationFailed": "Verification could not prepare comparable channel inputs.",
       "newApiRetrieveKeyHint": "For New API, full key comparison depends on the channel key, and viewing that channel key itself requires 2FA verification, so full key comparison is currently unavailable."
@@ -352,14 +423,14 @@
     "batchSavedToApiProfilesNeedsConfirmation": "Saved selected keys. Review the highlighted associations in the API credential library.",
     "batchSaveToApiProfilesFailed": "Failed to save selected keys to API credential library",
     "batchSaveToApiProfilesPartialFailed": "Saved {{savedCount}} of {{totalCount}} selected keys. {{failedCount}} could not be saved.",
-    "copyFailed": "Copy failed",
     "keyCopied": "Key {{name}} copied to clipboard",
     "keyDeleted": "Key {{name}} deleted",
     "keyDeletedSimple": "Key deleted",
+    "keyRevealPermission": "To view or copy the full key, use an access token with the api_key:reveal permission.",
     "keySiteTypeMismatch": "This site matches {{suggestedType}}, but the account is set to {{storedType}}. Set the Site Type to {{suggestedType}} in 'Edit Account' and try again.",
     "keyUpdated": "Key {{name}} updated",
     "keyUpdatedSimple": "Key updated",
-    "loadFailed": "Failed to load key list",
+    "loadFailed": "Keys could not be loaded. Check this account's access and try again.",
     "revealFailed": "Failed to reveal key",
     "savedToApiProfiles": "Saved {{name}} to API credential library",
     "savedToApiProfilesNeedsConfirmation": "Credential saved. Review its key association in the API credential library.",
@@ -367,8 +438,8 @@
     "serviceCredentialCopied": "Service key copied to clipboard",
     "serviceCredentialRotated": "Service key reset",
     "serviceCredentialRotateFailed": "Failed to reset service key",
-    "verifyApiFailed": "Failed to open API verification",
-    "verifyCliSupportFailed": "Failed to open CLI compatibility verification"
+    "verifyApiFailed": "Failed to open API testing",
+    "verifyCliSupportFailed": "Failed to open CLI compatibility testing"
   },
   "native": {
     "actions": {
@@ -409,9 +480,10 @@
     "detailsLoadFailed": "Could not load key details.",
     "editor": {
       "actions": {
-        "cancel": "Cancel",
         "save": "Save key"
       },
+      "adminPermission": "Admin permission",
+      "adminPermissionHelp": "Allows this key to use management endpoints, matching the console's “Admin Permission” switch. Off by default; enable it only when this key needs those controls.",
       "aimlapi": {
         "allowedModels": "Allowed models",
         "allowedModelsHelp": "Search models by name or ID; leave empty to allow all models.",
@@ -449,14 +521,33 @@
       "allowlistHelp": "Separate entries with commas or new lines. Leave empty for no restriction.",
       "allowWallet": "Allow using balance",
       "allowWalletHelp": "Keeps this key working from the account balance after its plan quota runs out.",
+      "apione": {
+        "awaitingUse_one": "After first use, expires after {{count}} day of inactivity",
+        "awaitingUse_other": "After first use, expires after {{count}} days of inactivity",
+        "expiryHelp": "A fixed date overrides the inactivity period.",
+        "idleDays": "Expire after inactive days (0 for never)",
+        "lockedGroup": "APIONE has locked this key to its pricing group.",
+        "noFixedExpiry": "No fixed expiration date"
+      },
+      "bananarouter": {
+        "amountLimit": "Credit cap (CNY)",
+        "amountLimitHelp": "Stored credit this token may spend. 0 means unlimited. The amount is the site's CNY credit, not a USD budget.",
+        "expiryWeek": "One week",
+        "groupOrderHelp": "The token tries groups in this order. Drag to reorder or use the arrow buttons; at least one group is required.",
+        "maxRetries": "Max retries",
+        "maxRetriesHelp": "How many times the gateway retries a request before failing it.",
+        "quotaMode": "Quota mode",
+        "quotaModeAmount": "By stored credit",
+        "quotaModeCount": "By successful requests",
+        "quotaModeHelp": "Request mode counts successful calls; credit mode caps the site's CNY credit this token may spend.",
+        "requestLimit": "Request limit",
+        "requestLimitHelp": "Successful calls this token may make. 0 means unlimited; failed requests do not consume quota."
+      },
       "budget5h": "5-hour budget (USD)",
       "budgetDay": "Daily budget (USD)",
       "budgetMonth": "Monthly budget (USD)",
-      "budgetNextReset": "Resets {{time}} (UTC+8)",
       "budgetResetHelp": "0 means unlimited. The 5-hour budget rolls forward; daily, weekly and monthly budgets reset in Beijing time, with weeks starting Monday.",
-      "budgetRolling": "Rolling window",
       "budgetsAndLimits": "Budgets and access limits",
-      "budgetUsage": "Used ${{used}} / ${{limit}} · remaining ${{remaining}} · reserved ${{reserved}}",
       "budgetWeek": "Weekly budget (USD)",
       "channel": "Channel",
       "dahl": {
@@ -505,7 +596,7 @@
       },
       "description": "Description (optional)",
       "emrank": {
-        "expiration": "Expiry",
+        "expiration": "Expiry option",
         "expirationOptions": {
           "custom": "Custom time",
           "day": "One day",
@@ -525,6 +616,8 @@
         "authenticationFailed": "Sign in again or update this account's credentials, then retry.",
         "error": "Follow the error details below, then retry.",
         "permissionDenied": "Use credentials that can view and manage keys, then retry.",
+        "rateLimited": "The site is rate limiting requests. Try again later.",
+        "rateLimitedUncertain": "The site rate-limited this request, but the change may have been applied. Refresh and verify before retrying.",
         "title": "Could not save key",
         "unavailable": "The service is temporarily unavailable. Try again shortly.",
         "uncertain": "The service may have applied this change. Refresh keys to confirm the current state before deciding whether to retry.",
@@ -581,6 +674,19 @@
         "retryOn": "On",
         "validDuration": "Validity after activation (days)"
       },
+      "midcode": {
+        "groupOrderHelp": "Within each provider, groups are tried in order: the first is primary and the rest are fallbacks.",
+        "inactiveGroup": "This group is inactive. Existing bindings can be removed, but it cannot be added.",
+        "inconsistentDiscount": "Discount varies",
+        "modelCount_one": "{{count}} model",
+        "modelCount_other": "{{count}} models",
+        "noOfficialPrice": "No official price",
+        "officialPriceRatio": "{{percent}}% of official price",
+        "todayConsumed": "Today’s usage",
+        "totalConsumed": "Total usage",
+        "unassignedProvider": "Unassigned provider",
+        "unavailableGroup": "This group cannot be changed. Existing bindings are retained."
+      },
       "modelAllowlist": "Model allowlist",
       "nanogpt": {
         "anonymized": "Anonymized routing",
@@ -600,6 +706,10 @@
         "weeklyTokens": "Weekly input-token limit",
         "zdr": "Zero Data Retention",
         "zdrPolicy": "Privacy routing"
+      },
+      "nofxone": {
+        "createUnavailable": "All API Hub can read NofxOne keys but cannot create them here. Open the NofxOne console to manage keys.",
+        "pointsQuota": "Points quota"
       },
       "novita": {
         "allEnabled": "All enabled models",
@@ -626,15 +736,40 @@
         "rpm": "Requests per minute",
         "rpmHelp": "Maximum requests per minute for this token; 0 means unlimited."
       },
+      "pmplan": {
+        "customExpiryHelp": "Enter a future expiration date and time in your local timezone.",
+        "modelsHelp": "Leave empty to allow all current and future models available to the account. Keys inherit the account’s rolling allowances."
+      },
+      "qulinkCap": "Lifetime limit (points)",
+      "qulinkMarketplace": "All points providers (auto-route)",
+      "qulinkRoute": "Points provider",
       "quotaCredits": "Remaining credits",
       "quotaCreditsHelp": "The key stops working once these credits run out.",
       "quotaUsd": "Quota (USD)",
+      "refable": {
+        "allowedModels": "Allowed models",
+        "allowedModelsHelp": "Leave empty to allow every model the selected group serves.",
+        "concurrency": "Concurrent requests",
+        "expiry": {
+          "days30": "In 30 days",
+          "days7": "In 7 days",
+          "days90": "In 90 days",
+          "keep": "Keep current expiry",
+          "never": "Never expires"
+        },
+        "ipWhitelist": "IP allowlist",
+        "rpm": "Requests per minute"
+      },
       "remainingCount": "Remaining calls",
       "remainingCountPlaceholder": "How many calls this key can still make",
       "requestyManagePermission": "Management permission",
       "requestyManagePermissionHelp": "This key can call management endpoints and manage other keys.",
       "requestyMonthlyLimit": "Monthly limit (USD)",
       "requestyMonthlyLimitPlaceholder": "0 or empty means unlimited",
+      "routerpark": {
+        "quotaHelp": "At most $100 per key. 0 is rejected; leave unlimited quota on for no cap.",
+        "quotaUsd": "Quota (USD)"
+      },
       "storageLocation": "Storage location",
       "storageLocationGlobal": "Global node",
       "storageLocationHelp": "Where the media this key generates is stored.",
@@ -661,13 +796,9 @@
         "budgetAlerts": "Email the key creator at these thresholds",
         "budgetEnabled": "Spend budget",
         "budgetHelp": "Set a custom cap in USD. Turning this off uses the team default, if one exists. BYOK spend is excluded from new budgets.",
-        "budgetInactive": "Budget inactive",
         "budgetLimit": "Spending limit (USD, minimum $1)",
         "budgetPeriod": "Budget refresh",
-        "budgetUnavailable": "Budget could not be read. Retry before editing.",
         "consoleFailed": "Could not open the team console. Check your access token and try again.",
-        "inheritedBudget": "Team default budget",
-        "noBudget": "No key-specific budget",
         "openConsole": "Open Vercel console",
         "period": {
           "daily": "Daily",
@@ -678,6 +809,10 @@
         "spendAttribution": "Spend attribution",
         "spendAttributionHelp": "Choose whose budget this key counts against. Only team Owners and AI Gateway Budget Managers can change attribution."
       }
+    },
+    "groupFilter": {
+      "all": "All groups",
+      "label": "Key group"
     },
     "heading": "API keys",
     "lifecycle": {
@@ -694,6 +829,8 @@
       "manageNotGranted": "Inference only"
     },
     "revoke": {
+      "accountCredentialWarningDescription": "Revoking this key may interrupt account features that use it. Update the account credential first; this key cannot be restored here.",
+      "accountCredentialWarningTitle": "Revoke the account's own credential",
       "description": "Revoke “{{name}}”? This permanently disables the key. Its record remains until you delete it.",
       "feedback": {
         "error": "Could not revoke this key. Refresh and try again."
@@ -704,8 +841,8 @@
     },
     "scope": {
       "empty": "No scopes available",
-      "error": "Could not load scopes",
-      "errorHelp": "Check account access and try again.",
+      "error": "Scopes are temporarily unavailable",
+      "errorHelp": "Make sure this account can view its scopes, then try again.",
       "fallback": "The requested scope is unavailable. The default scope is now shown.",
       "heading": "Scope",
       "label": "Select a scope",
@@ -713,7 +850,7 @@
       "nanoGptManagementOptional": "The management token is optional. You can still copy, export and verify your saved inference API key. To list or manage remote keys, add a management token in Edit account.",
       "partial": "Some scopes could not be loaded. Available scopes can still be used.",
       "placeholder": "Choose a scope",
-      "retry": "Retry loading scopes"
+      "retry": "Try again"
     },
     "status": {
       "all": "All",
@@ -729,8 +866,12 @@
   "noAccountsSupportKeyCreation": "None of the accounts in this view support creating API keys. Select another account or add a supported account.",
   "noKeys": "No key data yet",
   "noMatchingKeys": "No matching keys found",
+  "noMatchingKeysAccountDescription": "No keys match the selected accounts.",
+  "noMatchingKeysAccountFilter": "Account",
+  "noMatchingKeysFilters": "Filters",
+  "noMatchingKeysSearchDescription": "Try a key name, a full key, or part of a key. You can also check the active filters.",
+  "noMatchingKeysStatusDescription": "No keys match the selected key status.",
   "oneTimeKey": {
-    "close": "Close",
     "closeConfirm": {
       "cancel": "Return to the key",
       "confirm": "Close anyway",
@@ -817,7 +958,6 @@
       "sections": {
         "advanced": "Advanced",
         "basic": "Basic",
-        "lifecycle": "Lifecycle",
         "spending": "Spending"
       },
       "summary": "API key settings",
@@ -865,21 +1005,20 @@
       "values": {
         "missing": "Not available",
         "no": "No",
-        "unlimited": "Unlimited",
         "yes": "Yes"
       }
     },
     "workspace": {
       "empty": "No workspaces are available for this account.",
-      "error": "Could not load workspaces",
-      "errorHelp": "Check your account access, then try again.",
+      "error": "Workspaces are temporarily unavailable",
+      "errorHelp": "Make sure this account can view its workspaces, then try again.",
       "fallback": "The requested workspace is unavailable; the default workspace is shown.",
       "heading": "Workspace",
       "label": "Workspace",
       "loading": "Loading workspaces...",
       "partial": "Some workspaces could not be loaded.",
       "placeholder": "Select a workspace",
-      "retry": "Retry loading workspaces"
+      "retry": "Try again"
     }
   },
   "pleaseAddAccount": "Please add an account first",
@@ -915,9 +1054,13 @@
     "action": "Check and repair",
     "actions": {
       "cancel": "Cancel check",
-      "rerun": "Check again",
+      "rerun": "Check selected ({{total}})",
+      "resume": "Resume unfinished and failed ({{total}})",
+      "retryFailed": "Retry failed ({{total}})",
       "start": "Start check and fill gaps"
     },
+    "activeSites": "Active sites: {{total}}",
+    "activity": "Elapsed {{elapsed}} · Skipped {{skipped}}",
     "deleteConfirm": {
       "confirm": "Delete selected keys",
       "description": "These keys will also be deleted from their sites and cannot be restored through the extension. Confirm they are no longer needed.",
@@ -940,8 +1083,8 @@
       "upstreamRejected": "The site rejected the request. Correct the issue described in its response, then retry.",
       "validationFailed": "Review the required key settings, correct them, and retry."
     },
-    "historyNote": "This shows the previous check result. No job is currently running, and you can rerun the check.",
     "initialNotice": "Check selected accounts group by group and create missing keys where supported. Groups that already have usable keys are skipped.",
+    "interrupted": "Background check interrupted",
     "invalidKeys": {
       "badge": "Invalid",
       "deleteFailed": "Failed to delete invalid keys",
@@ -1011,8 +1154,11 @@
       "title": "Previous check result available",
       "view": "View previous result"
     },
+    "processed": "Processed",
     "progressChecked": "Checked",
     "progressLabel": "Progress",
+    "rateLimited": "Rate limit reached. Try again later.",
+    "readTimeout": "Reading keys timed out. Check the site or proxy and try again.",
     "remoteWriteNotice": "This action may create new keys on the corresponding sites. It will not automatically delete any keys.",
     "renameOption": {
       "helper": "Only applies to keys created automatically by the extension. During the check, their names will follow the current group.",
@@ -1041,6 +1187,7 @@
     "runningNote": "This job runs in the background. You can close this dialog and check later, or cancel it from the progress card.",
     "scope": {
       "allSelected": "All accounts selected",
+      "edit": "Accounts and options ({{total}})",
       "label": "Accounts to check"
     },
     "searchLabel": "Search",
@@ -1054,19 +1201,30 @@
       "completed": "Completed",
       "needsAttention": "Action needed"
     },
+    "stopped": "The check stopped. Changes already sent may still take effect. Refresh the key list before retrying.",
+    "stoppedEmpty": "The check stopped before any account results were available.",
     "summary": {
       "completedNeedsAttention": "Check complete, but some results need attention. See the details below.",
       "completedWithSkipped": "Check complete. Some accounts could not be handled automatically; see the reasons below.",
       "healthy": "Check complete. No issues need attention."
     },
+    "timeoutGuidance": "A write timed out and may have taken effect. Refresh the key list before retrying.",
+    "timeoutTotal": "Timed out {{total}}",
     "title": "Check account keys",
     "views": {
       "accountCoverage": "Account results",
       "invalidKeys": "Invalid keys",
       "label": "Result view"
-    }
+    },
+    "waiting": "Waiting for the first result…"
   },
-  "searchPlaceholder": "Search key name...",
+  "resetStatusFilter": "Reset status filter",
+  "searchAllKeys": "Search all keys",
+  "searchAllKeysDescription": "Retrieve unchecked keys from the site within the current filters and match any part locally.",
+  "searchChecking": "Checking full keys locally after retrieving them from the site…",
+  "searchIncomplete": "Some keys could not be checked. Results may include matches based only on visible key fragments.",
+  "searchPlaceholder": "Search names, full keys, or key fragments…",
+  "searchRetryUnchecked": "Retry unchecked keys",
   "selectAccount": "Select Account",
   "selectAccountToContinue": "Select an account above before viewing or creating keys.",
   "serviceCredential": {

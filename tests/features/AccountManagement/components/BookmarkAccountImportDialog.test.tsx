@@ -2,9 +2,11 @@ import { act } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { SITE_TYPES } from "~/constants/siteType"
+import { BOOKMARK_IMPORT_ROW_STATUS } from "~/features/AccountManagement/bookmarkImport/types"
 import BookmarkAccountImportDialog from "~/features/AccountManagement/components/BookmarkAccountImportDialog"
 import { ACCOUNT_MANAGEMENT_TEST_IDS } from "~/features/AccountManagement/testIds"
-import enUiLocale from "~/locales/en/ui.json"
+import enAccountLocale from "~/locales/en/account.json"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_ERROR_CATEGORIES,
@@ -93,6 +95,9 @@ vi.mock("~/features/AccountManagement/dialogs/useDialogStateContext", () => ({
   useDialogStateContext: () => ({
     openAddAccount: openAddAccountMock,
   }),
+  useAccountDialogActions: () => ({
+    openAddAccount: openAddAccountMock,
+  }),
 }))
 
 vi.mock("~/services/productAnalytics/actions", async (importOriginal) => {
@@ -126,7 +131,7 @@ async function selectAllBookmarkScopes(
 ) {
   await user.click(
     await screen.findByRole("button", {
-      name: /Select all|ui:dialog\.bookmarkAccountImport\.actions\.selectAll/,
+      name: /Select all|account:bookmarkImport\.actions\.selectAll/,
     }),
   )
 }
@@ -271,8 +276,9 @@ describe("BookmarkAccountImportDialog", () => {
         {
           candidateId: "bookmark-import:https://new.example.invalid",
           url: "https://new.example.invalid",
-          status: "success",
+          status: BOOKMARK_IMPORT_ROW_STATUS.Success,
           accountId: "account-new",
+          siteType: SITE_TYPES.UNKNOWN,
         },
       ],
       successCount: 1,
@@ -311,7 +317,7 @@ describe("BookmarkAccountImportDialog", () => {
     expect(getBrowserBookmarkTreeMock).not.toHaveBeenCalled()
     expect(
       await screen.findByText(
-        testI18n.t("ui:dialog.bookmarkAccountImport.apiUnavailable"),
+        testI18n.t("account:bookmarkImport.apiUnavailable"),
       ),
     ).toBeVisible()
     expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
@@ -323,7 +329,7 @@ describe("BookmarkAccountImportDialog", () => {
   })
 
   it("explains the batch-import workflow before requesting bookmark access", async () => {
-    testI18n.addResourceBundle("en", "ui", enUiLocale, true, true)
+    testI18n.addResourceBundle("en", "account", enAccountLocale, true, true)
 
     try {
       renderDialog()
@@ -344,13 +350,13 @@ describe("BookmarkAccountImportDialog", () => {
         }),
       ).toBeEnabled()
     } finally {
-      testI18n.removeResourceBundle("en", "ui")
+      testI18n.removeResourceBundle("en", "account")
     }
   })
 
   it("uses grammar-safe duplicate status copy for any saved account count", () => {
     const duplicateStatus =
-      enUiLocale.dialog.bookmarkAccountImport.status.duplicate_other
+      enAccountLocale.bookmarkImport.status.duplicate_other
 
     expect(duplicateStatus.replace("{{count}}", "1")).toBe(
       "Skipped by default. Existing saved-account match count: 1",
@@ -362,7 +368,7 @@ describe("BookmarkAccountImportDialog", () => {
 
   it("renders the selected import count in the primary action", async () => {
     const user = userEvent.setup()
-    testI18n.addResourceBundle("en", "ui", enUiLocale, true, true)
+    testI18n.addResourceBundle("en", "account", enAccountLocale, true, true)
 
     try {
       renderDialog()
@@ -373,7 +379,7 @@ describe("BookmarkAccountImportDialog", () => {
         await screen.findByRole("button", { name: "Add selected (2)" }),
       ).toBeEnabled()
     } finally {
-      testI18n.removeResourceBundle("en", "ui")
+      testI18n.removeResourceBundle("en", "account")
     }
   })
 
@@ -381,21 +387,19 @@ describe("BookmarkAccountImportDialog", () => {
     const user = userEvent.setup()
     testI18n.addResourceBundle(
       "en",
-      "ui",
+      "account",
       {
-        dialog: {
-          bookmarkAccountImport: {
-            ...enUiLocale.dialog.bookmarkAccountImport,
-            actions: {
-              ...enUiLocale.dialog.bookmarkAccountImport.actions,
-              importSelected_one: "Import selected count={{count}}",
-              importSelected_other: "Import selected count={{count}}",
-            },
-            status: {
-              ...enUiLocale.dialog.bookmarkAccountImport.status,
-              duplicate_one: "Duplicate count={{count}}",
-              duplicate_other: "Duplicate count={{count}}",
-            },
+        bookmarkImport: {
+          ...enAccountLocale.bookmarkImport,
+          actions: {
+            ...enAccountLocale.bookmarkImport.actions,
+            importSelected_one: "Import selected count={{count}}",
+            importSelected_other: "Import selected count={{count}}",
+          },
+          status: {
+            ...enAccountLocale.bookmarkImport.status,
+            duplicate_one: "Duplicate count={{count}}",
+            duplicate_other: "Duplicate count={{count}}",
           },
         },
       },
@@ -421,7 +425,7 @@ describe("BookmarkAccountImportDialog", () => {
       ).toBeEnabled()
       expect(screen.getByText("Duplicate count=1")).toBeInTheDocument()
     } finally {
-      testI18n.removeResourceBundle("en", "ui")
+      testI18n.removeResourceBundle("en", "account")
     }
   })
 
@@ -499,7 +503,7 @@ describe("BookmarkAccountImportDialog", () => {
       success: true,
       tree: bookmarkTreeWithFolders(),
     })
-    testI18n.addResourceBundle("en", "ui", enUiLocale, true, true)
+    testI18n.addResourceBundle("en", "account", enAccountLocale, true, true)
 
     try {
       renderDialog()
@@ -525,7 +529,7 @@ describe("BookmarkAccountImportDialog", () => {
         screen.queryByText("https://primary.example.invalid/dashboard"),
       ).not.toBeInTheDocument()
     } finally {
-      testI18n.removeResourceBundle("en", "ui")
+      testI18n.removeResourceBundle("en", "account")
     }
   })
 
@@ -535,7 +539,7 @@ describe("BookmarkAccountImportDialog", () => {
       success: true,
       tree: bookmarkTreeWithFolders(),
     })
-    testI18n.addResourceBundle("en", "ui", enUiLocale, true, true)
+    testI18n.addResourceBundle("en", "account", enAccountLocale, true, true)
 
     try {
       renderDialog()
@@ -562,7 +566,7 @@ describe("BookmarkAccountImportDialog", () => {
       )
       expect(screen.getByText("2 bookmarks selected")).toBeVisible()
     } finally {
-      testI18n.removeResourceBundle("en", "ui")
+      testI18n.removeResourceBundle("en", "account")
     }
   })
 
@@ -572,7 +576,7 @@ describe("BookmarkAccountImportDialog", () => {
       success: true,
       tree: bookmarkTreeWithFolders(),
     })
-    testI18n.addResourceBundle("en", "ui", enUiLocale, true, true)
+    testI18n.addResourceBundle("en", "account", enAccountLocale, true, true)
 
     try {
       renderDialog()
@@ -631,7 +635,7 @@ describe("BookmarkAccountImportDialog", () => {
         screen.queryByText("https://primary.example.invalid"),
       ).not.toBeInTheDocument()
     } finally {
-      testI18n.removeResourceBundle("en", "ui")
+      testI18n.removeResourceBundle("en", "account")
     }
   })
 
@@ -700,7 +704,7 @@ describe("BookmarkAccountImportDialog", () => {
       success: true,
       tree: bookmarkTreeWithNestedFolders(),
     })
-    testI18n.addResourceBundle("en", "ui", enUiLocale, true, true)
+    testI18n.addResourceBundle("en", "account", enAccountLocale, true, true)
 
     try {
       renderDialog()
@@ -729,8 +733,39 @@ describe("BookmarkAccountImportDialog", () => {
       expect(screen.getByText("Personal docs")).toBeVisible()
       expect(screen.queryByText("Work relay")).not.toBeInTheDocument()
     } finally {
-      testI18n.removeResourceBundle("en", "ui")
+      testI18n.removeResourceBundle("en", "account")
     }
+  })
+
+  it("shows a label for an unnamed bookmark folder", async () => {
+    const user = userEvent.setup()
+    getBrowserBookmarkTreeMock.mockResolvedValueOnce({
+      success: true,
+      tree: [
+        {
+          id: "unnamed",
+          title: "",
+          children: [
+            {
+              id: "relay",
+              title: "Relay",
+              url: "https://relay.example.invalid",
+            },
+          ],
+        },
+      ],
+    })
+    renderDialog()
+
+    await user.click(
+      await screen.findByTestId(
+        ACCOUNT_MANAGEMENT_TEST_IDS.bookmarkImportAllowScanButton,
+      ),
+    )
+
+    expect(
+      await screen.findByText("account:bookmarkImport.untitledFolder"),
+    ).toBeVisible()
   })
 
   it("shows an empty bookmark scope search state when nothing matches", async () => {
@@ -739,7 +774,7 @@ describe("BookmarkAccountImportDialog", () => {
       success: true,
       tree: bookmarkTreeWithNestedFolders(),
     })
-    testI18n.addResourceBundle("en", "ui", enUiLocale, true, true)
+    testI18n.addResourceBundle("en", "account", enAccountLocale, true, true)
 
     try {
       renderDialog()
@@ -759,7 +794,7 @@ describe("BookmarkAccountImportDialog", () => {
       ).toBeVisible()
       expect(screen.queryByText("Work relay")).not.toBeInTheDocument()
     } finally {
-      testI18n.removeResourceBundle("en", "ui")
+      testI18n.removeResourceBundle("en", "account")
     }
   })
 
@@ -769,7 +804,7 @@ describe("BookmarkAccountImportDialog", () => {
       success: true,
       tree: bookmarkTreeWithNestedFolders(),
     })
-    testI18n.addResourceBundle("en", "ui", enUiLocale, true, true)
+    testI18n.addResourceBundle("en", "account", enAccountLocale, true, true)
 
     try {
       renderDialog()
@@ -788,7 +823,7 @@ describe("BookmarkAccountImportDialog", () => {
       )
       expect(await screen.findByText("Work relay")).toBeVisible()
     } finally {
-      testI18n.removeResourceBundle("en", "ui")
+      testI18n.removeResourceBundle("en", "account")
     }
   })
 
@@ -798,7 +833,7 @@ describe("BookmarkAccountImportDialog", () => {
       success: true,
       tree: bookmarkTreeWithNestedFolders(),
     })
-    testI18n.addResourceBundle("en", "ui", enUiLocale, true, true)
+    testI18n.addResourceBundle("en", "account", enAccountLocale, true, true)
 
     try {
       renderDialog()
@@ -861,7 +896,7 @@ describe("BookmarkAccountImportDialog", () => {
         screen.getByText("https://docs.example.invalid"),
       ).toBeInTheDocument()
     } finally {
-      testI18n.removeResourceBundle("en", "ui")
+      testI18n.removeResourceBundle("en", "account")
     }
   })
 
@@ -871,7 +906,7 @@ describe("BookmarkAccountImportDialog", () => {
       success: true,
       tree: bookmarkTreeWithFolderOnlySearchMatch(),
     })
-    testI18n.addResourceBundle("en", "ui", enUiLocale, true, true)
+    testI18n.addResourceBundle("en", "account", enAccountLocale, true, true)
 
     try {
       renderDialog()
@@ -909,7 +944,7 @@ describe("BookmarkAccountImportDialog", () => {
         await screen.findByText("https://hidden.example.invalid"),
       ).toBeInTheDocument()
     } finally {
-      testI18n.removeResourceBundle("en", "ui")
+      testI18n.removeResourceBundle("en", "account")
     }
   })
 
@@ -919,7 +954,7 @@ describe("BookmarkAccountImportDialog", () => {
       success: true,
       tree: bookmarkTreeWithNestedFolders(),
     })
-    testI18n.addResourceBundle("en", "ui", enUiLocale, true, true)
+    testI18n.addResourceBundle("en", "account", enAccountLocale, true, true)
 
     try {
       renderDialog()
@@ -935,7 +970,7 @@ describe("BookmarkAccountImportDialog", () => {
       )
       expect(searchInput).toHaveAttribute("type", "text")
     } finally {
-      testI18n.removeResourceBundle("en", "ui")
+      testI18n.removeResourceBundle("en", "account")
     }
   })
 
@@ -945,7 +980,7 @@ describe("BookmarkAccountImportDialog", () => {
       success: true,
       tree: bookmarkTreeWithNestedFolders(),
     })
-    testI18n.addResourceBundle("en", "ui", enUiLocale, true, true)
+    testI18n.addResourceBundle("en", "account", enAccountLocale, true, true)
 
     try {
       renderDialog()
@@ -968,7 +1003,7 @@ describe("BookmarkAccountImportDialog", () => {
       await user.click(screen.getByRole("button", { name: "Expand all" }))
       expect(await screen.findByText("Work relay")).toBeVisible()
     } finally {
-      testI18n.removeResourceBundle("en", "ui")
+      testI18n.removeResourceBundle("en", "account")
     }
   })
 
@@ -1015,7 +1050,7 @@ describe("BookmarkAccountImportDialog", () => {
         rows.find((row) =>
           row.textContent?.includes("https://existing.example.invalid"),
         ) ?? atIndex(rows, 0),
-      ).getByText("ui:dialog.bookmarkAccountImport.status.duplicate"),
+      ).getByText("account:bookmarkImport.status.duplicate"),
     ).toBeInTheDocument()
 
     await user.click(
@@ -1069,7 +1104,10 @@ describe("BookmarkAccountImportDialog", () => {
       }),
     )
     expect(
-      await screen.findByText("ui:dialog.bookmarkAccountImport.resultSummary"),
+      await screen.findByText("account:bookmarkImport.resultSummary"),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("account:bookmarkImport.unknownSummary"),
     ).toBeInTheDocument()
   })
 
@@ -1173,9 +1211,7 @@ describe("BookmarkAccountImportDialog", () => {
     )
 
     expect(
-      await screen.findByText(
-        "ui:dialog.bookmarkAccountImport.permissionDenied",
-      ),
+      await screen.findByText("account:bookmarkImport.permissionDenied"),
     ).toBeInTheDocument()
     expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
       PRODUCT_ANALYTICS_RESULTS.Failure,
@@ -1228,7 +1264,7 @@ describe("BookmarkAccountImportDialog", () => {
     )
 
     expect(
-      await screen.findByText("ui:dialog.bookmarkAccountImport.apiUnavailable"),
+      await screen.findByText("account:bookmarkImport.apiUnavailable"),
     ).toBeInTheDocument()
     expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
       PRODUCT_ANALYTICS_RESULTS.Failure,
@@ -1259,7 +1295,7 @@ describe("BookmarkAccountImportDialog", () => {
     )
 
     expect(
-      await screen.findByText("ui:dialog.bookmarkAccountImport.readFailed"),
+      await screen.findByText("account:bookmarkImport.readFailed"),
     ).toBeInTheDocument()
     expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
       PRODUCT_ANALYTICS_RESULTS.Failure,
@@ -1286,7 +1322,7 @@ describe("BookmarkAccountImportDialog", () => {
     )
 
     expect(
-      await screen.findByText("ui:dialog.bookmarkAccountImport.readFailed"),
+      await screen.findByText("account:bookmarkImport.readFailed"),
     ).toBeInTheDocument()
     expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
       PRODUCT_ANALYTICS_RESULTS.Failure,
@@ -1316,7 +1352,7 @@ describe("BookmarkAccountImportDialog", () => {
     )
 
     expect(
-      await screen.findByText("ui:dialog.bookmarkAccountImport.empty"),
+      await screen.findByText("account:bookmarkImport.empty"),
     ).toBeInTheDocument()
     expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
       PRODUCT_ANALYTICS_RESULTS.Failure,
@@ -1341,7 +1377,7 @@ describe("BookmarkAccountImportDialog", () => {
     await allowBookmarksAndScanSelected(user)
 
     expect(
-      await screen.findByText("ui:dialog.bookmarkAccountImport.noCandidates"),
+      await screen.findByText("account:bookmarkImport.noCandidates"),
     ).toBeInTheDocument()
     expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
       PRODUCT_ANALYTICS_RESULTS.Failure,
@@ -1370,7 +1406,7 @@ describe("BookmarkAccountImportDialog", () => {
     )
 
     expect(
-      await screen.findByText("ui:dialog.bookmarkAccountImport.reloadFailed"),
+      await screen.findByText("account:bookmarkImport.reloadFailed"),
     ).toBeInTheDocument()
     expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
       PRODUCT_ANALYTICS_RESULTS.Failure,
@@ -1400,7 +1436,7 @@ describe("BookmarkAccountImportDialog", () => {
     )
 
     expect(
-      await screen.findByText("ui:dialog.bookmarkAccountImport.importFailed"),
+      await screen.findByText("account:bookmarkImport.importFailed"),
     ).toBeInTheDocument()
     expect(
       screen.getByTestId(
@@ -1422,51 +1458,54 @@ describe("BookmarkAccountImportDialog", () => {
     )
   })
 
-  it("exposes Add Account recovery actions for failed imports", async () => {
-    const user = userEvent.setup()
-    getBrowserBookmarkTreeMock.mockResolvedValueOnce({
-      success: true,
-      tree: bookmarkTreeWith(["https://failed.example.invalid/path"]),
-    })
-    runBookmarkAccountImportMock.mockResolvedValueOnce({
-      rows: [
-        {
-          candidateId: "bookmark-import:https://failed.example.invalid",
-          url: "https://failed.example.invalid",
-          status: "failed",
-          failureCategory: "detection",
-          safeMessageKey: "ui:dialog.bookmarkAccountImport.failures.detection",
-        },
-      ],
-      successCount: 0,
-      failureCount: 1,
-      skippedCount: 0,
-    })
+  it.each(["detection", "unknown"] as const)(
+    "exposes Add Account recovery when import fails with %s",
+    async (failureCategory) => {
+      const user = userEvent.setup()
+      getBrowserBookmarkTreeMock.mockResolvedValueOnce({
+        success: true,
+        tree: bookmarkTreeWith(["https://failed.example.invalid/path"]),
+      })
+      runBookmarkAccountImportMock.mockResolvedValueOnce({
+        rows: [
+          {
+            candidateId: "bookmark-import:https://failed.example.invalid",
+            url: "https://failed.example.invalid",
+            status: BOOKMARK_IMPORT_ROW_STATUS.Failed,
+            failureCategory,
+            safeMessageKey: `account:bookmarkImport.failures.${failureCategory}`,
+          },
+        ],
+        successCount: 0,
+        failureCount: 1,
+        skippedCount: 0,
+      })
 
-    renderDialog()
+      renderDialog()
 
-    await allowBookmarksAndScanSelected(user)
-    await screen.findByText("https://failed.example.invalid")
-    await user.click(
-      screen.getByTestId(
-        ACCOUNT_MANAGEMENT_TEST_IDS.bookmarkImportImportButton,
-      ),
-    )
+      await allowBookmarksAndScanSelected(user)
+      await screen.findByText("https://failed.example.invalid")
+      await user.click(
+        screen.getByTestId(
+          ACCOUNT_MANAGEMENT_TEST_IDS.bookmarkImportImportButton,
+        ),
+      )
 
-    await screen.findByText(
-      "ui:dialog.bookmarkAccountImport.failures.detection",
-    )
-    await user.click(
-      screen.getByTestId(
-        ACCOUNT_MANAGEMENT_TEST_IDS.bookmarkImportOpenFailedAddAccountButton,
-      ),
-    )
+      await screen.findByText(
+        `account:bookmarkImport.failures.${failureCategory}`,
+      )
+      await user.click(
+        screen.getByTestId(
+          ACCOUNT_MANAGEMENT_TEST_IDS.bookmarkImportOpenFailedAddAccountButton,
+        ),
+      )
 
-    expect(openAddAccountMock).toHaveBeenCalledWith({
-      source: "bookmark-import",
-      siteUrl: "https://failed.example.invalid",
-    })
-  })
+      expect(openAddAccountMock).toHaveBeenCalledWith({
+        source: "bookmark-import",
+        siteUrl: "https://failed.example.invalid",
+      })
+    },
+  )
 
   it.each([false, true])(
     "retries only incomplete candidates and keeps successful totals (reload fails: %s)",
@@ -1485,16 +1524,15 @@ describe("BookmarkAccountImportDialog", () => {
             {
               candidateId: "bookmark-import:https://one.example",
               url: "https://one.example",
-              status: "success",
+              status: BOOKMARK_IMPORT_ROW_STATUS.Success,
               accountId: "one",
             },
             {
               candidateId: "bookmark-import:https://two.example",
               url: "https://two.example",
-              status: "failed",
+              status: BOOKMARK_IMPORT_ROW_STATUS.Failed,
               failureCategory: "detection",
-              safeMessageKey:
-                "ui:dialog.bookmarkAccountImport.failures.detection",
+              safeMessageKey: "account:bookmarkImport.failures.detection",
               siteType: "new-api",
               authType: "cookie",
             },
@@ -1508,7 +1546,7 @@ describe("BookmarkAccountImportDialog", () => {
             {
               candidateId: "bookmark-import:https://two.example",
               url: "https://two.example",
-              status: "success",
+              status: BOOKMARK_IMPORT_ROW_STATUS.Success,
               accountId: "two",
             },
           ],
@@ -1525,7 +1563,7 @@ describe("BookmarkAccountImportDialog", () => {
       )
       await user.click(
         await screen.findByRole("button", {
-          name: "ui:dialog.bookmarkAccountImport.actions.openAddAccount",
+          name: "account:bookmarkImport.actions.openAddAccount",
         }),
       )
       expect(openAddAccountMock).toHaveBeenCalledWith({
@@ -1539,7 +1577,7 @@ describe("BookmarkAccountImportDialog", () => {
       }
       await user.click(
         screen.getByRole("button", {
-          name: "ui:dialog.bookmarkAccountImport.actions.retryFailed",
+          name: "account:bookmarkImport.actions.retryFailed",
         }),
       )
       await waitFor(() =>
@@ -1553,14 +1591,14 @@ describe("BookmarkAccountImportDialog", () => {
       await waitFor(() =>
         expect(
           screen.queryByRole("button", {
-            name: "ui:dialog.bookmarkAccountImport.actions.retryFailed",
+            name: "account:bookmarkImport.actions.retryFailed",
           }),
         ).not.toBeInTheDocument(),
       )
       expect(screen.getByText("https://one.example")).toBeVisible()
       expect(screen.getByText("https://two.example")).toBeVisible()
       expect(
-        screen.getAllByText("ui:dialog.bookmarkAccountImport.status.imported"),
+        screen.getAllByText("account:bookmarkImport.status.imported"),
       ).toHaveLength(2)
       expect(completeProductAnalyticsActionMock).toHaveBeenLastCalledWith(
         reloadFails
@@ -1589,9 +1627,9 @@ describe("BookmarkAccountImportDialog", () => {
         {
           candidateId: "bookmark-import:https://two.example",
           url: "https://two.example",
-          status: "failed",
+          status: BOOKMARK_IMPORT_ROW_STATUS.Failed,
           failureCategory: "detection",
-          safeMessageKey: "ui:dialog.bookmarkAccountImport.failures.detection",
+          safeMessageKey: "account:bookmarkImport.failures.detection",
         },
       ],
       successCount: 0,
@@ -1606,24 +1644,24 @@ describe("BookmarkAccountImportDialog", () => {
       ),
     )
     const retry = await screen.findByRole("button", {
-      name: "ui:dialog.bookmarkAccountImport.actions.retryFailed",
+      name: "account:bookmarkImport.actions.retryFailed",
     })
     withProtectionBypassUserCommandMock.mockRejectedValueOnce(
       new Error("cannot start"),
     )
     await user.click(retry)
     expect(
-      await screen.findByText("ui:dialog.bookmarkAccountImport.importFailed"),
+      await screen.findByText("account:bookmarkImport.importFailed"),
     ).toBeVisible()
     expect(screen.getByText("https://two.example")).toBeVisible()
     expect(
       screen.getByRole("button", {
-        name: "ui:dialog.bookmarkAccountImport.actions.openAddAccount",
+        name: "account:bookmarkImport.actions.openAddAccount",
       }),
     ).toBeEnabled()
     expect(
       screen.getByRole("button", {
-        name: "ui:dialog.bookmarkAccountImport.actions.retryFailed",
+        name: "account:bookmarkImport.actions.retryFailed",
       }),
     ).toBeEnabled()
     expect(runBookmarkAccountImportMock).toHaveBeenCalledTimes(1)
@@ -1636,13 +1674,11 @@ describe("BookmarkAccountImportDialog", () => {
     )
     testI18n.addResourceBundle(
       "en",
-      "ui",
+      "account",
       {
-        dialog: {
-          bookmarkAccountImport: {
-            resultSummary:
-              "Added={{success}} incomplete={{failed}} skipped={{skipped}}",
-          },
+        bookmarkImport: {
+          resultSummary:
+            "Added={{success}} incomplete={{failed}} skipped={{skipped}}",
         },
       },
       true,
@@ -1666,7 +1702,7 @@ describe("BookmarkAccountImportDialog", () => {
         }),
       )
     } finally {
-      testI18n.removeResourceBundle("en", "ui")
+      testI18n.removeResourceBundle("en", "account")
     }
   })
 

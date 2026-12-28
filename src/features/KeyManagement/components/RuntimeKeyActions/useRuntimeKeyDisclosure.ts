@@ -1,9 +1,13 @@
 import { useLayoutEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import {
+  isKeyRevealPermissionError,
+  keySecretFailureMessage,
+} from "~/features/KeyManagement/presentation/keySecretFailure"
 import toast from "~/lib/notify"
+import { resolveAccountKeyForUserCommand } from "~/services/accounts/keys/accountKeyCommands"
 import type { AccountRuntimeKey } from "~/services/accounts/keys/accountRuntimeKeys"
-import { resolveDisplayAccountRuntimeKeySecret } from "~/services/accounts/utils/apiServiceRequest"
 import { startProductAnalyticsAction } from "~/services/productAnalytics/actions"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
@@ -15,6 +19,8 @@ import {
 } from "~/services/productAnalytics/contracts"
 import { siteTypeObservations } from "~/services/siteDetection/siteTypeObservations"
 import type { DisplaySiteData } from "~/types"
+
+const NARROW_SCREEN_BREAKPOINT_PX = 640
 
 /** Resolve plaintext only for a current user action and discard stale disclosures. */
 export function useRuntimeKeyDisclosure(
@@ -71,7 +77,7 @@ export function useRuntimeKeyDisclosure(
     setResolving(true)
 
     const failureMessage = copy
-      ? t("messages.copyFailed")
+      ? t("common:feedback.copyFailed")
       : t("messages.revealFailed")
 
     /**
@@ -79,30 +85,29 @@ export function useRuntimeKeyDisclosure(
      * (the request uses this type's verb), so the failure carries the type the
      * site itself resolves to when a check-in run recorded one.
      */
-    const describeRevealFailure = async () => {
+    const describeRevealFailure = async (error: unknown) => {
+      const message = keySecretFailureMessage(error, t) ?? failureMessage
       const mismatch = await siteTypeObservations.readForAccount(
         account.id,
         account.siteType,
       )
-      if (!mismatch) return failureMessage
+      if (!mismatch) return message
 
-      return `${failureMessage} ${t("messages.keySiteTypeMismatch", {
+      return `${message} ${t("messages.keySiteTypeMismatch", {
         storedType: mismatch.storedSiteType,
         suggestedType: mismatch.suggestedSiteType,
       })}`
     }
 
     try {
-      let resolved: Awaited<
-        ReturnType<typeof resolveDisplayAccountRuntimeKeySecret>
-      >
+      let resolved: Awaited<ReturnType<typeof resolveAccountKeyForUserCommand>>
       try {
         resolved = secret
           ? { ...runtimeKey, secret }
-          : await resolveDisplayAccountRuntimeKeySecret(account, runtimeKey, {
+          : await resolveAccountKeyForUserCommand(account, runtimeKey, {
               abortSignal: source.signal,
             })
-      } catch {
+      } catch (error) {
         if (source.signal.aborted) {
           tracker.complete(PRODUCT_ANALYTICS_RESULTS.Cancelled)
           return
@@ -110,7 +115,15 @@ export function useRuntimeKeyDisclosure(
         tracker.complete(PRODUCT_ANALYTICS_RESULTS.Failure, {
           errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unknown,
         })
-        toast.error(await describeRevealFailure())
+        const message = await describeRevealFailure(error)
+        if (
+          window.innerWidth < NARROW_SCREEN_BREAKPOINT_PX &&
+          isKeyRevealPermissionError(error)
+        ) {
+          toast.error(message, { position: "top-center" })
+        } else {
+          toast.error(message)
+        }
         return
       }
 

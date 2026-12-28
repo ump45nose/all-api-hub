@@ -3,6 +3,13 @@
     "shareAccountSnapshot": "Compartir captura de cuenta",
     "shareOverviewSnapshot": "Compartir captura general"
   },
+  "financial": {
+    "complete": "Cobertura completa",
+    "detailsInCaption": "Más detalles en el texto completo",
+    "partial": "Cobertura parcial",
+    "unavailable": "No disponible",
+    "unknown": "Cobertura desconocida"
+  },
   "labels": {
     "accounts": "Cuentas",
     "asOf": "Al",

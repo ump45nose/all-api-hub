@@ -6,13 +6,16 @@ import { toNewApiTokenWrite } from "~/services/apiAdapters/newApi/keys/keyResour
 import { resolveNewApiKeyVariant } from "~/services/apiAdapters/newApi/keys/keyVariant"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import type { NewApiToken } from "~/services/apiService/newApiFamily/tokenTypes"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { createCompatibilityCheckInConfig } from "~/services/checkin/autoCheckin/configuration/compatibilityConfig"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
 import { AuthTypeEnum } from "~/types"
 import { server } from "~~/tests/msw/server"
 
 const baseUrl = "https://api2.laozhang.ai"
 const siteType = SITE_TYPES.LAOZHANG
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl,
   auth: { authType: AuthTypeEnum.Cookie, userId: "42" },
 }
@@ -185,7 +188,19 @@ describe("LaoZhang protocol dispatch", () => {
     })
     expect(result).toMatchObject({
       success: true,
-      data: { quota: 1500000, today_quota_consumption: 500000 },
+      data: {
+        balance: {
+          positions: [
+            expect.objectContaining({
+              amount: expect.objectContaining({
+                status: "known",
+                value: "3",
+              }),
+            }),
+          ],
+        },
+        today_quota_consumption: 500000,
+      },
     })
     expect(pages).toContain(0)
     expect(pages).toContain(1)
@@ -274,7 +289,10 @@ describe("LaoZhang protocol dispatch", () => {
       ),
     ).resolves.toMatchObject({
       groupRatios: { vip: 0.5 },
-      groupAccess: { kind: "authoritative", usableGroups: ["vip"] },
+      groupAccess: {
+        kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+        usableGroups: ["vip"],
+      },
       data: [{ vendorEvidence: { name: "OpenAI" } }],
     })
   })

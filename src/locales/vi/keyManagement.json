@@ -1,12 +1,10 @@
 {
   "accountSummary": {
-    "keys_one": "{{count}} key",
     "keys_other": "{{count}} key",
     "loadFailed": "Tải thất bại",
     "loading": "Đang tải",
     "partialLoadFailed": "Tải một phần",
     "title": "Tổng quan tài khoản",
-    "unavailableAccounts_one": "Không thể tải khóa · {{count}}",
     "unavailableAccounts_other": "Không thể tải khóa · {{count}}",
     "unsupported": "chưa hỗ trợ"
   },
@@ -31,8 +29,8 @@
     "saveToApiProfiles": "Lưu và liên kết với thông tin xác thực API",
     "showKey": "Hiển thị khóa",
     "useInCherry": "Sử dụng trong Cherry Studio",
-    "verifyApi": "Xác minh API",
-    "verifyCliSupport": "Xác minh tính tương thích CLI"
+    "verifyApi": "Kiểm tra API",
+    "verifyCliSupport": "Kiểm tra khả năng tương thích CLI"
   },
   "actionToolbar": {
     "apiCredential": "Thông tin xác thực API",
@@ -43,9 +41,7 @@
     "quickActions": "Thao tác nhanh"
   },
   "allAccounts": "Tất cả tài khoản",
-  "allAccountsFailed_one": "Không thể tải {{count}} tài khoản; kết quả chưa đầy đủ",
   "allAccountsFailed_other": "Không thể tải {{count}} tài khoản; kết quả chưa đầy đủ",
-  "allAccountsLoading_one": "{{count}} đang tải",
   "allAccountsLoading_other": "{{count}} đang tải",
   "allAccountsProgress": "Đã xử lý {{completed}}/{{total}} tài khoản",
   "batchApiCredentialProfiles": {
@@ -96,14 +92,13 @@
       "groups": "Nhóm",
       "models": "Mô hình"
     },
-    "gatewayDescription": "Thao tác này nhập key tài khoản làm kênh của AI gateway tự triển khai. Sau khi nhập, nhiều key có thể được client sử dụng thông qua một AI API.",
+    "gatewayDescription": "Thao tác này nhập API key làm kênh của AI gateway tự triển khai. Sau khi nhập, nhiều key có thể được client sử dụng thông qua một AI API.",
     "importMode": {
       "appendTo": "Thêm vào kênh hiện có: {{name}}",
       "chooseTarget": "Chọn kênh cho các khóa này",
       "createNew": "Tạo kênh mới",
       "grouped": "Gộp khóa cùng trang vào một kênh mới",
       "independent": "Tạo một kênh mới cho mỗi khóa",
-      "keyCount_one": "{{count}} khóa",
       "keyCount_other": "{{count}} khóa",
       "label": "Cách nhập khóa",
       "modelDifferences": "Danh sách mô hình của các khóa khác nhau. Tài nguyên gộp sử dụng hợp của các danh sách; cổng đích xử lý định tuyến.",
@@ -132,7 +127,6 @@
     "preview": {
       "loadFailed": "Tải bản xem trước thất bại: {{error}}",
       "loading": "Đang chuẩn bị xem trước kênh...",
-      "selected_one": "Đã chọn {{count}} khóa",
       "selected_other": "Đã chọn {{count}} khóa",
       "summary": "Xem trước: Có thể tạo {{ready}}, cảnh báo {{warning}}, đã bỏ qua {{skipped}}, bị chặn {{blocked}}, tổng cộng {{total}}."
     },
@@ -154,7 +148,7 @@
     "selection": {
       "accountGroup": "Chọn khóa hiện đang hiển thị của tài khoản {{name}}",
       "rowLabel": "Chọn {{name}} để nhập hàng loạt",
-      "visible": "Đã chọn trong số hiển thị hiện tại {{selected}}/{{total}}"
+      "visible": "Đã chọn {{selected}}/{{total}} khóa đủ điều kiện"
     },
     "status": {
       "blocked": "Bị chặn",
@@ -180,6 +174,39 @@
     "eligibilityHint": "Thao tác hàng loạt chỉ chọn các khóa suy luận có thể xuất. Khóa quản lý và khóa không thể lấy được giá trị đầy đủ sẽ không được chọn.",
     "helpLabel": "Về việc chọn hàng loạt",
     "unavailableReason": "Khóa này không hỗ trợ thao tác hàng loạt."
+  },
+  "clearAccountFilter": "Xóa bộ lọc tài khoản",
+  "clearFilters": "Xóa bộ lọc",
+  "clearSearch": "Xóa tìm kiếm",
+  "copyKeyDialog": {
+    "copied": "Đã sao chép",
+    "copy": "Sao chép",
+    "copyFailedManual": "Sao chép thất bại, vui lòng sao chép thủ công",
+    "createCustomKey": "Tạo API Key tùy chỉnh",
+    "createFailed": "Tạo API Key thất bại: {{error}}",
+    "createKey": "Tạo nhanh API Key mặc định",
+    "createNotSupported": "Tài khoản này hiện không hỗ trợ tạo API Key tại đây.",
+    "createSuccess": "Đã tạo API Key",
+    "creatingKey": "Đang tạo nhanh API Key mặc định...",
+    "defaultGroup": "Nhóm mặc định",
+    "details": {
+      "allowedModels": "Mô hình được phép",
+      "excludedModels": "Mô hình bị loại trừ",
+      "groups": "Nhóm mô hình",
+      "notes": "Ghi chú"
+    },
+    "getFailed": "Lấy dữ liệu thất bại",
+    "keyCopied": "Đã sao chép API Key vào khay nhớ tạm",
+    "loadFailed": "Tải danh sách API Key thất bại: {{error}}",
+    "loading": "Đang lấy danh sách API Key...",
+    "managementConfigurationRequired": "Cần token quản lý để tải và quản lý danh sách khóa của trang web. Các khóa API đã lưu vẫn có thể được sử dụng độc lập.",
+    "noKeyFoundAfterCreate": "Tạo thành công nhưng không lấy được API Key, vui lòng thử lại.",
+    "noKeys": "Chưa có dữ liệu API Key",
+    "noKeysDescription": "Tài khoản này hiện không có API Key khả dụng, bạn có thể tạo nhanh API Key mặc định hoặc tạo tùy chỉnh rồi sao chép.",
+    "searchPlaceholderCompact": "Tìm kiếm khóa",
+    "serviceCredentialGroup": "Thông tin xác thực dịch vụ",
+    "title": "Danh sách API Key",
+    "totalKeys_other": "Tổng cộng {{count}} API Key"
   },
   "createdKey": {
     "subtitle": "Đã tạo {{name}}. Bạn có thể sao chép ngay hoặc hiển thị lại sau này.",
@@ -221,6 +248,7 @@
     "groupLabel": "Nhóm",
     "ipLimits": "Giới hạn IP",
     "ipPlaceholder": "Để trống để không giới hạn, phân tách nhiều IP bằng dấu phẩy",
+    "lifecycle": "Vòng đời",
     "modelLimits": "Giới hạn mô hình",
     "novitaConsoleRequired": "Tạo khóa cần xác thực bảng điều khiển. Sửa tài khoản này để lấy thông tin xác thực của cùng tài khoản Novita hoặc tạo khóa trên bảng điều khiển Novita.",
     "quotaPlaceholder": "Vui lòng nhập số tiền hạn ngạch (USD)",
@@ -233,7 +261,6 @@
     "warningText": "Vui lòng bảo quản an toàn khóa API, tránh để lộ",
     "warningTitle": "Lưu ý"
   },
-  "enabledCount_one": "Đã bật {{count}}",
   "enabledCount_other": "Đã bật {{count}}",
   "exportMenu": {
     "groups": {
@@ -242,41 +269,73 @@
       "gateways": "Cổng kết nối và công cụ định tuyến"
     }
   },
+  "financial": {
+    "alertOnly": "Chỉ cảnh báo",
+    "allocation": "Số dư phân bổ",
+    "budget": "Ngân sách sử dụng",
+    "disabled": "Ngân sách chưa bật",
+    "excludesByok": "Không tính BYOK",
+    "hardLimit": "Giới hạn bắt buộc",
+    "includesByok": "Tính BYOK",
+    "inherited": "Kế thừa ngân sách tài khoản",
+    "lifetime": "Toàn thời gian",
+    "limit": "Giới hạn",
+    "nativeQuota": "Hạn mức gốc",
+    "partial": "Một phần",
+    "period": {
+      "5h": "5 giờ",
+      "day": "Hằng ngày",
+      "month": "Hằng tháng",
+      "week": "Hằng tuần",
+      "year": "Hằng năm"
+    },
+    "remaining": "Còn lại",
+    "reserved": "Đã giữ",
+    "reset": "Đặt lại",
+    "rolling": "Luân phiên",
+    "stale": "Giá trị cũ",
+    "unconfigured": "Chưa đặt ngân sách",
+    "unknownEnforcement": "Chưa rõ cách xử lý khi đạt giới hạn",
+    "unknownWindow": "Chưa rõ chu kỳ",
+    "used": "Đã dùng"
+  },
   "keyDetails": {
     "channels": "Kênh",
     "createResponseOnlySecret": "Trang web này chỉ hiển thị khóa đầy đủ khi tạo. Nếu bạn chưa lưu khóa, hãy mở Quản lý khóa và tạo khóa thay thế.",
     "createTime": "Thời gian tạo:",
     "defaultChannels": "Kênh mặc định của trang",
     "expireTime": "Thời gian hết hạn:",
+    "fixedProvider": "Nhà cung cấp cố định",
     "followsAccountGroup": "Theo nhóm tài khoản",
     "group": "Nhóm:",
     "ipLimits": "Giới hạn IP:",
     "key": "Khóa:",
     "lastUsedTime": "Lần dùng gần nhất:",
+    "modelCount_other": "{{count}} mô hình",
     "models": "Giới hạn mô hình:",
     "neverExpires": "Không bao giờ hết hạn",
     "note": "Ghi chú:",
-    "remainingQuota": "Hạn ngạch còn lại:",
+    "owner": "Chủ sở hữu",
+    "priceFirst": "Ưu tiên giá",
+    "requestCount": "Số yêu cầu đã dùng",
+    "secretUnavailable": "Qulink không thể hiển thị đầy đủ khóa này.",
+    "stabilityFirst": "Ưu tiên tỷ lệ thành công",
     "tools": "Công cụ được phép",
-    "totalQuota": "Tổng hạn mức:",
     "ungrouped": "Chưa phân nhóm",
-    "usedQuota": "Hạn ngạch đã dùng:",
     "websiteVerificationSecret": "API quản lý không cung cấp khóa đầy đủ. Truy cập trang API của NanoGPT và hoàn tất xác minh đăng nhập theo yêu cầu để xem hoặc sao chép lại khóa hiện có."
   },
-  "knownTotalKeys_one": "Đã đọc {{count}} khóa",
   "knownTotalKeys_other": "Đã đọc {{count}} khóa",
   "linkedCleanup": {
     "description": "Kiểm tra mọi kênh dùng khóa này. Chỉ xóa thông tin xác thực tương ứng; chỉ xóa kênh khi không còn khóa. Nếu kiểm tra thất bại, giữ lại khóa nguồn.",
     "option": "Dọn cả các kênh liên quan trên trang quản lý hiện tại",
-    "pending_one": "{{count}} kênh đang chờ dọn",
     "pending_other": "{{count}} kênh đang chờ dọn",
     "retry": "Thử dọn lại",
     "retryDescription": "Các tác vụ chưa hoàn tất được lưu. Chỉ tiếp tục dọn sau khi xác nhận khóa nguồn đã bị xóa."
   },
   "loadError": {
-    "description": "Không thể đọc danh sách khóa của tài khoản hiện tại. Có thể phiên đăng nhập đã hết hạn, không đủ quyền hoặc trang web tạm thời không thể truy cập. Vui lòng đăng nhập lại vào trang web trước khi thử lại.\n\nThông báo lỗi: {{error}}",
+    "description": "Không thể tải khóa. Hãy kiểm tra quyền truy cập của tài khoản rồi thử lại hoặc mở trang web để kiểm tra trạng thái tài khoản.",
     "openSite": "Mở trang web",
-    "title": "Tải danh sách khóa thất bại"
+    "title": "Khóa tạm thời không khả dụng"
   },
   "managedSiteSetupRecovery": {
     "configureManagedSite": "Cấu hình AI gateway tự triển khai",
@@ -303,6 +362,7 @@
     "descriptions": {
       "backendSearchFailed": "Kiểm tra trang web quản lý tạm thời không thể hoàn tất.",
       "baseUrlSearchUnsupported": "Tính năng này không được hỗ trợ trên trang web lưu trữ hiện tại vì trang web lưu trữ hiện tại không hỗ trợ tìm kiếm kênh theo địa chỉ cơ sở.",
+      "cachedSource": "Đã so sánh với khóa nguồn trong bộ nhớ đệm. Nếu bạn đã đổi khóa trên trang web, hãy tải lại trang này để kiểm tra lại.",
       "configMissingOptional": "Kiểm tra kênh trang web quản lý là tùy chọn và chưa được bật; việc xem, sao chép hoặc tạo khóa vẫn hoạt động.",
       "inputPreparationFailed": "Không thể chuẩn bị dữ liệu nhập kênh có thể so sánh, tạm thời không thể hoàn tất kiểm tra.",
       "newApiRetrieveKeyHint": "Đối với New API, việc so sánh toàn bộ key phụ thuộc vào key kênh, và việc xem key kênh yêu cầu phải hoàn tất xác minh 2FA trước, do đó hiện tại chưa thể hoàn tất so sánh toàn bộ key."
@@ -341,7 +401,6 @@
       "url": {
         "matched": "Đã khớp URL",
         "noMatch": "Không tìm thấy URL",
-        "tooltipMatched_one": "Đã tìm thấy {{count}} kênh ứng viên trong cùng phạm vi URL đã chuẩn hóa. Ví dụ ứng viên: {{channelName}}.",
         "tooltipMatched_other": "Đã tìm thấy {{count}} kênh ứng viên trong cùng phạm vi URL đã chuẩn hóa. Ví dụ ứng viên: {{channelName}}.",
         "tooltipNoMatch": "Không tìm thấy kênh nào trong cùng một phạm vi URL được chuẩn hóa."
       }
@@ -352,14 +411,14 @@
     "batchSavedToApiProfilesNeedsConfirmation": "Đã lưu các khóa đã chọn. Hãy kiểm tra các liên kết được đánh dấu trong thư viện thông tin xác thực API.",
     "batchSaveToApiProfilesFailed": "Không thể lưu các khóa đã chọn vào thư viện thông tin xác thực API",
     "batchSaveToApiProfilesPartialFailed": "Đã lưu {{savedCount}}/{{totalCount}} khóa đã chọn. {{failedCount}} khóa chưa được lưu.",
-    "copyFailed": "Sao chép thất bại",
     "keyCopied": "Khóa {{name}} đã được sao chép vào clipboard",
     "keyDeleted": "Khóa {{name}} đã bị xóa",
     "keyDeletedSimple": "Khóa đã bị xóa",
+    "keyRevealPermission": "Để xem hoặc sao chép toàn bộ khóa, hãy dùng mã truy cập có quyền api_key:reveal.",
     "keySiteTypeMismatch": "Trang này tương ứng với {{suggestedType}}, nhưng tài khoản đang đặt là {{storedType}}. Hãy đổi Loại trang web thành {{suggestedType}} trong \"Chỉnh sửa tài khoản\" rồi thử lại.",
     "keyUpdated": "Đã cập nhật khóa {{name}}",
     "keyUpdatedSimple": "Đã cập nhật khóa",
-    "loadFailed": "Tải danh sách khóa thất bại",
+    "loadFailed": "Không thể tải khóa. Hãy kiểm tra quyền truy cập của tài khoản rồi thử lại.",
     "revealFailed": "Hiển thị khóa thất bại",
     "savedToApiProfiles": "Đã lưu {{name}} vào thư viện thông tin xác thực API",
     "savedToApiProfilesNeedsConfirmation": "Đã lưu thông tin xác thực. Hãy kiểm tra liên kết khóa trong thư viện thông tin xác thực API.",
@@ -367,8 +426,8 @@
     "serviceCredentialCopied": "Đã sao chép khóa dịch vụ vào clipboard",
     "serviceCredentialRotated": "Đã đặt lại khóa dịch vụ",
     "serviceCredentialRotateFailed": "Đặt lại khóa dịch vụ thất bại",
-    "verifyApiFailed": "Không thể mở xác minh API",
-    "verifyCliSupportFailed": "Không thể mở xác minh tính tương thích CLI"
+    "verifyApiFailed": "Không thể mở kiểm tra API",
+    "verifyCliSupportFailed": "Không thể mở kiểm tra khả năng tương thích CLI"
   },
   "native": {
     "actions": {
@@ -409,9 +468,10 @@
     "detailsLoadFailed": "Không thể tải chi tiết khóa.",
     "editor": {
       "actions": {
-        "cancel": "Hủy",
         "save": "Lưu khóa"
       },
+      "adminPermission": "Quyền quản trị",
+      "adminPermissionHelp": "Cho phép khóa này dùng các điểm cuối quản trị, giống tùy chọn “Admin Permission” của bảng điều khiển. Mặc định tắt; chỉ bật khi khóa này cần các thao tác quản trị.",
       "aimlapi": {
         "allowedModels": "Mô hình được phép",
         "allowedModelsHelp": "Tìm mô hình theo tên hoặc ID; để trống để cho phép tất cả.",
@@ -449,14 +509,32 @@
       "allowlistHelp": "Phân cách bằng dấu phẩy hoặc dòng mới. Để trống nếu không giới hạn.",
       "allowWallet": "Cho phép dùng số dư",
       "allowWalletHelp": "Giữ cho khóa này tiếp tục hoạt động bằng số dư tài khoản sau khi hết hạn ngạch gói.",
+      "apione": {
+        "awaitingUse_other": "Sau lần dùng đầu tiên, hết hạn sau {{count}} ngày không sử dụng",
+        "expiryHelp": "Ngày hết hạn cố định được ưu tiên hơn thời gian không sử dụng.",
+        "idleDays": "Số ngày không sử dụng trước khi hết hạn (0 là vô hạn)",
+        "lockedGroup": "APIONE đã khóa nhóm giá của khóa này.",
+        "noFixedExpiry": "Không đặt ngày hết hạn cố định"
+      },
+      "bananarouter": {
+        "amountLimit": "Giới hạn số dư (CNY)",
+        "amountLimitHelp": "Số dư mà khóa này được phép dùng. 0 nghĩa là không giới hạn. Số tiền là số dư CNY của trang, không phải ngân sách USD.",
+        "expiryWeek": "Một tuần",
+        "groupOrderHelp": "Khóa thử các nhóm theo thứ tự này. Kéo để sắp xếp lại hoặc dùng nút mũi tên; cần ít nhất một nhóm.",
+        "maxRetries": "Số lần thử lại tối đa",
+        "maxRetriesHelp": "Số lần cổng thử lại một yêu cầu trước khi thất bại.",
+        "quotaMode": "Cách tính hạn mức",
+        "quotaModeAmount": "Theo số dư",
+        "quotaModeCount": "Theo số yêu cầu thành công",
+        "quotaModeHelp": "Chế độ yêu cầu đếm các lần gọi thành công; chế độ số dư giới hạn số dư CNY mà khóa này được dùng.",
+        "requestLimit": "Giới hạn yêu cầu",
+        "requestLimitHelp": "Số lần gọi thành công mà khóa này được phép thực hiện. 0 nghĩa là không giới hạn; yêu cầu thất bại không tiêu hạn mức."
+      },
       "budget5h": "Ngân sách 5 giờ (USD)",
       "budgetDay": "Ngân sách hằng ngày (USD)",
       "budgetMonth": "Ngân sách hằng tháng (USD)",
-      "budgetNextReset": "Đặt lại {{time}} (UTC+8)",
       "budgetResetHelp": "0 là không giới hạn. Ngân sách 5 giờ dùng cửa sổ trượt; ngày, tuần và tháng đặt lại theo giờ Bắc Kinh, tuần bắt đầu từ thứ Hai.",
-      "budgetRolling": "Cửa sổ trượt",
       "budgetsAndLimits": "Ngân sách và giới hạn truy cập",
-      "budgetUsage": "Đã dùng ${{used}} / ${{limit}} · còn ${{remaining}} · giữ chỗ ${{reserved}}",
       "budgetWeek": "Ngân sách hằng tuần (USD)",
       "channel": "Kênh",
       "dahl": {
@@ -505,7 +583,7 @@
       },
       "description": "Mô tả (không bắt buộc)",
       "emrank": {
-        "expiration": "Hạn sử dụng",
+        "expiration": "Tùy chọn hết hạn",
         "expirationOptions": {
           "custom": "Thời gian tùy chỉnh",
           "day": "Một ngày",
@@ -525,6 +603,8 @@
         "authenticationFailed": "Đăng nhập lại hoặc cập nhật thông tin xác thực của tài khoản này, rồi thử lại.",
         "error": "Làm theo chi tiết lỗi rồi thử lại.",
         "permissionDenied": "Sử dụng thông tin xác thực có quyền xem và quản lý khóa, rồi thử lại.",
+        "rateLimited": "Trang web đang giới hạn tần suất yêu cầu. Vui lòng thử lại sau.",
+        "rateLimitedUncertain": "Trang web đã giới hạn yêu cầu này, nhưng thay đổi có thể đã được áp dụng. Hãy làm mới và kiểm tra trạng thái trước khi thử lại.",
         "title": "Không thể lưu khóa",
         "unavailable": "Dịch vụ tạm thời không khả dụng. Hãy thử lại sau.",
         "uncertain": "Dịch vụ có thể đã áp dụng thay đổi này. Hãy làm mới khóa để xác nhận trạng thái hiện tại trước khi quyết định có thử lại hay không.",
@@ -581,6 +661,18 @@
         "retryOn": "Bật",
         "validDuration": "Thời hạn sau khi kích hoạt (ngày)"
       },
+      "midcode": {
+        "groupOrderHelp": "Trong mỗi nhà cung cấp, các nhóm được thử theo thứ tự: nhóm đầu tiên được ưu tiên, các nhóm còn lại là dự phòng.",
+        "inactiveGroup": "Nhóm này đã ngừng hoạt động. Có thể xóa liên kết hiện có nhưng không thể thêm mới.",
+        "inconsistentDiscount": "Mức giảm giá khác nhau",
+        "modelCount_other": "{{count}} mô hình",
+        "noOfficialPrice": "Chưa có giá chính thức",
+        "officialPriceRatio": "{{percent}}% giá chính thức",
+        "todayConsumed": "Tiêu thụ hôm nay",
+        "totalConsumed": "Tiêu thụ lũy kế",
+        "unassignedProvider": "Chưa gán nhà cung cấp",
+        "unavailableGroup": "Không thể thay đổi nhóm này. Liên kết hiện có được giữ nguyên."
+      },
       "modelAllowlist": "Danh sách mô hình được phép",
       "nanogpt": {
         "anonymized": "Định tuyến ẩn danh",
@@ -600,6 +692,10 @@
         "weeklyTokens": "Giới hạn token đầu vào mỗi tuần",
         "zdr": "Không lưu giữ dữ liệu",
         "zdrPolicy": "Định tuyến quyền riêng tư"
+      },
+      "nofxone": {
+        "createUnavailable": "All API Hub có thể đọc khóa NofxOne nhưng không thể tạo khóa tại đây. Hãy quản lý khóa trong bảng điều khiển NofxOne.",
+        "pointsQuota": "Hạn mức điểm"
       },
       "novita": {
         "allEnabled": "Tất cả mô hình đã bật",
@@ -626,15 +722,40 @@
         "rpm": "Yêu cầu mỗi phút",
         "rpmHelp": "Số yêu cầu tối đa mỗi phút của token này; 0 nghĩa là không giới hạn."
       },
+      "pmplan": {
+        "customExpiryHelp": "Nhập ngày giờ hết hạn trong tương lai theo múi giờ của thiết bị.",
+        "modelsHelp": "Để trống để cho phép mọi mô hình hiện tại và tương lai mà tài khoản có thể dùng. Các khóa dùng chung hạn mức theo cửa sổ trượt của tài khoản."
+      },
+      "qulinkCap": "Tổng giới hạn (điểm)",
+      "qulinkMarketplace": "Tất cả nhà cung cấp dùng điểm (định tuyến tự động)",
+      "qulinkRoute": "Nhà cung cấp điểm",
       "quotaCredits": "Tín dụng còn lại",
       "quotaCreditsHelp": "Khóa sẽ ngừng hoạt động khi số tín dụng này hết.",
       "quotaUsd": "Hạn mức (USD)",
+      "refable": {
+        "allowedModels": "Mô hình được phép",
+        "allowedModelsHelp": "Để trống để cho phép mọi mô hình mà nhóm đã chọn cung cấp.",
+        "concurrency": "Số yêu cầu đồng thời",
+        "expiry": {
+          "days30": "Sau 30 ngày",
+          "days7": "Sau 7 ngày",
+          "days90": "Sau 90 ngày",
+          "keep": "Giữ nguyên hạn hiện tại",
+          "never": "Không hết hạn"
+        },
+        "ipWhitelist": "Danh sách IP cho phép",
+        "rpm": "Số yêu cầu mỗi phút"
+      },
       "remainingCount": "Số lượt còn lại",
       "remainingCountPlaceholder": "Khóa này còn gọi được bao nhiêu lượt",
       "requestyManagePermission": "Quyền quản lý",
       "requestyManagePermissionHelp": "Khóa này có thể gọi các endpoint quản lý và quản lý các khóa khác.",
       "requestyMonthlyLimit": "Hạn mức hàng tháng (USD)",
       "requestyMonthlyLimitPlaceholder": "0 hoặc để trống nghĩa là không giới hạn",
+      "routerpark": {
+        "quotaHelp": "Tối đa $100 mỗi khóa. 0 bị từ chối; hãy bật hạn mức không giới hạn để không bị giới hạn.",
+        "quotaUsd": "Hạn mức (USD)"
+      },
       "storageLocation": "Vị trí lưu trữ",
       "storageLocationGlobal": "Nút toàn cầu",
       "storageLocationHelp": "Nơi lưu nội dung do khóa này tạo ra.",
@@ -661,13 +782,9 @@
         "budgetAlerts": "Gửi email cho người tạo khóa khi đạt các ngưỡng này",
         "budgetEnabled": "Ngân sách chi tiêu",
         "budgetHelp": "Đặt giới hạn bằng USD. Khi tắt, áp dụng ngân sách mặc định của nhóm nếu có. Ngân sách mới không tính chi tiêu BYOK.",
-        "budgetInactive": "Ngân sách chưa bật",
         "budgetLimit": "Giới hạn chi tiêu (USD, tối thiểu $1)",
         "budgetPeriod": "Chu kỳ làm mới ngân sách",
-        "budgetUnavailable": "Không thể đọc ngân sách. Hãy thử lại trước khi chỉnh sửa.",
         "consoleFailed": "Không thể mở bảng điều khiển nhóm. Kiểm tra token truy cập rồi thử lại.",
-        "inheritedBudget": "Ngân sách mặc định của nhóm",
-        "noBudget": "Không có ngân sách riêng cho khóa",
         "openConsole": "Mở bảng điều khiển Vercel",
         "period": {
           "daily": "Hằng ngày",
@@ -678,6 +795,10 @@
         "spendAttribution": "Phân bổ chi tiêu",
         "spendAttributionHelp": "Chọn ngân sách chịu chi tiêu của khóa. Chỉ chủ nhóm và người quản lý ngân sách AI Gateway có thể thay đổi."
       }
+    },
+    "groupFilter": {
+      "all": "Tất cả nhóm",
+      "label": "Nhóm khóa"
     },
     "heading": "Khóa API",
     "lifecycle": {
@@ -694,6 +815,8 @@
       "manageNotGranted": "Chỉ suy luận"
     },
     "revoke": {
+      "accountCredentialWarningDescription": "Thu hồi khóa này có thể làm gián đoạn các tính năng tài khoản sử dụng khóa đó. Hãy cập nhật thông tin xác thực của tài khoản trước; không thể khôi phục khóa này tại đây.",
+      "accountCredentialWarningTitle": "Thu hồi thông tin xác thực của tài khoản",
       "description": "Thu hồi “{{name}}”? Khóa sẽ bị vô hiệu hóa vĩnh viễn. Bản ghi được giữ lại cho đến khi bạn xóa.",
       "feedback": {
         "error": "Không thể thu hồi khóa này. Hãy làm mới và thử lại."
@@ -704,8 +827,8 @@
     },
     "scope": {
       "empty": "Không có phạm vi khả dụng",
-      "error": "Không thể tải phạm vi",
-      "errorHelp": "Kiểm tra quyền truy cập tài khoản rồi thử lại.",
+      "error": "Phạm vi tạm thời không khả dụng",
+      "errorHelp": "Hãy đảm bảo tài khoản này có quyền xem phạm vi rồi thử lại.",
       "fallback": "Phạm vi yêu cầu không khả dụng. Phạm vi mặc định đang được hiển thị.",
       "heading": "Phạm vi",
       "label": "Chọn phạm vi",
@@ -713,7 +836,7 @@
       "nanoGptManagementOptional": "Token quản lý là tùy chọn. Bạn vẫn có thể sao chép, xuất và xác minh khóa API suy luận đã lưu. Để liệt kê hoặc quản lý khóa từ xa, hãy thêm token quản lý trong phần chỉnh sửa tài khoản.",
       "partial": "Không thể tải một số phạm vi. Bạn vẫn có thể dùng các phạm vi đã tải.",
       "placeholder": "Chọn một phạm vi",
-      "retry": "Tải lại phạm vi"
+      "retry": "Thử lại"
     },
     "status": {
       "all": "Tất cả",
@@ -729,8 +852,12 @@
   "noAccountsSupportKeyCreation": "Không có tài khoản nào trong chế độ xem này hỗ trợ tạo khóa API. Hãy chọn tài khoản khác hoặc thêm tài khoản được hỗ trợ.",
   "noKeys": "Chưa có dữ liệu khóa",
   "noMatchingKeys": "Không tìm thấy khóa khớp",
+  "noMatchingKeysAccountDescription": "Không có khóa nào khớp với các tài khoản đã chọn.",
+  "noMatchingKeysAccountFilter": "Tài khoản",
+  "noMatchingKeysFilters": "Bộ lọc",
+  "noMatchingKeysSearchDescription": "Thử tìm theo tên khóa, toàn bộ khóa hoặc một phần của khóa. Bạn cũng có thể kiểm tra các bộ lọc đang áp dụng.",
+  "noMatchingKeysStatusDescription": "Không có khóa nào khớp với trạng thái đã chọn.",
   "oneTimeKey": {
-    "close": "Đóng",
     "closeConfirm": {
       "cancel": "Quay lại xem khóa",
       "confirm": "Vẫn đóng",
@@ -817,7 +944,6 @@
       "sections": {
         "advanced": "Nâng cao",
         "basic": "Cơ bản",
-        "lifecycle": "Vòng đời",
         "spending": "Chi tiêu"
       },
       "summary": "Cài đặt khóa API",
@@ -865,21 +991,20 @@
       "values": {
         "missing": "Không khả dụng",
         "no": "Không",
-        "unlimited": "Không giới hạn",
         "yes": "Có"
       }
     },
     "workspace": {
       "empty": "Không có không gian làm việc nào cho tài khoản này.",
-      "error": "Không thể tải không gian làm việc",
-      "errorHelp": "Kiểm tra quyền truy cập tài khoản rồi thử lại.",
+      "error": "Không gian làm việc tạm thời không khả dụng",
+      "errorHelp": "Hãy đảm bảo tài khoản này có quyền xem không gian làm việc rồi thử lại.",
       "fallback": "Không có không gian làm việc được yêu cầu; đang hiển thị không gian mặc định.",
       "heading": "Không gian làm việc",
       "label": "Không gian làm việc",
       "loading": "Đang tải không gian làm việc...",
       "partial": "Không thể tải một số không gian làm việc.",
       "placeholder": "Chọn không gian làm việc",
-      "retry": "Tải lại không gian làm việc"
+      "retry": "Thử lại"
     }
   },
   "pleaseAddAccount": "Vui lòng thêm tài khoản trước",
@@ -915,15 +1040,17 @@
     "action": "Kiểm tra và sửa chữa",
     "actions": {
       "cancel": "Hủy kiểm tra",
-      "rerun": "Kiểm tra lại",
+      "rerun": "Kiểm tra lại mục đã chọn ({{total}})",
+      "resume": "Tiếp tục mục chưa xong và bị lỗi ({{total}})",
+      "retryFailed": "Thử lại mục lỗi ({{total}})",
       "start": "Bắt đầu kiểm tra và bổ sung"
     },
+    "activeSites": "Trang đang kiểm tra: {{total}}",
+    "activity": "Đã chạy {{elapsed}} · Bỏ qua {{skipped}}",
     "deleteConfirm": {
       "confirm": "Xóa khóa đã chọn",
       "description": "Các khóa này cũng sẽ bị xóa khỏi trang web tương ứng và không thể khôi phục bằng tiện ích. Hãy xác nhận rằng chúng không còn cần thiết.",
-      "more_one": "Và {{count}} mục khác",
       "more_other": "Và {{count}} mục khác",
-      "title_one": "Xóa {{count}} khóa bất thường?",
       "title_other": "Xóa {{count}} khóa bất thường?"
     },
     "description": "Kiểm tra tất cả nhóm khả dụng của các tài khoản đã chọn và tạo khóa còn thiếu khi hỗ trợ tạo tự động. Các vấn đề khác được liệt kê bên dưới.",
@@ -940,14 +1067,13 @@
       "upstreamRejected": "Trang web đã từ chối yêu cầu. Hãy khắc phục vấn đề được nêu trong phản hồi rồi thử lại.",
       "validationFailed": "Kiểm tra và sửa các thiết lập khóa bắt buộc, rồi thử lại."
     },
-    "historyNote": "Đây là kết quả kiểm tra trước đó. Hiện không có tác vụ nào đang chạy và bạn có thể kiểm tra lại.",
     "initialNotice": "Kiểm tra từng nhóm của các tài khoản đã chọn và tạo khóa còn thiếu khi được hỗ trợ. Các nhóm đã có khóa dùng được sẽ được bỏ qua.",
+    "interrupted": "Kiểm tra nền bị gián đoạn",
     "invalidKeys": {
       "badge": "Bất thường",
       "deleteFailed": "Xóa khóa bất thường thất bại",
       "deleteNeedsAttention": "Đã xóa {{applied}}; {{rejected}} bị từ chối và {{uncertain}} cần xác minh",
       "deleteSelected": "Xóa mục đã chọn",
-      "deleteSuccess_one": "Đã xóa {{count}} khóa bất thường",
       "deleteSuccess_other": "Đã xóa {{count}} khóa bất thường",
       "emptyDescription": "Lần kiểm tra này không phát hiện khóa không hợp lệ.",
       "emptyTitle": "Không có khóa bất thường",
@@ -957,26 +1083,19 @@
         "orphanedPlacement": "Lý do: Khóa này thuộc một nhóm không còn khả dụng. Hãy xóa khóa nếu bạn không còn cần đến."
       },
       "selectAll": "Chọn tất cả kết quả hiện tại",
-      "selectedCount_one": "Đã chọn {{count}} khóa bất thường",
       "selectedCount_other": "Đã chọn {{count}} khóa bất thường",
       "unnamed": "Khóa chưa đặt tên"
     },
     "inventoryIssues": {
-      "duplicateResourceRefs_one": "Phát hiện {{count}} bản ghi khóa bị trùng nên không thể xác nhận an toàn khóa tương ứng.",
       "duplicateResourceRefs_other": "Phát hiện {{count}} bản ghi khóa bị trùng nên không thể xác nhận an toàn khóa tương ứng.",
-      "inheritedAccountGroupUnavailable_one": "Có {{count}} khóa dùng nhóm của tài khoản nhưng không thể xác nhận nhóm hiện tại của tài khoản.",
       "inheritedAccountGroupUnavailable_other": "Có {{count}} khóa dùng nhóm của tài khoản nhưng không thể xác nhận nhóm hiện tại của tài khoản.",
-      "invalidRequirementPlacement_one": "Có {{count}} khóa có dữ liệu nhóm không khớp với các nhóm hiện đang khả dụng.",
       "invalidRequirementPlacement_other": "Có {{count}} khóa có dữ liệu nhóm không khớp với các nhóm hiện đang khả dụng.",
       "partialFailure": "Không thể tải tất cả khóa nên quá trình tự động đã dừng. Hãy xem phản hồi của trang web bên cạnh tài khoản rồi thử lại.",
       "refreshFailed": "Không thể xác nhận kết quả mới nhất sau khi thay đổi khóa. Hãy làm mới danh sách rồi thử lại.",
-      "unknownCoverage_one": "Có {{count}} khóa có trạng thái hoặc thời hạn không nhận dạng được.",
       "unknownCoverage_other": "Có {{count}} khóa có trạng thái hoặc thời hạn không nhận dạng được.",
-      "unknownPlacement_one": "Không thể xác định nhóm của {{count}} khóa.",
       "unknownPlacement_other": "Không thể xác định nhóm của {{count}} khóa."
     },
     "managedSiteImport": {
-      "action_one": "Xem lại {{count}} khóa đã tạo khi sửa chữa",
       "action_other": "Xem lại {{count}} khóa đã tạo khi sửa chữa",
       "changeTarget": "Đổi đích",
       "configMissing": "Trang được quản lý hiện tại chưa được cấu hình. Hãy mở trang cấu hình, sau đó quay lại đây và nhập lại.",
@@ -985,7 +1104,6 @@
       "nothingPending": "Các khóa này đã được xử lý cho đích hiện tại: kênh tương ứng đã được tạo hoặc đã tồn tại khớp chính xác. Để kiểm tra lại, hãy dùng nhập thông thường với xác minh đầy đủ.",
       "openConfiguration": "Mở cấu hình trang được quản lý",
       "receiptFailed": "Đã nhập xong nhưng không thể cập nhật kết quả sửa chữa. Hãy làm mới kết quả để xác nhận trạng thái hiện tại.",
-      "target_one": "Đã tìm thấy {{count}} khóa được tạo khi sửa chữa cho {{site}}; hệ thống sẽ kiểm tra khả dụng và các lần nhập trước trước khi xem lại.",
       "target_other": "Đã tìm thấy {{count}} khóa được tạo khi sửa chữa cho {{site}}; hệ thống sẽ kiểm tra khả dụng và các lần nhập trước trước khi xem lại.",
       "title": "Nhập các khóa đã tạo khi sửa chữa",
       "unavailable": "Các khóa đã tạo khi sửa chữa không còn sẵn sàng để nhập. Hãy làm mới kết quả sửa chữa rồi thử lại.",
@@ -1011,8 +1129,11 @@
       "title": "Có kết quả kiểm tra trước đó",
       "view": "Xem kết quả trước đó"
     },
+    "processed": "Đã xử lý",
     "progressChecked": "Đã kiểm tra",
     "progressLabel": "Tiến trình",
+    "rateLimited": "Quá nhiều yêu cầu. Vui lòng thử lại sau.",
+    "readTimeout": "Đã hết thời gian đọc khóa. Kiểm tra kết nối đến trang hoặc proxy rồi thử lại.",
     "remoteWriteNotice": "Thao tác này có thể tạo khóa mới trên các trang web tương ứng; sẽ không tự động xóa bất kỳ khóa nào.",
     "renameOption": {
       "helper": "Chỉ áp dụng cho khóa do tiện ích tự động tạo. Khi kiểm tra, tên khóa sẽ theo nhóm hiện tại.",
@@ -1021,11 +1142,8 @@
       "tooltip": "Chỉ xử lý các khóa có kiểu tên tự động tạo, ví dụ “user group (auto)” hoặc “vip group (auto)”. Sau khi sửa, tên sẽ theo nhóm hiện tại của khóa. Các tên khác sẽ không bị thay đổi."
     },
     "renameSummary": {
-      "accountApplied_one": "{{count}} tên đã đồng bộ",
       "accountApplied_other": "{{count}} tên đã đồng bộ",
-      "accountRejected_one": "{{count}} lần đổi tên bị từ chối",
       "accountRejected_other": "{{count}} lần đổi tên bị từ chối",
-      "accountUncertain_one": "{{count}} lần đổi tên cần xác minh",
       "accountUncertain_other": "{{count}} lần đổi tên cần xác minh"
     },
     "requirements": {
@@ -1041,6 +1159,7 @@
     "runningNote": "Tác vụ đang chạy trong nền. Bạn có thể đóng hộp thoại này để kiểm tra sau hoặc hủy trong thẻ tiến trình.",
     "scope": {
       "allSelected": "Đã chọn tất cả tài khoản",
+      "edit": "Tài khoản và tùy chọn ({{total}})",
       "label": "Tài khoản cần kiểm tra"
     },
     "searchLabel": "Tìm kiếm",
@@ -1054,19 +1173,30 @@
       "completed": "Đã hoàn tất",
       "needsAttention": "Cần xử lý"
     },
+    "stopped": "Đã dừng kiểm tra. Các thay đổi đã gửi vẫn có thể có hiệu lực. Hãy làm mới danh sách khóa trước khi thử lại.",
+    "stoppedEmpty": "Đã dừng kiểm tra trước khi có kết quả đầu tiên.",
     "summary": {
       "completedNeedsAttention": "Đã kiểm tra xong, nhưng có kết quả cần xử lý. Xem lý do cụ thể bên dưới.",
       "completedWithSkipped": "Đã kiểm tra xong. Một số tài khoản chưa được xử lý tự động; xem lý do bên dưới.",
       "healthy": "Đã kiểm tra xong. Không phát hiện vấn đề nào cần xử lý."
     },
+    "timeoutGuidance": "Đã hết thời gian ghi. Thay đổi có thể đã có hiệu lực. Hãy làm mới danh sách khóa trước khi thử lại.",
+    "timeoutTotal": "Hết thời gian chờ {{total}}",
     "title": "Kiểm tra khóa tài khoản",
     "views": {
       "accountCoverage": "Kết quả theo tài khoản",
       "invalidKeys": "Khóa bất thường",
       "label": "Chế độ xem kết quả"
-    }
+    },
+    "waiting": "Đang chờ kết quả đầu tiên…"
   },
-  "searchPlaceholder": "Tìm kiếm tên khóa...",
+  "resetStatusFilter": "Đặt lại bộ lọc trạng thái",
+  "searchAllKeys": "Tìm trong tất cả khóa",
+  "searchAllKeysDescription": "Lấy các khóa chưa kiểm tra từ trang web theo bộ lọc hiện tại rồi tìm đoạn bất kỳ trên thiết bị.",
+  "searchChecking": "Đang lấy khóa đầy đủ từ trang web để so khớp cục bộ…",
+  "searchIncomplete": "Không thể xác minh một số khóa. Kết quả có thể bao gồm các khóa chỉ khớp phần hiển thị.",
+  "searchPlaceholder": "Tìm tên, toàn bộ khóa hoặc một phần của khóa…",
+  "searchRetryUnchecked": "Thử lại với các khóa chưa xác minh",
   "selectAccount": "Chọn tài khoản",
   "selectAccountToContinue": "Vui lòng chọn một tài khoản ở trên trước, sau đó xem hoặc tạo khóa.",
   "serviceCredential": {
@@ -1079,13 +1209,11 @@
     "rotating": "Đang đặt lại...",
     "singleton": "Khóa dịch vụ"
   },
-  "showingCount_one": "Đang hiển thị {{count}}",
   "showingCount_other": "Đang hiển thị {{count}}",
   "title": "Quản lý khóa",
   "tools": {
     "title": "Công cụ khóa"
   },
-  "totalKeys_one": "Tổng cộng {{count}} key",
   "totalKeys_other": "Tổng cộng {{count}} key",
   "unifiedApiGuidance": {
     "headerBridge": "Nhập khóa vào cổng API tự triển khai hoặc xuất sang ứng dụng khách."

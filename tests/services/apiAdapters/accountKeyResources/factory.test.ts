@@ -19,6 +19,8 @@ import {
   type ResourceFailure,
   type ResourceValidationResult,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
+import { NATIVE_RESOURCE_MUTATION_CERTAINTIES } from "~/services/apiAdapters/contracts/resourceNative"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 
 type Detail = { id: string; name: string; secret?: string }
@@ -54,6 +56,7 @@ const OPEN_INPUT: AccountKeyResourceOpenInput = {
     siteType: SITE_TYPES.OPENROUTER,
   },
   request: {
+    directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
     accountId: "account-example",
     baseUrl: "https://example.invalid",
     auth: {
@@ -113,17 +116,17 @@ const createDefinition = (overrides: Partial<Definition> = {}): Definition => ({
     }),
   })),
   create: vi.fn<Definition["create"]>(async (_config, _scope, command) => ({
-    certainty: "applied",
+    certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
     value: { detail: { id: "created-key", name: command.name } },
   })),
   update: vi.fn<Definition["update"]>(
     async (_config, _scope, _detail, command) => ({
-      certainty: "applied",
+      certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
       value: { id: "opaque-key-example", name: command.name },
     }),
   ),
   delete: vi.fn(async () => ({
-    certainty: "applied" as const,
+    certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
     value: undefined,
   })),
   mapFailure: (error): ResourceFailure =>
@@ -289,13 +292,13 @@ describe("defineAccountKeyResourceCapability", () => {
           throw "denied"
         }
       if (kind === "foreign-facts")
-        definition.toListFacts = (item, ref) => ({
-          ...project(item, ref),
+        definition.toListFacts = (item, ref, context) => ({
+          ...project(item, ref, context),
           ref: { ...ref, resourceId: "foreign" },
         })
       if (kind === "facts-throw")
-        definition.toListFacts = (item, ref) => ({
-          ...project(item, ref),
+        definition.toListFacts = (item, ref, context) => ({
+          ...project(item, ref, context),
           get ref(): AccountKeyResourceRef {
             throw "denied"
           },
@@ -466,7 +469,7 @@ describe("defineAccountKeyResourceCapability", () => {
     const provisioning = {
       inspect: vi.fn(async () => snapshot),
       provision: vi.fn(async () => ({
-        certainty: "applied" as const,
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
         value: { ref: REF },
       })),
     }
@@ -494,7 +497,7 @@ describe("defineAccountKeyResourceCapability", () => {
     const provisioning = {
       inspect: vi.fn(async () => ({ requirements: [], items: [] })),
       provision: vi.fn(async () => ({
-        certainty: "applied" as const,
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
         value: { ref: { ...REF, accountId: "other-account" } },
       })),
     }
@@ -542,7 +545,7 @@ describe("defineAccountKeyResourceCapability", () => {
       const provisioning = {
         inspect: vi.fn(async () => ({ requirements: [], items: [] })),
         provision: vi.fn(async () => ({
-          certainty: "applied" as const,
+          certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
           value: {
             ref: REF,
             createdSecret: {
@@ -676,7 +679,7 @@ describe("defineAccountKeyResourceCapability", () => {
     expect(first).toBe(duplicate)
 
     deferred.resolve({
-      certainty: "applied",
+      certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
       value: { detail: { id: "created-key", name: "Created" } },
     })
     await expect(first).resolves.toEqual({
@@ -695,7 +698,7 @@ describe("defineAccountKeyResourceCapability", () => {
   it("rejects an edit response whose native locator changes", async () => {
     const definition = createDefinition({
       update: vi.fn(async () => ({
-        certainty: "applied" as const,
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
         value: { id: "other-opaque-key", name: "Other key" },
       })),
     })
@@ -986,13 +989,13 @@ describe("defineAccountKeyResourceCapability", () => {
   it("passes canonical scope, commands, details, and options to mutations", async () => {
     const create = vi.fn<Definition["create"]>(
       async (_config, _scope, command) => ({
-        certainty: "applied",
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
         value: { detail: { id: "created-key", name: command.name } },
       }),
     )
     const update = vi.fn<Definition["update"]>(
       async (_config, _scope, { current: detail }, command) => ({
-        certainty: "applied",
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
         value: { ...detail, name: command.name },
       }),
     )
@@ -1066,7 +1069,7 @@ describe("defineAccountKeyResourceCapability", () => {
     async (_, correlation) => {
       const definition = createDefinition({
         create: vi.fn<Definition["create"]>(async () => ({
-          certainty: "applied",
+          certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
           value: {
             detail: { id: "created-key", name: "Created" },
             createdSecret: {
@@ -1097,7 +1100,7 @@ describe("defineAccountKeyResourceCapability", () => {
   it("keeps a created secret correlated to the resulting resource", async () => {
     const definition = createDefinition({
       create: vi.fn<Definition["create"]>(async () => ({
-        certainty: "applied",
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
         value: {
           detail: { id: "created-key", name: "Created" },
           createdSecret: {
@@ -1147,7 +1150,7 @@ describe("defineAccountKeyResourceCapability", () => {
     const definition = createDefinition({
       listScopes: vi.fn(async () => [SCOPE, destinationScope]),
       create: vi.fn<Definition["create"]>(async () => ({
-        certainty: "applied",
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
         value: {
           detail: { id: "created-key", name: "Created" },
           scopeKey: "workspace-destination",
@@ -1216,7 +1219,7 @@ describe("defineAccountKeyResourceCapability", () => {
     const definition = createDefinition({
       listScopeInventory,
       create: vi.fn<Definition["create"]>(async () => ({
-        certainty: "applied",
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
         value: {
           detail: { id: "created-key", name: "Created" },
           scopeKey: SCOPE.scopeKey,
@@ -1247,7 +1250,7 @@ describe("defineAccountKeyResourceCapability", () => {
       isDefault: false,
     }
     const create = vi.fn<Definition["create"]>(async () => ({
-      certainty: "applied",
+      certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
       value: { detail: { id: "created-key", name: "Created" } },
     }))
     const definition = createDefinition({
@@ -1280,7 +1283,7 @@ describe("defineAccountKeyResourceCapability", () => {
 
   it("rejects an unvalidated command destination before create dispatch", async () => {
     const create = vi.fn<Definition["create"]>(async () => ({
-      certainty: "applied",
+      certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
       value: { detail: { id: "created-key", name: "Created" } },
     }))
     const definition = createDefinition({
@@ -1318,7 +1321,7 @@ describe("defineAccountKeyResourceCapability", () => {
   it("preserves an applied resource when the provider reports another scope", async () => {
     const definition = createDefinition({
       create: vi.fn<Definition["create"]>(async () => ({
-        certainty: "applied",
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
         value: {
           detail: { id: "created-key", name: "Created" },
           scopeKey: "workspace-unvalidated",
@@ -1342,9 +1345,12 @@ describe("defineAccountKeyResourceCapability", () => {
   it("retries definite mutation rejection but closes after uncertain state", async () => {
     const retryingCreate = vi
       .fn<Definition["create"]>()
-      .mockResolvedValueOnce({ certainty: "not-applied", failure: "denied" })
       .mockResolvedValueOnce({
-        certainty: "applied",
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.NotApplied,
+        failure: "denied",
+      })
+      .mockResolvedValueOnce({
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
         value: { detail: { id: "created-key", name: "Recovered" } },
       })
     const retryingEditor = await (
@@ -1365,7 +1371,7 @@ describe("defineAccountKeyResourceCapability", () => {
     expect(retryingCreate).toHaveBeenCalledTimes(2)
 
     const uncertainCreate = vi.fn<Definition["create"]>(async () => ({
-      certainty: "possibly-applied",
+      certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.PossiblyApplied,
       failure: "denied",
     }))
     const uncertainEditor = await (
@@ -1422,11 +1428,11 @@ describe("defineAccountKeyResourceCapability", () => {
   it("preserves the mapped upstream code for uncertain editor and delete mutations", async () => {
     const definition = createDefinition({
       create: vi.fn<Definition["create"]>(async () => ({
-        certainty: "possibly-applied",
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.PossiblyApplied,
         failure: "denied",
       })),
       delete: vi.fn<Definition["delete"]>(async () => ({
-        certainty: "partially-applied",
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.PartiallyApplied,
         failure: "denied",
       })),
       mapFailure: () => ({
@@ -1491,6 +1497,30 @@ it("passes both the opening baseline and one fresh detail to the update owner", 
   )
 })
 
+it("keeps a failed preflight read retryable and dispatches no update before access recovers", async () => {
+  const detail = { id: REF.resourceId, name: "Opening" }
+  const definition = createDefinition({
+    get: vi
+      .fn()
+      .mockResolvedValueOnce(detail)
+      .mockRejectedValueOnce(
+        new AccountKeyResourceError({ code: "authentication_failed" }),
+      )
+      .mockResolvedValue(detail),
+  })
+  const collection = await open(definition)
+  const editor = await collection.openEditEditor(REF)
+  await expect(editor.submit({ name: "Local edit" })).rejects.toMatchObject({
+    failure: { code: "authentication_failed" },
+    mutationCertainty: "not-applied",
+  })
+  expect(definition.update).not.toHaveBeenCalled()
+  await expect(editor.submit({ name: "Local edit" })).resolves.toMatchObject({
+    facts: { displayName: "Local edit" },
+  })
+  expect(definition.update).toHaveBeenCalledOnce()
+})
+
 it("does not reread details before a snapshot-based update", async () => {
   const definition = createDefinition({
     requiresFreshUpdateDetail: () => false,
@@ -1517,7 +1547,7 @@ it("does not reread details before a snapshot-based update", async () => {
 it("rejects a revoke result attributed to another resource", async () => {
   const definition = createDefinition({
     revoke: async () => ({
-      certainty: "applied",
+      certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
       value: { id: "foreign-key", name: "Foreign" },
     }),
   })
@@ -1549,7 +1579,7 @@ it.each([false, true])(
     }
     const definition = createDefinition({
       update: async () => ({
-        certainty: "applied",
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
         value: { id: REF.resourceId, name: "Rotated" },
         createdSecret,
       }),
@@ -1562,5 +1592,72 @@ it.each([false, true])(
     if (mismatch)
       await expect(result).rejects.toBeInstanceOf(AccountKeyResourceError)
     else expect((await result).createdSecret?.secret).toBe(createdSecret.secret)
+  },
+)
+
+it("projects declared credential masks for every native inventory and mutation result", async () => {
+  const base = createDefinition()
+  const definition = createDefinition({
+    toListFacts: (...args) => ({
+      ...base.toListFacts(...args),
+      credentialMaskedKey: "…example",
+    }),
+    toDetailFacts: (...args) => ({
+      ...base.toDetailFacts(...args),
+      credentialMaskedKey: "…example",
+    }),
+  })
+  const session = await defineAccountKeyResourceCapability(definition).open({
+    ...OPEN_INPUT,
+    request: {
+      ...OPEN_INPUT.request,
+      auth: { ...OPEN_INPUT.request.auth, accessToken: "sk-example" },
+    },
+  })
+  const collection = await session.openCollection(SCOPE.scopeKey)
+  const listed = (await collection.list()).items[0]!
+  const detail = await collection.get(listed.ref)
+  const created = await (
+    await session.openCreateEditor(SCOPE.scopeKey)
+  ).submit({ name: "Created" })
+  const updated = await (
+    await collection.openEditEditor(listed.ref)
+  ).submit({ name: "Updated" })
+  for (const facts of [listed, detail, created.facts, updated.facts]) {
+    expect(facts?.accountCredentialIdentity).toEqual({
+      status: "possible",
+      source: "masked-key",
+    })
+    expect(facts?.runtimeSecret).toBeUndefined()
+    expect(facts).not.toHaveProperty("credentialMaskedKey")
+  }
+})
+
+it.each([
+  undefined,
+  { status: "unknown", source: "none" } as const,
+  { status: "confirmed", source: "provider" } as const,
+  { status: "mismatch", source: "provider" } as const,
+])(
+  "preserves identity %j when the display label is not credential evidence",
+  async (identity) => {
+    const base = createDefinition()
+    const definition = createDefinition({
+      toListFacts: (...args) => ({
+        ...base.toListFacts(...args),
+        accountCredentialIdentity: identity,
+      }),
+    })
+    const session = await defineAccountKeyResourceCapability(definition).open({
+      ...OPEN_INPUT,
+      request: {
+        ...OPEN_INPUT.request,
+        auth: { ...OPEN_INPUT.request.auth, accessToken: "sk-example" },
+      },
+    })
+    const collection = await session.openCollection(SCOPE.scopeKey)
+    expect(
+      (await collection.list()).items[0]?.accountCredentialIdentity,
+    ).toEqual(identity)
   },
 )

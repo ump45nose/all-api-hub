@@ -2,17 +2,52 @@ import { act, renderHook, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
-  useVerificationTools,
+  useVerificationTools as useTools,
   VERIFICATION_TOOL_STATUSES,
-  type VerificationToolRequestParams,
+  type UseVerificationToolsOptions,
 } from "~/features/Verification/api/useVerificationTools"
+import { type VerificationToolRequestParams } from "~/features/Verification/api/verificationToolRequestTypes"
+import type { PelicanRunner } from "~/features/Verification/api/verificationToolRequestTypes"
 import { API_VERIFICATION_PROBE_IDS } from "~/services/verification/aiApiVerification/types"
 import {
   DRAWING_VERIFICATION_OUTCOMES,
   PELICAN_EXECUTION_MODES,
 } from "~/services/verification/modelQuality/constants"
+import { runContextCapacity } from "~/services/verification/modelQuality/contextCapacityRun"
+import {
+  FINGERPRINT_STATUSES as FINGERPRINT,
+  IDENTITY_VERDICTS,
+} from "~/services/verification/modelQuality/identityConstants"
+import type { IdentityReport } from "~/services/verification/modelQuality/modelAuthenticity"
+import { runQuestionAnswerTest } from "~/services/verification/modelQuality/questionAnswer"
+import { createDeferred } from "~~/tests/test-utils/deferred"
 
 const mockRunPelicanTest = vi.fn()
+
+/** Supply the extension-page executor used by these controller scenarios. */
+function useVerificationTools(
+  options: Omit<
+    UseVerificationToolsOptions,
+    | "runPelicanRequest"
+    | "runContextCapacityRequest"
+    | "runQuestionAnswerRequest"
+  > &
+    Partial<
+      Pick<
+        UseVerificationToolsOptions,
+        | "runPelicanRequest"
+        | "runContextCapacityRequest"
+        | "runQuestionAnswerRequest"
+      >
+    >,
+) {
+  return useTools({
+    runPelicanRequest: mockRunPelicanTest,
+    runContextCapacityRequest: runContextCapacity,
+    runQuestionAnswerRequest: runQuestionAnswerTest,
+    ...options,
+  })
+}
 const mockLoadOverrides = vi.fn()
 const mockSaveOverrides = vi.fn()
 const mockGetDrawing = vi.fn()
@@ -27,7 +62,6 @@ vi.mock("~/services/verification/verificationResultHistory", () => ({
 }))
 
 vi.mock("~/services/verification/modelQuality/pelican", () => ({
-  PELICAN_TEST_PROMPT: "draw a pelican",
   runPelicanTest: (...args: unknown[]) => mockRunPelicanTest(...args),
 }))
 
@@ -62,7 +96,6 @@ const buildPelicanResult = () => ({
   svg: "<svg/>",
   analysis: {
     hasSvg: true,
-    safe: true,
     viewBox: null,
     byteSize: 6,
     counts: {
@@ -82,6 +115,259 @@ const buildPelicanResult = () => ({
 })
 
 describe("useVerificationTools", () => {
+  const report: IdentityReport = {
+    verdict: IDENTITY_VERDICTS.Unknown,
+    valid: 0,
+    ids: [],
+    dubias: { status: FINGERPRINT.Unsupported },
+    modelTrace: { status: FINGERPRINT.Unsupported },
+  }
+  it("keeps identity progress on stop and starts fresh on retry", async () => {
+    const pending = createDeferred<IdentityReport>()
+    const { result } = renderHook(() =>
+      useVerificationTools({
+        modelId: "gpt-test",
+        isSupported: true,
+        isBlocked: false,
+        resolveRequest: async () => buildRequest(),
+        runIdentityRequest: async (_, notify) => {
+          notify?.(2)
+          return pending.promise
+        },
+      }),
+    )
+    const tool = () => result.current.identity!
+    act(() => void tool().run())
+    await waitFor(() => expect(tool().completed).toBe(2))
+    act(() => tool().stop())
+    await act(async () => pending.resolve(report))
+    expect(tool().stopped).toBe(true)
+    expect(tool().completed).toBe(2)
+    expect(tool().report).toBeUndefined()
+    await act(() => tool().run())
+    expect(tool().report).toEqual(report)
+  })
+
+  it("keeps authenticity checks manual and discards stale credential results", async () => {
+    const pending = createDeferred<IdentityReport>()
+    const runner = vi.fn(() => pending.promise)
+    const { result, rerender } = renderHook(
+      (modelId: string) =>
+        useVerificationTools({
+          modelId,
+          contextCapacityKey: modelId,
+          isSupported: true,
+          isBlocked: false,
+          resolveRequest: async () => ({ ...buildRequest(), modelId }),
+          runIdentityRequest: runner,
+        }),
+      { initialProps: "one" },
+    )
+    expect(runner).not.toHaveBeenCalled()
+    act(() => void result.current.identity!.run())
+    await waitFor(() => expect(runner).toHaveBeenCalledTimes(1))
+    expect(result.current.isRunning).toBe(true)
+    rerender("two")
+    await act(async () => pending.resolve(report))
+    expect(result.current.isRunning).toBe(false)
+    expect(result.current.identity!.report).toBeUndefined()
+    expect(runner).toHaveBeenCalledTimes(1)
+  })
+
+  it("preserves stopped drawing output and rejects superseded progress and completion", async () => {
+    const first = createDeferred<Awaited<ReturnType<PelicanRunner>>>()
+    const second = createDeferred<Awaited<ReturnType<PelicanRunner>>>()
+    let oldRequest!: Parameters<PelicanRunner>[0]
+    const runner = vi
+      .fn<PelicanRunner>()
+      .mockImplementationOnce((request) => {
+        oldRequest = request
+        return first.promise
+      })
+      .mockReturnValueOnce(second.promise)
+    const { result } = renderHook(() =>
+      useVerificationTools({
+        resolveRequest: async () => buildRequest(),
+        isSupported: true,
+        isBlocked: false,
+        runPelicanRequest: runner,
+      }),
+    )
+    act(() => result.current.runPelican())
+    await waitFor(() => expect(runner).toHaveBeenCalledOnce())
+    const progress = {
+      text: "partial drawing",
+      reasoning: "",
+      tools: [],
+      step: 1,
+    }
+    act(() => {
+      oldRequest.onProgress?.(progress)
+      result.current.setPelicanExecutionMode(PELICAN_EXECUTION_MODES.Agent)
+    })
+    expect(result.current.pelicanProgress).toEqual(progress)
+    expect(result.current.pelicanExecutionMode).toBe(
+      PELICAN_EXECUTION_MODES.Reply,
+    )
+    act(() => result.current.stopPelican())
+    expect(result.current.pelicanStatus).toBe(
+      VERIFICATION_TOOL_STATUSES.Stopped,
+    )
+    expect(result.current.pelican).toBeNull()
+    expect(result.current.pelicanProgress).toEqual(progress)
+    act(() => result.current.runPelican())
+    await waitFor(() => expect(runner).toHaveBeenCalledTimes(2))
+    await act(async () => {
+      oldRequest.onProgress?.({ ...progress, text: "late drawing" })
+      first.resolve(buildPelicanResult())
+    })
+    expect(result.current.pelican).toBeNull()
+    expect(result.current.pelicanProgress).toBeUndefined()
+    await act(async () => second.resolve(buildPelicanResult()))
+    expect(result.current.pelicanStatus).toBe(VERIFICATION_TOOL_STATUSES.Done)
+  })
+  it.each(["capacity", "needle"])(
+    "runs needle and capacity independently when %s starts first",
+    async (first) => {
+      let capacitySignal!: AbortSignal
+      let needleSignal!: AbortSignal
+      const capacityRunner = vi.fn(({ abortSignal }) => {
+        capacitySignal = abortSignal
+        return new Promise<never>(() => {})
+      })
+      const needleRunner = vi.fn(({ abortSignal }) => {
+        needleSignal = abortSignal
+        return new Promise<never>((_resolve, reject) => {
+          abortSignal.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          )
+        })
+      })
+      const { result, unmount } = renderHook(() =>
+        useVerificationTools({
+          resolveRequest: async () => buildRequest(),
+          isSupported: true,
+          isBlocked: false,
+          enableContextCapacity: true,
+          modelId: "gpt-test",
+          loadNeedleCounter: async () => ({
+            encoding: "o200k_base",
+            estimated: true,
+          }),
+          needleHistoryAccess: { get: async () => null, save: vi.fn() },
+          runNeedleRequest: needleRunner,
+          runContextCapacityRequest: capacityRunner,
+        }),
+      )
+      await waitFor(() => expect(result.current.needle!.canRun).toBe(true))
+      act(() => {
+        if (first === "capacity") result.current.contextCapacity!.run()
+        else void result.current.needle!.run()
+      })
+      expect(
+        first === "capacity"
+          ? result.current.needle!.canRun
+          : result.current.contextCapacity!.canRun,
+      ).toBe(true)
+      if (first === "capacity")
+        expect(result.current.needle!.canRunSelection).toBe(true)
+      act(() => {
+        if (first === "capacity") void result.current.needle!.run()
+        else result.current.contextCapacity!.run()
+      })
+      await waitFor(() => expect(needleRunner).toHaveBeenCalledOnce())
+      await waitFor(() => expect(capacityRunner).toHaveBeenCalledOnce())
+      expect(result.current.needle!.running).toBe(true)
+      expect(result.current.contextCapacity!.running).toBe(true)
+      act(() => {
+        void result.current.needle!.run()
+        result.current.contextCapacity!.run()
+      })
+      expect(needleRunner).toHaveBeenCalledOnce()
+      expect(capacityRunner).toHaveBeenCalledOnce()
+      if (first === "capacity") {
+        act(() => result.current.contextCapacity!.stop())
+        expect(capacitySignal.aborted).toBe(true)
+        expect(needleSignal.aborted).toBe(false)
+        expect(result.current.needle!.running).toBe(true)
+      } else {
+        act(() => result.current.needle!.stop())
+        await waitFor(() => expect(result.current.needle!.running).toBe(false))
+        expect(needleSignal.aborted).toBe(true)
+        expect(capacitySignal.aborted).toBe(false)
+        expect(result.current.contextCapacity!.running).toBe(true)
+      }
+      expect(result.current.isRunning).toBe(true)
+      act(() => {
+        result.current.needle!.stop()
+        result.current.contextCapacity!.stop()
+      })
+      await waitFor(() => expect(result.current.isRunning).toBe(false))
+      unmount()
+      expect(needleSignal.aborted).toBe(true)
+    },
+  )
+
+  it.each(["drawing", "capacity"])(
+    "runs drawing and capacity independently when %s starts first",
+    async (first) => {
+      let drawingSignal!: AbortSignal
+      let capacitySignal!: AbortSignal
+      mockRunPelicanTest.mockImplementation(({ abortSignal }) => {
+        drawingSignal = abortSignal
+        return new Promise((_resolve, reject) => {
+          abortSignal.addEventListener("abort", () =>
+            reject(new DOMException("Aborted", "AbortError")),
+          )
+        })
+      })
+      const capacityRunner = vi.fn(({ abortSignal }) => {
+        capacitySignal = abortSignal
+        return new Promise<never>(() => {})
+      })
+      const { result, unmount } = renderHook(() =>
+        useVerificationTools({
+          resolveRequest: async () => buildRequest(),
+          isSupported: true,
+          isBlocked: false,
+          enableContextCapacity: true,
+          runContextCapacityRequest: capacityRunner,
+        }),
+      )
+      act(() => {
+        if (first === "drawing") result.current.runPelican()
+        else result.current.contextCapacity!.run()
+      })
+      expect(
+        first === "drawing"
+          ? result.current.contextCapacity!.canRun
+          : result.current.canRunPelican,
+      ).toBe(true)
+      act(() => {
+        if (first === "drawing") result.current.contextCapacity!.run()
+        else result.current.runPelican()
+      })
+      await waitFor(() => expect(capacityRunner).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(mockRunPelicanTest).toHaveBeenCalledTimes(1))
+      expect(result.current.isPelicanRunning).toBe(true)
+      expect(result.current.contextCapacity!.running).toBe(true)
+      // Repeated starts must not replace either in-flight request.
+      act(() => {
+        result.current.runPelican()
+        result.current.contextCapacity!.run()
+      })
+      expect(mockRunPelicanTest).toHaveBeenCalledTimes(1)
+      expect(capacityRunner).toHaveBeenCalledTimes(1)
+      expect(drawingSignal.aborted).toBe(false)
+      act(() => result.current.stopPelican())
+      await waitFor(() => expect(result.current.isPelicanRunning).toBe(false))
+      expect(capacitySignal.aborted).toBe(false)
+      expect(result.current.isRunning).toBe(true)
+      unmount()
+      expect(capacitySignal.aborted).toBe(true)
+    },
+  )
+
   it("persists a no-artifact outcome when a completed drawing has no SVG", async () => {
     mockRunPelicanTest.mockResolvedValue({ ...buildPelicanResult(), svg: null })
     const { result } = renderHook(() =>
@@ -640,5 +926,58 @@ describe("useVerificationTools", () => {
 
     act(() => result.current.resetAllPrompts())
     expect(result.current.promptDraft).toEqual({})
+  })
+
+  it("clears a completed capacity observation with the matching tool history", async () => {
+    const runner = vi.fn().mockResolvedValue({
+      lowerBoundTokens: 4096,
+      reason: "test-limit",
+      attempts: [],
+      counter: { encoding: "o200k_base", estimated: true },
+    })
+    const { result } = renderHook(() =>
+      useVerificationTools({
+        resolveRequest: async () => buildRequest(),
+        isSupported: true,
+        isBlocked: false,
+        enableContextCapacity: true,
+        runContextCapacityRequest: runner,
+      }),
+    )
+    act(() => result.current.contextCapacity!.run())
+    await waitFor(() =>
+      expect(result.current.contextCapacity!.result?.lowerBoundTokens).toBe(
+        4096,
+      ),
+    )
+    act(() => result.current.clearContextCapacityHistory?.())
+    expect(result.current.contextCapacity!.result).toBeNull()
+  })
+
+  it("preserves capacity history when a different target is cleared", async () => {
+    const saved = { lowerBoundTokens: 4096, reason: "test-limit" }
+    const { result } = renderHook(() =>
+      useVerificationTools({
+        resolveRequest: async () => buildRequest(),
+        isSupported: true,
+        isBlocked: false,
+        enableContextCapacity: true,
+        historyTarget: { kind: "profile", profileId: "current" },
+        contextHistoryAccess: {
+          get: vi.fn().mockResolvedValue(saved),
+          save: vi.fn(),
+        },
+      }),
+    )
+    await waitFor(() =>
+      expect(result.current.contextCapacity!.history).toEqual(saved),
+    )
+    act(() =>
+      result.current.clearContextCapacityHistory?.({
+        kind: "profile",
+        profileId: "other",
+      }),
+    )
+    expect(result.current.contextCapacity!.history).toEqual(saved)
   })
 })

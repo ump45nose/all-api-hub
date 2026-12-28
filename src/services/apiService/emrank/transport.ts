@@ -1,3 +1,4 @@
+import { CONSOLE_COOKIE_SESSIONS } from "~/services/accountSiteDefinitions/cookieSessions"
 import { EMRANK_WEB_ORIGIN } from "~/services/accountSiteDefinitions/identifiers"
 import { createCookieOperationSession } from "~/services/apiTransport/cookieOperationSession"
 import {
@@ -5,11 +6,14 @@ import {
   ApiError,
   type ApiErrorCode,
 } from "~/services/apiTransport/errors"
-import { isSafeHttpMethod } from "~/services/apiTransport/httpMethods"
+import {
+  HTTP_METHODS,
+  isSafeHttpMethod,
+} from "~/services/apiTransport/httpMethods"
 import { fetchApiResponse } from "~/services/apiTransport/request"
 import { notifyApiTransportObserver } from "~/services/apiTransport/requestExecution"
+import { assertNotProtectionResponse } from "~/services/apiTransport/response"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
-import { hasCookieInterceptorPermissions } from "~/services/permissions/permissionManager"
 import { AuthTypeEnum } from "~/types"
 import { isRecord } from "~/utils/core/object"
 
@@ -17,21 +21,37 @@ import {
   EMRANK_CSRF_HEADER_NAME,
   EMRANK_CSRF_HEADER_VALUE,
   EMRANK_ENDPOINTS,
-  EMRANK_SESSION_COOKIE_NAME,
 } from "./constants"
 
-const EMRANK_CONSOLE_ORIGIN = EMRANK_WEB_ORIGIN
+const EMRANK_ACCOUNT_REFRESH = "accountRefresh"
+
 /**
  * `__Host-gateway_session` is the console login credential: an HttpOnly
  * `Path=/` session Cookie. Verified 2026-10-16 on https://emrank.tech.
  */
-const session = createCookieOperationSession({
-  origin: EMRANK_CONSOLE_ORIGIN,
-  loginCookieName: EMRANK_SESSION_COOKIE_NAME,
-})
-const operationReads = new WeakMap<
+const session = createCookieOperationSession(CONSOLE_COOKIE_SESSIONS.emrank)
+/** Only the saved refresh gets the stricter challenge and rejection parser. */
+export const emRankRefreshSession = {
+  withSession<TRequest extends ApiServiceRequest, T>(
+    request: TRequest,
+    run: (request: TRequest) => Promise<T>,
+    rejectedHeader?: string,
+  ) {
+    return withEmRankSession(
+      request,
+      run,
+      EMRANK_ACCOUNT_REFRESH,
+      rejectedHeader,
+    )
+  },
+  forFollowUp: session.forFollowUp,
+}
+const operations = new WeakMap<
   ApiServiceRequest,
-  Map<string, Promise<Record<string, unknown>>>
+  {
+    reads: Map<string, Promise<Record<string, unknown>>>
+    purpose?: typeof EMRANK_ACCOUNT_REFRESH
+  }
 >()
 /** Identity and the public catalogue are stable within one fixed-Cookie operation. */
 const reusableEndpoints = new Set<string>([
@@ -82,16 +102,22 @@ const httpErrorCode = (status: number): ApiErrorCode =>
 export async function withEmRankSession<TRequest extends ApiServiceRequest, T>(
   request: TRequest,
   run: (request: TRequest) => Promise<T>,
+  purpose?: typeof EMRANK_ACCOUNT_REFRESH,
+  rejectedHeader?: string,
 ): Promise<T> {
-  return session.withSession(request, async (scoped) => {
-    if (operationReads.has(scoped)) return run(scoped)
-    operationReads.set(scoped, new Map())
-    try {
-      return await run(scoped)
-    } finally {
-      operationReads.delete(scoped)
-    }
-  })
+  return session.withSession(
+    request,
+    async (scoped) => {
+      if (operations.has(scoped)) return run(scoped)
+      operations.set(scoped, { reads: new Map(), purpose })
+      try {
+        return await run(scoped)
+      } finally {
+        operations.delete(scoped)
+      }
+    },
+    rejectedHeader,
+  )
 }
 
 /**
@@ -107,9 +133,9 @@ async function readEmRankUncached(
   options: RequestInit = {},
 ): Promise<Record<string, unknown>> {
   return withEmRankSession(request, async (request) => {
-    const method = (options.method ?? "GET").toUpperCase()
+    const method = (options.method ?? HTTP_METHODS.Get).toUpperCase()
     if (
-      new URL(request.baseUrl).origin !== EMRANK_CONSOLE_ORIGIN ||
+      new URL(request.baseUrl).origin !== EMRANK_WEB_ORIGIN ||
       request.auth.authType !== AuthTypeEnum.Cookie ||
       !endpoint.startsWith("/api/")
     ) {
@@ -120,37 +146,17 @@ async function readEmRankUncached(
         API_ERROR_CODES.FEATURE_UNSUPPORTED,
       )
     }
-    const cookieSession = session.getSession(
+    const prepared = await session.prepareRequest(
       request,
-      new URL(endpoint, EMRANK_CONSOLE_ORIGIN),
+      new URL(endpoint, EMRANK_WEB_ORIGIN),
     )
-    const firefox = import.meta.env.BROWSER === "firefox"
-    if (firefox && !(await hasCookieInterceptorPermissions()))
-      throw new ApiError(
-        "EMRank requires Cookie interceptor permissions",
-        undefined,
-        endpoint,
-        API_ERROR_CODES.COOKIE_PERMISSION_REQUIRED,
-      )
     const headers = new Headers(options.headers)
     // The gateway rejects every mutating console write without this marker.
     if (!isSafeHttpMethod(method))
       headers.set(EMRANK_CSRF_HEADER_NAME, EMRANK_CSRF_HEADER_VALUE)
     const response = await fetchApiResponse<string>(
       {
-        ...request,
-        auth: {
-          ...request.auth,
-          accessToken: undefined,
-          ...(firefox ? { cookie: cookieSession.cookieHeader } : {}),
-        },
-        ...(firefox
-          ? {
-              cookieSession: undefined,
-              fetchContext: undefined,
-              forceTempWindow: false,
-            }
-          : { cookieSession }),
+        ...prepared.request,
         // Identity/inventory reads do not establish that a mutation was sent.
         observer: isSafeHttpMethod(method) ? undefined : request.observer,
       },
@@ -158,16 +164,29 @@ async function readEmRankUncached(
         endpoint,
         responseType: "text",
         options: { cache: "no-store", ...options, headers },
-        currentTabTransport: "disabled",
-        ...(firefox ? { tempWindowFallback: {} } : {}),
+        ...prepared.transport,
       },
     )
+    // Preserve verification guidance before either JSON parsing or HTTP
+    // error mapping. The shared classifier gives throttling precedence.
+    const refreshing =
+      operations.get(request)?.purpose === EMRANK_ACCOUNT_REFRESH
+    if (refreshing) {
+      assertNotProtectionResponse(
+        response.body,
+        response.status,
+        endpoint,
+        response.headers,
+      )
+    }
     if (!response.ok) {
+      const code = httpErrorCode(response.status)
       let parsed: unknown
       try {
         parsed = parseJsonBody(response.body, endpoint)
-      } catch {
-        // Gateways may return HTML; the HTTP status still defines the failure.
+      } catch (error) {
+        // An unknown gateway page is not evidence against the saved credential.
+        if (refreshing && code === API_ERROR_CODES.HTTP_401) throw error
       }
       const envelope =
         isRecord(parsed) && isRecord(parsed.error) ? parsed.error : undefined
@@ -179,7 +198,7 @@ async function readEmRankUncached(
         message || `EMRank request failed: ${response.status}`,
         response.status,
         endpoint,
-        httpErrorCode(response.status),
+        code,
         envelope && typeof envelope.code === "string" && envelope.code
           ? envelope.code
           : undefined,
@@ -213,10 +232,10 @@ export async function readEmRank(
 ): Promise<Record<string, unknown>> {
   return withEmRankSession(request, async (scoped) => {
     const reusable =
-      (options.method ?? "GET").toUpperCase() === "GET" &&
+      (options.method ?? HTTP_METHODS.Get).toUpperCase() === HTTP_METHODS.Get &&
       reusableEndpoints.has(endpoint)
     if (!reusable) return readEmRankUncached(scoped, endpoint, options)
-    const reads = operationReads.get(scoped)!
+    const { reads } = operations.get(scoped)!
     let pending = reads.get(endpoint)
     if (!pending) {
       pending = readEmRankUncached(scoped, endpoint, options).catch((error) => {

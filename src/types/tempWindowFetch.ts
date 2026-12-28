@@ -1,14 +1,22 @@
-import type { AccountSiteType } from "~/constants/siteType"
+import type { AccountSiteType, SiteType } from "~/constants/siteType"
 import type { ApiErrorCode } from "~/services/apiTransport/errors"
+import type {
+  ApiOperationSemantics,
+  ApiTransportRequest,
+  BrowserSessionFallback,
+} from "~/services/apiTransport/type"
 import type {
   ProtectionBypassExecution,
   TempWindowFetchTaskKind,
 } from "~/services/protectionBypass/contracts"
 import type { AuthTypeEnum } from "~/types/index"
-import type {
-  CheckinPageActionTriggerResult,
-  TurnstilePreTrigger,
+import {
+  TURNSTILE_TOKEN_WAIT_STATUSES,
+  type CheckinPageActionTriggerResult,
+  type TurnstilePreTrigger,
+  type TurnstileTokenWaitResult,
 } from "~/types/turnstile"
+import type { DispatchBoundRequestInit } from "~/utils/browser/requestInitMessage"
 
 export const TEMP_WINDOW_REQUEST_SOURCES = {
   Popup: "popup",
@@ -30,7 +38,15 @@ export function isTempWindowRequestSource(
   )
 }
 
-export type TempWindowResponseType = "json" | "text" | "arrayBuffer" | "blob"
+export const TEMP_WINDOW_RESPONSE_TYPES = {
+  Json: "json",
+  Text: "text",
+  ArrayBuffer: "arrayBuffer",
+  Blob: "blob",
+} as const
+
+export type TempWindowResponseType =
+  (typeof TEMP_WINDOW_RESPONSE_TYPES)[keyof typeof TEMP_WINDOW_RESPONSE_TYPES]
 
 /** Cloneable evidence produced at the context that owns the upstream fetch. */
 export interface ApiTransportRemoteLifecycleEvidence {
@@ -44,7 +60,17 @@ export interface ApiTransportRemoteLifecycleObserver {
   onResponse: () => void
 }
 
+/** Only the resulting fingerprint crosses the runtime boundary. */
+export interface SavedReadHandoff {
+  fingerprint(requestId: string): Promise<string>
+  supersede(): never
+}
+
 export interface TempWindowFetchParams {
+  savedReadFingerprint?: string
+  repairFingerprint?: string
+  repairRequirementKey?: string
+  siteType?: SiteType
   originUrl: string
   fetchUrl: string
   fetchOptions?: RequestInit
@@ -55,6 +81,8 @@ export interface TempWindowFetchParams {
   tempContextTaskKind?: TempWindowFetchTaskKind
   /** Controlled evidence from the failed primary request, for local history only. */
   fallbackDiagnostic?: { statusCode?: number; code?: ApiErrorCode }
+  /** Only for an already admitted read after a direct script challenge. */
+  scriptChallengeRead?: boolean
   suppressMinimize?: boolean
   /** Account ID for per-request cookie isolation */
   accountId?: string
@@ -64,7 +92,7 @@ export interface TempWindowFetchParams {
   cookieAuthSessionCookie?: string
   /** Open the temporary context in an incognito/private window. */
   useIncognito?: boolean
-  /** Browser cookie store to use when reading cookies for injected requests. */
+  /** Browser cookie store for a scoped page or for reading injected cookies. */
   cookieStoreId?: string
 }
 
@@ -89,9 +117,7 @@ export interface TempWindowOctopusApiFetchParams {
 }
 
 export const TEMP_WINDOW_TURNSTILE_STATUSES = {
-  NotPresent: "not_present",
-  TokenObtained: "token_obtained",
-  Timeout: "timeout",
+  ...TURNSTILE_TOKEN_WAIT_STATUSES,
   Error: "error",
 } as const
 
@@ -99,12 +125,19 @@ export type TempWindowTurnstileStatus =
   (typeof TEMP_WINDOW_TURNSTILE_STATUSES)[keyof typeof TEMP_WINDOW_TURNSTILE_STATUSES]
 
 export interface TempWindowTurnstileMeta {
+  provider?: TurnstileTokenWaitResult["provider"]
+  /** Admitted handoff to the verification tab, excluding unavailable receivers. */
+  replayDispatchedAt?: number
   status: TempWindowTurnstileStatus
   hasTurnstile: boolean
   identityStatus?: "verified" | "missing" | "mismatch"
 }
 
 export interface TempWindowTurnstileFetchParams extends TempWindowFetchParams {
+  /** False keeps the automatic attempt but stops before prompting the user. */
+  allowManualVerification?: boolean
+  /** Explore same-site links only when the default page has no check-in target. */
+  discoverCheckInPage?: boolean
   /** Page URL used to render Turnstile in the temporary context. */
   pageUrl: string
   /**
@@ -117,6 +150,10 @@ export interface TempWindowTurnstileFetchParams extends TempWindowFetchParams {
   useIncognito?: boolean
   /** Timeout (ms) for Turnstile token wait in the content script. */
   turnstileTimeoutMs?: number
+  /** New API can use a same-origin sign-in Cap widget on a signed-out page. */
+  allowSignInCap?: boolean
+  /** A regular-context Turnstile attempt following a tokenless incognito Cap. */
+  afterSignInCap?: boolean
   /** Token field name (default: `turnstile`); applies to the chosen placement. */
   turnstileParamName?: string
   /** Defaults to query for existing callers; JSON APIs can opt into body attachment. */
@@ -134,13 +171,16 @@ export interface TempWindowTurnstileFetchParams extends TempWindowFetchParams {
 }
 
 export const TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS = {
+  AccountUnavailable: "account_unavailable",
   Clicked: "clicked",
+  DayExpired: "day_expired",
   IdentityMissing: "identity_missing",
   IdentityMismatch: "identity_mismatch",
   InvalidRequest: "invalid_request",
   TargetNotFound: "target_not_found",
   Throttled: "throttled",
   TriggerFailed: "trigger_failed",
+  VerificationContinuationDisabled: "verification_continuation_disabled",
 } as const
 
 export type TempWindowCheckinPageActionReason =
@@ -148,11 +188,19 @@ export type TempWindowCheckinPageActionReason =
 
 export interface TempWindowPageAccountIdentity {
   userId: string
-  user: unknown
+  /** Final in-page identity rejections carry only the user ID. */
+  user?: unknown
   siteTypeHint?: AccountSiteType
 }
 
 export interface TempWindowCheckinPageActionParams {
+  /** False keeps the automatic attempt but stops before prompting the user. */
+  allowManualVerification?: boolean
+  /** Wait for an inline challenge before the one native claim click. */
+  waitForVerificationBeforeClick?: boolean
+  discoverCheckInPage?: boolean
+  /** Previously verified same-origin path; inspect it again before any action. */
+  learnedPagePath?: string
   originUrl: string
   pageUrl: string
   requestId?: string
@@ -169,22 +217,33 @@ export interface TempWindowCheckinPageActionParams {
 }
 
 export interface TempWindowFetch {
+  savedReadSuperseded?: true
   transportLifecycle?: ApiTransportRemoteLifecycleEvidence
   success: boolean
   status?: number
   code?: ApiErrorCode
+  /** Error raised within the content script, separate from the HTTP result. */
+  localError?: {
+    statusCode?: number
+    upstreamCode?: string
+  }
   headers?: Record<string, string>
   data?: any
   error?: string
 }
 
 export interface TempWindowTurnstileFetch extends TempWindowFetch {
+  pageUrl?: string
   turnstile: TempWindowTurnstileMeta
 }
 
 export interface TempWindowCheckinPageAction {
+  /** Actual page used after a uniquely verified default-route fallback. */
+  pageUrl?: string
   success: boolean
   reason: TempWindowCheckinPageActionReason
+  /** The final action was sent, but its reply did not establish whether it clicked. */
+  clickUnconfirmed?: true
   identity?: TempWindowPageAccountIdentity | null
   expectedUserId?: string
   trigger?: CheckinPageActionTriggerResult
@@ -212,15 +271,29 @@ export interface TempWindowRenderedTitleParams {
 }
 
 export interface TempWindowFallbackAllowlist {
+  /** Restrict fallback to an isolated Bearer read challenged by a script document. */
+  scriptChallengeReadOnly?: boolean
   statusCodes?: number[]
   codes?: ApiErrorCode[]
 }
 
+export type RepairHandoff = (requestId: string) => Promise<{
+  repairFingerprint: string
+  repairRequirementKey?: string
+}>
+
 export interface TempWindowFallbackContext {
+  savedRead?: SavedReadHandoff
+  repairHandoff?: RepairHandoff
+  siteType?: SiteType
+  /** A direct-first console request retains this binding for an admitted retry. */
+  firefoxCookieBinding?: ApiTransportRequest["firefoxCookieBinding"]
   baseUrl: string
   url: string
   endpoint: string
-  fetchOptions: RequestInit
+  fetchOptions: DispatchBoundRequestInit
+  /** Explicit effects may forbid replay even when the HTTP method is GET. */
+  operationSemantics?: ApiOperationSemantics
   onlyData: boolean
   responseType: TempWindowResponseType
   tempWindowRequestSource?: TempWindowRequestSource
@@ -244,4 +317,8 @@ export interface TempWindowFallbackContext {
   forceTempWindow?: boolean
   /** Local observer for the remote upstream fetch lifecycle. */
   transportLifecycleObserver?: ApiTransportRemoteLifecycleObserver
+  browserSessionFallback?: BrowserSessionFallback
+  /** Check local state just before handing the request to the background. */
+  beforeHandoff?: () => void
+  beforeDispatch?: () => Promise<void>
 }

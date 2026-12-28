@@ -1,101 +1,119 @@
+import { useId } from "react"
 import { useTranslation } from "react-i18next"
 
-import Tooltip from "~/components/Tooltip"
 import { PriceRateView } from "~/features/ModelList/presentation/ModelItem/ModelItemPicingView"
-import { TOKENS_PER_MILLION } from "~/services/modelPricing/pricingConstants"
 import {
   QUOTA_QUOTE_STATUSES,
+  QUOTA_ROUNDING_MODES,
   quotaPricingPlanSchema,
   type QuotaPricingPlan,
   type QuotaQuote,
 } from "~/services/modelPricing/quotaPricing"
+import {
+  projectQuotaQuoteAmount,
+  QUOTE_AMOUNT_KINDS,
+} from "~/services/modelPricing/quoteAmount"
 import { formatQuotaAmount } from "~/services/quotaAssets/quotaAsset"
+
+import { ModelExternalLink } from "../ModelCardActions"
+import { projectUnitRates, type UnitRates } from "../offerRates"
+import { publishedRateItems } from "../publishedRateDisplay"
 
 /** Adapts native assets to the same published-rate rows used by currency prices. */
 export function ModelQuotaPricing({
   plan,
+  rates,
   quote,
   isComparisonActive = false,
   isAvailableForUser = true,
 }: {
+  rates?: UnitRates["quotaTokens"]
   plan: QuotaPricingPlan
   quote?: QuotaQuote
   isComparisonActive?: boolean
   isAvailableForUser?: boolean
 }) {
   const { t, i18n } = useTranslation("modelList")
+  const ruleId = useId()
   const parsed = quotaPricingPlanSchema.safeParse(plan)
   if (!parsed.success)
     return (
-      <p className="text-muted-foreground mt-density-2 text-xs">
+      <p className="mt-density-2 text-xs text-muted-foreground">
         {t("quotaBilling.invalid")}
       </p>
     )
   const current = parsed.data
-  const quantity = (value: number) =>
+  const quoteAmount = quote
+    ? projectQuotaQuoteAmount(current, quote, QUOTE_AMOUNT_KINDS.UnitComparison)
+        .amount
+    : undefined
+  const quantity = (value: number | string) =>
     formatQuotaAmount(value, current.unit, i18n.language)
-  const meters = [
-    { key: "input", label: t("input"), className: "text-pricing-input" },
-    { key: "output", label: t("output"), className: "text-pricing-output" },
-    {
-      key: "cacheRead",
-      label: t("cacheRead"),
-      className: "text-pricing-cache-read",
-    },
-    {
-      key: "cacheWrite",
-      label: t("cacheWrite"),
-      className: "text-pricing-cache-write",
-    },
-  ] as const
-  const items = meters.flatMap((meter) => {
-    const rate = current.rates[meter.key]
-    return rate
-      ? [
-          {
-            ...meter,
-            value: `${quantity((rate.amount / rate.per) * TOKENS_PER_MILLION)}/M`,
-          },
-        ]
-      : []
+  const tokens =
+    rates ?? projectUnitRates({ quotaPricing: current }).quotaTokens
+  const { items } = publishedRateItems(tokens, t, i18n.language, {
+    perMillionHeading: true,
   })
-  const rules = current.adjustments.length
-    ? `${t("quotaBilling.reference")} ${t("quotaBilling.adjustments", {
-        names: current.adjustments
-          .map((item) =>
-            i18n.language.startsWith("zh")
-              ? item.label.zh ?? item.label.en
-              : item.label.en,
-          )
-          .join(", "),
-      })}`
-    : t("quotaBilling.source")
+  const showComparison =
+    isComparisonActive &&
+    quoteAmount !== undefined &&
+    quote !== undefined &&
+    quote.status !== QUOTA_QUOTE_STATUSES.Unavailable
+  const showReferenceInComparison =
+    showComparison && quote.status === QUOTA_QUOTE_STATUSES.Reference
+  const rules = [
+    current.adjustments.length && !showReferenceInComparison
+      ? t("quotaBilling.reference")
+      : undefined,
+    current.adjustments.length
+      ? t("quotaBilling.adjustments", {
+          names: current.adjustments
+            .map((item) =>
+              i18n.language.startsWith("zh")
+                ? (item.label.zh ?? item.label.en)
+                : item.label.en,
+            )
+            .join(", "),
+        })
+      : undefined,
+    current.rounding === QUOTA_ROUNDING_MODES.Floor
+      ? t("quotaBilling.floor")
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join(" ")
   return (
     <div className="mt-density-2 space-y-density-2">
-      <div className="gap-y-density-2 flex flex-wrap items-center gap-x-6">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-density-2">
+        <span className="text-xs text-muted-foreground">
+          {t("quotaBilling.perMillionModeledTokens")}
+        </span>
         <PriceRateView items={items} isAvailableForUser={isAvailableForUser} />
-        <Tooltip content={rules} anchorAsChild>
-          <a
+        {current.sourceUrl && (
+          <ModelExternalLink
+            aria-describedby={rules ? ruleId : undefined}
             href={current.sourceUrl}
             target="_blank"
             rel="noreferrer noopener"
-            className="text-muted-foreground text-xs underline underline-offset-2"
+            className="text-xs text-muted-foreground underline underline-offset-2"
           >
             {t("quotaBilling.source")}
-          </a>
-        </Tooltip>
-      </div>
-      {isComparisonActive &&
-        quote?.baseAmount != null &&
-        quote.status !== QUOTA_QUOTE_STATUSES.Unavailable && (
-          <p className="text-muted-foreground text-xs">
-            {t("quotaBilling.comparison", {
-              amount: quantity(quote.amount ?? quote.baseAmount),
-            })}
-            {quote.status === QUOTA_QUOTE_STATUSES.Reference &&
-              ` ${t("quotaBilling.reference")}`}
-          </p>
+          </ModelExternalLink>
         )}
+      </div>
+      {rules && (
+        <p id={ruleId} className="text-xs text-muted-foreground">
+          {rules}
+        </p>
+      )}
+      {showComparison && (
+        <p className="text-xs text-muted-foreground">
+          {t("quotaBilling.comparison", {
+            amount: quantity(Number(quoteAmount.value)),
+          })}
+          {showReferenceInComparison && ` ${t("quotaBilling.reference")}`}
+        </p>
+      )}
     </div>
   )
 }

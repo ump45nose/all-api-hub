@@ -1,4 +1,4 @@
-import { useCallback } from "react"
+import { useCallback, useRef } from "react"
 import type { Dispatch, SetStateAction } from "react"
 
 import {
@@ -6,6 +6,7 @@ import {
   KEY_MANAGEMENT_ROUTE_PARAMS,
   ACCOUNT_KEY_RESOURCE_REQUEST_SLOTS as requestSlots,
 } from "~/features/KeyManagement/constants"
+import { supportsKeyResourceScopeDiscovery } from "~/features/KeyManagement/presentation/keyResourcePresentationPolicy"
 import type {
   ActiveResourceBoundary,
   ControllerMode,
@@ -19,21 +20,23 @@ import {
   readScopeInventory,
   toFailure,
 } from "~/features/KeyManagement/resources/workflows/accountKeyResourceWorkflowSupport"
-import { readAllAccountKeyResourceInventories } from "~/features/KeyManagement/resources/workflows/readAllAccountKeyResourceInventories"
+import {
+  INVENTORY_FULFILLED,
+  readAccountInventoryBatches,
+} from "~/features/KeyManagement/resources/workflows/readAllAccountKeyResourceInventories"
 import type { AccountKeyResourceEditorStateOwner } from "~/features/KeyManagement/resources/workflows/useAccountKeyResourceEditorState"
 import type { AccountKeyResourceInventoryStateOwner } from "~/features/KeyManagement/resources/workflows/useAccountKeyResourceInventoryState"
 import type { AccountKeyResourceRequestLifecycle } from "~/features/KeyManagement/resources/workflows/useAccountKeyResourceRequestLifecycle"
 import type { AccountKeyResourceRouteStateOwner } from "~/features/KeyManagement/resources/workflows/useAccountKeyResourceRouteState"
+import { accountRuntimeKeySecretCache } from "~/services/accounts/keys/accountRuntimeKeySecretCache"
 import {
   ACCOUNT_KEY_RESOURCE_FAILURE_CODES,
   AccountKeyResourceError,
   type AccountKeyResourceFacts,
-  type AccountKeyScope,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
 import { collectAccountKeyResourceInventory } from "~/services/apiAdapters/nativeResources/accountKeyResourceInventory"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import { type ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
-import type { DisplaySiteData } from "~/types"
 
 type WorkflowInputs = {
   state: {
@@ -44,9 +47,7 @@ type WorkflowInputs = {
   }
   actions: {
     clearDialogs: () => void
-    clearTerminalResourceState: ({
-      preserveCreatedSecret,
-    }?: {
+    clearTerminalResourceState: (options?: {
       preserveCreatedSecret?: boolean | undefined
     }) => void
     clearActiveResourceRefs: () => void
@@ -102,15 +103,16 @@ export function useAccountKeyResourceInventoryWorkflow({
     setLoadingResourceBoundary,
     setFailures,
     setScopeInventoryFailure,
+    setScopeResolutionFailed,
     setNotice,
     setIsLoading,
     setSettledAccountIds,
     setProgress,
-    search,
     replaceAcceptedRows,
     rememberResourceScopes,
   } = inventoryState
 
+  const flushPendingInventory = useRef<(() => void) | null>(null)
   const load = useCallback(
     async (
       options: {
@@ -123,6 +125,10 @@ export function useAccountKeyResourceInventoryWorkflow({
         routeTransitionId?: string
       } = {},
     ) => {
+      // A preserving refresh must inherit successful reads even if the UI
+      // timer has not fired yet. Context changes still discard old batches.
+      if (options.preserveRows) flushPendingInventory.current?.()
+      flushPendingInventory.current = null
       requests.cancel(requestSlots.Inventory)
       requests.cancel(requestSlots.Scopes)
       requests.release(requestSlots.Scopes)
@@ -164,6 +170,7 @@ export function useAccountKeyResourceInventoryWorkflow({
         preserveRows: options.preserveRows ?? false,
         idle: mode === controllerModes.Idle,
       })
+      let scopeResolutionPending = false
 
       if (mode === controllerModes.Idle) {
         setSettledAccountIds([])
@@ -228,62 +235,66 @@ export function useAccountKeyResourceInventoryWorkflow({
             }
           }
           const settledAccounts = new Set(retainedAccountIds)
-          const acceptAccountResult = (
-            account: DisplaySiteData,
-            result: PromiseSettledResult<{
-              rows: AccountKeyResourceFacts[]
-              scope: AccountKeyScope | null
-            }>,
-          ) => {
-            if (current !== requests.version() || controller.signal.aborted)
-              return
-            if (result.status === "fulfilled") {
-              if (result.value.scope) {
-                const scope = result.value.scope
-                rememberResourceScopes(
-                  { accountId: account.id, siteType: account.siteType },
-                  [scope],
-                )
-                acceptFreshRead({
-                  accountId: account.id,
-                  siteType: account.siteType,
-                  scopeKey: scope.scopeKey,
-                  routeKey: scope.routeKey,
-                })
-              }
-              rowsByAccount.set(account.id, result.value.rows)
-              replaceAcceptedRows(
-                activeAccounts.flatMap(
-                  (candidate) => rowsByAccount.get(candidate.id) ?? [],
-                ),
-              )
-              acceptProgress(true)
-            } else {
-              const failure = toFailure(result.reason)
-              if (isAborted(failure)) return
-              setFailures((currentFailures) => ({
-                ...currentFailures,
-                [account.id]: failure,
-              }))
-              acceptProgress(false)
-            }
-            settledAccounts.add(account.id)
-            setSettledAccountIds(
-              activeAccounts
-                .filter((candidate) => settledAccounts.has(candidate.id))
-                .map((candidate) => candidate.id),
-            )
-          }
-          await readAllAccountKeyResourceInventories({
+          await readAccountInventoryBatches({
             accounts: loadingAccounts,
-            search: search.trim(),
             signal: controller.signal,
             openSession: (account, signal) =>
               openSession(account, signal, options.protectionBypassExecution),
-            onSettled: acceptAccountResult,
+            hasSettledAccounts: () => settledAccounts.size > 0,
+            hasRetainedRows: (accountId) => rowsByAccount.has(accountId),
+            registerFlush: (flush) => {
+              flushPendingInventory.current = flush
+            },
+            onScopeRead: (account, scope, rows) => {
+              accountRuntimeKeySecretCache.syncInventory(
+                account,
+                scope.scopeKey,
+                rows,
+              )
+              rememberResourceScopes(
+                { accountId: account.id, siteType: account.siteType },
+                [scope],
+              )
+              acceptFreshRead({
+                accountId: account.id,
+                siteType: account.siteType,
+                scopeKey: scope.scopeKey,
+                routeKey: scope.routeKey,
+              })
+            },
+            onBatch: (batch) => {
+              let rowsChanged = false
+              for (const { account, result } of batch) {
+                if (result.status === INVENTORY_FULFILLED) {
+                  rowsByAccount.set(account.id, result.value.rows)
+                  rowsChanged = true
+                  acceptProgress(true)
+                } else {
+                  const failure = toFailure(result.reason)
+                  if (isAborted(failure)) continue
+                  setFailures((currentFailures) => ({
+                    ...currentFailures,
+                    [account.id]: failure,
+                  }))
+                  acceptProgress(false)
+                }
+                settledAccounts.add(account.id)
+              }
+              if (rowsChanged) {
+                replaceAcceptedRows(
+                  activeAccounts.flatMap(
+                    (candidate) => rowsByAccount.get(candidate.id) ?? [],
+                  ),
+                )
+              }
+              setSettledAccountIds(
+                activeAccounts
+                  .filter((candidate) => settledAccounts.has(candidate.id))
+                  .map((candidate) => candidate.id),
+              )
+            },
           })
-          if (current !== requests.version()) return false
-          return true
+          return current === requests.version()
         }
 
         const account = activeAccounts[0]
@@ -306,6 +317,9 @@ export function useAccountKeyResourceInventoryWorkflow({
           setSettledAccountIds([account.id])
           return true
         }
+        scopeResolutionPending = supportsKeyResourceScopeDiscovery(
+          account.siteType,
+        )
         const scopeInventory = await awaitAbortable(
           readScopeInventory(session, { signal: controller.signal }),
           controller.signal,
@@ -314,6 +328,7 @@ export function useAccountKeyResourceInventoryWorkflow({
           session.resolveDefaultScope({ signal: controller.signal }),
           controller.signal,
         )
+        scopeResolutionPending = false
         const listedScopes = scopeInventory.scopes
         if (current !== requests.version()) return false
         const availableScopes = listedScopes.some(
@@ -397,7 +412,6 @@ export function useAccountKeyResourceInventoryWorkflow({
           controller.signal,
         )
         const rows = await collectAccountKeyResourceInventory(collection, {
-          search: search.trim(),
           signal: controller.signal,
         })
         if (current !== requests.version()) return false
@@ -421,6 +435,11 @@ export function useAccountKeyResourceInventoryWorkflow({
           )
         }
         if (current !== requests.version()) return false
+        accountRuntimeKeySecretCache.syncInventory(
+          account,
+          scope.scopeKey,
+          rows,
+        )
         acceptInventory({
           session,
           collection,
@@ -438,6 +457,7 @@ export function useAccountKeyResourceInventoryWorkflow({
       } catch (error) {
         const failure = toFailure(error)
         if (current === requests.version() && !isAborted(failure)) {
+          if (scopeResolutionPending) setScopeResolutionFailed(true)
           clearTerminalResourceState({
             preserveCreatedSecret: options.preserveCreatedSecret,
           })
@@ -449,6 +469,7 @@ export function useAccountKeyResourceInventoryWorkflow({
         return false
       } finally {
         if (current === requests.version()) {
+          flushPendingInventory.current = null
           requests.setInventoryLoading(false)
           setLoadingResourceBoundary(null)
           setIsLoading(false)
@@ -470,11 +491,11 @@ export function useAccountKeyResourceInventoryWorkflow({
       openSession,
       replaceAcceptedRows,
       rememberResourceScopes,
-      search,
       selectedAccount,
       transitionCreatedSecret,
       requests,
       setIsScopeInventoryLoading,
+      setScopeResolutionFailed,
       clearDeferredContextReload,
       setDetail,
       setDeleteState,

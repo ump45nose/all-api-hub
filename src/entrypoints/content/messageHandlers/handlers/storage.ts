@@ -95,9 +95,16 @@ export function handleGetUserFromLocalStorage(
           sendResponse({ success: false, pageContext })
           return
         }
+        const prepareForAction =
+          request.requireFreshIdentity === true &&
+          typeof request.prepareForAction === "string"
+            ? request.prepareForAction
+            : undefined
         const userId = await verifyAccountBrowserIdentity({
           url: context.url,
           siteType: context.siteTypeHint,
+          fresh: request.requireFreshIdentity === true,
+          prepareForAction,
           candidateUserIds: Array.isArray(request.candidateUserIds)
             ? request.candidateUserIds
             : undefined,
@@ -105,7 +112,16 @@ export function handleGetUserFromLocalStorage(
         sendResponse({
           ...(pageContext === undefined ? {} : { pageContext }),
           ...(userId
-            ? { success: true, data: { userId, identityVerified: true } }
+            ? {
+                success: true,
+                data: {
+                  userId,
+                  identityVerified: true,
+                  ...(prepareForAction
+                    ? { preparedActionId: prepareForAction }
+                    : {}),
+                },
+              }
             : { success: false }),
         })
         return

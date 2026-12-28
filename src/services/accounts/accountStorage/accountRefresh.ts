@@ -1,4 +1,6 @@
 import { CHECK_IN_STATUS_REFRESH_OUTCOMES } from "~/constants/checkIn"
+import { createAccountBatchQueue } from "~/services/accounts/accountBatch"
+import { hasSameAccountRequestIdentity } from "~/services/accounts/identity/accountIdentity"
 import {
   refreshStoredAccount,
   type RefreshAccountOptions,
@@ -6,13 +8,11 @@ import {
 import { userPreferences } from "~/services/preferences/userPreferences"
 import type { SiteAccount } from "~/types"
 import { createLogger } from "~/utils/core/logger"
-import { mapWithConcurrency } from "~/utils/core/mapWithConcurrency"
 
 import { accountQueries } from "./accountQueries"
+import { createRefreshStorageBatch } from "./refreshStorageBatch"
 
 const logger = createLogger("AccountRefresh")
-
-export const ACCOUNT_REFRESH_BATCH_CONCURRENCY = 4
 
 type RefreshAccountsOptions = Pick<
   RefreshAccountOptions,
@@ -31,6 +31,7 @@ class AccountRefresh {
     let successCount = 0
     let failedCount = 0
     let refreshedCount = 0
+    let balanceHistoryCapturedCount = 0
     let checkInStatusFailedCount = 0
     let latestSyncTime = 0
     results.forEach((result, index) => {
@@ -41,6 +42,8 @@ class AccountRefresh {
           latestSyncTime,
         )
         if (result.value.refreshed) refreshedCount += 1
+        if (result.value.balanceHistoryCaptured)
+          balanceHistoryCapturedCount += 1
         if (
           result.value.checkInStatusRefreshOutcome ===
           CHECK_IN_STATUS_REFRESH_OUTCOMES.Unavailable
@@ -61,6 +64,9 @@ class AccountRefresh {
       failed: failedCount,
       latestSyncTime,
       refreshedCount,
+      ...(balanceHistoryCapturedCount > 0
+        ? { balanceHistoryCapturedCount }
+        : {}),
       ...(checkInStatusFailedCount > 0 ? { checkInStatusFailedCount } : {}),
     }
   }
@@ -111,12 +117,15 @@ class AccountRefresh {
   ) {
     const includeTodayCashflow =
       (await userPreferences.getPreferences()).showTodayCashflow ?? true
-    return mapWithConcurrency(
-      accounts,
-      ACCOUNT_REFRESH_BATCH_CONCURRENCY,
-      async (account) => {
-        try {
-          const value = await this.refreshAccount(account.id, force, {
+    const queue = createAccountBatchQueue()
+    const batch = createRefreshStorageBatch()
+    return Promise.allSettled(
+      accounts.map((account) =>
+        queue.run(account.id, () =>
+          this.refreshAccount(account.id, force, {
+            batch,
+            matchesBatchAccount: (current) =>
+              hasSameAccountRequestIdentity(current, account),
             includeTodayCashflow,
             ...(options?.awaitUsageHistory ? { awaitUsageHistory: true } : {}),
             ...additionalOptions,
@@ -124,16 +133,11 @@ class AccountRefresh {
               ? { tempWindowRequestSource: options.tempWindowRequestSource }
               : {}),
             ...(options?.protectionBypassExecution
-              ? {
-                  protectionBypassExecution: options.protectionBypassExecution,
-                }
+              ? { protectionBypassExecution: options.protectionBypassExecution }
               : {}),
-          })
-          return { status: "fulfilled" as const, value }
-        } catch (reason) {
-          return { status: "rejected" as const, reason }
-        }
-      },
+          }),
+        ),
+      ),
     )
   }
 }

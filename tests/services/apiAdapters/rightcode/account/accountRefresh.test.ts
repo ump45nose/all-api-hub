@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { rightCodeAccountRefresh } from "~/services/apiAdapters/rightcode/account/accountRefresh"
 import { RIGHTCODE_ENDPOINTS } from "~/services/apiService/rightcode/constants"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum, SiteHealthStatus } from "~/types"
 import { formatLocalDayKey } from "~/utils/core/dayKey"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
@@ -20,6 +21,7 @@ const createRequest = (
   accessToken = "stale-token",
   userId: string | number = "7",
 ) => ({
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl,
   accountId: "account-example",
   auth: { authType: AuthTypeEnum.AccessToken, accessToken, userId },
@@ -139,7 +141,7 @@ describe("rightCodeAccountRefresh", () => {
 
   it("rejects token resync when the recovered session belongs to a different user", async () => {
     stubDeployment((_url, init) => {
-      const auth = (init?.headers as Record<string, string>)?.Authorization
+      const auth = new Headers(init?.headers).get("Authorization")
       if (auth === "Bearer stale-token") {
         return jsonResponse(
           { error: "Unauthorized", message: "Invalid userToken" },
@@ -166,7 +168,7 @@ describe("rightCodeAccountRefresh", () => {
 
   it("rejects retry when the retry auth/me returns a different user than expected", async () => {
     stubDeployment((url, init) => {
-      const auth = (init?.headers as Record<string, string>)?.Authorization
+      const auth = new Headers(init?.headers).get("Authorization")
       if (auth === "Bearer stale-token") {
         return jsonResponse(
           { error: "Unauthorized", message: "Invalid userToken" },

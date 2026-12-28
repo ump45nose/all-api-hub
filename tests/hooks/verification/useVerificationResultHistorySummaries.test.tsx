@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
   useLatestProfileVerificationSummaries,
@@ -92,6 +92,10 @@ function buildSummary(
 }
 
 describe("useVerificationResultHistorySummaries", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   beforeEach(() => {
     getLatestProfileSummariesMock.mockReset()
     getLatestSummariesMock.mockReset()
@@ -123,11 +127,16 @@ describe("useVerificationResultHistorySummaries", () => {
     expect(getLatestProfileSummariesMock).toHaveBeenCalledWith(["profile-a"])
 
     const callback = subscribeMock.mock.calls[0]?.[0] as
-      | (() => void)
-      | undefined
+      (() => void) | undefined
     if (!callback) throw new Error("Expected storage listener callback")
 
+    vi.useFakeTimers()
     act(() => callback())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(vi.getTimerCount()).toBe(0)
+    vi.useRealTimers()
 
     await waitFor(() => {
       expect(result.current.summariesByKey).toEqual({
@@ -162,7 +171,9 @@ describe("useVerificationResultHistorySummaries", () => {
       })
     })
 
+    expect(result.current.isReady).toBe(true)
     rerender({ targets: [] })
+    expect(result.current.isReady).toBe(false)
 
     await waitFor(() => {
       expect(result.current.summariesByKey).toEqual({})
@@ -197,6 +208,7 @@ describe("useVerificationResultHistorySummaries", () => {
       await result.current.reload()
     })
 
+    expect(result.current.isReady).toBe(false)
     expect(loggerErrorMock).toHaveBeenCalledWith(
       "Failed to load verification result history",
       expectedError,
@@ -222,15 +234,20 @@ describe("useVerificationResultHistorySummaries", () => {
     expect(subscribeMock).toHaveBeenCalledTimes(1)
 
     const callback = subscribeMock.mock.calls[0]?.[0] as
-      | (() => void)
-      | undefined
+      (() => void) | undefined
     if (!callback) {
       throw new Error("Expected storage listener callback")
     }
 
+    vi.useFakeTimers()
     act(() => {
       callback()
     })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(200)
+    })
+    expect(vi.getTimerCount()).toBe(0)
+    vi.useRealTimers()
 
     await waitFor(() => {
       expect(getLatestSummariesMock).toHaveBeenCalledTimes(2)
@@ -254,10 +271,10 @@ describe("useVerificationResultHistorySummaries", () => {
     })
 
     const callback = subscribeMock.mock.calls[0]?.[0] as
-      | (() => void)
-      | undefined
+      (() => void) | undefined
     if (!callback) throw new Error("Expected storage listener callback")
 
+    vi.useFakeTimers()
     act(() => {
       // A batch verification writes once per flushed batch; each write notifies.
       for (let index = 0; index < 20; index += 1) callback()
@@ -265,6 +282,15 @@ describe("useVerificationResultHistorySummaries", () => {
 
     expect(getLatestSummariesMock).toHaveBeenCalledTimes(1)
 
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(199)
+    })
+    expect(getLatestSummariesMock).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1)
+    })
+    expect(vi.getTimerCount()).toBe(0)
+    vi.useRealTimers()
     await waitFor(() => {
       expect(getLatestSummariesMock).toHaveBeenCalledTimes(2)
     })
@@ -286,18 +312,19 @@ describe("useVerificationResultHistorySummaries", () => {
     })
 
     const callback = subscribeMock.mock.calls[0]?.[0] as
-      | (() => void)
-      | undefined
+      (() => void) | undefined
     if (!callback) throw new Error("Expected storage listener callback")
 
+    vi.useFakeTimers()
     act(() => {
       callback()
     })
     unmount()
 
     await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      await vi.advanceTimersByTimeAsync(300)
     })
+    expect(vi.getTimerCount()).toBe(0)
 
     expect(getLatestSummariesMock).toHaveBeenCalledTimes(1)
   })
@@ -435,8 +462,7 @@ describe("useVerificationResultHistorySummaries", () => {
     })
 
     const callTargets = getLatestSummariesMock.mock.calls[0]?.[0] as
-      | ApiVerificationHistoryTarget[]
-      | undefined
+      ApiVerificationHistoryTarget[] | undefined
     expect(callTargets?.map(serializeVerificationHistoryTarget)).toEqual([
       serializeVerificationHistoryTarget(alpha),
       serializeVerificationHistoryTarget(beta),
@@ -467,7 +493,9 @@ describe("useVerificationResultHistorySummaries", () => {
       expect(getLatestSummariesMock).toHaveBeenCalledTimes(1)
     })
 
+    expect(result.current.isReady).toBe(false)
     rerender({ targets: [] })
+    expect(result.current.isReady).toBe(false)
 
     await waitFor(() => {
       expect(result.current.summariesByKey).toEqual({})

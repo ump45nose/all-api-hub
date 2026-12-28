@@ -111,14 +111,14 @@ test("RelayFor key lifecycle follows native operations and preserves editor sett
   await waitForExtensionRoot(page)
   const row = page.getByTestId(ids.nativeKeyRow)
   await expect(row).toContainText(token.name)
-  await expect(row).toContainText("跟随账户")
-  await expect(row).toContainText("已用额度")
+  await expect(row).toContainText("继承账号预算")
+  await expect(row).toContainText(/已用\s*USD\s*0\.00/)
   await row
     .getByRole("button", { name: `查看 ${token.name} 的详情`, exact: true })
     .click()
-  await expect(row).toContainText("剩余 $0.7")
-  await expect(row).toContainText("预留 $0.1")
-  await expect(row).toContainText("北京时间")
+  await expect(row).toContainText(/剩余\s*USD\s*0\.7(?:0)?/)
+  await expect(row).toContainText(/预留\s*USD\s*0\.1(?:0)?/)
+  await expect(row).toContainText(/每日重置时间:\s*\d/)
   await row.screenshot({ path: testInfo.outputPath("key-budget-details.png") })
   const editor = page.getByTestId(ids.nativeEditor)
   const disableButton = row.getByRole("button", {
@@ -149,31 +149,30 @@ test("RelayFor key lifecycle follows native operations and preserves editor sett
   await expect(
     editor.getByRole("heading", { name: "轮换 API Key", exact: true }),
   ).toBeVisible()
-  await expect(
-    editor.getByRole("button", { name: "轮换 API Key", exact: true }),
-  ).toBeDisabled()
+  const confirmRotation = editor.getByRole("button", {
+    name: "轮换 API Key",
+    exact: true,
+  })
+  await expect(confirmRotation).toBeDisabled()
   await expect(page.getByTestId(ids.nativeEditorLoading)).toHaveCount(0)
   await editor.screenshot({
     path: testInfo.outputPath("rotation-preparing.png"),
   })
   await expect.poll(() => releaseInventoryRead !== undefined).toBe(true)
   releaseInventoryRead?.()
-  await expect(
-    editor.getByRole("button", { name: "轮换 API Key", exact: true }),
-  ).toBeEnabled()
-  await expect(
-    editor.getByRole("button", { name: "轮换 API Key", exact: true }),
-  ).toHaveAttribute("data-variant", "destructive")
+  await expect(confirmRotation).toBeEnabled()
+  await expect(confirmRotation).toHaveAttribute("data-variant", "destructive")
   await editor.getByRole("button", { name: "取消", exact: true }).click()
   await expect(page.getByRole("dialog")).toHaveCount(0)
   expect(rotations).toBe(0)
   await row.getByRole("button", { name: "轮换 API Key", exact: true }).click()
+  // The temporary and ready panels share a test ID. Wait for the ready action
+  // before capturing the panel so it cannot be replaced during the screenshot.
+  await expect(confirmRotation).toBeEnabled()
   await editor.screenshot({
     path: testInfo.outputPath("rotation-confirmation.png"),
   })
-  await editor
-    .getByRole("button", { name: "轮换 API Key", exact: true })
-    .click()
+  await confirmRotation.click()
   await expect(page.getByTestId(secretIds.oneTimeKeyInput)).toHaveValue(
     "sk-rotated-e2e-response-secret",
   )
@@ -211,14 +210,23 @@ test("RelayFor key lifecycle follows native operations and preserves editor sett
   expect(dividerBounds!.x + dividerBounds!.width).toBeLessThan(editBounds!.x)
   await row.screenshot({ path: testInfo.outputPath("rotation-actions.png") })
   await page.setViewportSize({ width: 380, height: 800 })
+  // A narrow viewport may still fit both groups. Force a new flex row in the
+  // actual action container so this assertion tests wrapping, not a breakpoint.
+  await management.evaluate((element) => {
+    element.parentElement!.parentElement!.style.width = `${element.getBoundingClientRect().width}px`
+  })
   await expect(divider).not.toBeVisible()
   await row.screenshot({ path: testInfo.outputPath("key-actions-narrow.png") })
+  await management.evaluate((element) => {
+    element.parentElement!.parentElement!.style.width = ""
+  })
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true)
   await page.setViewportSize({ width: 1280, height: 800 })
+  await expect(divider).toBeVisible()
   await row.getByRole("button", { name: "编辑密钥", exact: true }).click()
   await expect(editor.locator("#resource-editor-quota")).toHaveValue("-1")
   await expect(editor.locator("#resource-editor-ip_limits")).toHaveValue(

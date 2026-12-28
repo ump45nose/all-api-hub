@@ -5,6 +5,21 @@ import {
 } from "~/types/autoCheckin"
 import type { CheckInExecutionSkipReason } from "~/types/checkIn"
 
+/** These discovery gates can be resolved by confirming the selected protocol. */
+export const canConfirmSelectedCheckInMethod = (
+  reason: CheckInExecutionSkipReason | AutoCheckinSkipReason | undefined,
+) =>
+  reason === CHECK_IN_EXECUTION_SKIP_REASONS.MethodNotMatched ||
+  reason === CHECK_IN_EXECUTION_SKIP_REASONS.MethodUnsupported ||
+  reason === CHECK_IN_EXECUTION_SKIP_REASONS.Timeout
+
+/** A later run may find a changed site setting or a newly eligible account. */
+export const canRecheckAvailability = (
+  reason: CheckInExecutionSkipReason | AutoCheckinSkipReason | undefined,
+) =>
+  reason === CHECK_IN_EXECUTION_SKIP_REASONS.MethodDisabled ||
+  reason === CHECK_IN_EXECUTION_SKIP_REASONS.DailyBalanceFull
+
 /** Maps domain execution gates to their existing user-facing reason codes. */
 export const toAutoCheckinSkipReason = (
   reason: CheckInExecutionSkipReason,
@@ -19,6 +34,8 @@ export const toAutoCheckinSkipReason = (
       return AUTO_CHECKIN_SKIP_REASON.AUTO_CHECKIN_DISABLED
     case CHECK_IN_EXECUTION_SKIP_REASONS.AlreadyChecked:
       return AUTO_CHECKIN_SKIP_REASON.ALREADY_CHECKED_TODAY
+    case CHECK_IN_EXECUTION_SKIP_REASONS.DailyBalanceFull:
+      return AUTO_CHECKIN_SKIP_REASON.DAILY_BALANCE_FULL
     case CHECK_IN_EXECUTION_SKIP_REASONS.MethodDisabled:
       return AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED
     case CHECK_IN_EXECUTION_SKIP_REASONS.StatusUnavailable:

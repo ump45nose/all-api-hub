@@ -5,7 +5,10 @@ import {
   normalizeProfileLinks,
 } from "~/services/apiCredentialProfiles/links/storage"
 import type { ApiCredentialProfileCreateInput } from "~/services/apiCredentialProfiles/storage/contracts"
-import { coerceApiCredentialTelemetryCustomEndpoint } from "~/services/apiCredentialProfiles/telemetry/config"
+import {
+  coerceApiCredentialTelemetryCustomEndpoint,
+  reminderDate,
+} from "~/services/apiCredentialProfiles/telemetry/config"
 import { coerceTelemetrySnapshot } from "~/services/apiCredentialProfiles/telemetry/snapshotCodec"
 import { normalizeHeaderOverrides } from "~/services/apiTransport/headerOverrides"
 import {
@@ -27,6 +30,7 @@ import {
   DEFAULT_API_CREDENTIAL_TELEMETRY_CONFIG,
 } from "~/types/apiCredentialProfiles"
 import { safeRandomUUID } from "~/utils/core/identifier"
+import { toOptionalFiniteNumber } from "~/utils/core/number"
 import { isHttpUrl } from "~/utils/core/urlParsing"
 import { t } from "~/utils/i18n/core"
 
@@ -46,8 +50,11 @@ export function assertSupportedApiCredentialProfilesConfigVersion(
 
   const version = (raw as Record<string, unknown>).version
   if (
-    typeof version === "number" &&
-    version > API_CREDENTIAL_PROFILES_CONFIG_VERSION
+    version !== undefined &&
+    (typeof version !== "number" ||
+      !Number.isInteger(version) ||
+      version < 1 ||
+      version > API_CREDENTIAL_PROFILES_CONFIG_VERSION)
   ) {
     throw new Error(
       `Unsupported API credential profiles config version: ${version}`,
@@ -65,6 +72,13 @@ export function clonePersistedValue<T>(value: T): T {
 
 export const cloneConfig = (config: ApiCredentialProfilesConfig) =>
   clonePersistedValue(config)
+
+/** A corrupt admission counter must never restart at an earlier generation. */
+export function coerceTelemetryRefreshGeneration(value: unknown): number {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
+    throw new Error("Invalid telemetry refresh generation")
+  return value
+}
 
 /**
  * Normalizes the tag ID list.
@@ -87,22 +101,10 @@ export function normalizeTagIdList(input: unknown): string[] {
 }
 
 /**
- * Coerces a numeric-like value into a finite number.
- */
-function coerceFiniteNumber(raw: unknown): number | undefined {
-  if (typeof raw === "number" && Number.isFinite(raw)) return raw
-  if (typeof raw === "string" && raw.trim()) {
-    const parsed = Number(raw)
-    if (Number.isFinite(parsed)) return parsed
-  }
-  return undefined
-}
-
-/**
  * Coerces an optional user-maintained expiration timestamp.
  */
 export function coerceOptionalTimestamp(raw: unknown): number | undefined {
-  const value = coerceFiniteNumber(raw)
+  const value = toOptionalFiniteNumber(raw)
   if (value === undefined || value <= 0) return undefined
   return Math.round(value)
 }
@@ -291,16 +293,36 @@ export function dedupeProfiles(profiles: ApiCredentialProfile[]): {
       newerTelemetryConfig,
       olderTelemetryConfig,
     )
-    const telemetrySnapshot = mergeTelemetrySnapshot(
-      isSameTelemetryConfig(newerTelemetryConfig, telemetryConfig)
-        ? newer.telemetrySnapshot
-        : undefined,
-      isSameTelemetryConfig(olderTelemetryConfig, telemetryConfig) &&
-        JSON.stringify(normalizeHeaderOverrides(older.requestHeaders)) ===
-          JSON.stringify(normalizeHeaderOverrides(newer.requestHeaders))
-        ? older.telemetrySnapshot
-        : undefined,
+    const newerMatches = isSameTelemetryConfig(
+      newerTelemetryConfig,
+      telemetryConfig,
     )
+    const olderMatches =
+      isSameTelemetryConfig(olderTelemetryConfig, telemetryConfig) &&
+      JSON.stringify(normalizeHeaderOverrides(older.requestHeaders)) ===
+        JSON.stringify(normalizeHeaderOverrides(newer.requestHeaders))
+    const telemetrySnapshot = mergeTelemetrySnapshot(
+      newerMatches ? newer.telemetrySnapshot : undefined,
+      olderMatches ? older.telemetrySnapshot : undefined,
+    )
+    // A rename can win the profile merge without undoing a pause or resume.
+    const expiry = reminderDate({
+      ...newer,
+      telemetryConfig,
+      telemetrySnapshot,
+    })
+    const reminder = [newerMatches && newer, olderMatches && older]
+      .filter(
+        (item): item is ApiCredentialProfile =>
+          !!item &&
+          !!expiry &&
+          reminderDate(item) === expiry &&
+          (item.pausedExpiry === expiry || !!item.expiryReminderUpdatedAt),
+      )
+      .sort(
+        (a, b) =>
+          (b.expiryReminderUpdatedAt ?? 0) - (a.expiryReminderUpdatedAt ?? 0),
+      )[0]
 
     byIdentity.set(key, {
       ...newer,
@@ -310,6 +332,9 @@ export function dedupeProfiles(profiles: ApiCredentialProfile[]): {
       // The latest recorded source wins; an empty re-save must not wipe a
       // previously recorded one.
       sourceUrl: newer.sourceUrl || older.sourceUrl,
+      pausedExpiry: reminder?.pausedExpiry,
+      pausedBeforeExpiry: reminder?.pausedBeforeExpiry,
+      expiryReminderUpdatedAt: reminder?.expiryReminderUpdatedAt,
       telemetryConfig,
       telemetrySnapshot,
     })
@@ -367,6 +392,16 @@ export function coerceApiCredentialProfilesConfigWithRemap(
   config: ApiCredentialProfilesConfig
   profileIdRemap: Map<string, string>
 } {
+  assertSupportedApiCredentialProfilesConfigVersion(raw)
+  if (
+    raw !== undefined &&
+    (!raw ||
+      typeof raw !== "object" ||
+      Array.isArray(raw) ||
+      !Array.isArray((raw as Record<string, unknown>).profiles))
+  ) {
+    throw new Error("Invalid API credential profiles config")
+  }
   const now = typeof options?.now === "number" ? options.now : Date.now()
   const obj =
     raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {}
@@ -428,7 +463,19 @@ export function coerceApiCredentialProfilesConfigWithRemap(
         candidate.telemetryConfig,
         { baseUrl },
       ),
+      pausedExpiry: coerceOptionalTimestamp(candidate.pausedExpiry),
+      pausedBeforeExpiry: candidate.pausedBeforeExpiry === true || undefined,
+      expiryReminderUpdatedAt: coerceOptionalTimestamp(
+        candidate.expiryReminderUpdatedAt,
+      ),
       telemetrySnapshot: coerceTelemetrySnapshot(candidate.telemetrySnapshot),
+      ...(candidate.telemetryRefreshGeneration !== undefined
+        ? {
+            telemetryRefreshGeneration: coerceTelemetryRefreshGeneration(
+              candidate.telemetryRefreshGeneration,
+            ),
+          }
+        : {}),
       createdAt,
       updatedAt,
     })

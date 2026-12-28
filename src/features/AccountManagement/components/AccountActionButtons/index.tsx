@@ -3,17 +3,13 @@ import {
   Banknote,
   ChartPie,
   CircleCheck,
-  Cpu,
   Ellipsis,
   Link,
-  List,
   MessageSquarePlus,
   PanelsTopLeft,
   ScanSearch,
-  Search,
   Share2,
   Trash2,
-  Wrench,
 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
@@ -23,7 +19,7 @@ import {
   EditActionIcon,
   RefreshActionIcon,
 } from "~/components/icons/productIcons"
-import { IconButton } from "~/components/ui"
+import { IconButton, Spinner } from "~/components/ui"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,7 +29,8 @@ import {
 import { CHECK_IN_DISCOVERY_DECISION_OUTCOMES } from "~/constants/checkIn"
 import { ProductAnalyticsScope } from "~/contexts/ProductAnalyticsScopeContext"
 import { ACCOUNT_MANAGEMENT_TEST_IDS } from "~/features/AccountManagement/testIds"
-import { AccountKeyProvisioningScopeItems } from "~/features/TokenProvisioning/creation/AccountKeyProvisioningScopeItems"
+import { cn } from "~/lib/utils"
+import { isBalanceOnlyAccountSite } from "~/services/accountSiteDefinitions"
 import { inspectAccountCheckIn } from "~/services/checkin/autoCheckin/discovery/inspection"
 import { getAutoCheckinCandidateMethodIds } from "~/services/checkin/autoCheckin/providers/registry"
 import {
@@ -44,6 +41,7 @@ import {
 import { InviteLinkManualCopyDialog } from "../InviteLinkManualCopyDialog"
 import { AccountActionMenuItem } from "./AccountActionMenuItem"
 import { AccountActionSubmenu } from "./AccountActionSubmenu"
+import { AccountGatewayMenuItems } from "./AccountGatewayMenuItems"
 import {
   useAccountRowActions,
   type ActionButtonsProps,
@@ -51,10 +49,11 @@ import {
 
 /** Render the feature through its state and command owner. */
 export default function AccountActionButtons({
+  className,
   site,
   onCopyKey,
   onDeleteAccount,
-}: ActionButtonsProps) {
+}: ActionButtonsProps & { className?: string }) {
   const { t } = useTranslation([
     "account",
     "shareSnapshots",
@@ -63,9 +62,9 @@ export default function AccountActionButtons({
     "autoCheckin",
     "keyManagement",
   ])
+  const actions = useAccountRowActions({ site, onCopyKey, onDeleteAccount })
   const {
     keyProvisioning,
-    canProvisionKeys,
     refreshingAccountId,
     isPinFeatureEnabled,
     openFeedback,
@@ -88,21 +87,15 @@ export default function AccountActionButtons({
     primaryKeyActionLabel,
     canCopyInviteLink,
     isQuickCheckinEligible,
-    canLocateManagedSiteChannel,
-    isManagedSiteChannelLookupSupported,
     pinLabel,
     PinToggleIcon,
     handleTogglePin,
     handlePrimaryKeyAction,
     handleCopyUrlLocal,
-    handleNavigateToKeyManagement,
-    handleNavigateToModelManagement,
     canOpenUsagePage,
     canOpenRedeemPage,
     handleNavigateToUsageManagement,
     handleNavigateToRedeemPage,
-    handleLocateManagedSiteChannel,
-    handleOpenKeyList,
     handleRefreshLocal,
     handleDeleteLocal,
     handleDisableToggle,
@@ -111,14 +104,24 @@ export default function AccountActionButtons({
     handleQuickCheckin,
     optionsEntrypoint,
     rowActionsSurface,
-  } = useAccountRowActions({ site, onCopyKey, onDeleteAccount })
+  } = actions
+  const balanceOnly = isBalanceOnlyAccountSite(site.siteType)
+  const hasCheckInCandidates =
+    getAutoCheckinCandidateMethodIds(site.siteType, site.baseUrl, site.authType)
+      .length > 0
   return (
     <ProductAnalyticsScope
       entrypoint={optionsEntrypoint}
       featureId={PRODUCT_ANALYTICS_FEATURE_IDS.AccountManagement}
       surfaceId={rowActionsSurface}
     >
-      <div className="gap-y-density-2 grid grid-cols-2 justify-end gap-x-2 sm:grid-cols-4">
+      <div
+        className={cn(
+          "grid justify-end gap-x-2 gap-y-density-2",
+          balanceOnly ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-4",
+          className,
+        )}
+      >
         {/* Primary Level - Standalone buttons */}
         <IconButton
           onClick={handleCopyUrlLocal}
@@ -134,19 +137,28 @@ export default function AccountActionButtons({
           <Link className="h-4 w-4" />
         </IconButton>
 
-        <IconButton
-          onClick={handlePrimaryKeyAction}
-          variant="ghost"
-          size="sm"
-          className="touch-manipulation"
-          loading={isCheckingTokens}
-          disabled={isAccountDisabled}
-          aria-label={primaryKeyActionLabel}
-          data-testid={ACCOUNT_MANAGEMENT_TEST_IDS.rowCopyKeyButton}
-          title={primaryKeyActionLabel}
-        >
-          <AccountKeyIcon className="h-4 w-4" />
-        </IconButton>
+        {!balanceOnly && (
+          <IconButton
+            onClick={handlePrimaryKeyAction}
+            variant="ghost"
+            size="sm"
+            className="touch-manipulation"
+            // Keep the opener focused while the async lookup chooses a dialog.
+            // handlePrimaryKeyAction suppresses repeated clicks while checking.
+            aria-busy={isCheckingTokens || undefined}
+            aria-disabled={isCheckingTokens || undefined}
+            disabled={isAccountDisabled}
+            aria-label={primaryKeyActionLabel}
+            data-testid={ACCOUNT_MANAGEMENT_TEST_IDS.rowCopyKeyButton}
+            title={primaryKeyActionLabel}
+          >
+            {isCheckingTokens ? (
+              <Spinner size="sm" variant="current" aria-hidden />
+            ) : (
+              <AccountKeyIcon className="h-4 w-4" />
+            )}
+          </IconButton>
+        )}
 
         <IconButton
           onClick={(e) => {
@@ -157,9 +169,9 @@ export default function AccountActionButtons({
           size="sm"
           className="touch-manipulation"
           disabled={isAccountDisabled}
-          aria-label={t("actions.edit")}
+          aria-label={t("common:actions.edit")}
           data-testid={ACCOUNT_MANAGEMENT_TEST_IDS.rowEditButton}
-          title={t("actions.edit")}
+          title={t("common:actions.edit")}
           analyticsAction={PRODUCT_ANALYTICS_ACTION_IDS.OpenUpdateAccountDialog}
         >
           <EditActionIcon className="h-4 w-4" />
@@ -191,7 +203,7 @@ export default function AccountActionButtons({
                 suppressMoreActionsFocusRestoreRef.current = false
               }
             }}
-            className="border-border bg-card py-density-1 z-50 rounded-lg border shadow-lg focus:outline-none"
+            className="z-50 rounded-lg border border-border bg-card py-density-1 shadow-lg focus:outline-none"
           >
             {isAccountDisabled ? (
               <>
@@ -203,118 +215,42 @@ export default function AccountActionButtons({
                   testId={ACCOUNT_MANAGEMENT_TEST_IDS.rowDisableToggleMenuItem}
                 />
 
-                <DropdownMenuSeparator className="bg-secondary my-density-1" />
+                <DropdownMenuSeparator className="my-density-1 bg-secondary" />
 
                 <AccountActionMenuItem
                   onClick={handleDeleteLocal}
                   icon={Trash2}
-                  label={t("actions.delete")}
+                  label={t("common:actions.delete")}
                   isDestructive={true}
                   testId={ACCOUNT_MANAGEMENT_TEST_IDS.rowDeleteMenuItem}
                 />
               </>
             ) : (
               <>
-                <AccountActionMenuItem
-                  onClick={handleOpenKeyList}
-                  icon={List}
-                  label={t("actions.keyList")}
-                  analyticsAction={PRODUCT_ANALYTICS_ACTION_IDS.OpenKeyList}
-                />
-
-                <AccountActionMenuItem
-                  onClick={handleNavigateToKeyManagement}
-                  icon={AccountKeyIcon}
-                  label={t("actions.keyManagement")}
-                  testId={ACCOUNT_MANAGEMENT_TEST_IDS.rowKeyManagementMenuItem}
-                  analyticsAction={
-                    PRODUCT_ANALYTICS_ACTION_IDS.OpenKeyManagement
-                  }
-                />
-
-                {canProvisionKeys && !keyProvisioning.isRunning ? (
-                  <AccountActionSubmenu
-                    icon={Wrench}
-                    label={t("keyManagement:provisioning.actions.title")}
-                  >
-                    <AccountKeyProvisioningScopeItems
-                      onSelect={(mode) => {
-                        suppressMoreActionsFocusRestoreRef.current = true
-                        setIsMoreActionsOpen(false)
-                        keyProvisioning.open(site, mode)
-                      }}
-                    />
-                  </AccountActionSubmenu>
-                ) : null}
-
-                <ProductAnalyticsScope
-                  featureId={PRODUCT_ANALYTICS_FEATURE_IDS.ModelList}
-                >
-                  <AccountActionMenuItem
-                    onClick={handleNavigateToModelManagement}
-                    icon={Cpu}
-                    label={t("actions.modelManagement")}
-                    testId={
-                      ACCOUNT_MANAGEMENT_TEST_IDS.rowModelManagementMenuItem
-                    }
-                    analyticsAction={
-                      PRODUCT_ANALYTICS_ACTION_IDS.OpenModelManagement
-                    }
-                  />
-                </ProductAnalyticsScope>
-
-                {canLocateManagedSiteChannel && (
-                  <ProductAnalyticsScope
-                    featureId={
-                      PRODUCT_ANALYTICS_FEATURE_IDS.ManagedSiteChannels
-                    }
-                  >
-                    <AccountActionMenuItem
-                      onClick={handleLocateManagedSiteChannel}
-                      icon={Search}
-                      label={t("actions.locateManagedSiteChannel")}
-                      hint={
-                        !isManagedSiteChannelLookupSupported
-                          ? t("actions.locateManagedSiteChannelUnsupportedHint")
-                          : undefined
-                      }
-                      description={
-                        !isManagedSiteChannelLookupSupported
-                          ? t("actions.locateManagedSiteChannelUnsupported")
-                          : undefined
-                      }
-                      disabled={!isManagedSiteChannelLookupSupported}
-                      analyticsAction={
-                        PRODUCT_ANALYTICS_ACTION_IDS.LocateManagedSiteChannel
-                      }
-                    />
-                  </ProductAnalyticsScope>
+                {!balanceOnly && (
+                  <AccountGatewayMenuItems site={site} actions={actions} />
                 )}
-
-                <DropdownMenuSeparator className="bg-secondary my-density-1" />
-
                 <AccountActionMenuItem
                   onClick={handleRefreshLocal}
                   icon={RefreshActionIcon}
-                  label={t("actions.refresh")}
+                  label={t("common:actions.refresh")}
                   loading={isRefreshMenuPending}
                   loadingLabel={t("common:status.refreshing")}
                   disabled={refreshingAccountId === site.id}
                   testId={ACCOUNT_MANAGEMENT_TEST_IDS.rowRefreshMenuItem}
                 />
 
-                {getAutoCheckinCandidateMethodIds(site.siteType, site.baseUrl)
-                  .length > 0 && (
+                {hasCheckInCandidates && (
                   <AccountActionMenuItem
                     onClick={() => {
                       setIsMoreActionsOpen(false)
                       void redetect(moreActionsTriggerRef.current ?? undefined)
                     }}
                     icon={ScanSearch}
-                    label={t("accountDialog:form.redetectCheckInMethods")}
+                    label={t("accountDialog:form.checkIn.method.redetect")}
                     loading={isRedetectingCheckIn}
                     loadingLabel={t(
-                      "accountDialog:form.redetectingCheckInMethods",
+                      "accountDialog:form.checkIn.method.redetecting",
                     )}
                   />
                 )}
@@ -334,7 +270,7 @@ export default function AccountActionButtons({
                   </ProductAnalyticsScope>
                 )}
 
-                <DropdownMenuSeparator className="bg-secondary my-density-1" />
+                <DropdownMenuSeparator className="my-density-1 bg-secondary" />
 
                 {(canOpenUsagePage || canOpenRedeemPage) && (
                   <AccountActionSubmenu
@@ -402,21 +338,25 @@ export default function AccountActionButtons({
                   />
                 </AccountActionSubmenu>
 
-                <AccountActionMenuItem
-                  onClick={() => openFeedback({ accountId: site.id })}
-                  icon={MessageSquarePlus}
-                  label={
-                    inspectAccountCheckIn({
-                      config: site.checkIn,
-                      siteType: site.siteType,
-                    }).decision.outcome ===
-                    CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Unsupported
-                      ? t("accountDialog:checkInFeedback.request")
-                      : t("accountDialog:checkInFeedback.feedback")
-                  }
-                />
+                {(!balanceOnly || hasCheckInCandidates) && (
+                  <AccountActionMenuItem
+                    onClick={() => openFeedback({ accountId: site.id })}
+                    icon={MessageSquarePlus}
+                    label={
+                      inspectAccountCheckIn({
+                        config: site.checkIn,
+                        siteType: site.siteType,
+                        siteUrl: site.baseUrl,
+                        authType: site.authType,
+                      }).decision.outcome ===
+                      CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Unsupported
+                        ? t("accountDialog:checkInFeedback.request")
+                        : t("accountDialog:checkInFeedback.feedback")
+                    }
+                  />
+                )}
 
-                <DropdownMenuSeparator className="bg-secondary my-density-1" />
+                <DropdownMenuSeparator className="my-density-1 bg-secondary" />
 
                 {/* Pin/Unpin */}
                 {isPinFeatureEnabled && (
@@ -441,7 +381,7 @@ export default function AccountActionButtons({
                 <AccountActionMenuItem
                   onClick={handleDeleteLocal}
                   icon={Trash2}
-                  label={t("actions.delete")}
+                  label={t("common:actions.delete")}
                   isDestructive={true}
                   testId={ACCOUNT_MANAGEMENT_TEST_IDS.rowDeleteMenuItem}
                 />

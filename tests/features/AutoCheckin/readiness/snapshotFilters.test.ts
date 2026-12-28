@@ -5,10 +5,15 @@ import {
   filterAutoCheckinSnapshots,
   getAutoCheckinSnapshotReadinessCategory,
   getAutoCheckinSnapshotStatus,
+  getAutoCheckinSnapshotStatusReason,
   SNAPSHOT_READINESS_FILTER,
   SNAPSHOT_STATUS_FILTER,
 } from "~/features/AutoCheckin/readiness/snapshotFilters"
-import type { AutoCheckinAccountSnapshot } from "~/types/autoCheckin"
+import {
+  AUTO_CHECKIN_SKIP_REASON,
+  CHECKIN_RESULT_STATUS,
+  type AutoCheckinAccountSnapshot,
+} from "~/types/autoCheckin"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 
 const snapshot = (
@@ -24,12 +29,83 @@ const snapshot = (
 })
 
 describe("auto-checkin snapshot readiness categories", () => {
+  it("shows the daily login remedy until a current skip supersedes it", () => {
+    const latest = snapshot({
+      lastResult: {
+        accountId: "account",
+        accountName: "Account",
+        status: "failed",
+        reasonCode: "authentication_required",
+        messageKey: "autoCheckin:providerFallback.dailyLoginRequired",
+        timestamp: 1,
+      },
+    })
+    const t = ((key: string) => key) as TFunction
+    expect(getAutoCheckinSnapshotStatusReason(latest, t)).toBe(
+      "autoCheckin:providerFallback.dailyLoginRequired",
+    )
+    expect(
+      getAutoCheckinSnapshotStatusReason(
+        {
+          ...latest,
+          skipReason: "auto_checkin_disabled",
+        },
+        t,
+      ),
+    ).toBe("autoCheckin:skipReasons.auto_checkin_disabled")
+  })
+
+  it.each(["missed", "completed"] as const)(
+    "searches for the displayed %s explanation only while it applies",
+    (campaignEnd) => {
+      const ended = snapshot({ skipReason: "method_disabled", campaignEnd })
+      const unavailable = snapshot({
+        skipReason: "account_unavailable",
+        campaignEnd,
+      })
+      const t = ((key: string) =>
+        key === `autoCheckin:methods.wuxiankeneng.${campaignEnd}`
+          ? "Campaign ended"
+          : key) as TFunction
+      expect(
+        filterAutoCheckinSnapshots(
+          [ended, unavailable],
+          SNAPSHOT_READINESS_FILTER.ALL,
+          SNAPSHOT_STATUS_FILTER.ALL,
+          "campaign ended",
+          t,
+        ),
+      ).toEqual([ended])
+    },
+  )
+
+  it("shows a campaign end only while it explains the current skip", () => {
+    const ended = snapshot({
+      skipReason: "method_disabled",
+      campaignEnd: "missed",
+    })
+    const t = ((key: string) => key) as TFunction
+    expect(getAutoCheckinSnapshotStatusReason(ended, t)).toBe(
+      "autoCheckin:methods.wuxiankeneng.missed",
+    )
+    expect(
+      getAutoCheckinSnapshotStatusReason(
+        { ...ended, skipReason: "account_unavailable" },
+        t,
+      ),
+    ).toBe("autoCheckin:skipReasons.account_unavailable")
+  })
+
   it.each([
     [undefined, SNAPSHOT_READINESS_FILTER.READY],
     ["no_selected_method", SNAPSHOT_READINESS_FILTER.SETUP_REQUIRED],
     ["credentials_missing", SNAPSHOT_READINESS_FILTER.SETUP_REQUIRED],
     ["auto_checkin_disabled", SNAPSHOT_READINESS_FILTER.DISABLED],
     ["account_disabled", SNAPSHOT_READINESS_FILTER.DISABLED],
+    [
+      AUTO_CHECKIN_SKIP_REASON.DAILY_BALANCE_FULL,
+      SNAPSHOT_READINESS_FILTER.TEMPORARILY_UNAVAILABLE,
+    ],
     ["method_disabled", SNAPSHOT_READINESS_FILTER.DISABLED],
     ["no_provider", SNAPSHOT_READINESS_FILTER.UNSUPPORTED],
     // A missing account record or credentials, and a platform failure with its
@@ -49,6 +125,27 @@ describe("auto-checkin snapshot readiness categories", () => {
         snapshot(skipReason ? { skipReason } : {}),
       ),
     ).toBe(expected)
+  })
+
+  it("includes a rechecked account in Ready while preserving its last full-balance skip", () => {
+    const rechecked = snapshot({
+      lastResult: {
+        accountId: "account",
+        accountName: "Account",
+        status: CHECKIN_RESULT_STATUS.SKIPPED,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.DAILY_BALANCE_FULL,
+        timestamp: 1,
+      },
+    })
+    expect(
+      filterAutoCheckinSnapshots(
+        [rechecked],
+        SNAPSHOT_READINESS_FILTER.READY,
+        SNAPSHOT_STATUS_FILTER.SKIPPED,
+        "",
+        ((key: string) => key) as TFunction,
+      ),
+    ).toEqual([rechecked])
   })
 
   it("uses the latest classified result when readiness had no initial skip reason", () => {

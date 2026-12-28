@@ -10,6 +10,7 @@ import {
   stubLlmMetadataIndex,
 } from "~~/e2e/utils/commonUserFlows"
 import { getServiceWorker } from "~~/e2e/utils/extensionState"
+import { openModelListEditor } from "~~/e2e/utils/modelListDisclosure"
 
 test("Novita exposes account-bound model actions and masked key recovery", async ({
   context,
@@ -100,15 +101,17 @@ test("Novita exposes account-bound model actions and masked key recovery", async
     ids.modelKeyDialogButton,
     ids.verifyApiButton,
     ids.verifyCliSupportButton,
-    ids.batchVerifyButton,
   ]) {
     await expect(page.getByTestId(id)).toBeVisible()
   }
   await page.getByTestId(ids.modelKeyDialogButton).click()
   await expect(page.getByTestId(ids.modelKeyDialog)).toBeVisible()
-  await expect(
-    page.getByLabel("Compatible key", { exact: true }),
-  ).toContainText("Novita inference key")
+  await expect(page.getByTestId(ids.modelKeyDialog)).toContainText(
+    "A key matches this model and route, but its full value is unavailable. Check the key in Key Management.",
+  )
+  await expect(page.getByLabel("Compatible key", { exact: true })).toHaveCount(
+    0,
+  )
   await page.getByTestId(ids.modelKeyDialog).screenshot({
     path: testInfo.outputPath("model-key.png"),
     animations: "disabled",
@@ -122,12 +125,29 @@ test("Novita exposes account-bound model actions and masked key recovery", async
   await expect(page.getByRole("dialog")).toBeHidden()
 
   await page.getByTestId(ids.verifyCliSupportButton).click()
-  await expect(page.getByRole("dialog")).toContainText("CLI Support Simulation")
-  await expect(page.getByRole("dialog")).toContainText("Novita inference key")
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByRole("heading", { name: "API Testing", exact: true }),
+  ).toBeVisible()
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByRole("combobox", { name: "Client simulation", exact: true }),
+  ).toContainText("Claude Code")
+  await expect(page.getByRole("dialog")).toContainText("API Credential Library")
+  await expect(page.getByRole("dialog")).toContainText(
+    "its full value is unavailable",
+  )
   await page.keyboard.press("Escape")
   await expect(page.getByRole("dialog")).toBeHidden()
 
+  await openModelListEditor(page, "view")
+  await expect(page.getByTestId(ids.batchVerifyButton)).toBeVisible()
   await page.getByTestId(ids.batchVerifyButton).click()
+  await expect(
+    page.getByRole("dialog", { name: "View & actions" }),
+  ).toBeHidden()
   await expect(page.getByRole("dialog")).toContainText("example/novita-model")
   expect(requests.some((request) => request.path === "/v2/user/key")).toBe(true)
 })

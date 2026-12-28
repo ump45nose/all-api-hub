@@ -1,9 +1,14 @@
 @import "tailwindcss";
+@import "shadcn/tailwind.css";
 @import "../../node_modules/tw-animate-css/dist/tw-animate.css";
 
 @import "./appearance.css";
 @import "./colors.css";
 @import "./themePresets.css";
+/* Keep workspace lengths inside the content entry's host rem isolation pass. */
+@import "../features/Verification/api/verificationWorkspace.css";
+
+@source "../../node_modules/streamdown/dist/*.js";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -199,15 +204,20 @@
   /* 阴影 */
   --shadow-sm: 0 1px 2px 0
     color-mix(in srgb, var(--shadow-color) 5%, transparent);
-  --shadow: 0 1px 3px 0 color-mix(in srgb, var(--shadow-color) 10%, transparent),
+  --shadow:
+    0 1px 3px 0 color-mix(in srgb, var(--shadow-color) 10%, transparent),
     0 1px 2px -1px color-mix(in srgb, var(--shadow-color) 10%, transparent);
-  --shadow-md: 0 4px 6px -1px color-mix(in srgb, var(--shadow-color) 10%, transparent),
+  --shadow-md:
+    0 4px 6px -1px color-mix(in srgb, var(--shadow-color) 10%, transparent),
     0 2px 4px -2px color-mix(in srgb, var(--shadow-color) 10%, transparent);
-  --shadow-lg: 0 10px 15px -3px color-mix(in srgb, var(--shadow-color) 10%, transparent),
+  --shadow-lg:
+    0 10px 15px -3px color-mix(in srgb, var(--shadow-color) 10%, transparent),
     0 4px 6px -4px color-mix(in srgb, var(--shadow-color) 10%, transparent);
-  --shadow-xl: 0 20px 25px -5px color-mix(in srgb, var(--shadow-color) 10%, transparent),
+  --shadow-xl:
+    0 20px 25px -5px color-mix(in srgb, var(--shadow-color) 10%, transparent),
     0 8px 10px -6px color-mix(in srgb, var(--shadow-color) 10%, transparent);
-  --shadow-2xl: 0 25px 50px -12px color-mix(in srgb, var(--shadow-color) 25%, transparent);
+  --shadow-2xl: 0 25px 50px -12px
+    color-mix(in srgb, var(--shadow-color) 25%, transparent);
   --shadow-inner: inset 0 2px 4px 0
     color-mix(in srgb, var(--shadow-color) 5%, transparent);
 
@@ -263,6 +273,21 @@
     transform: translateY(-10px);
     opacity: 0;
   }
+}
+
+/* Keep the backdrop and surface in sync. Radix Presence waits for the
+   closing animation before unmounting and restoring the opener's focus. */
+.dialog-fade[data-state="open"] {
+  animation: fadeIn 140ms ease-out both;
+}
+
+.dialog-fade[data-state="closed"] {
+  animation: fadeOut 120ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
+/* Reveal ready fields once; later input updates retain the same boundary. */
+[data-account-form-ready] {
+  animation: fadeIn 80ms ease-out both;
 }
 
 /* ===== 自定义工具类 ===== */
@@ -420,6 +445,22 @@ body {
      too, unlike `break-word`; it only breaks a word that cannot otherwise fit
      on its line, and it inherits to every descendant. */
   overflow-wrap: anywhere;
+}
+
+/* Both the persistent star prompt and page toasts must clear the dock. */
+body:has([data-slot="selection-dock"]) {
+  --selection-dock-clearance: 4rem;
+}
+
+body:has([data-slot="selection-dock-hint"]) {
+  /* Leave room for two lines of translated hidden-selection feedback. */
+  --selection-dock-clearance: 7rem;
+}
+
+/* Inherit the clearance directly. A descendant selector on body:has()
+   makes Chromium invalidate the entire page as virtual rows change. */
+.app-toaster:not([data-slot="toaster-portal-host"] *) {
+  margin-bottom: var(--selection-dock-clearance, 0px);
 }
 
 /* 禁用 Edge / IE 的密码显示按钮 */

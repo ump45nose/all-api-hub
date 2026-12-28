@@ -1,5 +1,6 @@
 import { z } from "zod"
 
+import { CURRENCIES } from "~/constants/money"
 import {
   PRICE_RATE_UNITS,
   PRICING_CONDITION_KINDS,
@@ -13,18 +14,15 @@ import {
   PRICING_SERVICE_TIERS,
   PRICING_SOURCE_KINDS,
   PRICING_USAGE_MODES,
+  type PRICING_IMAGE_SIZES,
   type PRICING_PURPOSES,
   type PRICING_RESPONSE_FORMATS,
+  type PRICING_VIDEO_AUDIO_MODES,
+  type PRICING_VIDEO_INPUTS,
   type QUOTE_STATUSES,
   type QUOTE_UNITS,
 } from "~/services/modelPricing/pricingConstants"
-
-import {
-  type PRICING_IMAGE_SIZES,
-  type PRICING_VIDEO_AUDIO_MODES,
-  type PRICING_VIDEO_INPUTS,
-} from "./pricingConstants"
-import { pricingSourceNoteSchema } from "./pricingSourceNotes"
+import { pricingSourceNoteSchema } from "~/services/modelPricing/pricingSourceNotes"
 
 export const SERVICE_TIERS = [
   PRICING_SERVICE_TIERS.STANDARD,
@@ -45,9 +43,12 @@ export const PRICE_METERS = [
   PRICING_METERS.OUTPUT,
   PRICING_METERS.CACHE_READ,
   PRICING_METERS.CACHE_WRITE,
+  PRICING_METERS.CACHE_WRITE12H,
   PRICING_METERS.CACHE_WRITE1H,
   PRICING_METERS.IMAGE_INPUT,
   PRICING_METERS.IMAGE_OUTPUT,
+  PRICING_METERS.SVG_INPUT,
+  PRICING_METERS.SVG_OUTPUT,
   PRICING_METERS.AUDIO_INPUT,
   PRICING_METERS.AUDIO_OUTPUT,
   PRICING_METERS.AUDIO_CACHE,
@@ -71,9 +72,12 @@ export const TOKEN_METERS = [
   PRICING_METERS.OUTPUT,
   PRICING_METERS.CACHE_READ,
   PRICING_METERS.CACHE_WRITE,
+  PRICING_METERS.CACHE_WRITE12H,
   PRICING_METERS.CACHE_WRITE1H,
   PRICING_METERS.IMAGE_INPUT,
   PRICING_METERS.IMAGE_OUTPUT,
+  PRICING_METERS.SVG_INPUT,
+  PRICING_METERS.SVG_OUTPUT,
   PRICING_METERS.AUDIO_INPUT,
   PRICING_METERS.AUDIO_OUTPUT,
   PRICING_METERS.AUDIO_CACHE,
@@ -84,7 +88,15 @@ const nonnegative = z.number().finite().nonnegative()
 export const CACHE_TOKEN_METERS = [
   PRICING_METERS.CACHE_READ,
   PRICING_METERS.CACHE_WRITE,
+  PRICING_METERS.CACHE_WRITE12H,
   PRICING_METERS.CACHE_WRITE1H,
+] as const
+
+/** Flat currency and quota plans share these token meters. */
+export const FLAT_TOKEN_METERS = [
+  PRICING_METERS.INPUT,
+  PRICING_METERS.OUTPUT,
+  ...CACHE_TOKEN_METERS,
 ] as const
 
 export const INPUT_TOKEN_METERS = [
@@ -93,14 +105,17 @@ export const INPUT_TOKEN_METERS = [
   PRICING_METERS.INPUT,
   PRICING_METERS.CACHE_READ,
   PRICING_METERS.CACHE_WRITE,
+  PRICING_METERS.CACHE_WRITE12H,
   PRICING_METERS.CACHE_WRITE1H,
   PRICING_METERS.IMAGE_INPUT,
+  PRICING_METERS.SVG_INPUT,
   PRICING_METERS.AUDIO_INPUT,
 ] as const
 const inputDeductionsSchema = z.array(z.enum(INPUT_TOKEN_METERS))
 export const OUTPUT_TOKEN_METERS = [
   PRICING_METERS.OUTPUT,
   PRICING_METERS.IMAGE_OUTPUT,
+  PRICING_METERS.SVG_OUTPUT,
   PRICING_METERS.AUDIO_OUTPUT,
 ] as const
 const outputDeductionsSchema = z.array(z.enum(OUTPUT_TOKEN_METERS))
@@ -108,11 +123,13 @@ const rateSchema = z.strictObject({
   /** Published rate cannot represent the whole meter without a usage split. */
   unverifiedReason: z.literal(PRICING_ISSUE_CODES.OUTPUT_TOKEN_MIX).optional(),
   amount: nonnegative,
-  currency: z.enum(["USD", "CNY"]),
+  currency: z.enum([CURRENCIES.USD, CURRENCIES.CNY]),
   unit: z.enum(PRICE_RATE_UNITS),
   per: z.number().finite().positive(),
   /** Allowance per task, deducted from measured quantity before applying the rate. */
   freeQuantity: nonnegative.optional(),
+  /** Lifetime of the published cache-write rate, independent of its denominator. */
+  cacheTtlMinutes: z.number().int().positive().optional(),
 })
 /** Shared meter units keep adapters, validation and settlement consistent. */
 export function getPriceMeterUnit(meter: PriceMeter) {
@@ -158,6 +175,8 @@ const timeZoneSchema = z.string().refine((value) => {
 
 export const pricingPlanSchema = z.strictObject({
   rates: ratesSchema,
+  /** The source's billing scheme has no separate charge per request. */
+  noRequestFee: z.literal(true).optional(),
   /** Conditional meters still need explicit quantities in a real request, including zero. */
   requiredUsage: z.array(z.enum(PRICE_METERS)).optional(),
   /** A comparable output quantity; other task meters are never token weights. */
@@ -270,7 +289,7 @@ export const pricingPlanSchema = z.strictObject({
     capturedAt: z.string().optional(),
     conversion: z
       .strictObject({
-        originalCurrency: z.literal("CNY"),
+        originalCurrency: z.literal(CURRENCIES.CNY),
         cnyPerUsd: z.number().finite().positive(),
       })
       .optional(),
@@ -291,6 +310,8 @@ export const pricingPlanSchema = z.strictObject({
       ]),
       reason: z.enum(PRICING_ISSUE_REASONS).optional(),
       meters: z.array(z.enum(PRICE_METERS)).optional(),
+      /** A malformed tier override need not invalidate other service tiers. */
+      serviceTier: serviceTierSchema.optional(),
     }),
   ),
 })
@@ -302,6 +323,8 @@ export interface PricingScenario {
   serviceTier?: (typeof SERVICE_TIERS)[number]
   responseFormat?: (typeof PRICING_RESPONSE_FORMATS)[keyof typeof PRICING_RESPONSE_FORMATS]
   imageSize?: (typeof PRICING_IMAGE_SIZES)[keyof typeof PRICING_IMAGE_SIZES]
+  imageMode?: string
+  imagePixelBucket?: string
   videoInput?: (typeof PRICING_VIDEO_INPUTS)[keyof typeof PRICING_VIDEO_INPUTS]
   imageQuality?: string
   documentAnnotation?: string
@@ -324,6 +347,8 @@ export interface PricingCostContext {
   cnyPerUsd?: number
 }
 export interface QuoteResult {
+  /** The caller's intent; a one-request comparison is still a comparison. */
+  purpose?: PricingScenario["purpose"]
   /** Safe numeric/time context for explaining quote failures, not request payloads. */
   requirementDetails?: {
     axis:

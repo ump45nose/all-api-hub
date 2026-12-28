@@ -2,7 +2,10 @@
   "description": "Berechtigte Konten planmäßig einchecken, abgeschlossene Ausführungen prüfen und fehlgeschlagene Aufgaben wiederholen.",
   "execution": {
     "actions": {
+      "checkOnSite": "Check on site",
+      "continueOnPage": "Auf der Check-in-Seite fortfahren",
       "devModeHint": "Entwicklungsmodus: Aktionsschaltflächen werden zum Testen immer angezeigt.",
+      "openAccountCheckInPage": "Check-in-Seite des Kontos öffnen",
       "openExternal": "Externer Check-in",
       "openFailedManual": "Check-in-Seiten für alle Konten mit fehlgeschlagenem automatischem Check-in öffnen",
       "openManual": "Manueller Check-in",
@@ -10,6 +13,29 @@
       "retryAccount": "Wiederholen",
       "verifyStatus": "Status prüfen"
     },
+    "awards": {
+      "amountUnknown": "Betrag unbekannt · {{asset}}",
+      "credited": "Gutgeschrieben",
+      "details": "Prämiendetails",
+      "entitlement": "Nutzungsrecht als Prämie",
+      "exchangedFrom": "Eingetauscht aus {{event}}",
+      "fulfillmentUnknown": "Einlösungsstatus unbekannt",
+      "giftCredit": "Bonusguthaben",
+      "noExpiry": "Kein Ablaufdatum",
+      "observedAt": "Erfasst am {{date}}",
+      "pendingRedemption": "Einlösung ausstehend",
+      "redeemed": "Eingelöst",
+      "restrictions": {
+        "eligibleGroupsOnly": "Nur für berechtigte Gruppen",
+        "nonTransferable": "Keine Übertragung möglich",
+        "nonWithdrawable": "Keine Auszahlung möglich"
+      },
+      "targetUnknown": "Prämienziel unbekannt",
+      "title": "Bestätigte Prämien",
+      "unknownAsset": "Unbekannter Vermögenswert",
+      "wallet": "Wallet-Prämie"
+    },
+    "browserSessionReconnect": "Die Browsersitzung konnte nicht bestätigt werden. Bearbeite das Konto und wähle „{{action}}“, um die Verbindung wiederherzustellen. {{message}}",
     "debug": {
       "evaluateUiOpenPretrigger": "Entwickler: Bewerten Sie, ob die Bedingungen „Heutigen Check-in vorab auslösen, wenn die Benutzeroberfläche geöffnet wird“ erfüllt sind",
       "resetLastDailyRunDay": "Entwickler: Markierung „Täglicher Check-in bereits heute ausgeführt“ löschen",
@@ -62,13 +88,16 @@
       "uncertain": "Bestätigung ausstehend"
     },
     "hints": {
+      "authorizationVerification": "Wähle „Wiederholen“ und schließe die Prüfung im Fenster von {{provider}} ab, um den Check-in fortzusetzen.",
       "invalidAccessToken": "Lösung: Das Zugriffstoken ist möglicherweise abgelaufen. Bitte melden Sie sich erneut auf der Website an und identifizieren/aktualisieren Sie dann unter „Kontoverwaltung → Konto bearbeiten“ automatisch das Zugriffstoken. Wenn dieses Problem nach der automatischen Identifizierung weiterhin auftritt, besorgen Sie sich bitte manuell das Zugriffstoken und ändern Sie es.",
-      "manualVerificationRequired": "Versuchen Sie zunächst, auf „Website öffnen“ zu klicken, und schließen Sie dann die Anmeldung, Turnstile-, PoW- oder eine andere grundlegende Überprüfung auf der Website ab, damit der Browser über eine gültige Sitzung verfügt, bevor Sie den automatischen Check-in erneut versuchen. Wenn der automatische Check-in trotz abgeschlossener Verifizierung wiederholt fehlschlägt, wird diese Website möglicherweise noch nicht unterstützt. Verwenden Sie vorerst den manuellen Check-in.",
+      "manualVerificationRequired": "Öffnen Sie die Website und warten Sie, bis die automatischen Prüfungen abgeschlossen sind. Führen Sie angeforderte manuelle Prüfungen selbst durch. Wenn Sie heute schon eingecheckt haben, senden Sie nichts mehr ab.",
       "noTabWithId": "Tipp: Schließen Sie keine Tabs/Fenster, die von der Erweiterung automatisch geöffnet werden. Die Erweiterung schließt sie nach kurzer Zeit. Wenn Sie sie manuell schließen müssen, warten Sie mindestens 1 Minute, bevor Sie sie schließen.",
+      "oauthVerification": "Schließe beim nächsten Check-in die Prüfung im Fenster von {{provider}} ab.",
       "openExternalCheckIn": "Öffnen Sie standardmäßig ungeprüfte externe Check-ins. Ctrl/Cmd öffnet alle; mit Shift werden sie in einem neuen Fenster geöffnet.",
       "openFailedManualNewWindow": "Öffnet die Check-in-Seite der Website für jedes Konto, dessen letzter automatischer Check-in fehlgeschlagen ist. Mit Umschalt+Klick werden sie in einem neuen Fenster geöffnet.",
       "siteTypeCheckinUnsupported": "Lösung: Prüfen Sie unter „Kontoverwaltung → Konto bearbeiten“, ob der Website-Typ zur tatsächlichen Website passt. Der Seitentitel kann eine generische Hülle sein (etwa „New API“), während die Instanz selbst einen anderen Backend-Typ verwendet — die automatische Erkennung kann daher den falschen Typ wählen. Wurde der Typ automatisch erkannt, melden Sie sich erneut bei der Ziel-Website an und erkennen Sie neu, oder wählen Sie den richtigen Typ und starten Sie erneut. Stimmt der Typ und das Einchecken schlägt weiterhin fehl, unterstützt die Website das automatische Einchecken wahrscheinlich nicht — verwenden Sie „Website öffnen“ oder „Manuelle Check-in-Seite“.",
-      "siteTypeMismatch": "Diese Website entspricht {{suggestedType}}, was vom ausgewählten Website-Typ {{storedType}} abweicht. Stellen Sie den Website-Typ unter „Konto bearbeiten“ auf {{suggestedType}} um und starten Sie erneut."
+      "siteTypeMismatch": "Diese Website entspricht {{suggestedType}}, was vom ausgewählten Website-Typ {{storedType}} abweicht. Stellen Sie den Website-Typ unter „Konto bearbeiten“ auf {{suggestedType}} um und starten Sie erneut.",
+      "uncertainReconciliationUnavailable": "The request was sent, confirmation is unavailable, and no retry was performed. Check the site before trying again."
     },
     "manualTitle": "Batch-Check-in",
     "pagination": {
@@ -77,10 +106,7 @@
       "rowsPerPage": "Zeilen pro Seite",
       "summary": "{{start}}–{{end}} von {{total}}"
     },
-    "refresh": "Aktualisieren",
-    "reward": {
-      "title": "Belohnung für diesen Check-in"
-    },
+    "retryStatusLoad": "Ergebnisse erneut laden",
     "runNow": "Jetzt ausführen",
     "statistics": {
       "result": "Ergebnis"
@@ -92,6 +118,7 @@
       "success": "In diesem Lauf eingecheckt",
       "uncertain": "Bestätigung ausstehend"
     },
+    "statusLoadError": "Die Check-in-Ergebnisse konnten nicht geladen werden. Versuche es erneut. Angezeigte Ergebnisse stammen vom letzten erfolgreichen Laden.",
     "table": {
       "accountName": "Kontoname",
       "actions": "Aktionen",
@@ -99,7 +126,9 @@
       "status": "Status",
       "time": "Zeit"
     },
-    "title": "Automatischer Check-in"
+    "title": "Automatischer Check-in",
+    "uncertainUnavailable": "Request sent, but confirmation is unavailable. No retry was performed to avoid a duplicate.",
+    "uncertainUnknown": "Request sent, but the result is still uncertain. Verify the status or open the site before trying again."
   },
   "manualDescription": "Berechtigte Konten manuell gesammelt einchecken, abgeschlossene Ausführungen prüfen und fehlgeschlagene Aufgaben wiederholen.",
   "messages": {
@@ -121,6 +150,7 @@
       "retryFailed": "Wiederholung fehlgeschlagen: {{error}}",
       "runFailed": "Fehler beim Ausführen des automatischen Check-ins: {{error}}",
       "statusVerificationFailed": "Der ausgewählte Check-in-Status konnte nicht verifiziert werden. Versuchen Sie es erneut oder öffnen Sie die Kontoseite.",
+      "statusVerificationMethodChanged": "Die Check-in-Methode wurde geändert. Dieses Ergebnis gehört zur vorherigen Methode.",
       "statusVerificationNotSaved": "Der Check-in-Status wurde gelesen, aber nicht gespeichert",
       "statusVerificationUnsupported": "Diese Check-in-Methode kann den Status von heute nicht lesen",
       "uiOpenPretriggerDidNotStart": "UI-Open-Pre-Trigger wurde nicht gestartet: {{reason}}",
@@ -152,6 +182,119 @@
       "settingsSaved": "Die Einstellungen für den automatischen Check-in wurden gespeichert.",
       "statusVerified": "Der ausgewählte Check-in-Status wurde geprüft.",
       "uiOpenPretriggerEligible": "UI-Open-Pre-Trigger ist berechtigt."
+    },
+    "warning": {
+      "quickWebsiteCheckIn": "Auf der Website einchecken. Unter „{{page}} → {{results}}“ in der Zeile dieses Kontos „{{more}} → {{verify}}“ auswählen.",
+      "runCompletedPendingConfirmation": "Einige Check-ins warten auf Bestätigung. Details finden Sie in den Ergebnissen.",
+      "runCompletedWithFailures": "Beim automatischen Check-in sind Fehler aufgetreten. Details finden Sie in den Ergebnissen.",
+      "websiteCheckInPending": "Für heute liegt noch kein Check-in vor."
+    }
+  },
+  "methods": {
+    "a6ApiFreeToken": {
+      "description": "Holt den täglichen Free-Tokens-Check-in ab, der die heutigen kostenlosen Modelle freischaltet. Die Slider-Prüfung der Website wird automatisch gelöst und das Ergebnis durch Auslesen des Website-Status bestätigt.",
+      "name": "{{source}} Free-Tokens-Tagescheck-in"
+    },
+    "bizDecipherFreeGift": {
+      "description": "Holt nur das tägliche Gratisgeschenk ab. An Ziehungen, die Punkte oder Guthaben kosten, nehmen Sie direkt auf der Website teil.",
+      "name": "Tägliches Gratisgeschenk von {{source}}"
+    },
+    "daily": {
+      "description": "Diese Methode verwendet das Check-in-Protokoll des Drittanbieters {{source}} und funktioniert nur bei Installationen, die es unterstützen.",
+      "name": "Täglicher Check-in über {{source}}"
+    },
+    "freeGgAllowance": {
+      "description": "Holt das tägliche Guthaben ab; Zurücksetzung um Mitternacht UTC+8. Auch ein Websitebesuch oder eine Kontoaktualisierung kann es auslösen. Das Protokoll wird zuerst geprüft, um eine erneute Abholung zu vermeiden.",
+      "name": "Tägliches Guthaben von {{source}}"
+    },
+    "generic": {
+      "name": "Täglicher Check-in"
+    },
+    "hanhegufei": {
+      "hold": "Ihr vorheriger Check-in wird überprüft. Versuchen Sie es erneut, sobald die Website ihn bestätigt hat.",
+      "ineligible": "Dieses Konto ist derzeit nicht für den Check-in berechtigt. Wenden Sie sich an die Websiteverwaltung.",
+      "migration": "Der Check-in ist möglich, sobald die Website die bisherigen Check-in-Einträge übertragen hat."
+    },
+    "infistar": {
+      "blocked": "Dieses Konto kann die Belohnung derzeit nicht erhalten.",
+      "checked": "Bei der letzten Abfrage war der tägliche Check-in abgeschlossen.",
+      "description": "Die Erweiterung liest den Status des Prämiencenters und holt eine berechtigte tägliche Belohnung automatisch ab. Nach dem Speichern öffnet das Check-in-Symbol in der Kontoliste standardmäßig das Prämiencenter. Eine eigene Check-in-Seite hat Vorrang.",
+      "exhausted": "Der monatliche Prämienpool ist leer. Er wird am Ersten des nächsten Monats erneuert.",
+      "manual": "Der tägliche Check-in ist verfügbar.",
+      "paymentRequired": "Das Prämiencenter setzt eine gültige Zahlung auf der offiziellen Website voraus. Gutscheincodes und Aktionsguthaben zählen nicht."
+    },
+    "kakouAi": {
+      "assistanceOff": "Nutzen Sie die Prämienseite oder wählen Sie im Konto „Auf mich warten“.",
+      "description": "Melden Sie sich in diesem Browser bei Kakou AI an. Mit Webhilfe klickt die Erweiterung auf der Prämienseite auf den Check-in-Button. Damit nutzen Sie Ihre tägliche Chance. Die Desktop-App bietet eventuell mehr."
+    },
+    "login": {
+      "description": "Bei {{source}} anmelden und das Check-in-Ergebnis prüfen.",
+      "name": "Check-in durch Anmeldung bei {{source}}"
+    },
+    "sources": {
+      "a6Api": "A6API",
+      "agentRouter": "Agent Router",
+      "aiRouter": "AI-ROUTER",
+      "apiKeyCasa": "ApiKey Casa",
+      "baiApi": "Bai API",
+      "bizDecipher": "BizDecipher",
+      "chatflows": "ChatflowsAI",
+      "clawhud": "Clawhud",
+      "daigua": "DaiGua",
+      "denxio": "Denxio",
+      "freeApi": "Luna",
+      "freeGg": "FreeGG",
+      "geniusProgrammer": "Genius Programmer Relay",
+      "gogogo": "Qingxiang AI",
+      "guguga": "GuGuGa API",
+      "hanhegufei": "Hanhegufei",
+      "hiyo": "Hiyo Free",
+      "hqb": "Huaqiangbei AI",
+      "hubway": "HUBWAY",
+      "huihui": "Huihui Cloud",
+      "infistar": "Infistar",
+      "jarvisAi": "JarvisAI",
+      "kakouAi": "Kakou AI",
+      "linxi": "100xLabs",
+      "loxo": "Loxo",
+      "nbapi": "NBAPI",
+      "nexavlinks": "NexaVlinks",
+      "omniAi": "OmniAi",
+      "openMinds": "OpenMinds",
+      "sidrune": "Sidrune",
+      "sub2apiPro": "Sub2API Pro",
+      "suixiang": "Suixiang",
+      "tokenFuture": "TokenFuture",
+      "toolcode": "ToolCode",
+      "vc": "VC",
+      "wuxiankeneng": "Wuxiankeneng",
+      "xiaobaiCode": "Xiaobai Code",
+      "xingchi": "Xingchi",
+      "xingya": "Xingya",
+      "xishuApi": "Xishu API",
+      "xmiaom": "Xmiaom",
+      "ybo": "YBO",
+      "zdxjl": "ZDXJL"
+    },
+    "stellaisle": {
+      "monthlyRecharge": "Für den täglichen Check-in auf dieser Website ist in diesem Monat eine Aufladung in beliebiger Höhe erforderlich."
+    },
+    "vcGift": {
+      "description": "Prämien werden dem Geschenkguthaben gutgeschrieben und gelten nur für berechtigte Gruppen. Auszahlung und Übertragung sind nicht möglich. Falls eine Sicherheitsprüfung nötig ist, melden Sie sich im Dashboard der Website für den täglichen Bonus an."
+    },
+    "websiteCheckIn": {
+      "description": "Die Erweiterung prüft nur den Status. Checke selbst bei {{source}} ein."
+    },
+    "wuxiankeneng": {
+      "alreadyCheckedOn": "Versuch am {{day}}. Die Website meldete einen bereits erfolgten Check-in.",
+      "completed": "Alle 7 Tagesprämien wurden abgeholt.",
+      "creditLabel": "{{source}}-Guthaben (CNY)",
+      "creditUnit": "CNY-Guthaben",
+      "description": "Mit dem ersten Check-in startet die einmalige 7-Tage-Serie pro Konto. Der Tag wechselt um Mitternacht (Pekinger Zeit). Wer einen Tag verpasst, scheidet aus. Wähle für den automatischen Check-in ein Zeitfenster, das nicht über Mitternacht in Peking hinausgeht.",
+      "ended": "Die Aktion ist beendet. Für dieses Konto wird kein automatischer Check-in mehr ausgeführt.",
+      "missed": "Die Aktion ist für dieses Konto beendet, weil ein Tag ausgelassen wurde.",
+      "unconfirmed": "{{reason}} Der heutige Check-in konnte nicht bestätigt werden.",
+      "unconfirmedOn": "{{reason}} Der Check-in für den {{day}} konnte nicht bestätigt werden."
     }
   },
   "personalGroup": {
@@ -170,16 +313,36 @@
   },
   "providerFallback": {
     "alreadyCheckedToday": "Heute schon eingecheckt",
+    "authorizationVerification": "Die Prüfung bei {{provider}} hat die Anmeldung bei AgentRouter blockiert.",
+    "checkinAppRequired": "Die Website hat den Check-in abgelehnt. Prüfe in der offiziellen App, ob du teilnehmen kannst.",
     "checkinFailed": "Check-in fehlgeschlagen, die Website hat keinen Grund genannt. Versuchen Sie es später erneut oder checken Sie manuell ein.",
+    "checkinRulesConfirmation": "Lies die Check-in-Regeln auf der Website. Wenn du einverstanden bist, bestätige sie und checke dort ein. Aktualisiere dann dein Konto in der Erweiterung. {{checkInUrl}}",
+    "checkinSessionUnconfirmed": "Check-in nicht bestätigt. Melde dich mit diesem Konto auf der Website an und prüfe den Eintrag für den Tag des Versuchs, bevor du es erneut versuchst.",
     "checkinSuccessful": "Check-in erfolgreich",
-    "endpointNotSupported": "Für diese Website hat die Erweiterung keine nutzbare Check-in-Methode. Meist passt der „Website-Typ“ des Kontos nicht zur tatsächlichen Website.",
+    "checkinVerificationLimited": "Die Website hat die Verifizierungsversuche vorübergehend begrenzt{{cooldown}}. Versuchen Sie es später auf der Check-in-Seite erneut. {{checkInUrl}}",
+    "checkinVerificationMinutes": " ({{cooldown}} Min.)",
+    "checkinVerificationRequired": "Schließen Sie die Verifizierung auf der Check-in-Seite ab. Prüfen Sie den heutigen Eintrag und aktualisieren Sie dann das Konto in der Erweiterung. {{checkInUrl}}",
+    "checkinVerificationSeconds": " ({{cooldown}} Sek.)",
+    "creditDelayed": "Check-in erfolgreich. Die Punkte werden später gutgeschrieben.",
+    "dailyLoginCookie": "Melde dich heute mit diesem Konto erneut auf der Website an. Importiere unter „Konto bearbeiten“ die aktuelle Sitzung. Speichere und versuche den Check-in erneut.",
+    "dailyLoginRequired": "Melde dich heute mit diesem Konto erneut auf der Website an. Importiere unter „Konto bearbeiten“ bei Cookie-Authentifizierung die aktuelle Sitzung oder richte bei Token-Authentifizierung die Anmeldung ein. Speichere und versuche den Check-in erneut.",
+    "dailyLoginToken": "Melde dich heute mit diesem Konto erneut auf der Website an. Richte unter „Konto bearbeiten“ eine Anmeldemethode ein. Speichere und versuche den Check-in erneut.",
+    "dashboardSessionRequired": "Zum Einchecken brauchst du eine Sitzung auf der Website für dieses Konto. Bearbeite das Konto und wähle die Cookie-Authentifizierung oder richte die Anmeldung ein.",
+    "endpointNotSupported": "Ein während des Check-ins angefragter Endpunkt ist nicht verfügbar oder wird nicht unterstützt. Öffnen Sie die Website und prüfen Sie den Anmelde- und Check-in-Ablauf. Falls das Problem weiterhin besteht, stellen Sie einen neuen Ausführungsbericht bereit.",
+    "linuxDoLogin": "Die Anmeldung bei AgentRouter blieb auf der Anmeldeseite von Linux DO stehen. Melde dich in diesem Browser bei Linux DO an und versuche es erneut.",
+    "linuxDoTimeout": "Zeitüberschreitung bei der Anmeldung bei AgentRouter über Linux DO. Prüfe vor einem neuen Versuch deine Linux DO-Sitzung und den heutigen Check-in.",
     "loginProviderRequired": "Kontoanmeldung nicht konfiguriert. Bearbeiten Sie das Konto und richten Sie die Anmeldung ein.",
+    "nativePageClickUnconfirmed": "Die Erweiterung konnte nicht bestätigen, ob sie auf die Check-in-Schaltfläche geklickt hat. Prüfen Sie den heutigen Eintrag auf der Check-in-Seite, um einen doppelten Check-in zu vermeiden. {{checkInUrl}}",
     "nativePageIdentityMismatch": "Die geöffnete Check-in-Seite dieser Website war mit einem anderen Konto angemeldet als dem, das Sie einchecken. Melden Sie sich mit diesem Konto an der Website an und versuchen Sie es erneut: {{checkInUrl}}",
     "nativePageIdentityMissing": "Die Erweiterung hat die Check-in-Seite dieser Website geöffnet, konnte aber nicht erkennen, welches Konto angemeldet ist. Melden Sie sich mit dem Konto, das Sie einchecken, an dieser Website an und versuchen Sie es erneut; passiert das weiterhin, erkennen Sie das Konto im Dialog „Konto bearbeiten“ erneut: {{checkInUrl}}",
     "nativePageStatusUnconfirmed": "Der Check-in ist nicht bestätigt. Die Erweiterung hat auf Check-in geklickt, konnte aber keinen heutigen Eintrag finden. Öffnen Sie die Seite und checken Sie dort ein, falls dies noch nicht erfolgt ist: {{checkInUrl}}",
     "nativePageTargetNotFound": "Auf der Check-in-Seite dieser Website wurde kein Check-in-Button gefunden (die Seite lädt vielleicht noch, oder die Website hat sich geändert). Öffnen Sie die Seite und checken Sie manuell ein: {{checkInUrl}}",
     "nativePageTriggerFailed": "Die Erweiterung konnte den Check-in-Button auf der Seite dieser Website nicht anklicken (die Seite ist vielleicht langsam, oder die Aktion wurde vorübergehend begrenzt). Öffnen Sie die Seite und checken Sie manuell ein: {{checkInUrl}}",
-    "nativePageVerificationRequired": "Eine menschliche Verifizierung blockiert den Check-in. Ihr Abschluss wurde innerhalb der Wartezeit nicht erkannt. Öffnen Sie die Seite, lösen Sie das Captcha und prüfen Sie den heutigen Check-in. Wiederholen Sie den Vorgang, falls der Erweiterungsstatus nicht aktualisiert wird: {{checkInUrl}}",
+    "nativePageVerificationRequired": "Die Verifizierung wurde innerhalb der Wartezeit nicht bestätigt. Setzen Sie den Check-in auf der Website fort und prüfen Sie dort den heutigen Eintrag. {{checkInUrl}}",
+    "oauthPreparationFailed": "Der Check-in wurde vor der Anmeldung über den Drittanbieter abgebrochen. Versuchen Sie es später erneut oder öffnen Sie die Website und checken Sie manuell ein.",
+    "oauthVerification": "Die Anmeldung wurde durch die Sicherheitsprüfung im Fenster von {{provider}} blockiert.",
+    "openMindsFull": "Beim Check-in war das Tagesguthaben bereits voll.",
+    "openMindsFullHint": "Ihr Tagesguthaben ist voll. Sobald Sie etwas davon verbraucht haben, können Sie es heute wieder auffüllen.",
     "relayForBenefits": "Erhaltene Vorteile: {{details}}",
     "relayForMakeup": "Heute nichts verfügbar. Nachholtage im offiziellen Kalender wählen: {{url}}",
     "relayForPartial": "{{completed}} von {{total}} Aktionen erhalten. Rest: {{error}}",
@@ -189,7 +352,14 @@
     "turnstileBrowserRelayUnavailable": "Die automatische Turnstile-Prüfung benötigt den lokalen Browser-Relay-Dienst. Er ist nicht erreichbar. Der Check-in ist nicht bestätigt: {{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "Auf dieser Website ist bereits ein anderes Konto angemeldet. Die Erweiterung braucht ein Inkognito-Fenster, um die Check-in-Seite dieses Kontos zu öffnen, darf aber nicht im Inkognito-Modus laufen. Erlauben Sie die Erweiterung im Inkognito-Modus in den Erweiterungseinstellungen des Browsers und versuchen Sie es erneut, oder schließen Sie die Verifizierung selbst auf der Check-in-Seite ab: {{checkInUrl}}",
     "turnstileManualRequired": "Die Erweiterung hat Cloudflare Turnstile auf der angemeldeten Seite automatisch versucht, aber die Website lieferte kein gültiges Ergebnis. Der Check-in ist nicht bestätigt: {{checkInUrl}}",
-    "unknownError": "Unbekannter Fehler. Versuchen Sie es später erneut."
+    "unknownError": "Unbekannter Fehler. Versuchen Sie es später erneut.",
+    "verificationAssistanceDisabled": "Eine menschliche Verifizierung ist erforderlich. Öffnen Sie die Check-in-Seite, um sie abzuschließen: {{checkInUrl}}"
+  },
+  "providerJarvisAi": {
+    "capped": "Check-in erfolgreich. Das Guthabenlimit für Check-ins ist erreicht. Ihre Serie läuft weiter.",
+    "disabled": "JarvisAI hat dieses Konto deaktiviert.",
+    "noCredit": "Keine Gutschrift",
+    "partial": "Check-in erfolgreich. Bis zum Guthabenlimit wurde nur ein Teil gutgeschrieben. Ihre Serie läuft weiter."
   },
   "providerWong": {
     "checkinDisabled": "Die Check-in-Funktion ist deaktiviert"
@@ -199,8 +369,8 @@
     "label": "Risikohinweis zum automatischen Check-in"
   },
   "settings": {
-    "continueWhenVerificationRequired": "Bei blockierender Verifizierung Check-in auf der Seite versuchen",
-    "continueWhenVerificationRequiredDesc": "Standardmäßig aus. Wenn aktiviert, wird nur versucht, die Seite zu öffnen und die Check-in-Schaltfläche anzuklicken. Meist musst du ein CAPTCHA selbst lösen; Erfolg ist nicht garantiert. Aktiviere Erinnerungen unter „Unterstützung bei der Website-Verifizierung → Wenn die Prüfung Sie braucht“. Wenn deaktiviert, endet dieser Versuch, ohne die Seite zu öffnen. Jedes Konto kann diese Einstellung überschreiben.",
+    "continueWhenVerificationRequired": "Check-in bei manueller Verifizierung fortsetzen",
+    "continueWhenVerificationRequiredDesc": "Standardmäßig aus, pro Konto einstellbar. Wenn aktiviert, bleibt die Check-in-Seite für deine Bestätigung geöffnet. Automatische Prüfungen werden auch sonst versucht.",
     "deterministicTimeDesc": "Wählen Sie den genauen Zeitpunkt (HH:mm), um mit dem Check-in zu beginnen, wenn der deterministische Modus aktiviert ist.",
     "deterministicTimeTitle": "Deterministische Zeit",
     "enable": "Automatisches Einchecken aktivieren",
@@ -242,18 +412,23 @@
     "checkin_unconfirmed": "Check-in nicht bestätigt. Prüfen Sie den heutigen Eintrag auf der Website.",
     "credentials_missing": "Zugangsdaten fehlen. Aktualisieren oder erkennen Sie das Konto im Dialog „Konto bearbeiten“.",
     "detection_disabled": "Die Check-in-Erkennung ist für dieses Konto aus.",
+    "device_claimed_today": "Auf diesem Gerät wurde die heutige Prämie bereits abgeholt. Dieses Konto ist noch nicht eingecheckt.",
+    "endpoint_unavailable": "Endpunkt der Check-in-Anfrage nicht verfügbar",
     "execution_context_invalid": "Dieser Lauf konnte keine nutzbare Anmeldung herstellen. Starten Sie den Check-in erneut.",
     "login_provider_in_use": "Diese Anmeldemethode nutzt bereits ein anderes AgentRouter-Konto. Wählen Sie eine andere oder ändern Sie es dort.",
     "login_provider_required": "Kontoanmeldung nicht konfiguriert. Bearbeiten Sie das Konto und richten Sie die Anmeldung ein.",
+    "manual_checkin_required": "Checke auf der Website ein und wähle dann Mehr → Status prüfen.",
     "manual_verification_required": "Menschliche Verifizierung offen. Bitte auf der Website abschließen.",
     "method_disabled": "Diese Website hat den Check-in derzeit ausgeschaltet.",
     "method_not_matched": "Die Check-in-Methode passt nicht mehr zu dieser Website. Erkennen Sie sie erneut.",
     "method_unavailable": "Die gewählte Check-in-Methode ist nicht verfügbar. Erkennen Sie sie erneut.",
     "method_unsupported": "Diese Website unterstützt die gewählte Check-in-Methode nicht. Erkennen Sie sie erneut.",
+    "mutation_outcome_unknown": "Check-in unbestätigt. Prüfe vor einem neuen Versuch den Eintrag für das betreffende Datum.",
     "network_error": "Netzwerkverbindung fehlgeschlagen, der Check-in blieb unvollständig. Prüfen Sie die Verbindung und wiederholen Sie.",
     "no_available_method": "Keine integrierte Check-in-Methode verfügbar. Externe URL verwenden oder Unterstützung anfragen.",
     "no_provider": "Der Website-Typ dieses Kontos unterstützt noch keinen automatischen Check-in.",
     "no_selected_method": "Es ist keine Check-in-Methode gewählt. Wählen Sie eine im Dialog „Konto bearbeiten“.",
+    "origin_rejected": "Herkunft der Anfrage abgelehnt. Prüfen Sie den heutigen Status auf der Website und checken Sie ggf. manuell ein.",
     "permission_denied": "Die Website hat den Check-in abgelehnt. Melden Sie sich erneut an und versuchen Sie es noch einmal.",
     "session_busy": "Eine andere Anmeldung läuft bereits. Versuchen Sie es später erneut.",
     "site_ineligible": "Die Voraussetzungen der Website für den Check-in sind nicht erfüllt",
@@ -271,7 +446,8 @@
       "methodSelected": "Ausgewählt",
       "pending": "Ausstehend",
       "providerAvailable": "Verfügbar",
-      "providerUnavailable": "Nicht verfügbar"
+      "providerUnavailable": "Nicht verfügbar",
+      "statusOnly": "Nur Statusabfrage"
     },
     "description": "Zeigt die beim letzten Lauf erfasste Kontobereitschaft. Ausstehende Konten nehmen am Check-in teil, wenn Sie auf „Jetzt ausführen“ klicken oder wenn die geplante Zeit erreicht ist.",
     "filters": {
@@ -292,6 +468,7 @@
       "statusAll": "Alle letzten Status",
       "statusLabel": "Nach letztem Status filtern"
     },
+    "manualRewardUnconfirmed": "Der Anspruch auf die Belohnung ist unbestätigt. Erkenne die Check-in-Methode erneut.",
     "table": {
       "autoCheckin": "Automatischer Check-in",
       "lastResult": "Aktualisiert",
@@ -326,7 +503,6 @@
     }
   },
   "uiOpenPretrigger": {
-    "close": "Schließen",
     "completedToast": "Automatischer Check-in: {{success}} eingecheckt · {{alreadyChecked}} bereits eingecheckt · {{skipped}} übersprungen.",
     "dialogDescription": "Der heute geplante tägliche Lauf wurde früh ausgelöst, als die Benutzeroberfläche geöffnet wurde.",
     "dialogTitle": "Automatischer Check-in abgeschlossen",

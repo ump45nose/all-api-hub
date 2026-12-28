@@ -1,17 +1,21 @@
+import { resolveAccountCredentialIdentity } from "~/services/accounts/keys/accountCredentialIdentity"
 import { CREATED_RUNTIME_SECRET_CORRELATION_KINDS as correlationKinds } from "~/services/accounts/keys/createdRuntimeSecret"
 import { hasUsableApiTokenKey } from "~/services/accountTokens/apiTokenKey"
 import type {
   AccountKeyProvisionedResource,
   AccountKeyResourceCapability,
   AccountKeyResourceFacts,
+  AccountKeyResourcePolicy,
   AccountKeyResourceRef,
   ResourceOperationOptions,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
 import { AccountKeyResourceError } from "~/services/apiAdapters/contracts/accountKeyResource"
+import { NATIVE_RESOURCE_MUTATION_CERTAINTIES } from "~/services/apiAdapters/contracts/resourceNative"
 import {
   assertNativeResourceFacts,
   createNativeResourceRefBoundary,
 } from "~/services/apiAdapters/nativeResources/factory"
+import { AuthTypeEnum } from "~/types/auth"
 
 import { createAccountKeyResourceCollection } from "./collection"
 import type {
@@ -51,10 +55,20 @@ export function defineAccountKeyResourceCapability<
   const projectSecret = (
     facts: AccountKeyResourceProviderFacts,
     item: TListItem | TDetail,
+    accountCredential?: string,
   ): AccountKeyResourceFacts => {
+    const { credentialMaskedKey, ...publicFacts } = facts
     const secret = facts.runtimeSecret
     return {
-      ...facts,
+      ...publicFacts,
+      accountCredentialIdentity:
+        credentialMaskedKey === undefined
+          ? facts.accountCredentialIdentity
+          : resolveAccountCredentialIdentity({
+              provider: facts.accountCredentialIdentity,
+              accountCredential,
+              maskedKey: credentialMaskedKey,
+            }),
       actions: {
         ...facts.actions,
         canEnable: source.statusActions?.enable?.available(item) ?? false,
@@ -64,27 +78,49 @@ export function defineAccountKeyResourceCapability<
         secret && hasUsableApiTokenKey(secret) ? secret : undefined,
     }
   }
-  const definition = {
-    ...source,
-    toListFacts: (item: TListItem, ref: AccountKeyResourceRef) =>
-      projectSecret(source.toListFacts(item, ref), item),
-    toDetailFacts: (detail: TDetail, ref: AccountKeyResourceRef) =>
-      projectSecret(source.toDetailFacts(detail, ref), detail),
-  }
+  const definition = source
   const mapFailure = (error: unknown) => definition.mapFailure(error)
   const siteType = definition.siteType
 
+  // Keep every policy field in the public capability when the contract grows.
+  const policy = {
+    operations: definition.operations,
+    requiresCookiePage: definition.requiresCookiePage,
+    defaultCreation: definition.defaultCreation,
+    inventorySecretAvailability: definition.inventorySecretAvailability,
+  } satisfies Record<keyof AccountKeyResourcePolicy, unknown>
+
   return {
-    ...(definition.operations ? { operations: definition.operations } : {}),
-    ...(definition.defaultCreation
-      ? { defaultCreation: definition.defaultCreation }
-      : {}),
-    ...(definition.inventorySecretAvailability
-      ? { inventorySecretAvailability: definition.inventorySecretAvailability }
-      : {}),
+    ...policy,
     open: (input, options) =>
       mapOperation(async () => {
         assertOpenInput(input, siteType)
+        const context = () => ({
+          authority: new URL(input.request.baseUrl).origin,
+          observedAt: Date.now(),
+        })
+        const credential =
+          input.request.auth.authType === AuthTypeEnum.AccessToken
+            ? input.request.auth.accessToken
+            : undefined
+        const accountCredential = source.getKeyAuthenticationSecret
+          ? source.getKeyAuthenticationSecret(credential)
+          : credential
+        const definition = {
+          ...source,
+          toListFacts: (item: TListItem, ref: AccountKeyResourceRef) =>
+            projectSecret(
+              source.toListFacts(item, ref, context()),
+              item,
+              accountCredential,
+            ),
+          toDetailFacts: (detail: TDetail, ref: AccountKeyResourceRef) =>
+            projectSecret(
+              source.toDetailFacts(detail, ref, context()),
+              detail,
+              accountCredential,
+            ),
+        }
         const accountId = input.account.id
         const config = await definition.openConfig(input, options)
         const provisioningDefinition = definition.provisioning
@@ -156,7 +192,10 @@ export function defineAccountKeyResourceCapability<
                         requirementKey,
                         provisioningOptions,
                       )
-                      if (result.certainty === "applied") {
+                      if (
+                        result.certainty ===
+                        NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied
+                      ) {
                         return {
                           certainty: result.certainty,
                           value: assertProvisionedResource(result.value),
@@ -180,7 +219,8 @@ export function defineAccountKeyResourceCapability<
                               ref,
                               renameOptions,
                             )
-                            return result.certainty === "applied"
+                            return result.certainty ===
+                              NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied
                               ? result
                               : {
                                   certainty: result.certainty,

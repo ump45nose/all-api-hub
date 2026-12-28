@@ -1,4 +1,4 @@
-import { KeyRound, Plus, Sparkles, Trash2 } from "lucide-react"
+import { Gauge, KeyRound, ListPlus, Plus, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
@@ -11,7 +11,7 @@ import {
   clearDevFixtureApiCredentials,
   countDevFixtureApiCredentials,
 } from "../fixtureApiCredentials"
-import type { DevPanelSection } from "../types"
+import { DEV_PANEL_EFFECTS, type DevPanelSection } from "../types"
 
 type FixtureAction = "add" | "allowance" | "clear"
 
@@ -69,6 +69,7 @@ export function useFixtureApiCredentialsDevSection(
   return useMemo(
     () => ({
       id: "fixture-api-credentials",
+      effect: DEV_PANEL_EFFECTS.SEED,
       title: "Fixture API credentials",
       icon: KeyRound,
       description:
@@ -79,7 +80,7 @@ export function useFixtureApiCredentialsDevSection(
         {
           id: "add-allowance",
           label: "Dev: Add allowance fixtures",
-          icon: Sparkles,
+          icon: Gauge,
           loading: pendingAction === "allowance",
           disabled: pendingAction !== null,
           run: () => run("allowance"),
@@ -87,7 +88,7 @@ export function useFixtureApiCredentialsDevSection(
         {
           id: "add-five",
           label: "Dev: Add 5 fixture credentials",
-          icon: Plus,
+          icon: ListPlus,
           loading: pendingAction === "add",
           disabled: pendingAction !== null,
           run: () => run("add", 5),

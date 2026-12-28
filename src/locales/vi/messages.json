@@ -4,9 +4,7 @@
     "autoProvisionCreated": "Đã tự động tạo API Key mặc định cho {{accountName}}.",
     "autoProvisionFailed": "Tài khoản đã được lưu, nhưng việc tự động tạo API Key thất bại. Bạn có thể sử dụng \"{{actionLabel}}\" trong phần quản lý khóa để thử lại.",
     "autoProvisionGroupsCovered": "Tất cả nhóm khả dụng của {{accountName}} hiện đã có khóa API dùng được.",
-    "autoProvisionGroupsCreated_one": "Đã tự động tạo {{count}} khóa API nhóm cho {{accountName}}.",
     "autoProvisionGroupsCreated_other": "Đã tự động tạo {{count}} khóa API nhóm cho {{accountName}}.",
-    "autoProvisionGroupsIncomplete_one": "Đã tạo {{count}} khóa API nhóm cho {{accountName}}, nhưng vẫn còn nhóm chưa hoàn tất. Mở Quản lý khóa → {{actionLabel}} để kiểm tra.",
     "autoProvisionGroupsIncomplete_other": "Đã tạo {{count}} khóa API nhóm cho {{accountName}}, nhưng vẫn còn nhóm chưa hoàn tất. Mở Quản lý khóa → {{actionLabel}} để kiểm tra.",
     "autoProvisionGroupsUnavailable": "Không lấy được nhóm khả dụng cho {{accountName}}, nên chưa tạo khóa. Kiểm tra tại Quản lý khóa → {{actionLabel}}.",
     "autoProvisionGroupsUnsupported": "Chưa hỗ trợ tự động tạo khóa cho tất cả nhóm của {{accountName}}. Mở Quản lý khóa để xem các thao tác khả dụng cho tài khoản này.",
@@ -15,24 +13,12 @@
     "checkingApiKeys": "Đang kiểm tra các API Key...",
     "tokenNotFound": "Không thể tạo hoặc tìm thấy API token"
   },
-  "aihubmix": {
-    "oneTimeKeyPromptCancelled": "Tài khoản đã được lưu. Bạn có thể tạo thủ công AIHubMix API Key trong phần quản lý khóa sau.",
-    "oneTimeKeyUnavailableAfterCreate": "Tài khoản đã được lưu, nhưng không thể lấy toàn bộ AIHubMix API Key. Khóa AIHubMix chỉ hiển thị một lần khi tạo, vui lòng tạo lại trong phần quản lý khóa và lưu lại toàn bộ khóa ngay lập tức."
-  },
   "aimlapi": {
     "credentialInvalid": "Khóa AI/ML API không hợp lệ hoặc đã hết hạn.",
     "credentialScopeDenied": "Thông tin xác thực AI/ML API này không thể thực hiện thao tác đó. Quản lý khóa cần khóa quản trị; số dư và hóa đơn cần khóa API thường.",
     "malformedResponse": "AI/ML API trả về phản hồi mà ứng dụng này không đọc được.",
     "managementKeyRequired": "AI/ML API cần khóa quản trị. Hãy tạo trong \"Management keys\" và dán vào đây.",
     "networkFallback": "Không kết nối được AI/ML API. Hãy kiểm tra mạng và thử lại."
-  },
-  "aiToolbox": {
-    "attemptingRedirect": "Đang thử chuyển hướng đến AI Toolbox",
-    "invalidApp": "Ứng dụng mục tiêu AI Toolbox không được hỗ trợ",
-    "invalidBaseUrl": "URL cơ sở API không hợp lệ hoặc chưa được điền",
-    "invalidHomepage": "Địa chỉ trang chủ không hợp lệ hoặc chưa được điền",
-    "missingCredentials": "Thiếu thông tin tài khoản hoặc khóa cần thiết",
-    "unableToOpen": "Không thể mở AI Toolbox, vui lòng đảm bảo đã cài đặt"
   },
   "autodetect": {
     "currentTabNeedsReload": "Tiện ích không thể kết nối với tập lệnh nhận dạng của trang này. Hãy tải lại trang rồi thử nhận dạng tự động lần nữa. Nếu vẫn thất bại, hãy kiểm tra xem tiện ích có quyền truy cập trang web này hay không.",
@@ -42,13 +28,13 @@
     "networkError": "Kết nối mạng thất bại, vui lòng kiểm tra lại kết nối mạng và thử lại.",
     "notFound": "Không thể tự động nhận dạng trang web này. Hãy kiểm tra địa chỉ có đúng không, hoặc đăng nhập vào trang web đích rồi thử lại.",
     "notLoggedIn": "Bạn chưa đăng nhập vào trang web hiện tại hoặc thông tin đăng nhập đã hết hạn, không thể thêm tự động. Vui lòng đăng nhập trước hoặc xem tài liệu hướng dẫn.",
+    "rateLimited": "Quá nhiều yêu cầu. Vui lòng thử lại sau.",
     "serverError": "Lỗi máy chủ, vui lòng thử lại sau.",
     "timeout": "Nhận dạng tự động quá thời gian, vui lòng thử thêm thủ công.",
     "unexpectedData": "Nhận dạng tự động thất bại, dữ liệu trang web trả về không như mong đợi. Vui lòng nhập thông tin thủ công hoặc đảm bảo đã đăng nhập vào trang web mục tiêu."
   },
   "axonhub": {
-    "configMissing": "Vui lòng cấu hình địa chỉ AxonHub, email quản trị viên và mật khẩu trong phần Cài đặt trước",
-    "noChannelsToSync": "Không có kênh nào để đồng bộ"
+    "configMissing": "Vui lòng cấu hình địa chỉ AxonHub, email quản trị viên và mật khẩu trong phần Cài đặt trước"
   },
   "background": {
     "cannotCreateWindowOrTab": "Không thể tạo cửa sổ hoặc lấy thẻ",
@@ -59,29 +45,9 @@
     "windowCreationUnavailable": "Quy trình hiện tại yêu cầu trình duyệt mở một cửa sổ tạm thời, nhưng việc tạo cửa sổ không khả dụng. Vui lòng cho phép tiện ích tạo cửa sổ hoặc chuyển sang sử dụng trình duyệt hỗ trợ tính năng này rồi thử lại.",
     "windowNotFound": "Không tìm thấy cửa sổ hoặc thẻ tương ứng"
   },
-  "ccswitch": {
-    "attemptingRedirect": "Đang thử chuyển hướng đến CC Switch",
-    "invalidApp": "Ứng dụng mục tiêu CC Switch không được hỗ trợ",
-    "invalidEndpoint": "Địa chỉ giao diện không hợp lệ hoặc chưa được điền",
-    "invalidHomepage": "Địa chỉ trang chủ không hợp lệ hoặc chưa được điền",
-    "missingCredentials": "Thiếu thông tin tài khoản hoặc khóa cần thiết",
-    "unableToOpen": "Không thể mở CC Switch, vui lòng đảm bảo đã cài đặt"
-  },
-  "cherryStudio": {
-    "attemptingRedirect": "Đang thử chuyển hướng đến Cherry Studio",
-    "missingCredentials": "Thiếu thông tin tài khoản hoặc khóa cần thiết",
-    "unableToOpen": "Không thể mở, vui lòng đảm bảo đã cài đặt Cherry Studio."
-  },
   "claudecodehub": {
     "configMissing": "Vui lòng cấu hình địa chỉ Claude Code Hub và token quản trị viên trong phần Cài đặt trước",
     "noChannelsToSync": "Không có nhà cung cấp nào để đồng bộ"
-  },
-  "claudeCodeRouter": {
-    "configMissing": "Vui lòng cấu hình URL cơ sở của Claude Code Router trong phần cài đặt trước",
-    "importFailed": "Nhập vào Claude Code Router thất bại",
-    "importSuccess": "Đã nhập thành công nhà cung cấp {{name}} vào Claude Code Router",
-    "modelsMissing": "Vui lòng điền ít nhất một mô hình",
-    "updateSuccess": "Đã cập nhật thành công nhà cung cấp Claude Code Router {{name}}"
   },
   "cliProxyApi": {
     "managementApiForbidden": "CLIProxyAPI đã từ chối yêu cầu hiện tại. Vui lòng kiểm tra xem khóa quản lý có bị nhập sai nhiều lần hay không, hoặc truy cập hiện tại có bị máy chủ giới hạn hay không.",
@@ -101,15 +67,21 @@
     "sessionUnavailable": "Phiên đăng nhập không khả dụng. Hãy đăng nhập lại cùng tài khoản; nếu dùng Cookie đã nhập, hãy nhập lại."
   },
   "donehub": {
-    "configMissing": "Vui lòng cấu hình địa chỉ Done Hub, token quản trị viên và ID người dùng trong phần Cài đặt trước",
-    "noChannelsToSync": "Không có kênh nào để đồng bộ"
+    "configMissing": "Vui lòng cấu hình địa chỉ Done Hub, token quản trị viên và ID người dùng trong phần Cài đặt trước"
   },
   "errors": {
     "api": {
+      "browserBackgroundVerificationFailed": "Không thể hoàn tất xác minh trang trong nền. Hãy thử lại; nếu vẫn thất bại, hãy báo cáo vấn đề tương thích của trang này.",
+      "browserLoginCleanupUnconfirmed": "Không thể xác nhận đã xóa phiên đăng nhập mới. Hãy kiểm tra các phiên đang hoạt động trên trang trước khi thử lại.",
+      "browserProofLoginRequired": "Tiện ích không thể ký yêu cầu này bằng phiên hiện tại trên trang web. Hãy đăng nhập trên trang web trước khi thử lại hoặc cấu hình đăng nhập tài khoản.",
+      "browserProofRejected": "Trang web đã từ chối chữ ký của yêu cầu. Hãy thử lại; nếu vẫn thất bại, hãy báo cáo vấn đề tương thích với trang web này.",
+      "browserProofSecondFactorRequired": "Tài khoản này cần bước xác minh thứ hai mà tiện ích chưa hỗ trợ cho trang này.",
       "invalidResponseFormat": "Định dạng dữ liệu phản hồi không hợp lệ",
+      "missingRecoveryPolicy": "Tiện ích không thể chuẩn bị yêu cầu này. Hãy cập nhật tiện ích hoặc báo cáo sự cố.",
       "nonJsonContent": "trả về {{contentType}} thay vì JSON (HTTP {{status}})",
       "onlyJsonSupported": "Chỉ hỗ trợ dữ liệu phản hồi JSON",
-      "requestFailed": "Yêu cầu thất bại: {{status}}"
+      "requestFailed": "Yêu cầu thất bại: {{status}}",
+      "verificationRequired": "Trang web trả về trang xác minh. Hãy hoàn tất xác minh trên trang web rồi thử lại."
     },
     "dayaRedemptionUnconfirmed": "Kiểm tra kết quả trong bảng điều khiển chính thức. Xác nhận việc cấp quyền lợi hoặc hoàn tất áp dụng mã giảm giá trước khi thử lại.",
     "operation": {
@@ -124,38 +96,28 @@
       "bookmarkNameRequired": "Tên dấu trang không được để trống",
       "bookmarkUrlRequired": "Liên kết dấu trang không được để trống",
       "incompleteAccountInfo": "Vui lòng điền đầy đủ thông tin tài khoản",
-      "loginProviderInUse": "Phương thức đăng nhập {{provider}} đã được tài khoản AgentRouter «{{account}}» có bật điểm danh tự động sử dụng. Hãy chọn phương thức còn lại, tắt điểm danh tự động của tài khoản đó, hoặc xóa lựa chọn này.",
+      "loginProviderInUse": "Tài khoản {{account}} đã dùng {{provider}} để tự động đăng nhập trên trang này hoặc trang phản chiếu đã xác minh. Hãy chọn phương thức khác, tắt điểm danh tự động và khôi phục đăng nhập của tài khoản đó, hoặc xóa lựa chọn này.",
       "updateAccountFailed": "Cập nhật tài khoản thất bại {{error}}",
       "urlRequired": "Địa chỉ trang web không được để trống",
       "userIdNumeric": "ID người dùng phải là số"
     }
   },
   "gptLoad": {
-    "configMissing": "Configure the gpt-load deployment address and management key in settings first",
-    "noChannelsToSync": "No channels to sync"
+    "configMissing": "Configure the gpt-load deployment address and management key in settings first"
   },
   "grsai": {
     "openApiTokenRejected": "Đây là Token hiển thị trên trang thông tin người dùng của Grsai. Nó dành cho API mở của nền tảng và bảng điều khiển không chấp nhận nó. Hãy dùng tự động nhận diện để đọc phiên bảng điều khiển đã đăng nhập, hoặc dán token phiên bảng điều khiển.",
     "sessionExpired": "Phiên bảng điều khiển Grsai đã lưu đã hết hạn (một phiên kéo dài khoảng 30 ngày). Hãy đăng nhập lại vào bảng điều khiển Grsai rồi thêm tài khoản bằng tự động nhận diện."
   },
-  "kelivo": {
-    "copied": "Đã sao chép mã nhập Kelivo di động. Hãy dán mã vào phần nhập nhà cung cấp của Kelivo di động.",
-    "copyFailed": "Không thể sao chép mã nhập Kelivo. Hãy kiểm tra quyền truy cập bảng nhớ tạm rồi thử lại.",
-    "customGoogleEndpointUnsupported": "Mã nhập Kelivo không thể giữ lại địa chỉ API Google tùy chỉnh.",
-    "invalidBaseUrl": "Base URL phải là địa chỉ HTTP hoặc HTTPS hợp lệ.",
-    "missingCredentials": "Cần có tên nhà cung cấp và khóa API đầy đủ.",
-    "unsupportedApiType": "Không thể xuất giao thức API này sang Kelivo."
-  },
   "magpie": {
-    "configMissing": "Trước tiên hãy cấu hình địa chỉ Magpie Web và khóa quản trị Web trong cài đặt.",
-    "noChannelsToSync": "Không có kênh nào để đồng bộ"
+    "configMissing": "Trước tiên hãy cấu hình địa chỉ Magpie Web và khóa quản trị Web trong cài đặt."
   },
   "managedSite": {
+    "noChannelsToSync": "Không có kênh nào để đồng bộ",
     "unsupportedModelSync": "Phiên bản hiện tại không hỗ trợ đồng bộ mô hình trạm quản lý {{siteName}}"
   },
   "newapi": {
-    "configMissing": "Vui lòng cấu hình địa chỉ New API, token quản trị viên và ID người dùng trong phần Cài đặt trước",
-    "noChannelsToSync": "Không có kênh nào để đồng bộ"
+    "configMissing": "Vui lòng cấu hình địa chỉ New API, token quản trị viên và ID người dùng trong phần Cài đặt trước"
   },
   "novita": {
     "apiKeyRequired": "Nhập API Key Novita đầy đủ hoặc đăng nhập cùng tài khoản để lấy thông tin xác thực bảng điều khiển. Có thể lưu cả hai.",
@@ -168,12 +130,10 @@
   },
   "octopus": {
     "configMissing": "Vui lòng cấu hình địa chỉ Octopus, tên người dùng và mật khẩu trong phần Cài đặt trước",
-    "corsError": "Đây có thể là vấn đề cấu hình CORS. Vui lòng kiểm tra cấu hình danh sách trắng CORS trong phần cài đặt Octopus.",
-    "noChannelsToSync": "Không có kênh nào để đồng bộ"
+    "corsError": "Đây có thể là vấn đề cấu hình CORS. Vui lòng kiểm tra cấu hình danh sách trắng CORS trong phần cài đặt Octopus."
   },
   "omniroute": {
-    "configMissing": "Hãy cấu hình địa chỉ triển khai và token truy cập OmniRoute trong cài đặt trước",
-    "noChannelsToSync": "Không có kênh nào để đồng bộ"
+    "configMissing": "Hãy cấu hình địa chỉ triển khai và token truy cập OmniRoute trong cài đặt trước"
   },
   "openrouter": {
     "bootstrap": {
@@ -195,6 +155,7 @@
   },
   "operations": {
     "detection": {
+      "cookieSessionRejected": "Trang web đã từ chối phiên cookie. Hãy đăng nhập lại.",
       "failed": "Phát hiện tự động thất bại, vui lòng nhập thông tin thủ công hoặc đảm bảo đã đăng nhập vào trang web mục tiêu",
       "getAccessTokenFailedDetailed": "Đã phát hiện tài khoản, nhưng không thể lấy token truy cập. Hãy xác nhận tài khoản có quyền tạo hoặc xem API token, hoặc nhập thủ công.",
       "getInfoFailed": "Không thể lấy tên người dùng hoặc token truy cập",
@@ -212,12 +173,12 @@
   "sub2api": {
     "authPersistenceFailed": "Không thể lưu thông tin đăng nhập Sub2API đã làm mới vào tài khoản này một cách an toàn. Hãy làm mới hoặc nhập lại tài khoản rồi thử lại.",
     "configMissing": "Hãy cấu hình URL gốc và Admin API Key của Sub2API trong phần Cài đặt cơ bản trước.",
-    "loginRequired": "Vui lòng đăng nhập vào bảng điều khiển Sub2API (tiện ích sẽ đọc auth_token/auth_user để nhập phiên) rồi thử lại.",
-    "refreshTokenInvalid": "refresh_token của Sub2API đã hết hạn/bị xoay vòng. Vui lòng nhập lại phiên từ bảng điều khiển (khuyến nghị dùng cửa sổ ẩn danh/riêng tư) hoặc dán refresh_token mới rồi thử lại."
+    "independentSessionRequired": "Không có khóa ký của phiên Sub2API độc lập này. Hãy chọn “Đăng nhập lại” hoặc “Lấy phiên” trong trình chỉnh sửa tài khoản để thay thế phiên.",
+    "loginRequired": "Hãy đăng nhập trên trang web Sub2API rồi thử lại, hoặc thiết lập đăng nhập tài khoản để lấy phiên độc lập.",
+    "refreshTokenInvalid": "Mã làm mới Sub2API này không còn gia hạn được phiên. Hãy dùng “Đăng nhập lại” hoặc “Lấy phiên”, hoặc nhập lại hay dán mã mới nếu trang web cho phép."
   },
   "toast": {
     "error": {
-      "copyFailed": "Sao chép thất bại",
       "duplicateCleanupFailed": "Xóa tài khoản trùng lặp thất bại: {{error}}",
       "externalCheckInNonePending": "Không có trang điểm danh bên ngoài nào chưa mở hôm nay.",
       "externalCheckInPartialFailed_one": "{{failedCount}}/{{totalCount}} điểm danh bên ngoài mở thất bại.",
@@ -230,6 +191,9 @@
       "shareSnapshotAccountDisabled": "Tài khoản đã bị vô hiệu hóa",
       "shareSnapshotNoEnabledAccounts": "Không có tài khoản nào đã bật để chia sẻ"
     },
+    "info": {
+      "siteTypeResolved": "Loại trang web hiện tại của {{name}} là {{siteType}}."
+    },
     "loading": {
       "refreshingAccount": "Đang làm mới {{accountName}}..."
     },
@@ -238,9 +202,7 @@
       "accountEnabled": "Đã bật {{accountName}}",
       "accountPinned": "Đã ghim {{accountName}}",
       "accountSaveSuccess": "Lưu tài khoản thành công",
-      "accountsDisabled_one": "Đã vô hiệu hóa {{count}} tài khoản",
       "accountsDisabled_other": "Đã vô hiệu hóa {{count}} tài khoản",
-      "accountsEnabled_one": "Đã bật {{count}} tài khoản",
       "accountsEnabled_other": "Đã bật {{count}} tài khoản",
       "accountUnpinned": "Đã bỏ ghim {{accountName}}",
       "accountUpdateSuccess": "Cập nhật tài khoản thành công",
@@ -250,11 +212,9 @@
       "bookmarkUnpinned": "Đã bỏ ghim {{name}}",
       "bookmarkUpdated": "Cập nhật dấu trang {{name}} thành công!",
       "bookmarkUrlCopied": "Đã sao chép liên kết của {{name}} vào khay nhớ tạm",
-      "duplicateCleanupSuccess_one": "Đã xóa {{count}} tài khoản khỏi {{groups}} nhóm trùng lặp.",
       "duplicateCleanupSuccess_other": "Đã xóa {{count}} tài khoản khỏi {{groups}} nhóm trùng lặp.",
       "externalCheckInModeAll": "Tất cả",
       "externalCheckInModeUnchecked": "Chỉ chưa điểm danh",
-      "externalCheckInOpened_one": "Đã mở điểm danh bên ngoài cho {{count}} tài khoản ({{mode}}).",
       "externalCheckInOpened_other": "Đã mở điểm danh bên ngoài cho {{count}} tài khoản ({{mode}}).",
       "operationCompleted": "Thao tác thành công",
       "refreshAccount": "Làm mới {{accountName}} thành công!",
@@ -271,13 +231,14 @@
     "selectGroupTitle": "Chọn nhóm khóa"
   },
   "veloera": {
-    "configMissing": "Vui lòng cấu hình địa chỉ Veloera, token quản trị viên và ID người dùng trong phần Cài đặt trước",
-    "noChannelsToSync": "Không có kênh nào để đồng bộ"
+    "configMissing": "Vui lòng cấu hình địa chỉ Veloera, token quản trị viên và ID người dùng trong phần Cài đặt trước"
   },
   "vercelAiGateway": {
     "accessTokenRequired": "Vercel AI Gateway cần mã truy cập Vercel của nhóm sở hữu gateway."
   },
   "warnings": {
+    "accountSavedUnknown": "Đã lưu {{name}}. Chưa nhận diện được loại trang nên một số tính năng có thể không khả dụng.",
+    "accountSavedUnknownWithoutData": "Đã lưu {{name}}. Chưa nhận diện được loại trang và chưa lấy được số dư, hạn mức và mức sử dụng hôm nay. Hãy làm mới sau hoặc sửa tài khoản.",
     "accountSavedWithoutDataRefresh": "Tài khoản đã được lưu, nhưng không thể lấy số dư, hạn mức và lượng sử dụng hôm nay, các giá trị hiển thị hiện tại có thể là giá trị giữ chỗ. Vui lòng làm mới trong danh sách tài khoản sau.",
     "accountUpdatedWithoutDataRefresh": "Cấu hình tài khoản đã được lưu, nhưng không thể làm mới số dư, hạn mức và lượng sử dụng hôm nay mới nhất, dữ liệu hiển thị hiện tại có thể vẫn là dữ liệu cũ. Vui lòng làm mới trong danh sách tài khoản sau."
   },

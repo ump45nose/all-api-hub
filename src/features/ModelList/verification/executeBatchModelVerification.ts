@@ -1,7 +1,7 @@
 import { MODEL_MANAGEMENT_SOURCE_KINDS } from "~/features/ModelList/catalog/modelManagementSources"
 import {
-  pickBatchVerifyCompatibleRuntimeKey,
   resolveBatchVerifyApiType,
+  selectBatchVerifyRuntimeKeys,
   type BatchVerifyApiTypeMode,
   type BatchVerifyModelItem,
 } from "~/features/ModelList/verification/batchVerification"
@@ -20,6 +20,8 @@ import {
 import type { AccountBatchVerifyModelItem } from "~/features/ModelList/verification/batchVerificationState"
 import { collectAccountRuntimeKeySecrets } from "~/services/accounts/keys/accountRuntimeKeys"
 import type { AccountRuntimeKey } from "~/services/accounts/keys/accountRuntimeKeys"
+import { AccountRuntimeKeySecretUnavailableError } from "~/services/accounts/utils/apiServiceRequest"
+import { MODEL_LIST_SOURCE_IDENTITY_KINDS } from "~/services/modelCatalog/sourceIdentity"
 import { resolveProductAnalyticsErrorCategoryFromError } from "~/services/productAnalytics/actions"
 import { type ProductAnalyticsErrorCategory } from "~/services/productAnalytics/contracts"
 import { resolveProductAnalyticsErrorCategoryFromProbeResult } from "~/services/productAnalytics/facts/verification"
@@ -28,7 +30,6 @@ import {
   API_VERIFICATION_PROBE_STATUSES,
   getProbesForModality,
   resolveModelTestModality,
-  runApiVerificationProbe,
   type ApiVerificationMode,
   type ApiVerificationProbeId,
   type ApiVerificationProbeResult,
@@ -38,6 +39,7 @@ import {
   buildSafeProbeFailureDiagnostics,
   toSanitizedErrorSummary,
 } from "~/services/verification/aiApiVerification/utils"
+import { runApiVerificationProbe } from "~/services/verification/lazyRunners"
 import { createLogger } from "~/utils/core/logger"
 
 type ExecutionContext = {
@@ -96,7 +98,7 @@ export async function executeBatchModelVerification(
     errorCategory: undefined,
   })
 
-  let accountRuntimeKeySecretsToRedact: string[] = []
+  const accountRuntimeKeySecretsToRedact: string[] = []
   let credentials: {
     baseUrl: string
     apiKey: string
@@ -131,39 +133,51 @@ export async function executeBatchModelVerification(
             const runtimeKeys = await getAccountRuntimeKeys(item)
             if (isStopped()) return null
 
-            const runtimeKey = pickBatchVerifyCompatibleRuntimeKey(
-              runtimeKeys,
-              item,
-            )
-            if (!runtimeKey) {
-              publish({
-                status: BATCH_VERIFY_ROW_STATUSES.SKIPPED,
-                latencyMs: 0,
-                summary: BATCH_VERIFY_ROW_SUMMARIES.NoKey,
-                results: [],
-              })
-              return null
+            const { compatibleRuntimeKeys, hasUnreadableMatch } =
+              selectBatchVerifyRuntimeKeys(runtimeKeys, item)
+            const canTryAnotherKey =
+              item.sourceIdentity?.kind ===
+                MODEL_LIST_SOURCE_IDENTITY_KINDS.PROVIDER_CATALOG &&
+              item.sourceIdentity.hasSelectedAccount === true
+            for (const runtimeKey of compatibleRuntimeKeys) {
+              if (isStopped()) return null
+              accountRuntimeKeySecretsToRedact.push(
+                ...collectAccountRuntimeKeySecrets([runtimeKey]),
+              )
+              try {
+                const resolved = await getResolvedRuntimeKey(
+                  item,
+                  runtimeKey,
+                  abortSignal,
+                )
+                if (isStopped()) return null
+                accountRuntimeKeySecretsToRedact.push(
+                  ...collectAccountRuntimeKeySecrets([resolved]),
+                )
+                return {
+                  baseUrl: resolved.baseUrl || account.baseUrl,
+                  apiKey: resolved.secret,
+                  runtimeKeyName: runtimeKey.label,
+                }
+              } catch (error) {
+                if (
+                  !canTryAnotherKey ||
+                  !(error instanceof AccountRuntimeKeySecretUnavailableError)
+                )
+                  throw error
+              }
             }
-
-            accountRuntimeKeySecretsToRedact = collectAccountRuntimeKeySecrets([
-              runtimeKey,
-            ])
-            const resolvedRuntimeKey = await getResolvedRuntimeKey(
-              item,
-              runtimeKey,
-              abortSignal,
-            )
             if (isStopped()) return null
-            accountRuntimeKeySecretsToRedact = collectAccountRuntimeKeySecrets([
-              runtimeKey,
-              resolvedRuntimeKey,
-            ])
-
-            return {
-              baseUrl: resolvedRuntimeKey.baseUrl || account.baseUrl,
-              apiKey: resolvedRuntimeKey.secret,
-              runtimeKeyName: runtimeKey.label,
-            }
+            publish({
+              status: BATCH_VERIFY_ROW_STATUSES.SKIPPED,
+              latencyMs: 0,
+              summary:
+                hasUnreadableMatch || compatibleRuntimeKeys.length > 0
+                  ? BATCH_VERIFY_ROW_SUMMARIES.SecretUnavailable
+                  : BATCH_VERIFY_ROW_SUMMARIES.NoKey,
+              results: [],
+            })
+            return null
           })()
 
     if (!credentials || isStopped()) {

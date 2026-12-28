@@ -14,8 +14,6 @@ const autoImportsConfigUrl = new URL(
   "./.wxt/eslint-auto-imports.mjs",
   import.meta.url,
 )
-const wxtTsconfigUrl = new URL("./.wxt/tsconfig.json", import.meta.url)
-const wxtPrepared = existsSync(wxtTsconfigUrl)
 const autoImports = existsSync(autoImportsConfigUrl)
   ? (await import(autoImportsConfigUrl.href)).default
   : {
@@ -25,14 +23,9 @@ const autoImports = existsSync(autoImportsConfigUrl)
         sourceType: "module",
       },
     }
-const typescriptParserOptions = wxtPrepared
-  ? {
-      projectService: true,
-      tsconfigRootDir: import.meta.dirname,
-    }
-  : {
-      tsconfigRootDir: import.meta.dirname,
-    }
+// Current rules use syntax only. Avoid constructing the whole TypeScript
+// project for every lint run; pnpm compile owns semantic type checking.
+const typescriptParserOptions = { tsconfigRootDir: import.meta.dirname }
 
 const rules = {
   "@typescript-eslint/consistent-type-imports": [
@@ -98,6 +91,60 @@ const newApiAdapterLegacyApiServiceImportPattern = {
 // Each entry also lists the allowed import targets as prefix matches, so a
 // new dynamic import inside an allowlisted file still needs a config diff.
 const dynamicImportAllowlist = [
+  {
+    // Load sample cards only after choosing a preview in the Dev Panel.
+    file: "src/features/DevPanel/useModelCardPreview.tsx",
+    imports: ["./ModelCardSamples"],
+  },
+  {
+    // Account setup loads session acquisition only after explicit token creation intent.
+    file: "src/features/AccountManagement/components/AccountDialog/newApiToken/NewApiTokenCreator.tsx",
+    imports: ["~/services/apiService/newApiFamily/accessTokens/client"],
+  },
+  {
+    // OAuth is an optional interaction; this boundary also separates its session helpers.
+    file: "src/services/apiService/newApiFamily/accessTokens/browser.ts",
+    imports: ["./oauthBrowser"],
+  },
+  {
+    // Load protection-page readiness checks only when a site tab navigates.
+    file: "src/services/browsingContext/siteTabRecovery.ts",
+    imports: ["./tempPage/browserAdapter"],
+  },
+  {
+    // Optional wire protocols load without the business adapter registry.
+    file: "src/services/apiAdapters/requestProtocol.ts",
+    imports: ["./sub2api/auth/requestProtocol"],
+  },
+  {
+    // Verification defers provider SDKs and quality executors until a test runs.
+    file: "src/services/verification/lazyRunners.ts",
+    imports: [
+      "./aiApiVerification/apiVerificationService",
+      "./modelQuality/identityProbe",
+      "./modelQuality/questionAnswer",
+      "./modelQuality/contextCapacityRun",
+      "./modelQuality/pelican",
+      "./modelQuality/needleRun",
+    ],
+  },
+  {
+    // Capability lookup stays light; the IIFE background imports only this executor.
+    file: "src/services/models/modelSync/channelModelFilterEvaluator.ts",
+    imports: [
+      "~/services/verification/aiApiVerification/apiVerificationService",
+    ],
+  },
+  {
+    // Recovery consults the adapter registry; defer it until Sub2API registration completes.
+    file: "src/services/apiService/sub2api/auth/authLifecycle.ts",
+    imports: ["~/services/accountCredentialRecovery"],
+  },
+  // Capacity probes load the tokenizer engine after reading the selected packaged vocabulary.
+  {
+    file: "src/services/verification/modelQuality/contextTokens.ts",
+    imports: ["gpt-tokenizer/modelsMap", "gpt-tokenizer/GptEncoding"],
+  },
   // Optional code execution loads the WASM interpreter only when a test uses JS.
   {
     file: "src/services/verification/agentTest/environment.ts",
@@ -108,7 +155,7 @@ const dynamicImportAllowlist = [
   },
   // Turnstile waits load content UI only when the user is asked to assist.
   {
-    file: "src/entrypoints/content/messageHandlers/handlers/turnstileGuard.ts",
+    file: "src/entrypoints/content/messageHandlers/utils/turnstileUserAssist.ts",
     imports: [
       "~/entrypoints/content/shieldBypassAssist/utils/shieldBypassToasts",
     ],
@@ -126,6 +173,12 @@ const dynamicImportAllowlist = [
   {
     file: "src/components/ui/datePickerLocale.ts",
     imports: ["date-fns/locale/"],
+  },
+  {
+    // Resolve the packaged sanitizer only when the user opens a drawing preview.
+    file: "src/features/Verification/api/pelicanSvgSanitizer.ts",
+    imports: [],
+    importVariable: "sanitizerUrl",
   },
   {
     file: "src/entrypoints/options/constants.ts",
@@ -166,6 +219,8 @@ const dynamicImportAllowlist = [
   {
     file: "src/entrypoints/content/messageHandlers/index.ts",
     imports: [
+      // Load management-token session/WebAuthn actions only when requested.
+      "~/services/apiService/newApiFamily/accessTokens/content",
       "~/services/checkin/feedback/pageScan",
       // Mount the existing isolated toast host only when a page reminder arrives.
       "~/entrypoints/content/shared/uiRoot",
@@ -174,8 +229,9 @@ const dynamicImportAllowlist = [
     ],
   },
   {
-    file: "src/entrypoints/content/redemptionAssist/utils/redemptionToasts.ts",
-    imports: ["../components/", "react"],
+    // Content redemption defers React and its toast tree until feedback is shown.
+    file: "src/features/RedemptionAssist/redemptionToasts.ts",
+    imports: ["./components/", "react"],
   },
   {
     file: "src/entrypoints/content/shared/uiRoot.ts",
@@ -192,11 +248,28 @@ const dynamicImportAllowlist = [
   // startup path or break module cycles.
   {
     file: "src/entrypoints/background/runtimeMessages.ts",
-    imports: ["~/services/managedSites/newApiOwnedSession/background"],
+    imports: [
+      "~/services/managedSites/newApiOwnedSession/background",
+      // Manual editor recovery loads the login adapter graph only on demand.
+      "~/services/accountCredentialRecovery/manual",
+    ],
+  },
+  {
+    file: "src/entrypoints/background/index.ts",
+    imports: ["~/services/devBridge/nativeHost"],
+  },
+  {
+    // Keep snapshot projection and diagnostics storage off the bridge startup path.
+    file: "src/services/devBridge/nativeHost.ts",
+    imports: ["./data", "~/services/logging/logHistory"],
   },
   {
     file: "src/services/accountLogin/index.ts",
     imports: ["~/services/apiAdapters/registry"],
+  },
+  {
+    file: "src/services/apiService/common/providerRequest.ts",
+    imports: ["~/services/accountCredentialRecovery"],
   },
   {
     file: "src/services/checkin/autoCheckin/scheduling/refresh.ts",
@@ -217,10 +290,6 @@ const dynamicImportAllowlist = [
   {
     file: "src/services/redemption/redemptionAssist.ts",
     imports: ["~/services/redemption/accountCandidate"],
-  },
-  {
-    file: "src/utils/browser/tempWindowFetch.ts",
-    imports: ["~/entrypoints/background/protectionBypassCoordinator"],
   },
 ]
 const browserApiSyntaxRestrictions = [
@@ -298,10 +367,20 @@ const siteTypeImportOwners = [
   "src/services/models/modelSync/channelModelFilterEvaluator.ts", // Provider credential redaction.
   "src/services/productAnalytics/settingsSnapshots/managedSite.ts", // Projection owns explicit managed-site configuration facts.
   "src/services/siteAnnouncements/devFixtures.ts", // Development fixtures for named providers.
+  "src/services/modelPricing/audit/{contracts,report,session,wire}.ts", // Developer-only registry of provider wire protocols.
+  "src/features/DevPanel/modelCardScenarios.ts", // Development-only model card inventory for named providers.
   "src/features/DevPanel/keyProvisioningPreview.ts", // Development-only native provider editor fixtures.
+  "src/features/DevPanel/fixtureSiteBalances.ts", // Development-only default balance samples for named providers.
   "src/components/icons/ManagedSiteIcon.tsx", // Provider branding.
   "src/features/AccountManagement/components/AccountDialog/form/AccessTokenVerificationGuide.tsx", // Provider authentication instructions.
-  "src/features/AccountManagement/components/AccountDialog/form/AccountForm.tsx", // OpenRouter management-key onboarding UI.
+  "src/features/AccountManagement/components/AccountDialog/form/AccountForm.tsx", // Provider-specific credential guides.
+  "src/features/AccountManagement/components/AccountDialog/form/AccountAccessTokenField.tsx", // Provider credential field codecs.
+  "src/features/AccountManagement/components/AccountDialog/form/ConsoleApiKeyCredentialGuide.tsx", // Provider credential codecs and scope descriptions.
+  "src/features/AccountManagement/components/AccountDialog/form/consoleApiKeyCredentialCodecs.ts", // Shared credential field codec selection.
+  "src/features/AccountManagement/components/AccountDialog/form/NovitaCredentialGuide.tsx", // Novita credential action binding.
+  "src/features/AccountManagement/components/AccountDialog/form/AccountIdentityFields.tsx", // Vercel team selection.
+  "src/features/AccountManagement/components/AccountDialog/form/AccountSiteSection.tsx", // Site type picker and its unknown fallback.
+  "src/features/AccountManagement/components/AccountDialog/form/siteTypeSelectorOptions.ts", // Account site-type display names and search metadata.
   "src/features/AccountManagement/components/AccountDialog/form/useOpenRouterAccountOnboarding.ts", // Provider-owned onboarding lifecycle.
   "src/features/BasicSettings/components/tabs/ManagedSite/search/CliProxyApi.search.ts", // CLIProxyAPI settings search.
   "src/features/BasicSettings/components/tabs/ManagedSite/search/ManagedSite*.search.ts", // Search entries for provider-specific settings.
@@ -376,8 +455,8 @@ export default defineConfig([
       "coverage/**",
       "playwright-report/**",
       "test-results/**",
-      "tailwind.config.js",
       "src/public/react-devtools-backend.js",
+      "vendor/model-fingerprints/*.js",
       ".scratch/**",
     ],
   },
@@ -475,6 +554,18 @@ export default defineConfig([
       "no-restricted-syntax": [
         "error",
         ...browserApiSyntaxRestrictions,
+        {
+          selector:
+            "ImportSpecifier[imported.name='isAccountRuntimeKeyCompatibleWithModel']",
+          message:
+            "Use selectRuntimeKeysForModelAction to account for both scope and credential availability.",
+        },
+        {
+          selector:
+            "ImportSpecifier[imported.name=/^(resolveDisplayAccountRuntimeKeySecret|prepareDefaultAccountKeyCreation|ensureAccountKey)$/]",
+          message:
+            "Use accountKeyCommands for user actions. Keep automatic key operations in services with their originating execution policy.",
+        },
         {
           selector:
             "ImportDeclaration[source.value='lucide-react'] > ImportSpecifier[imported.name=/^(SquarePen|RefreshCcw)$/]",
@@ -622,7 +713,7 @@ export default defineConfig([
     ignores: [
       "src/lib/notify/**",
       "src/components/ThemeAwareToaster.tsx",
-      "src/entrypoints/content/redemptionAssist/components/RedemptionToaster.tsx",
+      "src/features/RedemptionAssist/components/RedemptionToaster.tsx",
     ],
     plugins: {
       notifications: {
@@ -693,10 +784,12 @@ export default defineConfig([
               return {
                 ImportExpression(node) {
                   if (
-                    node.source.type !== "Literal" ||
-                    !entry.imports.some((prefix) =>
-                      String(node.source.value).startsWith(prefix),
-                    )
+                    node.source.type === "Identifier"
+                      ? node.source.name !== entry.importVariable
+                      : node.source.type !== "Literal" ||
+                        !entry.imports.some((prefix) =>
+                          String(node.source.value).startsWith(prefix),
+                        )
                   ) {
                     context.report({ node, messageId: "unregisteredTarget" })
                   }

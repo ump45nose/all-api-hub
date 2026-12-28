@@ -35,8 +35,8 @@ For a new provider-specific representation or capability, include the consumer t
 ## Shared setup
 
 - [ ] **Type, family and domains**: discover official console/API/inference and alternate/regional domains; verify account/credential equivalence. Explain type/family choice and origin routing. Reuse registry/endpoint-role mechanisms; branding or inference-key sharing does not settle console identity.
-- [ ] **Authentication alternatives**: compare tokens/PATs, refreshable tokens, Cookie sessions and interactive login for scope, lifetime, rotation, background use and account isolation. State the default and reasons for rejecting viable alternatives; provide acquisition/recovery guidance. Unknown expiry is not permanence.
-- [ ] **Capability discovery**: survey visible features, native forms and requests, current dispatch, operation policies and UI consumers. Record additional relevant features found during investigation.
+- [ ] **Authentication alternatives and combinations**: compare tokens/PATs, refreshable tokens, Cookie sessions, interactive login and scoped API keys for scope, lifetime, rotation, background use and account isolation. For account sites, use the [credential matrix](account-sites.md#consider-console-and-api-key-pairs) to record each relevant Key permission, the selected single credential or combination, and which operations survive expiry or a missing optional credential. State the default, acquisition and recovery guidance, and any unverified scope.
+- [ ] **Capability discovery**: open the live native site UI (when accessible) and record a **page/navigation inventory** (visited routes, menus, modals, and visible feature entries) alongside native forms and requests, current dispatch, operation policies and UI consumers; an endpoint list or guessed 404s cannot substitute for inspecting the feature page before marking a capability unsupported. Mark uninspected live-UI capabilities `unverified` when access is unavailable and pinned frontend source cannot settle them (and record the missing live validation separately). Record additional relevant features found during investigation.
 
 ## Account adaptation
 
@@ -54,8 +54,8 @@ For a new provider-specific representation or capability, include the consumer t
 ### Keys and exports
 
 - [ ] **Key inventory and scopes**: verify pagination, groups/projects/organizations, identity and empty states. Compare list/detail payloads to find omitted writable settings.
-- [ ] **Native editor workflow parity**: follow [the editor comparison](native-editor-parity.md) for affected account-key tasks and type/mode variants before choosing fields/layout and during built-UI validation. Keep account credentials and operations distinct from managed resources.
-- [ ] **Key creation**: inspect native defaults, options, conditional and role-limited fields. Map ordinary-account fields into the existing editor; verify disposable create/readback. Preserve name-only creation when supported.
+- [ ] **Native editor task design**: follow [the editor comparison](native-editor-parity.md) for affected account-key tasks and type/mode variants before choosing fields/layout and during built-UI validation. Keep account credentials and operations distinct from managed resources.
+- [ ] **Key creation**: distinguish backend requirements from official defaults and frontend restrictions; choose defaults and validation through [product guidance](../../../../docs/agents/product.md#integration-defaults-validation-and-ui). Map ordinary-account fields into the existing editor; verify disposable create/readback. Preserve name-only creation when supported.
 - [ ] **Key editing**: compare every ordinary-account native field with the plugin editor, including visibility, validation and wire representation. Hydrate detail where needed; verify reopen, changed values and untouched settings/secrets. PUT preservation alone is not editable support; enumerate missing fields.
 - [ ] **Key deletion and status**: check delete and enable/disable/expiry separately. Respect ownership and read back mutations; inventory alone does not prove CRUD.
 - [ ] **Key detail usefulness**: compare the rendered summary with expanded details. Declare a complete inventory only when it supplies all display details, and hide its trigger when there are no additional facts. For lazy details, preserve the trigger and expanded panel through loading, error/retry and successful empty results; show explicit no-additional-details feedback rather than making the clicked control disappear. The shared card removes repeated summary facts after loading. Test an ordinary key with few settings as well as a key with extra restrictions. Distinguish revoke (disable while retaining the record), destroy, and rotation when the native console exposes them separately.
@@ -65,14 +65,14 @@ For a new provider-specific representation or capability, include the consumer t
 ### Models and pricing
 
 - [ ] **Model catalog and access**: distinguish account/key, personalized and provider-wide scopes, groups and availability. Reuse catalog/pricing seams; disclose scope-changing fallback. One key's list is not the provider catalog.
-- [ ] **Model pricing**: verify currency/units, token/request/media modes and group/plan effects against native display. Follow [native meaning through shared workflows](account-sites.md#preserve-native-meaning-through-shared-workflows), including billing badges, filters, rates and offered model actions. Map understood prices; explain unsupported expressions instead of guessing.
+- [ ] **Model pricing**: verify currency/units, token/request/media modes and group/plan effects against source/API evidence; native display is a comparison, not the authority for a disputed unit. Follow [native meaning through shared workflows](account-sites.md#preserve-native-meaning-through-shared-workflows), including billing badges, filters, rates and offered model actions. Map understood prices; explain unsupported expressions instead of guessing.
 
 ### Invitations, announcements and grants
 
 - [ ] **Invitation/referral link**: inspect code/link, host, encoding and auth; wire retrieval/copy and visible feedback. Include this simple verified feature; link retrieval does not promise payout/withdrawal.
 - [ ] **Notices and announcements**: inspect site-wide/account-scoped sources separately; reuse notice/announcement and local read/deduplication owners. Check content, empty and refresh paths; popup metadata does not establish extension identity or upstream acknowledgement.
 - [ ] **Redemption**: distinguish console navigation from automated submission. Verify endpoint, scope and outcome before using redemption; inherited family objects are insufficient. Explain gaps/deferred flows without extra irreversible writes solely for evidence.
-- [ ] **Check-in availability**: inspect target feature/switch even when the family has candidates. Complete the check-in section if adapting it; otherwise state deployment/source limits or missing evidence.
+- [ ] **Check-in availability**: inspect the native UI's navigation, dashboard, profile, and activity/welfare/reward pages (recorded in the page inventory) as well as target feature/switch config even when the family has candidates; do not conclude upstream absence from endpoint probes alone. Complete the check-in section if adapting it; otherwise state deployment/source limits or missing evidence.
 
 ### Navigation and action availability
 
@@ -83,7 +83,7 @@ For a new provider-specific representation or capability, include the consumer t
 ### Discovery and status
 
 - [ ] **Read-only discovery**: verify method/source/origin and enabled eligibility without credential issuance, login or recovery writes; register clues through existing definitions.
-- [ ] **Status and day boundary**: verify not-checked/already-checked/auth-failure/unknown, timezone and reset semantics. Declare missing readback; never substitute POST status.
+- [ ] **Status and day boundary**: verify not-checked/already-checked/auth-failure/unknown, timezone and reset semantics. Declare missing readback. Keep provider-only POST status queries out of feedback scans.
 
 ### Execution and rewards
 

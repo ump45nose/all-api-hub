@@ -454,6 +454,7 @@ describe("settings product analytics snapshots", () => {
           redemption_assist: false,
           ldoh_site_lookup: true,
           key_management: false,
+          model_list: false,
           managed_site_channels: true,
           managed_site_model_sync: false,
         },
@@ -488,6 +489,7 @@ describe("settings product analytics snapshots", () => {
           usageHistorySync: false,
           balanceHistoryCapture: false,
           siteAnnouncements: true,
+          credentialAllowance: true,
         },
         channels: {
           browser: { enabled: true },
@@ -538,6 +540,7 @@ describe("settings product analytics snapshots", () => {
         setting_id: "display_preferences_snapshot",
         entrypoint: PRODUCT_ANALYTICS_ENTRYPOINTS.Options,
         active_tab: "balance",
+        currency_display: "original",
         currency_type: "CNY",
         show_today_cashflow_enabled: false,
         sort_field: "income",
@@ -670,10 +673,8 @@ describe("settings product analytics snapshots", () => {
         temp_window_fallback_automatic_bypass_redemption_assist_enabled: false,
         temp_window_fallback_automatic_bypass_ldoh_site_lookup_enabled: true,
         temp_window_fallback_automatic_bypass_key_management_enabled: false,
-        temp_window_fallback_automatic_bypass_managed_site_channels_enabled:
-          true,
-        temp_window_fallback_automatic_bypass_managed_site_model_sync_enabled:
-          false,
+        temp_window_fallback_automatic_bypass_managed_site_channels_enabled: true,
+        temp_window_fallback_automatic_bypass_managed_site_model_sync_enabled: false,
         mode: PRODUCT_ANALYTICS_MODE_IDS.TempWindowModeWindow,
         reminder_dismissed: true,
       },
@@ -708,8 +709,9 @@ describe("settings product analytics snapshots", () => {
         usage_history_sync_task_enabled: false,
         balance_history_capture_task_enabled: false,
         site_announcements_task_enabled: true,
+        credential_allowance_task_enabled: true,
         third_party_channel_count: 3,
-        task_enabled_count: 4,
+        task_enabled_count: 5,
       },
       {
         setting_id:
@@ -1063,6 +1065,7 @@ describe("settings product analytics snapshots", () => {
           redemption_assist: true,
           ldoh_site_lookup: false,
           key_management: true,
+          model_list: true,
           managed_site_channels: false,
           managed_site_model_sync: true,
         },

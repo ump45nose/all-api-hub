@@ -62,6 +62,8 @@ Cursor++ は現在、次のプロトコルタイプに対応しています：
 
 ## Kilo Code / Roo Code へのエクスポート
 
+API 認証情報ライブラリで認証情報を選択し、画面下部のフローティングツールバーにある Kilo Code アイコンをクリックします。エンドポイントを切り替えても選択は維持されます。選択件数をクリックすると、エンドポイントごとに選択内容の確認や解除ができます。
+
 ### Kilo Code 7.x
 
 Kilo Code 7.x を選択すると、各アカウントキーまたは API 認証情報が、わかりやすい名前の `provider` としてエクスポートされます。各 `provider` には、対応するエンドポイントから検出・正規化されたすべてのモデル ID と、そのプロバイダー用に手動で入力して保持したモデル ID が含まれます。エクスポートに含まれていても、All API Hub がそのモデルをすべてのワークフローで利用できると検証したことにはなりません。まずデフォルトの `model` を選択し、複数のプロバイダーをエクスポートする場合はデフォルトの `provider` も選択してください。
@@ -79,7 +81,7 @@ Kilo Code 7.x を選択すると、各アカウントキーまたは API 認証�
 - **設定ファイルをダウンロード**：「Kilo 7.x 設定をダウンロード」を選択し、Kilo Code の Settings → About Kilo Code → Import でダウンロードした `kilo-settings.json` を選び、内容を確認して保存します。このファイルは、現在の Kilo Code のインポートフローでそのまま使用できます。
 - **設定をコピー**：「プロバイダー設定をコピー」を選択すると、トップレベルの `{ provider, model }` 断片がコピーされます。この 2 つのフィールドを、既存の設定 JSON にある同名のトップレベルフィールドへマージしてください。この断片だけでは完全なインポートファイルになりません。
 
-Kilo Code の設定インポート上限は現在 1 MiB です。ファイルが上限を超える場合、単一の API 認証情報は設定をコピーして手動でマージしてください。アカウントキーの一括エクスポートでは、選択するプロバイダーを減らすか、設定をコピーして手動でマージできます。
+Kilo Code の設定インポート上限は現在 1 MiB です。ファイルが上限を超える場合、単一の API 認証情報は設定をコピーして手動でマージしてください。アカウントキーや API 認証情報の一括エクスポートでは、選択するプロバイダーを減らすか、設定をコピーして手動でマージできます。
 
 ::: tip インポート後に API キーフィールドが空に見える場合があります
 インライン API キーを含む設定をインポートしても、Kilo Code のプロバイダー編集画面では API キーフィールドが空のまま表示されることがあります。これは現在の UI の制限であり、エクスポートの失敗ではありません。インポートされたインラインキーと編集画面の認証状態は別々に保存され、実行時には引き続きキーを利用できます。
@@ -95,11 +97,11 @@ Kilo Code の設定インポート上限は現在 1 MiB です。ファイルが
 
 | 製品            | 公式説明                                                                                                                                                                                            | 公式リンク                                                                                |
 | --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| [OmniRoute](./omniroute-integration.md) | セルフホストの AI ゲートウェイ。多数の provider を内蔵し、スコープ付きアクセストークンと接続単位の上流アドレス上書きに対応します。 | [GitHub](https://github.com/diegosouzapw/OmniRoute) |
+| [OmniRoute](./omniroute-integration.md) | セルフホストの AI ゲートウェイ。多数の provider を内蔵し、スコープ付きアクセストークンと接続単位の上流アドレス上書きに対応します。 | [GitHub](https://github.com/cheaper-inference/OmniRoute) |
 | [CLIProxyAPI](./cliproxyapi-integration.md) | Gemini CLI、Antigravity、ChatGPT Codex、Claude Code、Qwen Code、iFlow を OpenAI / Gemini / Claude / Codex と互換性のある API サービスにラップします。  | [ドキュメント](https://help.router-for.me/) / [GitHub](https://github.com/router-for-me/CLIProxyAPI)                        |
 | New API         | 統合された AI モデル集約および配布センター。                                                                                                                                                        | [公式サイト](https://www.newapi.ai/) / [GitHub](https://github.com/QuantumNous/new-api)   |
-| Sub2API         | Sub2API-CRS2 は、Claude、OpenAI、Gemini、Antigravity のサブスクリプションを統一的に接続できる、オールインワンのオープンソースプロキシサービスです。                                                 | [GitHub](https://github.com/Wei-Shaw/sub2api)                                             |
 | Magpie          | Codex や Claude Code などの AI コーディングツール向けに、メニューバーからモデルを切り替えられるモデルゲートウェイ。 | [GitHub](https://github.com/yetone/magpie) |
+| Sub2API         | Sub2API-CRS2 は、Claude、OpenAI、Gemini、Antigravity のサブスクリプションを統一的に接続できる、オールインワンのオープンソースプロキシサービスです。                                                 | [GitHub](https://github.com/Wei-Shaw/sub2api)                                             |
 | [gpt-load](./gpt-load-integration.md) | 軽量なセルフホスト AI ゲートウェイ（Go 製）。グループはチャンネルドライバとキープールで構成されます。 | [GitHub](https://github.com/tbphp/gpt-load) |
 | AxonHub         | オープンソース AI Gateway。任意の SDK を介して 100 以上の LLM を呼び出すことができ、フェイルオーバー、ロードバランシング、コスト管理、およびエンドツーエンドの追跡が組み込まれています。            | [公式サイト](https://axonhub.onrender.com/) / [GitHub](https://github.com/looplj/axonhub) |
 | Claude Code Hub | チーム向けのマルチベンダー AI API プロキシおよび運用プラットフォーム。Claude、OpenAI Compatible、Codex、Gemini への統一アクセスを提供し、弾力的なスケジューリング、監視、価格設定をサポートします。 | [GitHub](https://github.com/ding113/claude-code-hub)                                      |

@@ -1,5 +1,8 @@
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
-import { SITE_TYPES } from "~/services/accountSiteDefinitions/identifiers"
+import {
+  LOXO_ORIGIN,
+  SITE_TYPES,
+} from "~/services/accountSiteDefinitions/identifiers"
 
 /**
  * Per-site facts shared by the personal registrations, the check-in code that
@@ -80,10 +83,8 @@ export const PERSONAL_BROWSER_CHECKIN_SITES = {
   },
 } as const
 
-export const XINGCHI_CHECKIN_ORIGIN = "https://xingchiapi.com"
-export const LOXO_CHECKIN_ORIGIN = "https://loxo.cc"
+export const LOXO_CHECKIN_ORIGIN = LOXO_ORIGIN
 export const LOXO_CHECKIN_URL = `${LOXO_CHECKIN_ORIGIN}/check-in`
-export const LOXO_CHECKIN_ENDPOINT = "/api/v1/user/check-in"
 
 export const PERSONAL_IMAGE_REWARD_SITES = {
   songbey: {

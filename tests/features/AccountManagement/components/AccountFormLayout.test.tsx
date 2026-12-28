@@ -42,6 +42,70 @@ async function renderScrollableForm(options?: { focusSection?: "check-in" }) {
 describe("AccountFormLayout navigation", () => {
   afterEach(() => vi.restoreAllMocks())
 
+  it("focuses the site type selector and scrolls just enough to reveal it", async () => {
+    const form = (focusSection?: "site-info") => (
+      <div data-slot="modal-body">
+        <AccountFormLayout continuous focusSection={focusSection}>
+          <section id="account-form-site-info" data-account-form-section>
+            <h3 tabIndex={-1}>Site</h3>
+            <button type="button" data-site-type-trigger>
+              Site type
+            </button>
+          </section>
+        </AccountFormLayout>
+      </div>
+    )
+    const view = render(form())
+    const trigger = await screen.findByRole("button", { name: "Site type" })
+    const scroller = trigger.closest<HTMLElement>('[data-slot="modal-body"]')!
+    scroller.scrollTo = vi.fn()
+    Object.defineProperties(scroller, {
+      clientHeight: { value: 300 },
+      scrollHeight: { value: 1000 },
+    })
+    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+      top: 0,
+      bottom: 300,
+    } as DOMRect)
+    vi.spyOn(trigger, "getBoundingClientRect").mockReturnValue({
+      bottom: 400,
+    } as DOMRect)
+    view.rerender(form("site-info"))
+    expect(trigger).toHaveFocus()
+    expect(scroller.scrollTo).toHaveBeenCalledWith(
+      expect.objectContaining({ top: 112 }),
+    )
+  })
+
+  it("selects an available section when the active login section disappears", async () => {
+    Element.prototype.scrollTo = vi.fn()
+    const form = (hasAccountLogin: boolean) => (
+      <div data-slot="modal-body">
+        <AccountFormLayout continuous hasAccountLogin={hasAccountLogin}>
+          {ACCOUNT_EDIT_SECTIONS.filter(
+            ({ id }) => hasAccountLogin || id !== "account-login-config",
+          ).map(({ id, title }) => (
+            <section key={id} id={id} data-account-form-section>
+              <h3 tabIndex={-1}>{title}</h3>
+            </section>
+          ))}
+        </AccountFormLayout>
+      </div>
+    )
+    const view = render(form(true))
+    const nav = await screen.findByRole("navigation")
+    await userEvent.click(
+      within(nav).getByRole("button", { name: "accountDialog:login.title" }),
+    )
+    expect(
+      within(nav).getByRole("button", { name: "accountDialog:login.title" }),
+    ).toHaveAttribute("aria-current", "location")
+    view.rerender(form(false))
+    await waitFor(() =>
+      expect(nav.querySelector('[aria-current="location"]')).not.toBeNull(),
+    )
+  })
+
   it.each([false, true])(
     "scrolls to a section and focuses its heading (reduced motion: %s)",
     async (reducedMotion) => {

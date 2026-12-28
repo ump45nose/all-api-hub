@@ -100,17 +100,21 @@ test("pinned account rows never create an inner vertical scrollbar", async ({
           await expect(pin).toBeVisible()
           await expect(row.getByTestId(ids.rowOpenButton)).toBeVisible()
         }
-        // Horizontal clipping must still keep long names out of the actions column.
+        // Compact rows move actions below the site name. Neither layout may overlap.
         const name = await row.getByTestId(ids.rowOpenButton).boundingBox()
         const action = await row.getByTestId(ids.rowCopyKeyButton).boundingBox()
-        expect(name!.x + name!.width).toBeLessThanOrEqual(action!.x)
+        expect(
+          name!.x + name!.width <= action!.x ||
+            name!.y + name!.height <= action!.y,
+        ).toBe(true)
         await pin.blur()
         await page.mouse.move(0, 0)
-        await row.screenshot({
-          path: testInfo.outputPath(
-            `${dark}-${density}-${width}-pinned-row.png`,
-          ),
-        })
+        if (process.env.AAH_VISUAL_CAPTURE_DIR)
+          await row.screenshot({
+            path: testInfo.outputPath(
+              `${dark}-${density}-${width}-pinned-row.png`,
+            ),
+          })
       }
     }
   }
@@ -157,10 +161,10 @@ test("native quota balances match monetary balance typography and control size",
   await waitForExtensionRoot(page)
   const money = page
     .getByTestId(getAccountManagementListItemTestId("font-money"))
-    .getByRole("button", { name: "Click to refresh balance", exact: true })
+    .getByRole("button", { name: /\$22\.00/ })
   const token = page
     .getByTestId(getAccountManagementListItemTestId("font-token"))
-    .getByRole("button", { name: "22 M Token", exact: true })
+    .getByRole("button", { name: /22 M Token/ })
   await expect(money).toContainText("$22.00")
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 })
@@ -179,10 +183,11 @@ test("native quota balances match monetary balance typography and control size",
         }),
       ),
     )
-    await page.screenshot({
-      path: testInfo.outputPath(`balance-font-${width}.png`),
-      animations: "disabled",
-    })
+    if (process.env.AAH_VISUAL_CAPTURE_DIR)
+      await page.screenshot({
+        path: testInfo.outputPath(`balance-font-${width}.png`),
+        animations: "disabled",
+      })
     expect(metrics[1], `native balance at ${width}px`).toEqual(metrics[0])
   }
 })

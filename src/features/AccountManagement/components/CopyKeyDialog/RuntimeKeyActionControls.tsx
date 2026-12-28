@@ -1,14 +1,15 @@
 import { Check, Copy } from "lucide-react"
 import {
   lazy,
-  Suspense,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type MouseEvent,
 } from "react"
 import { useTranslation } from "react-i18next"
 
+import { DeferredDialog } from "~/components/DeferredDialog"
 import { IconButton } from "~/components/ui"
 import { useFeatureGuidanceContext } from "~/contexts/FeatureGuidanceContext"
 import { useUserPreferencesContext } from "~/contexts/UserPreferencesContext"
@@ -28,6 +29,8 @@ import { KelivoExportDialog } from "~/features/CredentialExport/KelivoExportDial
 import type { KeyResourceActionPolicy } from "~/features/KeyManagement/presentation/keyResourceCard"
 import { useChannelDialog } from "~/features/ManagedSiteChannels/editor/ChannelDialog"
 import { ManagedSiteImportButton } from "~/features/ManagedSiteWidgets/ManagedSiteImportButton"
+import { getAccountSiteProductProfile } from "~/services/accounts/accountSiteProfile/registry"
+import { resolveAccountKeyForUserCommand } from "~/services/accounts/keys/accountKeyCommands"
 import {
   collectAccountRuntimeKeySecrets,
   getAccountRuntimeKeyExportId,
@@ -35,8 +38,10 @@ import {
   type AccountRuntimeKey,
   type ServiceCredentialRuntimeKey,
 } from "~/services/accounts/keys/accountRuntimeKeys"
-import { resolveDisplayAccountRuntimeKeySecret } from "~/services/accounts/utils/apiServiceRequest"
-import { createAccountRuntimeKeyExportSource } from "~/services/accounts/utils/credentialExport"
+import {
+  createAccountRuntimeKeyExportSource,
+  resolveAccountRuntimeKeyExternalApiBaseUrl,
+} from "~/services/accounts/utils/credentialExport"
 import { buildApiCredentialProfileName } from "~/services/apiCredentialProfiles/accountImport/accountTokenProfileName"
 import {
   createProfileCredentialExportData,
@@ -88,9 +93,9 @@ const LazyKiloCodeExportDialog = lazy(() =>
   })),
 )
 const LazyKiloCodeProfileExportDialog = lazy(() =>
-  import(
-    "~/features/ApiCredentialProfiles/export/KiloCodeProfileExportDialog"
-  ).then((m) => ({ default: m.KiloCodeProfileExportDialog })),
+  import("~/features/ApiCredentialProfiles/export/KiloCodeProfileExportDialog").then(
+    (m) => ({ default: m.KiloCodeProfileExportDialog }),
+  ),
 )
 
 const buildServiceCredentialExportProfile = (
@@ -126,7 +131,7 @@ export function RuntimeKeyActionControls({
   account,
   onOpenDeeplinkExport,
 }: RuntimeKeyActionControlsProps) {
-  const { t } = useTranslation(["ui", "keyManagement", "settings"])
+  const { t } = useTranslation(["keyManagement", "settings", "exportTools"])
   const { managedSiteType, claudeCodeRouterBaseUrl, claudeCodeRouterApiKey } =
     useUserPreferencesContext()
   const { markGatewayGuidanceOnboardingCompleted } = useFeatureGuidanceContext()
@@ -135,6 +140,7 @@ export function RuntimeKeyActionControls({
   const [isClaudeCodeRouterOpen, setIsClaudeCodeRouterOpen] = useState(false)
 
   const [isKiloCodeDialogOpen, setIsKiloCodeDialogOpen] = useState(false)
+  const exportTriggerRef = useRef<HTMLButtonElement>(null)
   const [isCursorPlusDialogOpen, setIsCursorPlusDialogOpen] = useState(false)
   const [kelivoExportInput, setKelivoExportInput] =
     useState<KelivoProviderExportInput | null>(null)
@@ -184,9 +190,8 @@ export function RuntimeKeyActionControls({
     })
 
     try {
-      const { OpenInCherryStudio } = await import(
-        "~/services/integrations/cherryStudio"
-      )
+      const { OpenInCherryStudio } =
+        await import("~/services/integrations/cherryStudio")
       if (serviceCredentialProfile) {
         OpenInCherryStudio(
           createProfileCredentialExportData(serviceCredentialProfile),
@@ -214,7 +219,7 @@ export function RuntimeKeyActionControls({
       if (serviceCredentialProfile) {
         exportInput = serviceCredentialProfile
       } else {
-        const resolvedRuntimeKey = await resolveDisplayAccountRuntimeKeySecret(
+        const resolvedRuntimeKey = await resolveAccountKeyForUserCommand(
           account,
           runtimeKey,
         )
@@ -225,7 +230,13 @@ export function RuntimeKeyActionControls({
             fallbackAccountName: account.name,
             tokenName: resolvedRuntimeKey.label,
           }),
-          baseUrl: resolvedRuntimeKey.baseUrl,
+          baseUrl: getAccountSiteProductProfile(account.siteType).urls
+            .useGatewayForAccountRowActions
+            ? resolveAccountRuntimeKeyExternalApiBaseUrl(
+                account,
+                resolvedRuntimeKey,
+              )
+            : resolvedRuntimeKey.baseUrl,
           apiKey: resolvedRuntimeKey.secret,
         }
       }
@@ -313,7 +324,7 @@ export function RuntimeKeyActionControls({
     if (!claudeCodeRouterBaseUrl) {
       showResultToast({
         success: false,
-        message: t("messages:claudeCodeRouter.configMissing"),
+        message: t("exportTools:claudeCodeRouter.messages.configMissing"),
       })
       return
     }
@@ -322,30 +333,27 @@ export function RuntimeKeyActionControls({
 
   const renderKiloCodeExportDialog = () => {
     if (!isKiloCodeDialogOpen) return null
-
-    if (serviceCredentialProfile) {
-      return (
-        <Suspense fallback={null}>
-          <LazyKiloCodeProfileExportDialog
-            isOpen={true}
-            onClose={() => setIsKiloCodeDialogOpen(false)}
-            profile={serviceCredentialProfile}
-          />
-        </Suspense>
-      )
-    }
+    const closeDialog = () => setIsKiloCodeDialogOpen(false)
 
     return (
-      <Suspense fallback={null}>
-        <LazyKiloCodeExportDialog
-          isOpen={true}
-          onClose={() => setIsKiloCodeDialogOpen(false)}
-          initialSelectedSiteIds={[account.id]}
-          initialSelectedTokenIdsBySite={{
-            [account.id]: [getAccountRuntimeKeyExportId(runtimeKey)],
-          }}
-        />
-      </Suspense>
+      <DeferredDialog isOpen={isKiloCodeDialogOpen} onClose={closeDialog}>
+        {serviceCredentialProfile ? (
+          <LazyKiloCodeProfileExportDialog
+            isOpen={true}
+            onClose={closeDialog}
+            profile={serviceCredentialProfile}
+          />
+        ) : (
+          <LazyKiloCodeExportDialog
+            isOpen={true}
+            onClose={closeDialog}
+            initialSelectedSiteIds={[account.id]}
+            initialSelectedTokenIdsBySite={{
+              [account.id]: [getAccountRuntimeKeyExportId(runtimeKey)],
+            }}
+          />
+        )}
+      </DeferredDialog>
     )
   }
 
@@ -391,22 +399,22 @@ export function RuntimeKeyActionControls({
       ) : null}
       {renderClaudeCodeRouterImportDialog()}
 
-      <div className="gap-y-density-1 sm:gap-y-density-1-5 flex flex-wrap items-center gap-x-1 sm:gap-x-1.5">
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-density-1 sm:gap-x-1.5 sm:gap-y-density-1-5">
         {actionPolicy.copySecret ? (
           <IconButton
             aria-label={
               copiedRuntimeKeyId === runtimeKey.id
-                ? t("dialog.copyKey.copied")
-                : t("dialog.copyKey.copy")
+                ? t("keyManagement:copyKeyDialog.copied")
+                : t("keyManagement:copyKeyDialog.copy")
             }
             variant="ghost"
             size="sm"
             onClick={handleCopy}
           >
             {copiedRuntimeKeyId === runtimeKey.id ? (
-              <Check className="text-success-indicator h-4 w-4" />
+              <Check className="h-4 w-4 text-success-indicator" />
             ) : (
-              <Copy className="text-muted-foreground h-4 w-4" />
+              <Copy className="h-4 w-4 text-muted-foreground" />
             )}
           </IconButton>
         ) : null}
@@ -421,6 +429,7 @@ export function RuntimeKeyActionControls({
               }
             />
             <ExportActionsMenu
+              triggerRef={exportTriggerRef}
               triggerTestId={
                 ACCOUNT_MANAGEMENT_TEST_IDS.copyKeyDialogExportMenuButton
               }
@@ -448,7 +457,11 @@ export function RuntimeKeyActionControls({
                   onSelect: () => setIsCursorPlusDialogOpen(true),
                 },
                 [EXPORT_ACTION_TARGETS.KiloCode]: {
-                  onSelect: () => setIsKiloCodeDialogOpen(true),
+                  onSelect: () => {
+                    // The selected menu item disappears; return focus to its trigger.
+                    exportTriggerRef.current?.focus()
+                    setIsKiloCodeDialogOpen(true)
+                  },
                 },
 
                 [EXPORT_ACTION_TARGETS.ClaudeCodeRouter]: {

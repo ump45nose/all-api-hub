@@ -15,11 +15,13 @@ import {
   fetchNanoGptData,
   fetchNanoGptManagementData,
 } from "~/services/apiService/nanogpt/transport"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 import { server } from "~~/tests/msw/server"
 import { nativeKey } from "~~/tests/test-utils/nanogpt"
 
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://nano-gpt.com",
   auth: {
     authType: AuthTypeEnum.AccessToken,
@@ -217,7 +219,7 @@ it("uses the independent inference secret even when a management token is also s
       })
     }),
   )
-  expect((await fetchNanoGptBalance(request)).usdBalance).toBe(1)
+  expect((await fetchNanoGptBalance(request)).usdBalance).toBe("1")
 })
 
 it("admits key-read tokens after a usage scope refusal but does not hide expired tokens", async () => {

@@ -1,11 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
+  AUTO_CHECKIN_METHOD_IDS,
   CHECK_IN_METHOD_AVAILABILITIES,
   CHECK_IN_METHOD_STATUS_OUTCOMES,
   CHECK_IN_METHOD_TODAY_STATUSES,
 } from "~/constants/checkIn"
 import { SITE_TYPES } from "~/services/accountSiteDefinitions/identifiers"
+import { NATIVE_RESOURCE_MUTATION_CERTAINTIES } from "~/services/apiAdapters/contracts/resourceNative"
 import { SUB2API_AUTH_PERSISTENCE_STATUSES } from "~/services/apiService/sub2api/auth/authSession"
 import { fetchBaiApiCheckInStatus } from "~/services/apiService/sub2api/checkin/baiApiCheckIn"
 import { fetchClawhudDailyCheckInStatus } from "~/services/apiService/sub2api/checkin/clawhudCheckIn"
@@ -33,6 +35,8 @@ import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
 import { userCommandExecution } from "~~/tests/services/protectionBypass/fixtures"
 import { createAutoCheckinMutationLifecycle } from "~~/tests/test-utils/autoCheckin"
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
+
+import { mockSub2ApiSiblingProbes } from "./sub2apiSiblingProbes"
 
 vi.mock(
   "~/services/apiService/sub2api/checkin/denxioCheckIn",
@@ -98,6 +102,26 @@ vi.mock(
   }),
 )
 
+vi.mock("~/services/apiService/sub2api/checkin/standaloneStatus", () => ({
+  createStandaloneStatusReader: () =>
+    vi
+      .fn()
+      .mockRejectedValue(new ApiError("unsupported standalone status", 404)),
+}))
+
+vi.mock(
+  "~/services/apiService/sub2api/checkin/chatflowsCheckIn",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/checkin/chatflowsCheckIn")
+    >()),
+    fetchChatflowsCheckInStatus: vi
+      .fn()
+      .mockRejectedValue(new ApiError("unsupported ChatflowsAI protocol", 404)),
+    performChatflowsCheckIn: vi.fn(),
+  }),
+)
+
 vi.mock(
   "~/services/apiService/sub2api/checkin/hiyoCheckIn",
   async (importOriginal) => ({
@@ -109,6 +133,13 @@ vi.mock(
       .mockRejectedValue(new ApiError("unsupported Hiyo protocol", 404)),
   }),
 )
+
+vi.mock("~/services/apiService/sub2api/checkin/bizdecipherCheckIn", () => ({
+  fetchBizDecipherDailyCheckInStatus: vi
+    .fn()
+    .mockRejectedValue(new ApiError("unsupported BizDecipher protocol", 404)),
+  performBizDecipherDailyCheckIn: vi.fn(),
+}))
 
 vi.mock(
   "~/services/apiService/sub2api/checkin/clawhudCheckIn",
@@ -153,6 +184,30 @@ vi.mock(
 )
 
 vi.mock(
+  "~/services/apiService/sub2api/checkin/xingchiCheckIn",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/checkin/xingchiCheckIn")
+    >()),
+    fetchXingchiDailyCheckInStatus: vi
+      .fn()
+      .mockRejectedValue(new ApiError("unsupported Xingchi protocol", 404)),
+  }),
+)
+
+vi.mock(
+  "~/services/apiService/sub2api/checkin/linxiCheckIn",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/checkin/linxiCheckIn")
+    >()),
+    fetchLinxiStatus: vi
+      .fn()
+      .mockRejectedValue(new ApiError("unsupported Linxi protocol", 404)),
+  }),
+)
+
+vi.mock(
   "~/services/apiService/sub2api/checkin/nexavlinksCheckIn",
   async (importOriginal) => ({
     ...(await importOriginal<
@@ -161,6 +216,32 @@ vi.mock(
     fetchNexaVlinksDailyCheckInStatus: vi
       .fn()
       .mockRejectedValue(new ApiError("unsupported NexaVlinks protocol", 404)),
+  }),
+)
+
+vi.mock(
+  "~/services/apiService/sub2api/checkin/loxoCheckIn",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/checkin/loxoCheckIn")
+    >()),
+    fetchLoxoCheckInStatus: vi
+      .fn()
+      .mockRejectedValue(new ApiError("unsupported Loxo protocol", 404)),
+    performLoxoCheckIn: vi.fn(),
+  }),
+)
+
+vi.mock(
+  "~/services/apiService/sub2api/checkin/apiKeyCasaCheckIn",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("~/services/apiService/sub2api/checkin/apiKeyCasaCheckIn")
+    >()),
+    fetchApiKeyCasaDailyCheckInStatus: vi
+      .fn()
+      .mockRejectedValue(new ApiError("unsupported ApiKey Casa protocol", 404)),
+    performApiKeyCasaDailyCheckIn: vi.fn(),
   }),
 )
 
@@ -219,7 +300,7 @@ describe("Denxio daily check-in method Adapter", () => {
       checkedInToday: false,
     })
     vi.mocked(performDenxioDailyCheckIn).mockResolvedValue({
-      kind: "applied",
+      kind: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
       rewardAmount: 0.5,
     })
     vi.mocked(fetchSub2ApiProDailyCheckInStatus).mockRejectedValue(
@@ -306,6 +387,7 @@ describe("Denxio daily check-in method Adapter", () => {
 
   it("wins Sub2API discovery only when its read-only deployment probe matches", async () => {
     const account = createAccount()
+    mockSub2ApiSiblingProbes(account.site_url)
     account.checkIn = {
       automaticExecutionEnabled: false,
       methodKnowledge: { methods: {} },
@@ -318,6 +400,16 @@ describe("Denxio daily check-in method Adapter", () => {
       observedAt: 300,
     })
 
+    expect(
+      result.detections[AUTO_CHECKIN_METHOD_IDS.GogogoDailyCheckIn],
+    ).toMatchObject({
+      outcome: "unknown",
+      reason: "invalid_response",
+    })
+    expect(
+      result.detections[AUTO_CHECKIN_METHOD_IDS.TokenFutureDailyCheckIn]
+        ?.outcome,
+    ).toBe("unsupported")
     expect(result.decision).toEqual({
       outcome: "resolved",
       methodId: "denxio:daily-checkin",
@@ -351,6 +443,19 @@ describe("Denxio daily check-in method Adapter", () => {
     ).resolves.toMatchObject({
       status: CHECKIN_RESULT_STATUS.SUCCESS,
       data: { rewardAmount: 0.5 },
+      awards: [
+        {
+          asset: { kind: "currency", code: "USD" },
+          amount: {
+            status: "known",
+            value: "0.5",
+            source: {
+              operation: "/api/v1/tbe-sponsor-checkin/normal/claim",
+              inputs: ["record.amount"],
+            },
+          },
+        },
+      ],
     })
     expect(performDenxioDailyCheckIn).toHaveBeenCalledWith(
       expect.objectContaining({

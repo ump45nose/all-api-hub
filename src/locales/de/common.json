@@ -22,11 +22,6 @@
     "retry": "Wiederholen",
     "save": "Speichern"
   },
-  "currency": {
-    "clickToSwitch": "Klicken Sie hier, um zu {{currency}} zu wechseln",
-    "cny": "CNY",
-    "usd": "USD"
-  },
   "datePicker": {
     "in1Year": "+1 Jahr",
     "in30Days": "+30 Tage",
@@ -40,7 +35,16 @@
       "preview": "Wird auf {{date}} gesetzt"
     },
     "noExpiration": "Kein Ablauf",
-    "placeholder": "Datum auswählen"
+    "outsideRange": "Wähle ein Datum zwischen {{min}} und {{max}}.",
+    "placeholder": "Datum auswählen",
+    "time": "Uhrzeit"
+  },
+  "dialogErrorBoundary": {
+    "description": "Dieser Dialog konnte nicht angezeigt werden. Sie können ihn schließen und die Seite weiter verwenden. Speichern Sie Ihre übrige Arbeit, bevor Sie die Seite neu laden und es erneut versuchen."
+  },
+  "feedback": {
+    "copyFailed": "Kopieren fehlgeschlagen",
+    "operationFailed": "Vorgang fehlgeschlagen: {{error}}"
   },
   "labels": {
     "apiKey": "API-Schlüssel",
@@ -59,6 +63,21 @@
     "requestLanguage": "Sprache anfordern",
     "title": "Seitenanzeige fehlgeschlagen",
     "translationDescription": "Wenn Sie die automatische Übersetzung verwenden, schalten Sie sie für diese Seite aus oder wechseln Sie in den Erweiterungseinstellungen zur gewünschten Sprache."
+  },
+  "secret": {
+    "copied": "Kopiert.",
+    "copy": "Passwort kopieren",
+    "copyError": "Kopieren fehlgeschlagen. Manuell kopieren oder erneut versuchen.",
+    "generate": "Erzeugen",
+    "grouped": "Einfach einzugeben · 5 × 4",
+    "groupedHelp": "Zur manuellen Eingabe",
+    "guide": "Anleitung",
+    "medium": "Mittel",
+    "random": "Zufällig · 32 Zeichen",
+    "randomHelp": "Für Passwortmanager",
+    "strong": "Stark",
+    "weak": "Schwach · Passwort erzeugen",
+    "weakShort": "Schwach"
   },
   "status": {
     "applying": "Wird angewendet...",

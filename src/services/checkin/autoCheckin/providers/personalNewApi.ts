@@ -17,18 +17,18 @@ import {
   fetchCheckedInTodayStatus,
   resolveCheckInEndpoint,
   resolveCheckInUrl,
+  resolveNewApiCheckInReadback,
   resolveStandardCheckinResult,
   resolveTurnstilePreTrigger,
 } from "~/services/checkin/autoCheckin/providers/newApiProtocol"
 import {
-  buildTurnstileAssistedParams,
-  getTurnstileAssistedFetchOptions,
-  type resolveTurnstileAssistedCheckinResult,
-} from "~/services/checkin/autoCheckin/providers/newApiTurnstile"
+  buildAssistedParams,
+  getAssistedFetchOptions,
+  type resolveAssistedCheckinResult,
+} from "~/services/checkin/autoCheckin/providers/newApiVerification"
 import {
   AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS,
   normalizeCheckinMessage,
-  readQuotaReward,
 } from "~/services/checkin/autoCheckin/providers/shared"
 import type { AutoCheckinProviderOutcome } from "~/services/checkin/autoCheckin/providers/types"
 import {
@@ -76,7 +76,7 @@ type CheckInPageContext = {
   protectionBypassExecution: ProtectionBypassExecution
 }
 type TurnstileAssistedCheckinParams = Parameters<
-  typeof resolveTurnstileAssistedCheckinResult
+  typeof resolveAssistedCheckinResult
 >[0]
 type NativePageCheckinParams = Parameters<
   typeof resolveNativePageCheckinResult
@@ -255,8 +255,7 @@ async function checkInOnFocusedPage(params: {
     },
   }).catch(() => "unavailable" as const)
   let tokenResponse:
-    | (Partial<TurnstileTokenWaitResult> & { success?: boolean })
-    | null = null
+    (Partial<TurnstileTokenWaitResult> & { success?: boolean }) | null = null
   try {
     tokenResponse = await sendTabMessageWithRetry<
       Partial<TurnstileTokenWaitResult> & { success?: boolean }
@@ -266,6 +265,7 @@ async function checkInOnFocusedPage(params: {
         action: RuntimeActionIds.ContentWaitForTurnstileToken,
         requestId,
         timeoutMs: AUTHENTICATED_TURNSTILE_TIMEOUT_MS,
+        expectWidgetMs: 10_000,
         preTrigger: resolveTurnstilePreTrigger(account),
       },
       { maxAttempts: 1, frameId: 0 },
@@ -289,7 +289,7 @@ async function checkInOnFocusedPage(params: {
   const diagnostic = [
     `trigger:${tokenResponse?.preTrigger?.reason ?? "not_reported"}`,
     `relay:${relayDiagnostic ? `${relayDiagnostic.stage}/${relayDiagnostic.code}` : solverResult}`,
-    `token:${tokenResponse?.success ? tokenResponse.status ?? (token ? "token_obtained" : "missing") : "wait_failed"}`,
+    `token:${tokenResponse?.success ? (tokenResponse.status ?? (token ? "token_obtained" : "missing")) : "wait_failed"}`,
   ].join("; ")
   logger.info("Authenticated Turnstile attempt completed", {
     origin: pageOrigin,
@@ -341,7 +341,7 @@ async function checkInOnFocusedPage(params: {
     joinUrl(page.account.site_url, resolveCheckInEndpoint(account)),
   )
   fetchUrl.searchParams.set(TURNSTILE_DEFAULT_QUERY_PARAM_NAME, token)
-  const fetchOptions = getTurnstileAssistedFetchOptions(account)
+  const fetchOptions = getAssistedFetchOptions(account)
   const response = await sendTabMessageWithRetry<{
     success?: boolean
     data?: NewApiCheckInResponse
@@ -372,7 +372,7 @@ async function checkInOnFocusedPage(params: {
 
   if (await pollNewApiBrowserCheckInStatus(readStatus)) {
     return (
-      resolveStandardCheckinResult({ payload: response?.data }) ?? {
+      resolveStandardCheckinResult({ account, payload: response?.data }) ?? {
         status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
         messageKey:
           AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.alreadyCheckedToday,
@@ -468,13 +468,15 @@ async function resolveAuthenticatedTurnstileCheckinResult(
   if (existingPageResult) return existingPageResult
 
   const assisted = await tempWindowTurnstileFetch({
-    ...buildTurnstileAssistedParams(
+    ...buildAssistedParams(
       page.account,
       checkInUrl,
       params.tempWindowRequestSource,
       params.protectionBypassExecution,
     ),
+    turnstilePreTrigger: resolveTurnstilePreTrigger(page.account),
     turnstileTimeoutMs: AUTHENTICATED_TURNSTILE_TIMEOUT_MS,
+    turnstileExpectWidgetMs: 10_000,
     // Keep authenticated challenge pages renderable for automatic validation.
     suppressMinimize: true,
     siteType: params.account.site_type,
@@ -513,20 +515,18 @@ async function resolveAuthenticatedTurnstileCheckinResult(
   const payloadMessage = normalizeCheckinMessage(payload?.message)
   const data = assisted.success ? payload : assisted
   const tokenResult = tokenObtained
-    ? resolveStandardCheckinResult({ payload, message: payloadMessage })
+    ? resolveStandardCheckinResult({
+        account: params.account,
+        payload,
+        message: payloadMessage,
+      })
     : null
   const observed = await readPageCheckInStatus()
-  if (observed?.checkedInToday === true) {
-    return (
-      tokenResult ?? {
-        status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
-        messageKey:
-          AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.alreadyCheckedToday,
-        reward: readQuotaReward(observed.todayQuotaAwarded),
-        data,
-      }
-    )
-  }
+  const readback = resolveNewApiCheckInReadback(observed, {
+    account: params.account,
+    data,
+  })
+  if (readback) return tokenResult ?? readback
   if (tokenObtained) {
     return {
       status: CHECKIN_RESULT_STATUS.UNCERTAIN,
@@ -563,7 +563,7 @@ async function resolveCheckInPageNativeCheckinResult(
 /** Check-in steps newApi.ts replaces for SEEKAI and Nianhua accounts. */
 export function getPersonalNewApiCheckIn(account: SiteAccount): {
   checkInOnExistingPage?: typeof checkInOnExistingPage
-  resolveTurnstileAssisted?: typeof resolveTurnstileAssistedCheckinResult
+  resolveTurnstileAssisted?: typeof resolveAssistedCheckinResult
   resolveNativePage?: typeof resolveNativePageCheckinResult
 } {
   return requiresAuthenticatedTurnstilePage(account)

@@ -1,12 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { SUB2API_SESSION_BINDING_MISMATCH_CODE } from "~/services/apiService/sub2api/auth/browserAuth"
 import {
   refreshSub2ApiTokens,
   SUB2API_TOKEN_REFRESH_BUFFER_MS,
   SUB2API_TOKEN_REFRESH_FAILURE_REASONS,
   Sub2ApiTokenRefreshError,
 } from "~/services/apiService/sub2api/auth/tokenRefresh"
+import { SUB2API_SESSION_BINDING_MISMATCH_CODE } from "~/services/apiService/sub2api/type"
+import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
+import { bindApiTransportRequest } from "~/services/apiTransport/recovery"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 
@@ -20,15 +23,19 @@ vi.mock("~/services/apiTransport/request", () => ({
 
 const createRequest = (
   overrides: Partial<ApiServiceRequest> = {},
-): ApiServiceRequest => ({
-  baseUrl: "https://auth.example.invalid",
-  auth: {
-    authType: AuthTypeEnum.AccessToken,
-    userId: "42",
-    accessToken: "current-access",
-  },
-  ...overrides,
-})
+): ApiServiceRequest =>
+  bindApiTransportRequest(
+    {
+      baseUrl: "https://auth.example.invalid",
+      auth: {
+        authType: AuthTypeEnum.AccessToken,
+        userId: "42",
+        accessToken: "current-access",
+      },
+      ...overrides,
+    },
+    overrides.directRequestReason ?? API_DIRECT_REQUEST_REASONS.Passive,
+  )
 
 const captureRefreshError = async (
   params: Parameters<typeof refreshSub2ApiTokens>[0],
@@ -43,6 +50,37 @@ const captureRefreshError = async (
 }
 
 describe("Sub2API token refresh", () => {
+  it("preserves a known pre-handler proof rejection instead of calling it an uncertain rotation", async () => {
+    const error = new ApiError(
+      "Proof rejected",
+      401,
+      "/api/v1/auth/refresh",
+      API_ERROR_CODES.REQUEST_PROOF_INVALID,
+    )
+    mockFetchApiResponse.mockRejectedValueOnce(error)
+    await expect(
+      refreshSub2ApiTokens({
+        request: createRequest(),
+        refreshToken: "saved-refresh",
+      }),
+    ).rejects.toBe(error)
+  })
+  it("preserves a pre-dispatch signing-key mismatch for independent login recovery", async () => {
+    const error = new ApiError(
+      "Key mismatch",
+      401,
+      "/api/v1/auth/refresh",
+      API_ERROR_CODES.HTTP_401,
+      "PANEL_PROOF_KEY_MISMATCH",
+    )
+    mockFetchApiResponse.mockRejectedValueOnce(error)
+    await expect(
+      refreshSub2ApiTokens({
+        request: createRequest(),
+        refreshToken: "browser-refresh",
+      }),
+    ).rejects.toBe(error)
+  })
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -184,6 +222,34 @@ describe("Sub2API token refresh", () => {
     expect(error).toMatchObject({
       reason: SUB2API_TOKEN_REFRESH_FAILURE_REASONS.INVALID_REFRESH_TOKEN,
     })
+  })
+
+  it.each([
+    { name: "empty JSON", body: {} },
+    { name: "proxy JSON", body: { error: "proxy authorization required" } },
+    {
+      name: "access JWT rejection",
+      body: { code: "TOKEN_EXPIRED", message: "Token has expired" },
+    },
+    {
+      name: "malformed envelope",
+      body: { code: "401", message: "Unauthorized" },
+    },
+  ])("keeps a refresh HTTP 401 with $name uncertain", async ({ body }) => {
+    mockFetchApiResponse.mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      headers: {},
+      body,
+    })
+    const error = await captureRefreshError({
+      request: createRequest(),
+      refreshToken: "refresh-token",
+    })
+    expect(error).toMatchObject({
+      reason: SUB2API_TOKEN_REFRESH_FAILURE_REASONS.UNCERTAIN_ROTATION,
+    })
+    expect(mockFetchApiResponse).toHaveBeenCalledTimes(1)
   })
 
   it("keeps a session-binding rejection distinct from an invalid refresh token", async () => {

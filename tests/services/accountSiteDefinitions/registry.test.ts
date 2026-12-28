@@ -20,6 +20,7 @@ import {
   ACCOUNT_SITE_TOKEN_FORM_NETWORK_LIMIT_POLICIES,
 } from "~/services/accounts/accountSiteProfile/contracts"
 import {
+  ACCOUNT_SITE_ACCESS_TOKEN_GUIDES,
   ACCOUNT_SITE_ADAPTER_FAMILIES,
   ACCOUNT_SITE_DEFINITION_SCOPES,
   ACCOUNT_SITE_MANUAL_ADD_GUIDE_ANCHORS,
@@ -36,6 +37,8 @@ import {
   getManagedSiteTypeValues,
   MANAGED_RESOURCE_KINDS,
   MANAGED_SITE_TYPES,
+  MIDCODE_HOSTNAMES,
+  MIDCODE_WEB_ORIGIN,
   NOVITA_HOSTNAMES,
   NOVITA_WEB_ORIGIN,
   OPENROUTER_HOSTNAMES,
@@ -66,6 +69,16 @@ import type { PersonalSiteType } from "~/services/personalSites/identifiers"
 import { AuthTypeEnum } from "~/types"
 import { ACCOUNT_TODAY_METRIC_REASONS } from "~/types/accountTodayStats"
 
+it("admits only AnyRouter and Sub2API to account credential recovery", () => {
+  expect(
+    getAccountSiteDefinitions()
+      .filter(
+        (definition) => definition.accountLogin?.supportsCredentialRecovery,
+      )
+      .map((definition) => definition.siteType),
+  ).toEqual([SITE_TYPES.ANYROUTER, SITE_TYPES.SUB2API])
+})
+
 it("routes Daya manual redemption to the current purchase form", () => {
   expect(
     getAccountSiteDefinition(SITE_TYPES.DAYA)?.onboarding?.routes.redeemPath,
@@ -95,9 +108,9 @@ describe("access-token verification guide metadata", () => {
     const projection = getAccountSiteOnboardingDefinitions().find(
       (row) => row.siteType === SITE_TYPES.NEW_API,
     )!
-    definition.onboarding!.accessTokenVerificationGuide!.showRotationWarning =
-      false
-    projection.accessTokenVerificationGuide!.copy = "apiyi"
+    definition.onboarding!.accessTokenVerificationGuide!.showRotationWarning = false
+    projection.accessTokenVerificationGuide!.copy =
+      ACCOUNT_SITE_ACCESS_TOKEN_GUIDES.ApiYi
 
     expect(
       getAccountSiteDefinition(SITE_TYPES.NEW_API)?.onboarding
@@ -119,6 +132,15 @@ it.each([
   ).toBe(storage)
 })
 
+it("does not link BananaRouter's missing announcements page", () => {
+  // https://bananarouter.com/announcements answers 404; the fetch capability is
+  // independent of that link, so the route stays absent rather than broken.
+  expect(
+    getAccountSiteDefinition(SITE_TYPES.BANANAROUTER)?.onboarding?.routes
+      ?.siteAnnouncementsPath,
+  ).toBeNull()
+})
+
 it("does not expose an unsupported Grsai announcements route", () => {
   expect(
     getAccountSiteDefinition(SITE_TYPES.GRSAI)?.onboarding?.routes
@@ -137,7 +159,9 @@ type ExpectedAccountSiteType =
   | typeof SITE_TYPES.NEW_API
   | typeof SITE_TYPES.APIYI
   | typeof SITE_TYPES.LAOZHANG
+  | typeof SITE_TYPES.SHELL_API
   | typeof SITE_TYPES.MODELFLARE
+  | typeof SITE_TYPES.QULINK
   | typeof SITE_TYPES.ANYROUTER
   | typeof SITE_TYPES.VELOERA
   | typeof SITE_TYPES.ONE_HUB
@@ -156,10 +180,13 @@ type ExpectedAccountSiteType =
   | typeof SITE_TYPES.DAHL
   | typeof SITE_TYPES.FOXCODE
   | typeof SITE_TYPES.XIAOEN
+  | typeof SITE_TYPES.WEIWAN
   | typeof SITE_TYPES.EMRANK
   | typeof SITE_TYPES.KRILL
+  | typeof SITE_TYPES.APIONE
   | typeof SITE_TYPES.DAYA
   | typeof SITE_TYPES.PMAPI
+  | typeof SITE_TYPES.PMPLAN
   | typeof SITE_TYPES.CUBENCE
   | typeof SITE_TYPES.RIGHT_CODE
   | typeof SITE_TYPES.OPENROUTER
@@ -173,6 +200,14 @@ type ExpectedAccountSiteType =
   | typeof SITE_TYPES.NOVITA
   | typeof SITE_TYPES.NANOGPT
   | PersonalSiteType
+  | typeof SITE_TYPES.BANANAROUTER
+  | typeof SITE_TYPES.GPTGOD
+  | typeof SITE_TYPES.TEAMO_ROUTER
+  | typeof SITE_TYPES.REFABLE
+  | typeof SITE_TYPES.MIDCODE
+  | typeof SITE_TYPES.NOFXONE
+  | typeof SITE_TYPES.WORKBUDDY
+  | typeof SITE_TYPES.ROUTERPARK
   | typeof SITE_TYPES.UNKNOWN
 
 type ExpectedManagedSiteType =
@@ -389,7 +424,7 @@ describe("account site definition registry", () => {
     // The console never exposes the numeric account id.
     expect(profile.identity.userIdRequired).toBe(false)
     expect(profile.modelList.groupSemantics).toBe(
-      ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS.NOT_APPLICABLE,
+      ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
     )
   })
 
@@ -440,9 +475,9 @@ describe("account site definition registry", () => {
         accountForm: {
           fixedSiteUrl: NOVITA_WEB_ORIGIN,
           defaultSiteName: "Novita AI",
-          accessTokenLabelKey: "form.novitaApiKey",
-          accessTokenGuidanceTitleKey: "form.novitaApiKeyGuidanceTitle",
-          accessTokenGuidanceKey: "form.novitaApiKeyGuidance",
+          accessTokenLabelKey: "form.credentials.novita.label",
+          accessTokenGuidanceTitleKey: "form.credentials.novita.guidanceTitle",
+          accessTokenGuidanceKey: "form.credentials.novita.guidance",
         },
         detection: { hostnames: NOVITA_HOSTNAMES },
         routes: {
@@ -475,6 +510,52 @@ describe("account site definition registry", () => {
         openAiCompatible: "https://api.novita.ai/openai/v1",
         anthropic: "https://api.novita.ai/anthropic",
       },
+    })
+  })
+
+  it("registers MidCode as an account-only site with its verified console routes", () => {
+    const definition = getAccountSiteDefinition(SITE_TYPES.MIDCODE)
+
+    expect(definition).toMatchObject({
+      scopes: [ACCOUNT_SITE_DEFINITION_SCOPES.Account],
+      adapterFamily: ACCOUNT_SITE_ADAPTER_FAMILIES.Midcode,
+      onboarding: {
+        displayName: "MidCode",
+        accountForm: {
+          defaultSiteName: "MidCode",
+          accessTokenLabelKey: "form.credentials.midcode.label",
+          accessTokenGuidanceTitleKey: "form.credentials.midcode.guidanceTitle",
+          accessTokenGuidanceKey: "form.credentials.midcode.guidance",
+        },
+        detection: { hostnames: MIDCODE_HOSTNAMES },
+        routes: {
+          loginPath: "/login",
+          usagePath: "/dashboard",
+          adminCredentialsPath: "/keys",
+          pricingPath: "/models",
+          checkInPath: null,
+          accessTokenPath: "/keys",
+          redeemPath: "/billing",
+          siteAnnouncementsPath: "/dashboard",
+        },
+      },
+    })
+    expect(definition?.tokenKey).toBeUndefined()
+  })
+
+  it("keeps MidCode's credential-bundle auth and alias origins for manual adds", () => {
+    const profile = getAccountSiteProductProfile(SITE_TYPES.MIDCODE)
+
+    expect(profile.auth.allowedAuthTypes).toEqual([AuthTypeEnum.AccessToken])
+    expect(profile.auth.defaultAuthType).toBe(AuthTypeEnum.AccessToken)
+    expect(profile.identity.usernameRequired).toBe(false)
+    expect(profile.modelList.groupSemantics).toBe(
+      ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
+    )
+    expect(profile.urls).toMatchObject({
+      recognizedHostnames: MIDCODE_HOSTNAMES,
+      storageOrigin: MIDCODE_WEB_ORIGIN,
+      duplicateOrigin: MIDCODE_WEB_ORIGIN,
     })
   })
 
@@ -519,7 +600,9 @@ describe("account site definition registry", () => {
       SITE_TYPES.NEW_API,
       SITE_TYPES.APIYI,
       SITE_TYPES.LAOZHANG,
+      SITE_TYPES.SHELL_API,
       SITE_TYPES.MODELFLARE,
+      SITE_TYPES.QULINK,
       SITE_TYPES.ANYROUTER,
       SITE_TYPES.VELOERA,
       SITE_TYPES.ONE_HUB,
@@ -539,10 +622,13 @@ describe("account site definition registry", () => {
       SITE_TYPES.DAHL,
       SITE_TYPES.FOXCODE,
       SITE_TYPES.XIAOEN,
+      SITE_TYPES.WEIWAN,
       SITE_TYPES.EMRANK,
       SITE_TYPES.KRILL,
+      SITE_TYPES.APIONE,
       SITE_TYPES.DAYA,
       SITE_TYPES.PMAPI,
+      SITE_TYPES.PMPLAN,
       SITE_TYPES.CUBENCE,
       SITE_TYPES.RIGHT_CODE,
       SITE_TYPES.RELAYFOR,
@@ -555,6 +641,14 @@ describe("account site definition registry", () => {
       SITE_TYPES.NOVITA,
       SITE_TYPES.AIMLAPI,
       SITE_TYPES.NANOGPT,
+      SITE_TYPES.BANANAROUTER,
+      SITE_TYPES.TEAMO_ROUTER,
+      SITE_TYPES.REFABLE,
+      SITE_TYPES.MIDCODE,
+      SITE_TYPES.NOFXONE,
+      SITE_TYPES.WORKBUDDY,
+      SITE_TYPES.ROUTERPARK,
+      SITE_TYPES.GPTGOD,
       SITE_TYPES.UNKNOWN,
     ])
   })
@@ -565,8 +659,8 @@ describe("account site definition registry", () => {
       SITE_TYPES.OMNIROUTE,
       SITE_TYPES.CLI_PROXY_API,
       SITE_TYPES.NEW_API,
-      SITE_TYPES.SUB2API,
       SITE_TYPES.MAGPIE,
+      SITE_TYPES.SUB2API,
       SITE_TYPES.GPT_LOAD,
       SITE_TYPES.AXON_HUB,
       SITE_TYPES.CLAUDE_CODE_HUB,
@@ -975,7 +1069,10 @@ describe("account site definition registry", () => {
       "mutated.example.invalid",
     )
     ;(sub2apiProfile!.auth!.allowedAuthTypes as AuthTypeEnum[]).push(
-      AuthTypeEnum.Cookie,
+      AuthTypeEnum.None,
+    )
+    ;(sub2apiProfile!.auth!.defaultAuthHostnames as string[]).push(
+      "mutated.example.invalid",
     )
     ;(sub2apiProfile!.identity!.storedUserIdentityFields as string[]).push(
       "mutated",
@@ -991,6 +1088,10 @@ describe("account site definition registry", () => {
       getAccountSiteProductProfileOverride(SITE_TYPES.SUB2API)?.auth
         ?.allowedAuthTypes,
     ).toEqual([AuthTypeEnum.AccessToken])
+    expect(
+      getAccountSiteProductProfileOverride(SITE_TYPES.SUB2API)?.auth
+        ?.defaultAuthHostnames,
+    ).toEqual([])
     expect(
       getAccountSiteProductProfileOverride(SITE_TYPES.SUB2API)?.identity
         ?.storedUserIdentityFields,
@@ -1026,7 +1127,7 @@ describe("account site definition registry", () => {
         storedUserIdentityFields: ["id"],
       },
       modelList: {
-        statusScope: ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES.Token,
+        statusScope: ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES.Account,
         displayCapabilitiesSource:
           ACCOUNT_SITE_MODEL_LIST_DISPLAY_CAPABILITY_SOURCES.Response,
       },

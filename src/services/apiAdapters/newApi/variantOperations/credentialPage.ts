@@ -1,10 +1,14 @@
 import { createDeferredAbortDeadline } from "~/services/apiTransport/abortableTask"
 import { fetchApi } from "~/services/apiTransport/request"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import {
   createDeploymentProbeMemory,
   normalizeDeploymentScope,
 } from "~/services/core/deploymentProbeMemory"
-import type { ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
+import {
+  CREDENTIAL_PAGE_STATES,
+  type ProtectionBypassExecution,
+} from "~/services/protectionBypass/contracts"
 import { AuthTypeEnum } from "~/types"
 import { joinUrl } from "~/utils/core/url"
 
@@ -26,6 +30,7 @@ async function probeNetworkCredentialPage(
     const url = new URL(path, `${baseUrl.replace(/\/+$/, "")}/`)
     return fetchApi<string>(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.ProviderProtocol,
         baseUrl: url.origin,
         auth: { authType: AuthTypeEnum.None },
         abortDeadline: probeDeadline,
@@ -109,11 +114,11 @@ export async function resolveNewApiCredentialPage(
       joinUrl(baseUrl, path),
       execution,
     )
-    if (state === "credential") {
+    if (state === CREDENTIAL_PAGE_STATES.Credential) {
       pageMemory.remember(baseUrl, path)
       return path
     }
-    if (state !== "not_found") break
+    if (state !== CREDENTIAL_PAGE_STATES.NotFound) break
   }
   return fallback
 }

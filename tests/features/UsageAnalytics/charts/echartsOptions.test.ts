@@ -1,14 +1,18 @@
+import * as echarts from "echarts"
 import { describe, expect, it } from "vitest"
 
+import { applyChartTypography } from "~/components/charts/chartTypography"
 import {
-  buildDailyOverviewOption,
   buildHeatmapOption,
-  buildHorizontalBarOption,
   buildLatencyHistogramOption,
-  buildLatencyTrendOption,
-  buildPieOption,
+  buildUsageTrend,
   getLatencyBucketLabels,
+  settledCostTotals,
 } from "~/features/UsageAnalytics/charts/echartsOptions"
+import {
+  approximateLatency,
+  groupUsagePeriods,
+} from "~/features/UsageAnalytics/charts/periods"
 import {
   getAccountTotalsRows,
   getModelTotalsRows,
@@ -26,10 +30,83 @@ import {
   createEmptyUsageHistoryAccountStore,
   createEmptyUsageHistoryLatencyAggregate,
 } from "~/services/history/usageHistory/core"
-import type { UsageHistoryStore } from "~/types/usageHistory"
+import {
+  USAGE_HISTORY_STORE_SCHEMA_VERSION,
+  type UsageHistoryStore,
+} from "~/types/usageHistory"
+import { buildFinancialPeriodFact } from "~~/tests/test-utils/accountTodayStats"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 
 describe("UsageAnalytics echartsOptions", () => {
+  it("merges buckets before estimating weekly P95 and leaves unknown latency blank", () => {
+    const old = {
+      count: 19,
+      sum: 19,
+      max: 1,
+      slowCount: 0,
+      unknownCount: 7,
+      buckets: [0, 0, 19],
+    }
+    const slow = {
+      ...old,
+      count: 1,
+      max: 45,
+      sum: 45,
+      buckets: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+    }
+    const periods = groupUsagePeriods(
+      ["2026-01-01", "2026-01-02"],
+      true,
+      {},
+      { "2026-01-01": old, "2026-01-02": slow },
+    )
+    expect(periods).toHaveLength(1)
+    expect(approximateLatency(periods[0]!.latency, 0.95)).toBe(1)
+    expect(approximateLatency(slow, 0.95)).toBe(45)
+    expect(approximateLatency({ ...old, count: 0 }, 0.5)).toBeNull()
+    expect(approximateLatency(null, 0.95)).toBeNull()
+  })
+  it("keeps heatmap date labels above the interactive color scale", () => {
+    const chart = echarts.init(null, undefined, {
+      renderer: "svg",
+      ssr: true,
+      width: 320,
+      height: 360,
+    })
+    try {
+      chart.setOption({
+        ...buildHeatmapOption({
+          dayKeys: ["2026-11-20", "2026-11-21"],
+          modelNames: ["Production"],
+          valuesByModelAndDay: {
+            Production: { "2026-11-20": 50, "2026-11-21": 100 },
+          },
+          seriesLabel: "Tokens",
+        }),
+        animation: false,
+      })
+      const labels = [
+        ...chart
+          .renderToSVGString()
+          .matchAll(/<text\b([^>]*)>([^<]*)<\/text>/gu),
+      ].map(([, attributes, text]) => {
+        const translate = attributes!.match(/translate\([^ ]+ ([^)]+)\)/u)
+        const offset = attributes!.match(/\sy="([^"]+)"/u)
+        return {
+          text,
+          y: Number(translate?.[1] ?? 0) + Number(offset?.[1] ?? 0),
+        }
+      })
+      const date = labels.find(({ text }) => text === "11-20")!
+      const scale = labels.find(({ text }) => text === "100")!
+      expect(date).toBeDefined()
+      expect(scale).toBeDefined()
+      // Their 12px labels need an actual clear row between axis and legend.
+      expect(date.y + 12).toBeLessThan(scale.y)
+    } finally {
+      chart.dispose()
+    }
+  })
   it("topNWithOther is stable and aggregates the remainder", () => {
     const out = topNWithOther(
       [
@@ -55,7 +132,7 @@ describe("UsageAnalytics echartsOptions", () => {
       promptTokens: 10,
       completionTokens: 5,
       totalTokens: 15,
-      quotaConsumed: 3,
+      referenceCostUsd: 0.000006,
     }
 
     accountStore.dailyByToken["1"] = {
@@ -64,7 +141,7 @@ describe("UsageAnalytics echartsOptions", () => {
         promptTokens: 10,
         completionTokens: 0,
         totalTokens: 10,
-        quotaConsumed: 2,
+        referenceCostUsd: 0.000004,
       },
     }
 
@@ -74,7 +151,7 @@ describe("UsageAnalytics echartsOptions", () => {
         promptTokens: 0,
         completionTokens: 5,
         totalTokens: 5,
-        quotaConsumed: 1,
+        referenceCostUsd: 0.000002,
       },
     }
 
@@ -82,7 +159,7 @@ describe("UsageAnalytics echartsOptions", () => {
     accountStore.tokenNamesById["2"] = "Token B"
 
     const store: UsageHistoryStore = {
-      schemaVersion: 1,
+      schemaVersion: USAGE_HISTORY_STORE_SCHEMA_VERSION,
       accounts: { a1: accountStore },
     }
 
@@ -106,43 +183,53 @@ describe("UsageAnalytics echartsOptions", () => {
     ).toMatchObject({ requests: 2, totalTokens: 15 })
   })
 
-  it("buildDailyOverviewOption aligns dense dayKeys and fills missing days", () => {
-    const option = buildDailyOverviewOption({
-      dayKeys: ["2026-01-01", "2026-01-02"],
-      daily: {
-        "2026-01-01": {
-          requests: 1,
-          promptTokens: 1,
-          completionTokens: 1,
-          totalTokens: 2,
-          quotaConsumed: 1,
-        },
-      },
-      requestsAxisLabel: "Requests",
-      tokensAxisLabel: "Tokens",
-      requestsSeriesLabel: "Requests",
-      promptTokensSeriesLabel: "Prompt",
-      completionTokensSeriesLabel: "Completion",
-      totalTokensSeriesLabel: "Total",
-      quotaSeriesLabel: "Quota",
-    }) as any
-
-    const requestsSeries = option.series.find((s: any) => s.name === "Requests")
-    expect(requestsSeries.data).toEqual([1, 0])
-  })
-
-  it("buildPieOption creates a pie series for distribution views", () => {
-    const option = buildPieOption({
-      categories: ["A", "B"],
-      values: [1, 2],
-      valueLabel: "Value",
-    }) as any
-
-    expect(option.series?.[0]?.type).toBe("pie")
-    expect(option.series?.[0]?.data).toEqual([
-      { name: "A", value: 1 },
-      { name: "B", value: 2 },
+  it("shows only the chosen metric with an optional requests comparison", () => {
+    const data = {
+      days: ["12-01", "12-02"],
+      label: "P95",
+      values: [null, 1],
+      requestLabel: "Requests",
+    }
+    expect(buildUsageTrend({ ...data, requests: [0, 8] }).legend).toBeDefined()
+    const sparse = buildUsageTrend({
+      ...data,
+      values: [...Array<number>(14).fill(1), null],
+    })
+    expect(sparse.series).toMatchObject([{ showSymbol: true }])
+    const axis = sparse.xAxis as {
+      axisLabel: { formatter: (day: string) => string }
+    }
+    expect(axis.axisLabel.formatter("2026-01-01 – 2026-01-07")).toBe("01-01")
+    expect(buildUsageTrend(data).series).toMatchObject([
+      { name: "P95", data: [null, 1] },
     ])
+    expect(buildUsageTrend({ ...data, requests: [0, 8] }).series).toMatchObject(
+      [{ name: "P95" }, { name: "Requests", yAxisIndex: 1, data: [0, 8] }],
+    )
+  })
+  it("keeps provider quotas with the same unit label on separate cost series", () => {
+    const record = (id: string, value: string) =>
+      buildFinancialPeriodFact({
+        accountId: id,
+        value,
+        asset: {
+          kind: "quota",
+          id,
+          label: "Token",
+          displayScale: 1000,
+          displayLabel: "K Token",
+        },
+      })
+    const manual = record("provider-a", "8000")
+    manual.amount.source.kind = "manual"
+    const totals = settledCostTotals([
+      record("provider-a", "2000"),
+      record("provider-b", "3000"),
+      manual,
+    ])
+    expect(totals).toHaveLength(2)
+    expect(totals[0]!.key).not.toBe(totals[1]!.key)
+    expect(totals.map((row) => row.amount.value)).toEqual(["2000", "3000"])
   })
 
   it("resolveLatencyAggregateForSelection supports token + model focus", () => {
@@ -169,7 +256,7 @@ describe("UsageAnalytics echartsOptions", () => {
     }
 
     const store: UsageHistoryStore = {
-      schemaVersion: 1,
+      schemaVersion: USAGE_HISTORY_STORE_SCHEMA_VERSION,
       accounts: { a1: accountStore },
     }
 
@@ -189,32 +276,6 @@ describe("UsageAnalytics echartsOptions", () => {
     expect(merged.max).toBe(2)
   })
 
-  it("buildLatencyTrendOption aligns dense dayKeys and fills missing days", () => {
-    const dailyLatency = {
-      "2026-01-01": {
-        count: 2,
-        sum: 4,
-        max: 3,
-        slowCount: 1,
-        unknownCount: 0,
-        buckets: [0],
-      },
-    }
-
-    const option = buildLatencyTrendOption({
-      dayKeys: ["2026-01-01", "2026-01-02"],
-      dailyLatency,
-      avgSeriesLabel: "Avg",
-      maxSeriesLabel: "Max",
-      slowSeriesLabel: "Slow",
-      secondsAxisLabel: "Seconds",
-      slowCountAxisLabel: "Slow count",
-    }) as any
-
-    const slowSeries = option.series.find((s: any) => s.name === "Slow")
-    expect(slowSeries.data).toEqual([1, 0])
-  })
-
   it("resolveFusedHourlyForTokens merges per-hour aggregates across selected tokens", () => {
     const accountStore = createEmptyUsageHistoryAccountStore()
 
@@ -225,7 +286,6 @@ describe("UsageAnalytics echartsOptions", () => {
           promptTokens: 0,
           completionTokens: 0,
           totalTokens: 0,
-          quotaConsumed: 0,
         },
       },
     }
@@ -236,20 +296,18 @@ describe("UsageAnalytics echartsOptions", () => {
           promptTokens: 0,
           completionTokens: 0,
           totalTokens: 0,
-          quotaConsumed: 0,
         },
         "01": {
           requests: 3,
           promptTokens: 0,
           completionTokens: 0,
           totalTokens: 0,
-          quotaConsumed: 0,
         },
       },
     }
 
     const store: UsageHistoryStore = {
-      schemaVersion: 1,
+      schemaVersion: USAGE_HISTORY_STORE_SCHEMA_VERSION,
       accounts: { a1: accountStore },
     }
     const exportData = computeUsageHistoryExport({
@@ -275,7 +333,7 @@ describe("UsageAnalytics echartsOptions", () => {
           promptTokens: 0,
           completionTokens: 0,
           totalTokens: 10,
-          quotaConsumed: 1,
+          referenceCostUsd: 0.000002,
         },
       },
     }
@@ -286,7 +344,7 @@ describe("UsageAnalytics echartsOptions", () => {
           promptTokens: 0,
           completionTokens: 0,
           totalTokens: 5,
-          quotaConsumed: 2,
+          referenceCostUsd: 0.000004,
         },
       },
       "gpt-3.5-turbo": {
@@ -295,13 +353,13 @@ describe("UsageAnalytics echartsOptions", () => {
           promptTokens: 0,
           completionTokens: 0,
           totalTokens: 1,
-          quotaConsumed: 1,
+          referenceCostUsd: 0.000002,
         },
       },
     }
 
     const store: UsageHistoryStore = {
-      schemaVersion: 1,
+      schemaVersion: USAGE_HISTORY_STORE_SCHEMA_VERSION,
       accounts: { a1: accountStore },
     }
     const exportData = computeUsageHistoryExport({
@@ -316,7 +374,7 @@ describe("UsageAnalytics echartsOptions", () => {
     const merged = resolveFusedDailyByModelForTokens(exportData, ["1", "2"])
     expect(atIndex(merged, "gpt-4")["2026-01-01"]).toMatchObject({
       totalTokens: 15,
-      quotaConsumed: 3,
+      referenceCostUsd: 0.000006,
     })
     expect(atIndex(merged, "gpt-3.5-turbo")["2026-01-01"]).toMatchObject({
       totalTokens: 1,
@@ -345,7 +403,7 @@ describe("UsageAnalytics echartsOptions", () => {
     accountStore.latencyDailyByToken["2"] = { [dayKey]: b }
 
     const store: UsageHistoryStore = {
-      schemaVersion: 1,
+      schemaVersion: USAGE_HISTORY_STORE_SCHEMA_VERSION,
       accounts: { a1: accountStore },
     }
     const exportData = computeUsageHistoryExport({
@@ -373,7 +431,7 @@ describe("UsageAnalytics echartsOptions", () => {
         promptTokens: 0,
         completionTokens: 0,
         totalTokens: 10,
-        quotaConsumed: 3,
+        referenceCostUsd: 0.000006,
       },
     }
     accountStore.dailyByModel["a-model"] = {
@@ -382,7 +440,7 @@ describe("UsageAnalytics echartsOptions", () => {
         promptTokens: 0,
         completionTokens: 0,
         totalTokens: 10,
-        quotaConsumed: 1,
+        referenceCostUsd: 0.000002,
       },
     }
     accountStore.dailyByModel["c-model"] = {
@@ -391,12 +449,12 @@ describe("UsageAnalytics echartsOptions", () => {
         promptTokens: 0,
         completionTokens: 0,
         totalTokens: 1,
-        quotaConsumed: 2,
+        referenceCostUsd: 0.000004,
       },
     }
 
     const store: UsageHistoryStore = {
-      schemaVersion: 1,
+      schemaVersion: USAGE_HISTORY_STORE_SCHEMA_VERSION,
       accounts: { a1: accountStore },
     }
     const exportData = computeUsageHistoryExport({
@@ -414,7 +472,6 @@ describe("UsageAnalytics echartsOptions", () => {
     expect(rows[1]).toMatchObject({
       modelName: "Other",
       totalTokens: 11,
-      quotaConsumed: 5,
     })
   })
 
@@ -439,7 +496,7 @@ describe("UsageAnalytics echartsOptions", () => {
     }
 
     const store: UsageHistoryStore = {
-      schemaVersion: 1,
+      schemaVersion: USAGE_HISTORY_STORE_SCHEMA_VERSION,
       accounts: { a1: accountStore },
     }
     const exportData = computeUsageHistoryExport({
@@ -480,7 +537,7 @@ describe("UsageAnalytics echartsOptions", () => {
       promptTokens: 0,
       completionTokens: 0,
       totalTokens: 10,
-      quotaConsumed: 1,
+      referenceCostUsd: 0.000002,
     }
 
     const a2 = createEmptyUsageHistoryAccountStore()
@@ -489,10 +546,13 @@ describe("UsageAnalytics echartsOptions", () => {
       promptTokens: 0,
       completionTokens: 0,
       totalTokens: 20,
-      quotaConsumed: 2,
+      referenceCostUsd: 0.000004,
     }
 
-    const store: UsageHistoryStore = { schemaVersion: 1, accounts: { a1, a2 } }
+    const store: UsageHistoryStore = {
+      schemaVersion: USAGE_HISTORY_STORE_SCHEMA_VERSION,
+      accounts: { a1, a2 },
+    }
     const exportData = computeUsageHistoryExport({
       store,
       selection: {
@@ -512,7 +572,7 @@ describe("UsageAnalytics echartsOptions", () => {
     expect(rows[0]).toMatchObject({
       totalTokens: 20,
       requests: 2,
-      quotaConsumed: 2,
+      referenceCostUsd: 0.000004,
     })
   })
 
@@ -527,6 +587,15 @@ describe("UsageAnalytics echartsOptions", () => {
       latency,
       seriesLabel: "Latency",
     }) as any
+    expect(applyChartTypography(histogram, 0).xAxis).toMatchObject({
+      axisLabel: { alignMinLabel: "right" },
+    })
+    expect(histogram.xAxis.axisLabel.margin).toBeGreaterThanOrEqual(12)
+    expect(histogram.series[0].data[5]).toEqual(0)
+    expect(histogram.series[0].data[6]).toMatchObject({
+      value: 0,
+      itemStyle: { color: "var(--warning)" },
+    })
     expect(histogram.xAxis.data.length).toBe(histogramLabels.length)
     expect(histogram.series[0].data.length).toBe(histogramLabels.length)
 
@@ -536,16 +605,15 @@ describe("UsageAnalytics echartsOptions", () => {
       valuesByModelAndDay: { "gpt-4": { "2026-01-02": 2 } },
       seriesLabel: "Tokens",
     }) as any
+    expect(heatmap.tooltip.formatter({ data: heatmap.series[0].data[1] })).toBe(
+      "gpt-4\n2026-01-02\nTokens 2",
+    )
+    expect(heatmap.tooltip.formatter([])).toBe("")
+    expect(heatmap.xAxis.axisLabel.formatter("09")).toBe("09")
+    expect(heatmap.visualMap.formatter(14289870)).not.toBe("14289870")
     expect(heatmap.series[0].data).toEqual([
       [0, 0, 0],
       [1, 0, 2],
     ])
-
-    const bar = buildHorizontalBarOption({
-      categories: ["a", "b"],
-      values: [1, 2],
-      valueLabel: "Count",
-    }) as any
-    expect(bar.series[0].data).toEqual([1, 2])
   })
 })

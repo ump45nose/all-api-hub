@@ -6,7 +6,6 @@ export const SHIELD_SETTINGS_TARGET_IDS = {
   history: SETTINGS_ANCHORS.SHIELD_HISTORY,
   enabled: "shield-enabled",
   method: "shield-method",
-  turnstileAssist: SETTINGS_ANCHORS.SHIELD_TURNSTILE_ASSIST,
   windowSize: SETTINGS_ANCHORS.SHIELD_WINDOW_SIZE,
   automaticFeatures: "shield-automatic-features",
   feature: {
@@ -16,6 +15,7 @@ export const SHIELD_SETTINGS_TARGET_IDS = {
     redemption_assist: "shield-automatic-feature-redemption-assist",
     ldoh_site_lookup: "shield-automatic-feature-ldoh-site-lookup",
     key_management: "shield-automatic-feature-key-management",
+    model_list: "shield-automatic-feature-model-list",
     managed_site_channels: "shield-automatic-feature-managed-site-channels",
     managed_site_model_sync: "shield-automatic-feature-managed-site-model-sync",
   },
@@ -24,7 +24,6 @@ export const SHIELD_SETTINGS_TARGET_IDS = {
   history: string
   enabled: string
   method: string
-  turnstileAssist: string
   windowSize: string
   automaticFeatures: string
   feature: Record<ProtectionBypassAutomaticFeature, string>

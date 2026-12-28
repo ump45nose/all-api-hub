@@ -2,6 +2,7 @@ import { type ACCOUNT_LOGIN_METHODS } from "~/constants/accountLogin"
 import type { AccountLoginProvider } from "~/constants/accountLogin"
 import type {
   AUTO_CHECKIN_METHOD_IDS,
+  CHECK_IN_AVAILABILITY_MESSAGE_KEYS,
   CHECK_IN_DISCOVERY_DECISION_OUTCOMES,
   CHECK_IN_EXECUTION_SKIP_REASONS,
   CHECK_IN_METHOD_AVAILABILITIES,
@@ -39,8 +40,7 @@ type UnknownPersistedCheckInMethodId = string & {
 }
 
 export type PersistedCheckInMethodId =
-  | CheckInMethodId
-  | UnknownPersistedCheckInMethodId
+  CheckInMethodId | UnknownPersistedCheckInMethodId
 
 export type CheckInMethodUnknownReason =
   (typeof CHECK_IN_METHOD_UNKNOWN_REASONS)[number]
@@ -57,6 +57,8 @@ export type CheckInMethodDetection =
         | {
             source: typeof CHECK_IN_METHOD_DETECTION_EVIDENCE_SOURCES.Probe
             observedAt: number
+            /** Bounded unique public-domain overlap; only breaks confirmed protocol ties. */
+            domainMatchCount?: number
           }
         | {
             source: typeof CHECK_IN_METHOD_DETECTION_EVIDENCE_SOURCES.LegacyMigration
@@ -80,27 +82,46 @@ export type CheckInMethodDetection =
       attemptedAt: number
     }
 
+export type CheckInCampaignEnd = "completed" | "missed"
+
+export type CheckInAvailabilityMessageKey =
+  (typeof CHECK_IN_AVAILABILITY_MESSAGE_KEYS)[keyof typeof CHECK_IN_AVAILABILITY_MESSAGE_KEYS]
+
+/** Keep literal upstream notices separate from extension-owned translations. */
+export type CheckInAvailabilityMessage =
+  string | { messageKey: CheckInAvailabilityMessageKey }
+
 export type CheckInMethodStatus =
   | {
       outcome: typeof CHECK_IN_METHOD_STATUS_OUTCOMES.Known
       availability?: (typeof CHECK_IN_METHOD_AVAILABILITIES)[keyof typeof CHECK_IN_METHOD_AVAILABILITIES]
+      availabilityMessage?: CheckInAvailabilityMessage
+      /** Today's top-up is unavailable until the account spends credit. */
+      dailyBalanceFull?: boolean
+      /** This device used today's opportunity, but this account is still unchecked. */
+      deviceClaimedToday?: boolean
+      /** A one-time campaign can end without establishing today's claim status. */
+      campaignEnd?: CheckInCampaignEnd
       today?: (typeof CHECK_IN_METHOD_TODAY_STATUSES)[keyof typeof CHECK_IN_METHOD_TODAY_STATUSES]
       /**
        * Claiming the grant on this deployment requires the site's own human
-       * verification (for example a slider). Probe-sourced: it explains why
-       * automatic execution cannot finish unattended and feeds the account's
-       * page-assistance choice. Optional so older knowledge and other providers
-       * keep their meaning.
+       * verification (for example a slider). This describes the site only.
+       * Participation and permission to open the page are separate preferences.
        */
       requiresManualVerification?: boolean
+      /** Reset timezone confirmed by this deployment's status protocol. */
+      resetTimeZone?: string
       evidence:
         | {
             source: typeof CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe
             observedAt: number
+            /** Server cycle identifier, retained for methods with a date-only calendar. */
+            periodKey?: string
           }
         | {
             source: typeof CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Execution
             observedAt: number
+            periodKey?: string
           }
         | {
             source: typeof CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.LegacyMigration
@@ -149,15 +170,23 @@ export interface CheckInRouteOverride {
 }
 
 export interface CheckInConfig {
+  /** Execution-owned verified destination, kept separate from the user's page path. */
+  nativePageHint?: {
+    path: string
+    configuredPath?: string
+    origin: string
+    siteType: import("~/constants/siteType").AccountSiteType
+    userId: string
+    observedAt: number
+  }
   /** @deprecated Legacy read/migration only. New configuration belongs to SiteAccount.login. */
   loginCheckIn?: {
     provider: AccountLoginProvider | typeof ACCOUNT_LOGIN_METHODS.Password
   }
   automaticExecutionEnabled: boolean
   /**
-   * Account-level override for continuing a check-in whose site requires human
-   * verification. Continuing opens the site's check-in page through page
-   * assistance and reports the account in the verification reminders. Absent
+   * Whether to wait for manual verification during check-in. Does not
+   * disable automatic verification or grant temporary page access. Absent
    * (the default) follows the global `autoCheckin.continueWhenVerificationRequired`
    * preference. Only providers with a page-assistance path consult it.
    */
@@ -170,6 +199,8 @@ export interface CheckInConfig {
   }
   selection: CheckInMethodSelection
   customCheckIn?: CustomCheckInConfig
+  /** Same-origin native check-in page, optionally including query/hash routing. */
+  nativePagePath?: string
   /** Per-method route paths for deployments whose own console renamed them. */
   routeOverrides?: Partial<Record<CheckInMethodId, CheckInRouteOverride>>
 }

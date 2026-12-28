@@ -1,6 +1,17 @@
 import { executeAuthenticatedSub2ApiRequest } from "~/services/apiService/sub2api/auth/authLifecycle"
 import { notifyApiTransportObserver } from "~/services/apiTransport/request"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
+import {
+  readDayStableCheckInObservation,
+  type CheckInStatusObservation,
+} from "~/services/checkin/statusObservation"
+
+import { PASSIVE_CHECK_IN_AUTH } from "./statusAuthentication"
+
+export type Sub2ApiCheckInRecoveryObservation = CheckInStatusObservation<{
+  enabled: boolean
+  checkedInToday: boolean
+}> & { siteUrl: string; userId: string }
 
 export const SUB2API_CHECK_IN_RECOVERY_REASONS = {
   AlreadyChecked: "already_checked",
@@ -13,7 +24,10 @@ export type Sub2ApiCheckInRecoveryReason =
   (typeof SUB2API_CHECK_IN_RECOVERY_REASONS)[keyof typeof SUB2API_CHECK_IN_RECOVERY_REASONS]
 
 export class Sub2ApiCheckInRecoveryBlockedError extends Error {
-  constructor(public readonly reason: Sub2ApiCheckInRecoveryReason) {
+  constructor(
+    public readonly reason: Sub2ApiCheckInRecoveryReason,
+    public readonly statusObservation?: Sub2ApiCheckInRecoveryObservation,
+  ) {
     super(`Sub2API recovered check-in blocked: ${reason}`)
     this.name = "Sub2ApiCheckInRecoveryBlockedError"
   }
@@ -21,26 +35,43 @@ export class Sub2ApiCheckInRecoveryBlockedError extends Error {
 
 export interface Sub2ApiCheckInRecoveryOptions {
   beforeRecoveredMutation?: () => Promise<boolean>
+  allowAuthenticationRecovery?: boolean
 }
 
-/** Reuse native status/eligibility while guarding only authentication recovery. */
-function createSub2ApiCheckInRecoveryGuard(
+/** Obtain fresh, day-stable admission for a request whose earlier status may no longer apply. */
+export async function readSub2ApiCheckInAdmission(
+  request: ApiServiceRequest,
   readStatus: (
     request: ApiServiceRequest,
   ) => Promise<{ enabled: boolean; checkedInToday: boolean }>,
-  blocked: (reason: Sub2ApiCheckInRecoveryReason) => Error,
+  blocked: (
+    reason: Sub2ApiCheckInRecoveryReason,
+    observation?: Sub2ApiCheckInRecoveryObservation,
+    cause?: unknown,
+  ) => Error = (reason, observation) =>
+    new Sub2ApiCheckInRecoveryBlockedError(reason, observation),
+  timeZone?: string,
 ) {
-  return async (request: ApiServiceRequest) => {
-    const status = await readStatus(request).catch(() => {
-      throw blocked(SUB2API_CHECK_IN_RECOVERY_REASONS.StatusUnavailable)
+  const read = await readDayStableCheckInObservation(
+    () => readStatus({ ...request, observer: undefined }),
+    timeZone,
+  ).catch((cause) => {
+    throw blocked(
+      SUB2API_CHECK_IN_RECOVERY_REASONS.StatusUnavailable,
+      undefined,
+      cause,
+    )
+  })
+  if (!read) throw blocked(SUB2API_CHECK_IN_RECOVERY_REASONS.StatusUnavailable)
+  const status = read.observation
+  if (status.checkedInToday)
+    throw blocked(SUB2API_CHECK_IN_RECOVERY_REASONS.AlreadyChecked, {
+      ...read,
+      siteUrl: request.baseUrl,
+      userId: String(request.auth.userId),
     })
-    if (status.checkedInToday)
-      throw blocked(SUB2API_CHECK_IN_RECOVERY_REASONS.AlreadyChecked)
-    if (!status.enabled)
-      throw blocked(SUB2API_CHECK_IN_RECOVERY_REASONS.Disabled)
-    // A read must not become evidence that the recovered mutation was dispatched.
-    notifyApiTransportObserver(request.observer, "onPreHandlerUnauthorized")
-  }
+  if (!status.enabled) throw blocked(SUB2API_CHECK_IN_RECOVERY_REASONS.Disabled)
+  return read.observedAt
 }
 
 /** Network loss and business errors never enter the middleware-401 retry path. */
@@ -52,8 +83,11 @@ export function executeSub2ApiCheckInWithRecovery<T>(
     request: ApiServiceRequest,
   ) => Promise<{ enabled: boolean; checkedInToday: boolean }>,
   options: Sub2ApiCheckInRecoveryOptions = {},
-  blocked: (reason: Sub2ApiCheckInRecoveryReason) => Error = (reason) =>
-    new Sub2ApiCheckInRecoveryBlockedError(reason),
+  blocked: (
+    reason: Sub2ApiCheckInRecoveryReason,
+    observation?: Sub2ApiCheckInRecoveryObservation,
+  ) => Error = (reason, observation) =>
+    new Sub2ApiCheckInRecoveryBlockedError(reason, observation),
 ) {
   return executeAuthenticatedSub2ApiRequest(
     request,
@@ -69,10 +103,21 @@ export function executeSub2ApiCheckInWithRecovery<T>(
       return runner(authenticatedRequest)
     },
     {
-      beforeUnauthorizedRetry: createSub2ApiCheckInRecoveryGuard(
-        readStatus,
-        blocked,
-      ),
+      singleRecovery: options.allowAuthenticationRecovery === true,
+      ...(options.allowAuthenticationRecovery === false
+        ? PASSIVE_CHECK_IN_AUTH
+        : {}),
+      beforeUnauthorizedRetry: async (authenticatedRequest) => {
+        await readSub2ApiCheckInAdmission(
+          authenticatedRequest,
+          readStatus,
+          blocked,
+        )
+        notifyApiTransportObserver(
+          authenticatedRequest.observer,
+          "onPreHandlerUnauthorized",
+        )
+      },
     },
   )
 }

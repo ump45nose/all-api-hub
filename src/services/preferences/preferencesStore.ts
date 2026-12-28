@@ -1,5 +1,6 @@
 import { Storage } from "@plasmohq/storage"
 
+import { CURRENCIES, CURRENCY_DISPLAY_MODES } from "~/constants/money"
 import {
   STORAGE_LOCKS,
   USER_PREFERENCES_STORAGE_KEYS,
@@ -115,6 +116,14 @@ function migrateAndNormalizePreferences(
 
   return normalizeSharedPreferencesMetadata({
     ...currentPreferences,
+    currencyDisplay:
+      currentPreferences.currencyDisplay === CURRENCY_DISPLAY_MODES.Original ||
+      currentPreferences.currencyDisplay === CURRENCIES.USD ||
+      currentPreferences.currencyDisplay === CURRENCIES.CNY
+        ? currentPreferences.currencyDisplay
+        : currentPreferences.currencyType === CURRENCIES.CNY
+          ? CURRENCIES.CNY
+          : CURRENCIES.USD,
     appearance: normalizeAppearance(currentPreferences.appearance),
     autoProvisionKeyOnAccountAddMode:
       currentPreferences.autoProvisionKeyOnAccountAddMode ===
@@ -173,6 +182,18 @@ export class PreferencesStore {
   ): UserPreferences {
     const defaultPreferences = createReadOnlyDefaultPreferences()
     if (!storedPreferences) return defaultPreferences
+
+    // A saved profile without a usage-history field used the original 7-day
+    // fallback. Only fresh profiles should inherit the longer import window.
+    if (
+      storedPreferences.usageHistory?.retentionDays == null &&
+      defaultPreferences.usageHistory
+    ) {
+      defaultPreferences.usageHistory = {
+        ...defaultPreferences.usageHistory,
+        retentionDays: 7,
+      }
+    }
 
     return deepOverride(
       defaultPreferences,

@@ -1,5 +1,5 @@
 import type { Dispatch, RefObject, SetStateAction } from "react"
-import { useCallback, useEffect } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { DIALOG_MODES, type DialogMode } from "~/constants/dialogModes"
@@ -18,6 +18,7 @@ import { type useOpenRouterAccountOnboarding } from "~/features/AccountManagemen
 import {
   ACCOUNT_DIALOG_FORM_SOURCES,
   ACCOUNT_DIALOG_PHASES,
+  ACCOUNT_DIALOG_RECOVERY_ACTIONS,
   createEmptyAccountDialogDraft,
   getInitialFlowState,
   type AccountDialogDraft,
@@ -28,6 +29,7 @@ import {
 } from "~/features/AccountManagement/components/AccountDialog/models"
 import { normalizeAddAccountPrefill } from "~/features/AccountManagement/sponsors/addAccountPrefill"
 import { BOOKMARK_IMPORT_ADD_ACCOUNT_PREFILL_SOURCE } from "~/features/AccountManagement/sponsors/types"
+import { resolveDefaultAccountAuthType } from "~/features/AccountManagement/utils/accountAuthType"
 import toast from "~/lib/notify"
 import { resolveAccountLogin } from "~/services/accountLogin/configCodec"
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
@@ -71,7 +73,7 @@ type InitializationInput = {
     resetOpenRouterOnboardingSession: ReturnType<
       typeof useOpenRouterAccountOnboarding
     >["resetSession"]
-    resetSub2ApiSession: () => void
+    resetSub2ApiSession: (browserSelected?: boolean) => void
     resetAutoDetection: () => void
     resetCheckInRedetection: () => void
     resetCookieSession: () => void
@@ -79,7 +81,9 @@ type InitializationInput = {
     notifyCurrentTabUrlChanged: ReturnType<
       typeof useAccountCurrentTab
     >["notifyUrlChanged"]
-    requireAccessTokenVerification: () => void
+    requireAccessTokenRecovery: (
+      error?: AccountDialogRecoveryState["detectionError"],
+    ) => void
     checkCurrentTab: ReturnType<typeof useAccountCurrentTab>["checkCurrentTab"]
   }
 }
@@ -92,7 +96,14 @@ export function useAccountDialogInitialization({
   sessions,
 }: InitializationInput) {
   const { i18n } = useTranslation(["accountDialog", "settings", "messages"])
+  // The bound translator stays stable when react-i18next replaces its language wrapper.
+  const i18nT = i18n.t
   const { mode, account, prefill, recoveryState, isOpen } = context
+  const [isLoadingAccount, setIsLoadingAccount] = useState(
+    mode === DIALOG_MODES.EDIT && Boolean(account) && !recoveryState,
+  )
+  const [accountLoadError, setAccountLoadError] = useState(false)
+  const accountLoadGenerationRef = useRef(0)
   const {
     isCloseTransitionStartedRef,
     selectedSiteTypeRef,
@@ -122,20 +133,31 @@ export function useAccountDialogInitialization({
     resetCookieSession,
     clearPostSaveWorkflowState,
     notifyCurrentTabUrlChanged,
-    requireAccessTokenVerification,
+    requireAccessTokenRecovery,
     checkCurrentTab,
   } = sessions
   const resetForm = useCallback(
-    (nextPrefill?: AddAccountPrefill | null) => {
+    (nextPrefill?: AddAccountPrefill | null, browserSelected?: boolean) => {
       invalidateAutoDetection()
       isCloseTransitionStartedRef.current = false
       resetCurrentTab(Boolean(nextPrefill))
       invalidateDuplicateConfirmation()
       const nextSiteType = nextPrefill?.siteType ?? SITE_TYPES.UNKNOWN
       selectedSiteTypeRef.current = nextSiteType
-      const policy = getAccountDialogSitePolicy(nextSiteType)
-      hasExplicitAuthTypeRef.current = Boolean(nextPrefill?.authType)
       const nextUrl = nextPrefill?.siteUrl ?? ""
+      const authType =
+        nextPrefill?.authType ??
+        resolveDefaultAccountAuthType({
+          siteType: nextSiteType,
+          siteUrl: nextUrl,
+        })
+      const policy = getAccountDialogSitePolicy(
+        nextSiteType,
+        nextUrl,
+        mode,
+        authType,
+      )
+      hasExplicitAuthTypeRef.current = Boolean(nextPrefill?.authType)
       selectedSiteUrlRef.current = nextUrl
       credentialEvidence.reset()
       resetOpenRouterOnboardingSession({
@@ -145,12 +167,12 @@ export function useAccountDialogInitialization({
       })
       setUrl(nextUrl)
       automaticExecutionPreferenceChangedRef.current = false
-      resetSub2ApiSession()
+      resetSub2ApiSession(browserSelected)
       const emptyDraft = createEmptyAccountDialogDraft(nextSiteType)
       const nextDraft = {
         ...emptyDraft,
         siteType: nextSiteType,
-        authType: nextPrefill?.authType ?? AuthTypeEnum.AccessToken,
+        authType,
       }
       setDraft(
         normalizeAccountDialogDraftForSitePolicy({ draft: nextDraft, policy }),
@@ -196,10 +218,26 @@ export function useAccountDialogInitialization({
     ],
   )
 
+  const invalidateAccountLoad = useCallback(() => {
+    accountLoadGenerationRef.current += 1
+  }, [])
+
+  const isAccountLoadCurrent = useCallback(
+    (generation: number) =>
+      accountLoadGenerationRef.current === generation &&
+      isOpen &&
+      !isCloseTransitionStartedRef.current,
+    [isCloseTransitionStartedRef, isOpen],
+  )
+
   const loadAccountData = useCallback(
     async (accountId: string) => {
+      const loadGeneration = ++accountLoadGenerationRef.current
+      setIsLoadingAccount(true)
+      setAccountLoadError(false)
       try {
         const siteAccount = await accountQueries.getAccountById(accountId)
+        if (!isAccountLoadCurrent(loadGeneration)) return
         if (siteAccount) {
           setUrl(siteAccount.site_url)
           const refreshToken = siteAccount.sub2apiAuth?.refreshToken ?? ""
@@ -210,6 +248,15 @@ export function useAccountDialogInitialization({
           credentialEvidence.acceptLoadedCredential({
             accessToken: siteAccount.account_info.access_token,
             scope: { url: siteAccount.site_url, siteType: normalizedSiteType },
+            loadedSub2ApiAuth:
+              normalizedSiteType === SITE_TYPES.SUB2API
+                ? {
+                    siteUrl: siteAccount.site_url,
+                    userId: siteAccount.account_info.id,
+                    accessToken: siteAccount.account_info.access_token,
+                    ...siteAccount.sub2apiAuth,
+                  }
+                : undefined,
             loadedKimiAuth: siteAccount.kimiOpenPlatformAuth
               ? {
                   accessToken: siteAccount.account_info.access_token,
@@ -221,7 +268,12 @@ export function useAccountDialogInitialization({
           })
           selectedSiteUrlRef.current = siteAccount.site_url
           selectedSiteTypeRef.current = normalizedSiteType
-          const policy = getAccountDialogSitePolicy(normalizedSiteType)
+          const policy = getAccountDialogSitePolicy(
+            normalizedSiteType,
+            siteAccount.site_url,
+            mode,
+            siteAccount.authType ?? AuthTypeEnum.AccessToken,
+          )
           const hasActiveSub2ApiRefreshToken =
             policy.allowSub2ApiRefreshTokenState && Boolean(refreshToken.trim())
           hasExplicitAuthTypeRef.current = true
@@ -272,10 +324,12 @@ export function useAccountDialogInitialization({
                   ? refreshToken
                   : "",
                 sub2apiTokenExpiresAt: hasActiveSub2ApiRefreshToken
-                  ? siteAccount.sub2apiAuth?.tokenExpiresAt ?? null
+                  ? (siteAccount.sub2apiAuth?.tokenExpiresAt ?? null)
                   : null,
                 kimiOpenPlatformAuth: siteAccount.kimiOpenPlatformAuth ?? null,
                 aimlApiKey: siteAccount.aimlApiAuth?.apiKey ?? "",
+                gptGodBackupKey: siteAccount.gptGodBackupKey ?? "",
+                gptGodBackupKeyChanged: false,
               },
               policy,
             }),
@@ -283,15 +337,24 @@ export function useAccountDialogInitialization({
           checkInSelectionChangedRef.current = false
           checkInDiscoveryBaseSelectionRef.current = null
           enterForm(ACCOUNT_DIALOG_FORM_SOURCES.EXISTING_ACCOUNT)
+        } else {
+          setAccountLoadError(true)
         }
       } catch (error) {
+        if (!isAccountLoadCurrent(loadGeneration)) return
         logger.error("Failed to load account data", { error, accountId })
-        toast.error(i18n.t("accountDialog:messages.loadFailed"))
+        setAccountLoadError(true)
+        toast.error(i18nT("accountDialog:messages.loadFailed"))
+      } finally {
+        if (isAccountLoadCurrent(loadGeneration)) {
+          setIsLoadingAccount(false)
+        }
       }
     },
     [
       enterForm,
-      i18n,
+      i18nT,
+      mode,
       credentialEvidence,
       checkInDiscoveryBaseSelectionRef,
       checkInSelectionChangedRef,
@@ -300,15 +363,55 @@ export function useAccountDialogInitialization({
       selectedSiteUrlRef,
       setUrl,
       setDraft,
+      isAccountLoadCurrent,
     ],
+  )
+
+  const retryAccountLoad = useCallback(() => {
+    if (
+      !isOpen ||
+      mode !== DIALOG_MODES.EDIT ||
+      !account?.id ||
+      recoveryState ||
+      isCloseTransitionStartedRef.current
+    ) {
+      return
+    }
+    void loadAccountData(account.id)
+  }, [
+    account?.id,
+    isCloseTransitionStartedRef,
+    isOpen,
+    loadAccountData,
+    mode,
+    recoveryState,
+  ])
+
+  useEffect(
+    () => () => {
+      accountLoadGenerationRef.current += 1
+    },
+    [],
   )
 
   useEffect(() => {
     if (isOpen) {
       const nextPrefill =
         mode === DIALOG_MODES.ADD ? normalizeAddAccountPrefill(prefill) : null
-      resetForm(nextPrefill)
+      const loadedSub2ApiAuth =
+        mode === DIALOG_MODES.EDIT &&
+        account &&
+        account.id === recoveryState?.accountId
+          ? recoveryState.loadedSub2ApiAuth
+          : undefined
+      resetForm(
+        nextPrefill,
+        loadedSub2ApiAuth && recoveryState?.sub2apiBrowserSelected,
+      )
       if (recoveryState) {
+        invalidateAccountLoad()
+        setIsLoadingAccount(false)
+        setAccountLoadError(false)
         const recoveredDraft = recoveryState.draft
         selectedSiteUrlRef.current = recoveryState.url
         selectedSiteTypeRef.current = recoveredDraft.siteType
@@ -320,14 +423,23 @@ export function useAccountDialogInitialization({
         checkInDiscoveryBaseSelectionRef.current =
           recoveryState.checkInDiscoveryBaseSelection
         setUrl(recoveryState.url)
-        credentialEvidence.rememberScope({
-          url: recoveryState.url,
-          siteType: recoveredDraft.siteType,
+        // Reading storage again here would treat a rotation during handoff as
+        // the session the user originally opened and could authorize its deletion.
+        credentialEvidence.acceptLoadedCredential({
+          scope: { url: recoveryState.url, siteType: recoveredDraft.siteType },
+          accessToken: recoveredDraft.accessToken,
+          loadedKimiAuth: undefined,
+          loadedSub2ApiAuth,
         })
         setDraft(
           normalizeAccountDialogDraftForSitePolicy({
             draft: recoveredDraft,
-            policy: getAccountDialogSitePolicy(recoveredDraft.siteType),
+            policy: getAccountDialogSitePolicy(
+              recoveredDraft.siteType,
+              recoveryState.url,
+              mode,
+              recoveredDraft.authType,
+            ),
           }),
         )
         setPhase(ACCOUNT_DIALOG_PHASES.ACCOUNT_FORM)
@@ -336,17 +448,28 @@ export function useAccountDialogInitialization({
             ? ACCOUNT_DIALOG_FORM_SOURCES.EXISTING_ACCOUNT
             : ACCOUNT_DIALOG_FORM_SOURCES.MANUAL,
         )
-        requireAccessTokenVerification()
+        const shouldRestoreAccessTokenRecovery =
+          recoveryState.recoveryAction !==
+            ACCOUNT_DIALOG_RECOVERY_ACTIONS.Cookie &&
+          (Boolean(recoveryState.detectionError) ||
+            !recoveredDraft.accessToken.trim())
+        if (shouldRestoreAccessTokenRecovery)
+          requireAccessTokenRecovery(recoveryState.detectionError)
       } else if (mode === DIALOG_MODES.EDIT && account) {
         loadAccountData(account.id)
       } else {
+        invalidateAccountLoad()
+        setIsLoadingAccount(false)
+        setAccountLoadError(false)
         // Get current tab URL for add mode
         checkCurrentTab()
       }
+    } else {
+      invalidateAccountLoad()
     }
   }, [
     notifyCurrentTabUrlChanged,
-    requireAccessTokenVerification,
+    requireAccessTokenRecovery,
 
     isOpen,
     mode,
@@ -355,8 +478,8 @@ export function useAccountDialogInitialization({
     recoveryState,
     resetForm,
     loadAccountData,
+    invalidateAccountLoad,
     checkCurrentTab,
-    i18n,
     credentialEvidence,
     automaticExecutionPreferenceChangedRef,
     checkInDiscoveryBaseSelectionRef,
@@ -369,6 +492,13 @@ export function useAccountDialogInitialization({
     setPhase,
     setUrl,
   ])
+
+  return {
+    accountLoadError,
+    invalidateAccountLoad,
+    isLoadingAccount,
+    retryAccountLoad,
+  }
 }
 
 /**

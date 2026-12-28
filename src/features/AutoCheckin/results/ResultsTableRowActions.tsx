@@ -5,6 +5,7 @@ import {
   MessageSquarePlus,
   RefreshCw,
   ScanSearch,
+  SearchCheck,
   Trash2,
 } from "lucide-react"
 import { useRef, type ComponentProps } from "react"
@@ -19,11 +20,17 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu"
+import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import { ProductAnalyticsScope } from "~/contexts/ProductAnalyticsScopeContext"
 import type { ResultsTableActionsProps } from "~/features/AutoCheckin/results/ResultsTable.types"
 import { useCheckInRedetection } from "~/features/CheckIn/useCheckInRedetection"
 import { useCheckInFeedback } from "~/features/CheckInFeedback/useCheckInFeedback"
-import { canAutomaticallyRetryCheckinResult } from "~/services/checkin/autoCheckin/execution/resultPolicy"
+import {
+  canManuallyRetryCheckinResult,
+  isAgentRouterAuthorizationFailure,
+  isWebsiteCheckInRequired,
+} from "~/services/checkin/autoCheckin/execution/resultPolicy"
+import { supportsCheckInReadOnlyDetection } from "~/services/checkin/autoCheckin/providers"
 import { supportsCheckInStatusReadback } from "~/services/checkin/autoCheckin/providers/registry"
 import {
   PRODUCT_ANALYTICS_ENTRYPOINTS,
@@ -32,19 +39,24 @@ import {
 } from "~/services/productAnalytics/contracts"
 import {
   AUTO_CHECKIN_SKIP_REASON,
+  CHECKIN_RECONCILIATION_OUTCOME,
   CHECKIN_RESULT_STATUS,
   type CheckinAccountResult,
 } from "~/types/autoCheckin"
 
 interface ResultsTableRowActionsProps extends ResultsTableActionsProps {
+  hasNewerClaim?: boolean
   result: CheckinAccountResult
+  requiresWebsiteCheckIn?: boolean
+  offerManualRecovery?: boolean
 }
 
 /** Keeps the direct action's icon and label breakpoints consistent across result states. */
 function DirectResultActionButton({
   children,
+  layout = "compact",
   ...props
-}: Pick<
+}: { layout?: "compact" | "prominent" | "labeled" } & Pick<
   ComponentProps<typeof Button>,
   "children" | "type" | "variant" | "onClick" | "title" | "leftIcon" | "loading"
 >) {
@@ -52,9 +64,21 @@ function DirectResultActionButton({
     <Button
       {...props}
       size="sm"
-      className="hidden w-8 shrink-0 px-0 whitespace-nowrap [@container(min-width:48rem)]:inline-flex [@container(min-width:64rem)]:w-auto [@container(min-width:64rem)]:px-3"
+      className={
+        layout === "prominent"
+          ? "inline-flex w-8 shrink-0 px-0 whitespace-nowrap [@container(min-width:48rem)]:w-auto [@container(min-width:48rem)]:px-3"
+          : layout === "labeled"
+            ? "hidden shrink-0 whitespace-nowrap [@container(min-width:48rem)]:inline-flex"
+            : "hidden w-8 shrink-0 px-0 whitespace-nowrap [@container(min-width:48rem)]:inline-flex [@container(min-width:64rem)]:w-auto [@container(min-width:64rem)]:px-3"
+      }
     >
-      <span className="sr-only [@container(min-width:64rem)]:not-sr-only [@container(min-width:64rem)]:whitespace-nowrap">
+      <span
+        className={
+          layout !== "compact"
+            ? "sr-only [@container(min-width:48rem)]:not-sr-only [@container(min-width:48rem)]:whitespace-nowrap"
+            : "sr-only [@container(min-width:64rem)]:not-sr-only [@container(min-width:64rem)]:whitespace-nowrap"
+        }
+      >
         {children}
       </span>
     </Button>
@@ -64,10 +88,13 @@ function DirectResultActionButton({
 /** Renders direct and overflow actions for one execution-result row. */
 export default function ResultsTableRowActions({
   result,
+  requiresWebsiteCheckIn = isWebsiteCheckInRequired(result),
+  offerManualRecovery,
   onCheckInUpdated,
   showDevActions,
   retryingAccountId,
   verifyingAccountId,
+  hasNewerClaim,
   pendingOpeningSiteAccountIds,
   openingManualAccountId,
   openingExternalCheckInAccountId,
@@ -101,47 +128,81 @@ export default function ResultsTableRowActions({
   const isOpeningSite = pendingOpeningSiteAccountIds?.has(accountId) ?? false
   const isFailedResult = result.status === CHECKIN_RESULT_STATUS.FAILED
   const isUncertainResult = result.status === CHECKIN_RESULT_STATUS.UNCERTAIN
-  /**
-   * The button asks the policy the execution path applies, so a provider's own
-   * `retryable` flag can neither hide nor invent the action. The queue reads the
-   * decision the row stored instead; for every row this version produced the two
-   * agree, which the execution tests assert, and the status-unavailable clause
-   * keeps a manual attempt available for rows stored before that contract.
-   */
-  const canRetryResult =
-    canAutomaticallyRetryCheckinResult(result, result.methodId) ||
-    result.reasonCode === AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE
+  const canRetryResult = canManuallyRetryCheckinResult(result)
   const canOpenExternalCheckIn =
     externalCheckInAccountIds?.has(accountId) ?? false
   const showRetryAction = Boolean(
-    onRetryAccount && (forceShowActions || canRetryResult),
+    onRetryAccount &&
+    !isUncertainResult &&
+    (forceShowActions || canRetryResult),
   )
   const showVerifyAction = Boolean(
     onVerifyAccountStatus &&
-      isUncertainResult &&
-      (result.methodId === undefined ||
-        supportsCheckInStatusReadback(result.methodId)),
+    (isUncertainResult || requiresWebsiteCheckIn || hasNewerClaim) &&
+    (result.methodId === undefined ||
+      supportsCheckInStatusReadback(result.methodId)),
+  )
+  const showCheckOnSiteAction = Boolean(
+    onOpenAccountSite &&
+    ((isUncertainResult &&
+      (result.reconciliation === CHECKIN_RECONCILIATION_OUTCOME.UNAVAILABLE ||
+        !showVerifyAction)) ||
+      (isFailedResult &&
+        result.reasonCode === AUTO_CHECKIN_SKIP_REASON.ENDPOINT_UNAVAILABLE &&
+        result.retryable === false)),
   )
   const showManualAction = Boolean(
-    onOpenManualSignIn && (forceShowActions || isFailedResult),
+    onOpenManualSignIn &&
+    (forceShowActions ||
+      isFailedResult ||
+      offerManualRecovery ||
+      requiresWebsiteCheckIn),
   )
   const showExternalAction = Boolean(
     onOpenExternalCheckIn && canOpenExternalCheckIn,
   )
+  const showRedetectAction =
+    result.methodId === undefined ||
+    supportsCheckInReadOnlyDetection(result.methodId)
   const hasSecondaryActions = Boolean(
-    onOpenAccountSite ||
-      (isFailedResult && (onDisableAccount || onDeleteAccount)),
+    (onOpenAccountSite && !showCheckOnSiteAction) ||
+    (isFailedResult && (onDisableAccount || onDeleteAccount)),
   )
   const showDirectFeedback =
     result.reasonCode === AUTO_CHECKIN_SKIP_REASON.METHOD_UNSUPPORTED ||
     result.reasonCode === AUTO_CHECKIN_SKIP_REASON.NO_AVAILABLE_METHOD ||
     result.reasonCode === AUTO_CHECKIN_SKIP_REASON.NO_PROVIDER
+  // New API may discover a different page. Manual navigation uses the current
+  // account route, never a URL from a historical result message.
+  const manualActionLabel =
+    openingManualAccountId === accountId
+      ? t("common:status.opening")
+      : result.methodId === AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn
+        ? t("execution.actions.openAccountCheckInPage")
+        : t("execution.actions.continueOnPage")
+  // After dispatch, keep confirmation primary and offer navigation only in More.
+  const showDirectManualAction = Boolean(
+    ((isFailedResult && offerManualRecovery) || requiresWebsiteCheckIn) &&
+    !showDirectFeedback &&
+    !showCheckOnSiteAction &&
+    onOpenManualSignIn,
+  )
   // Reserve one direct action; every other action remains available in More.
-  const showDirectVerifyAction = !showDirectFeedback && showVerifyAction
+  const showDirectVerifyAction =
+    !showDirectFeedback &&
+    !showCheckOnSiteAction &&
+    !showDirectManualAction &&
+    showVerifyAction
   const showDirectRetryAction =
-    !showDirectFeedback && !showDirectVerifyAction && showRetryAction
+    !showDirectFeedback &&
+    !showCheckOnSiteAction &&
+    !showDirectManualAction &&
+    !showDirectVerifyAction &&
+    showRetryAction
   const showDirectExternalAction =
     !showDirectFeedback &&
+    !showCheckOnSiteAction &&
+    !showDirectManualAction &&
     !showDirectVerifyAction &&
     !showDirectRetryAction &&
     showExternalAction
@@ -151,9 +212,9 @@ export default function ResultsTableRowActions({
   const handleFeedback = () => openFeedback({ accountId, execution: result })
   const isPrimaryActionPending = Boolean(
     retryingAccountId === accountId ||
-      verifyingAccountId === accountId ||
-      openingManualAccountId === accountId ||
-      openingExternalCheckInAccountId === accountId,
+    verifyingAccountId === accountId ||
+    openingManualAccountId === accountId ||
+    openingExternalCheckInAccountId === accountId,
   )
   const isSecondaryActionPending =
     isOpeningSite ||
@@ -169,7 +230,7 @@ export default function ResultsTableRowActions({
     >
       {feedbackDialog}
       {selectionDialog}
-      <div className="gap-y-density-1-5 flex items-center justify-end gap-x-1.5 whitespace-nowrap">
+      <div className="flex items-center justify-end gap-x-1.5 gap-y-density-1-5 whitespace-nowrap">
         {showDirectFeedback && (
           <DirectResultActionButton
             type="button"
@@ -181,14 +242,36 @@ export default function ResultsTableRowActions({
             {feedbackLabel}
           </DirectResultActionButton>
         )}
+        {showDirectManualAction && onOpenManualSignIn && (
+          <DirectResultActionButton
+            variant="outline"
+            layout={requiresWebsiteCheckIn ? "labeled" : "compact"}
+            loading={openingManualAccountId === accountId}
+            onClick={() => onOpenManualSignIn(accountId)}
+            title={manualActionLabel}
+            leftIcon={<WorkflowTransitionIcon className="h-3.5 w-3.5" />}
+          >
+            {manualActionLabel}
+          </DirectResultActionButton>
+        )}
         <ProductAnalyticsScope
           featureId={PRODUCT_ANALYTICS_FEATURE_IDS.AutoCheckin}
         >
           {showDirectRetryAction && onRetryAccount && (
             <DirectResultActionButton
               variant="secondary"
+              layout={
+                isAgentRouterAuthorizationFailure(result)
+                  ? "prominent"
+                  : "compact"
+              }
               loading={retryingAccountId === accountId}
               onClick={() => onRetryAccount(accountId)}
+              title={
+                retryingAccountId === accountId
+                  ? t("common:status.retrying")
+                  : t("execution.actions.retryAccount")
+              }
               leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
             >
               {retryingAccountId === accountId
@@ -201,7 +284,12 @@ export default function ResultsTableRowActions({
               variant="secondary"
               loading={verifyingAccountId === accountId}
               onClick={() => onVerifyAccountStatus(accountId)}
-              leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              title={
+                verifyingAccountId === accountId
+                  ? t("common:status.refreshing")
+                  : t("execution.actions.verifyStatus")
+              }
+              leftIcon={<SearchCheck className="h-3.5 w-3.5" />}
             >
               {verifyingAccountId === accountId
                 ? t("common:status.refreshing")
@@ -213,11 +301,37 @@ export default function ResultsTableRowActions({
               variant="outline"
               loading={openingExternalCheckInAccountId === accountId}
               onClick={() => onOpenExternalCheckIn(accountId)}
+              title={
+                openingExternalCheckInAccountId === accountId
+                  ? t("common:status.opening")
+                  : t("execution.actions.openExternal")
+              }
               leftIcon={<CalendarDays className="h-3.5 w-3.5" />}
             >
               {openingExternalCheckInAccountId === accountId
                 ? t("common:status.opening")
                 : t("execution.actions.openExternal")}
+            </DirectResultActionButton>
+          )}
+          {showCheckOnSiteAction && onOpenAccountSite && (
+            <DirectResultActionButton
+              variant="outline"
+              loading={isOpeningSite}
+              onClick={() => onOpenAccountSite(accountId)}
+              title={
+                isOpeningSite
+                  ? t("common:status.opening")
+                  : isUncertainResult
+                    ? t("execution.actions.checkOnSite")
+                    : t("execution.actions.openSite")
+              }
+              leftIcon={<WorkflowTransitionIcon className="h-3.5 w-3.5" />}
+            >
+              {isOpeningSite
+                ? t("common:status.opening")
+                : isUncertainResult
+                  ? t("execution.actions.checkOnSite")
+                  : t("execution.actions.openSite")}
             </DirectResultActionButton>
           )}
         </ProductAnalyticsScope>
@@ -256,7 +370,7 @@ export default function ResultsTableRowActions({
                   disabled={verifyingAccountId === accountId}
                   onClick={() => onVerifyAccountStatus(accountId)}
                 >
-                  <RefreshCw className="h-4 w-4" />
+                  <SearchCheck className="h-4 w-4" />
                   {verifyingAccountId === accountId
                     ? t("common:status.refreshing")
                     : t("execution.actions.verifyStatus")}
@@ -268,9 +382,12 @@ export default function ResultsTableRowActions({
                   onClick={() => onOpenManualSignIn(accountId)}
                 >
                   <WorkflowTransitionIcon className="h-4 w-4" />
-                  {openingManualAccountId === accountId
-                    ? t("common:status.opening")
-                    : t("execution.actions.openManual")}
+                  {requiresWebsiteCheckIn ||
+                  openingManualAccountId === accountId
+                    ? manualActionLabel
+                    : isUncertainResult && offerManualRecovery
+                      ? t("execution.actions.openAccountCheckInPage")
+                      : t("execution.actions.openManual")}
                 </DropdownMenuItem>
               ) : null}
               {showExternalAction && onOpenExternalCheckIn ? (
@@ -284,16 +401,31 @@ export default function ResultsTableRowActions({
                     : t("execution.actions.openExternal")}
                 </DropdownMenuItem>
               ) : null}
+              {showCheckOnSiteAction && onOpenAccountSite ? (
+                <DropdownMenuItem
+                  disabled={isOpeningSite}
+                  onClick={() => onOpenAccountSite(accountId)}
+                >
+                  <WorkflowTransitionIcon className="h-4 w-4" />
+                  {isOpeningSite
+                    ? t("common:status.opening")
+                    : isUncertainResult
+                      ? t("execution.actions.checkOnSite")
+                      : t("execution.actions.openSite")}
+                </DropdownMenuItem>
+              ) : null}
             </ProductAnalyticsScope>
-            <DropdownMenuItem
-              onClick={() =>
-                void redetect(moreActionsTriggerRef.current ?? undefined)
-              }
-              disabled={isRedetecting}
-            >
-              <ScanSearch className="h-4 w-4" />
-              {t("accountDialog:form.redetectCheckInMethods")}
-            </DropdownMenuItem>
+            {showRedetectAction ? (
+              <DropdownMenuItem
+                onClick={() =>
+                  void redetect(moreActionsTriggerRef.current ?? undefined)
+                }
+                disabled={isRedetecting}
+              >
+                <ScanSearch className="h-4 w-4" />
+                {t("accountDialog:form.checkIn.method.redetect")}
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem onClick={handleFeedback}>
               <MessageSquarePlus className="h-4 w-4" />
               {feedbackLabel}
@@ -302,7 +434,7 @@ export default function ResultsTableRowActions({
             <ProductAnalyticsScope
               featureId={PRODUCT_ANALYTICS_FEATURE_IDS.AccountManagement}
             >
-              {onOpenAccountSite ? (
+              {onOpenAccountSite && !showCheckOnSiteAction ? (
                 <DropdownMenuItem
                   disabled={isOpeningSite}
                   onClick={() => onOpenAccountSite(accountId)}
@@ -338,7 +470,7 @@ export default function ResultsTableRowActions({
                   <Trash2 className="h-4 w-4" />
                   {deletingAccountId === accountId
                     ? t("common:status.deleting")
-                    : t("account:actions.delete")}
+                    : t("common:actions.delete")}
                 </DropdownMenuItem>
               ) : null}
             </ProductAnalyticsScope>

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next"
 
 import { OptionsPageSettingsTitleAction } from "~/components/OptionsPageSettingsTitleAction"
 import { PageHeader } from "~/components/PageHeader"
-import { Button, Notice } from "~/components/ui"
+import { Button, InlineMessage } from "~/components/ui"
 import { EmptyState } from "~/components/ui/EmptyState"
 import { BASIC_SETTINGS_TAB_IDS } from "~/constants/basicSettingsTabs"
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
@@ -24,6 +24,7 @@ import { SiteAnnouncementsList } from "./components/SiteAnnouncementsList"
 import { SiteAnnouncementsOverviewCard } from "./components/SiteAnnouncementsOverviewCard"
 import { SiteAnnouncementsSearchBar } from "./components/SiteAnnouncementsSearchBar"
 import { SiteAnnouncementsStatusAlert } from "./components/SiteAnnouncementsStatusAlert"
+import { ALL_ANNOUNCEMENT_SITES } from "./types"
 
 interface SiteAnnouncementsPageProps {
   routeParams?: Record<string, string>
@@ -90,12 +91,13 @@ export default function SiteAnnouncementsPage({
 
   return (
     <div
-      className="py-density-4 sm:py-density-6 px-4 sm:px-6"
+      className="px-4 py-density-4 sm:px-6 sm:py-density-6"
       data-options-page-pending={isLoading ? "" : undefined}
     >
       <PageHeader
         icon={Megaphone}
         title={t("title")}
+        showDescriptionOnMobile
         titleActions={
           <OptionsPageSettingsTitleAction
             tabId={BASIC_SETTINGS_TAB_IDS.SiteAnnouncements}
@@ -183,16 +185,22 @@ export default function SiteAnnouncementsPage({
         onChange={setSearchQuery}
       />
 
-      {siteKey === "all" && hasAggregateIssues ? (
-        <Notice
+      {siteKey === ALL_ANNOUNCEMENT_SITES && hasAggregateIssues ? (
+        <InlineMessage
           tone="warning"
+          aria-label={t("status.aggregateIssuesTitle")}
           className="mb-density-4"
-          title={t("status.aggregateIssuesTitle")}
-          description={t("status.aggregateIssues", {
-            failed: aggregateFailedSiteCount,
-            unsupported: aggregateUnsupportedSiteCount,
-          })}
-        />
+          role="status"
+          size="sm"
+        >
+          <p>{t("status.aggregateIssuesTitle")}</p>
+          <p>
+            {t("status.aggregateIssues", {
+              failed: aggregateFailedSiteCount,
+              unsupported: aggregateUnsupportedSiteCount,
+            })}
+          </p>
+        </InlineMessage>
       ) : null}
 
       {selectedStatus && (

@@ -14,6 +14,8 @@ import {
   type VerifyApiCredentialProfileDialogProps,
 } from "~/features/ApiCredentialProfiles/verification/useProfileVerification"
 import { VerifyApiCredentialProfileDialog } from "~/features/ApiCredentialProfiles/verification/VerifyApiCredentialProfileDialog"
+import { STORAGE_LOCKS } from "~/services/core/storageKeys"
+import { withExtensionStorageWriteLock } from "~/services/core/storageWriteLock"
 import { modelMetadataService } from "~/services/models/modelMetadata"
 import { MODEL_METADATA_URL } from "~/services/models/modelMetadata/constants"
 import {
@@ -29,7 +31,11 @@ import {
   API_TYPES,
   API_VERIFICATION_PROBE_STATUSES,
 } from "~/services/verification/aiApiVerification"
-import { API_VERIFICATION_REQUEST_PROFILES } from "~/services/verification/aiApiVerification/types"
+import {
+  API_VERIFICATION_REQUEST_PROFILES,
+  API_VERIFICATION_MODES as MODE,
+  API_VERIFICATION_PROBE_IDS as PROBE,
+} from "~/services/verification/aiApiVerification/types"
 import {
   createProfileModelVerificationHistoryTarget,
   createProfileVerificationHistoryTarget,
@@ -48,6 +54,10 @@ import {
   within,
 } from "~~/tests/test-utils/render"
 import { stubVerificationOwnerStoresUnavailable } from "~~/tests/test-utils/verificationOwnerStores"
+import {
+  getVerificationHeader,
+  mockVerificationWorkspaceLayout,
+} from "~~/tests/test-utils/verificationWorkspace"
 
 const {
   loggerErrorMock,
@@ -112,10 +122,16 @@ vi.mock("~/services/verification/aiApiVerification", async (importOriginal) => {
       modality === original.MODEL_TEST_MODALITIES.Text
         ? mockProbeDefinitions(apiType)
         : undefined) ?? original.getProbesForModality(modality, apiType),
-    runApiVerificationProbe: (...args: unknown[]) =>
-      mockRunApiVerificationProbe(...args),
   }
 })
+
+vi.mock(
+  "~/services/verification/aiApiVerification/apiVerificationService",
+  () => ({
+    runApiVerificationProbe: (...args: unknown[]) =>
+      mockRunApiVerificationProbe(...args),
+  }),
+)
 
 vi.mock("~/services/productAnalytics/actions", () => ({
   resolveProductAnalyticsErrorCategoryFromError: (error: unknown) =>
@@ -151,7 +167,6 @@ const { mockRunPelicanTest } = vi.hoisted(() => ({
 }))
 
 vi.mock("~/services/verification/modelQuality/pelican", () => ({
-  PELICAN_TEST_PROMPT: "pelican",
   runPelicanTest: (...args: unknown[]) => mockRunPelicanTest(...args),
 }))
 
@@ -262,6 +277,8 @@ vi.mock("~/components/ui", async (importOriginal) => {
 describe("VerifyApiCredentialProfileDialog", () => {
   beforeEach(async () => {
     vi.restoreAllMocks()
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1440)
+    mockVerificationWorkspaceLayout()
     // Keep metadata initialization local, including on a cold test worker.
     // Individual metadata-arrival tests override this baseline handler.
     server.use(
@@ -305,6 +322,142 @@ describe("VerifyApiCredentialProfileDialog", () => {
     onClose: vi.fn(),
     initialModelId: "model",
   }
+
+  it("switches a rejected chat probe to Responses for the next run only", async () => {
+    const user = userEvent.setup()
+    const summary =
+      "本站当前仅开放 OpenAI Responses 协议（/v1/responses），请在客户端切换到 Responses 接口模式"
+    mockProbeDefinitions.mockReturnValue([
+      { id: PROBE.TextGeneration, requiresModelId: true },
+    ])
+    mockFetchOpenAICompatibleModelIds.mockResolvedValue(["model"])
+    mockRunApiVerificationProbe.mockResolvedValue({
+      id: PROBE.TextGeneration,
+      mode: MODE.Streaming,
+      status: API_VERIFICATION_PROBE_STATUSES.Fail,
+      latencyMs: 1,
+      input: { apiType: API_TYPES.OPENAI_COMPATIBLE, modelId: "model" },
+      output: { inferredHttpStatus: 400 },
+      summary,
+    })
+    render(<VerifyApiCredentialProfileDialog {...sessionProps} />)
+    const run = await screen.findByTestId(
+      API_CREDENTIAL_PROFILES_TEST_IDS.verifyProbeRunButton,
+    )
+    await user.click(run)
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent(summary)
+    expect(alert).toHaveTextContent("HTTP 400")
+    const switchButton = within(alert).getByRole("button", {
+      name: /responsesOnly.switch/,
+    })
+    await waitFor(() => expect(switchButton).toBeEnabled())
+    await user.click(switchButton)
+    expect(getApiTypeSelect()).toHaveValue(API_TYPES.OPENAI)
+    expect(await screen.findByText(/responsesOnly.switched/)).toBeVisible()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(mockRunApiVerificationProbe).toHaveBeenCalledTimes(1)
+    expect(mockFetchOpenAICompatibleModelIds).toHaveBeenCalledTimes(1)
+    await user.click(run)
+    await waitFor(() =>
+      expect(mockRunApiVerificationProbe).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          apiType: API_TYPES.OPENAI,
+          modelId: "model",
+          baseUrl: sessionProfile.baseUrl,
+        }),
+      ),
+    )
+    expect(screen.queryByText(/responsesOnly.switched/)).not.toBeInTheDocument()
+  })
+
+  it("uses a model selected in the composer for the next profile probe", async () => {
+    const user = userEvent.setup()
+    mockProbeDefinitions.mockReturnValue([
+      { id: "text-generation", requiresModelId: true },
+    ])
+    mockFetchOpenAICompatibleModelIds.mockResolvedValue(["model", "new-model"])
+    mockRunApiVerificationProbe.mockReturnValue(new Promise(() => {}))
+    render(<VerifyApiCredentialProfileDialog {...sessionProps} />)
+    const probe = within(
+      await screen.findByTestId(
+        getApiCredentialProfileVerifyProbeTestId("text-generation"),
+      ),
+    )
+    await user.click(
+      screen.getByRole("button", {
+        name: "aiApiVerification:verifyDialog.meta.model",
+      }),
+    )
+    await user.click(await screen.findByRole("option", { name: "new-model" }))
+    await user.click(
+      probe.getByTestId(API_CREDENTIAL_PROFILES_TEST_IDS.verifyProbeRunButton),
+    )
+    expect(mockRunApiVerificationProbe).toHaveBeenCalledWith(
+      expect.objectContaining({ modelId: "new-model" }),
+    )
+  })
+
+  it("opens the profile CLI preset with editable protocol and normal test order", async () => {
+    const user = userEvent.setup()
+    mockProbeDefinitions.mockReturnValue([
+      { id: "models", requiresModelId: false },
+      { id: "text-generation", requiresModelId: true },
+      { id: "tool-calling", requiresModelId: true },
+    ])
+    render(
+      <VerifyApiCredentialProfileDialog
+        {...sessionProps}
+        initialRequestProfile="gemini"
+      />,
+    )
+    await waitFor(() =>
+      expect(getApiTypeSelect()).toHaveValue(API_TYPES.GOOGLE),
+    )
+    expect(
+      screen
+        .getAllByTestId(/^profile-verify-probe-/)
+        .map((node) => node.getAttribute("data-testid")),
+    ).toEqual([
+      getApiCredentialProfileVerifyProbeTestId("models"),
+      getApiCredentialProfileVerifyProbeTestId("text-generation"),
+      getApiCredentialProfileVerifyProbeTestId("tool-calling"),
+    ])
+    expect(getApiTypeSelect()).toBeEnabled()
+    expect(mockRunApiVerificationProbe).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("cli-tool-comparison")).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "aiApiVerification:verifyDialog.requestProfiles.shortcutHint",
+      ),
+    ).toBeVisible()
+    await user.click(screen.getByRole("switch", { name: /enhancedLabel/ }))
+    await user.selectOptions(getApiTypeSelect(), API_TYPES.OPENAI_COMPATIBLE)
+    expect(
+      screen.getByRole("combobox", { name: /requestProfile/ }),
+    ).toHaveTextContent("aiApiVerification:verifyDialog.requestProfiles.gemini")
+    expect(screen.getByRole("switch", { name: /enhancedLabel/ })).toBeChecked()
+    expect(
+      screen.queryByText(
+        "aiApiVerification:verifyDialog.requestProfiles.shortcutHint",
+      ),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "aiApiVerification:verifyDialog.requestProfiles.protocolMismatch",
+      ),
+    ).toBeVisible()
+    expect(mockRunApiVerificationProbe).not.toHaveBeenCalled()
+  })
+
+  it("blocks capacity when there is no model to send", async () => {
+    const { result } = renderHook(useProfileVerification, {
+      initialProps: { ...sessionProps, initialModelId: undefined },
+    })
+    await waitFor(() => expect(result.current.isFetchingModels).toBe(false))
+    expect(result.current.tools.contextCapacity?.canRun).toBe(false)
+  })
+
   const acceptedProbe: ApiVerificationProbeResult = {
     id: "text-generation",
     status: "pass",
@@ -391,6 +544,9 @@ describe("VerifyApiCredentialProfileDialog", () => {
       name: /requestProfile/,
     })
     expect(selector).toHaveTextContent(/default/)
+    expect(
+      screen.queryByRole("switch", { name: /enhancedLabel/ }),
+    ).not.toBeInTheDocument()
     await user.click(selector)
     await user.click(screen.getByRole("option", { name: /codex/ }))
     expect(getApiTypeSelect()).toHaveValue(API_TYPES.OPENAI)
@@ -412,31 +568,39 @@ describe("VerifyApiCredentialProfileDialog", () => {
       ),
     )
     await waitFor(() =>
-      expect(probe).toHaveTextContent(
+      expect(getVerificationHeader(probe)).toHaveTextContent(
         "aiApiVerification:verifyDialog.summaries.requestProfileIncompatible",
       ),
     )
+    const configuration = screen.getByRole("button", {
+      name: "aiApiVerification:verifyDialog.meta.configuration",
+    })
+    if (configuration.getAttribute("aria-expanded") === "false")
+      await user.click(configuration)
+    expect(getApiTypeSelect()).toBeEnabled()
+    await user.click(selector)
+    await user.click(screen.getByRole("option", { name: /default/ }))
+    expect(getApiTypeSelect()).toBeEnabled()
     await user.selectOptions(getApiTypeSelect(), API_TYPES.ANTHROPIC)
     expect(selector).toHaveTextContent(/default/)
   })
 
-  it("keeps enhanced simulation opt-in and resets it when returning to ordinary requests", async () => {
+  it("sends enhanced simulation only after opting in", async () => {
     const user = userEvent.setup()
     mockFetchAnthropicModelIds.mockResolvedValue(["model"])
     mockProbeDefinitions.mockReturnValue([
       { id: "text-generation", requiresModelId: true },
     ])
     mockRunApiVerificationProbe.mockResolvedValue(acceptedProbe)
-    render(<VerifyApiCredentialProfileDialog {...sessionProps} />)
-    expect(
-      screen.queryByRole("switch", { name: /enhancedLabel/ }),
-    ).not.toBeInTheDocument()
-    const selector = await screen.findByRole("combobox", {
-      name: /requestProfile/,
+    render(
+      <VerifyApiCredentialProfileDialog
+        {...sessionProps}
+        initialRequestProfile={API_VERIFICATION_REQUEST_PROFILES.Claude}
+      />,
+    )
+    const enhanced = await screen.findByRole("switch", {
+      name: /enhancedLabel/,
     })
-    await user.click(selector)
-    await user.click(screen.getByRole("option", { name: /claude/ }))
-    const enhanced = screen.getByRole("switch", { name: /enhancedLabel/ })
     expect(enhanced).not.toBeChecked()
     await user.click(enhanced)
     const probe = screen.getByTestId(
@@ -456,6 +620,27 @@ describe("VerifyApiCredentialProfileDialog", () => {
       ),
     )
     await waitFor(() => expect(enhanced).toBeEnabled())
+    expect(getVerificationHeader(probe)).toHaveTextContent("Accepted")
+  })
+
+  it("resets enhanced simulation when returning to ordinary requests", async () => {
+    const user = userEvent.setup()
+    mockFetchAnthropicModelIds.mockResolvedValue(["model"])
+    mockProbeDefinitions.mockReturnValue([
+      { id: "text-generation", requiresModelId: true },
+    ])
+    render(
+      <VerifyApiCredentialProfileDialog
+        {...sessionProps}
+        initialRequestProfile={API_VERIFICATION_REQUEST_PROFILES.Claude}
+      />,
+    )
+    const enhanced = await screen.findByRole("switch", {
+      name: /enhancedLabel/,
+    })
+    await user.click(enhanced)
+    expect(enhanced).toBeChecked()
+    const selector = screen.getByRole("combobox", { name: /requestProfile/ })
     await user.click(selector)
     await user.click(screen.getByRole("option", { name: /default/ }))
     expect(
@@ -627,7 +812,9 @@ describe("VerifyApiCredentialProfileDialog", () => {
         else older.reject(new DOMException("Aborted", "AbortError"))
         await oldRun
       })
-      expect(result.current.activeProbeId).toBe("text-generation")
+      expect(result.current.activeProbeIds).toEqual(
+        new Set(["text-generation"]),
+      )
       expect(
         result.current.probes.find(
           (probe) => probe.definition.id === "text-generation",
@@ -644,7 +831,7 @@ describe("VerifyApiCredentialProfileDialog", () => {
         newer.resolve(acceptedProbe)
         await newRun
       })
-      expect(result.current.activeProbeId).toBeNull()
+      expect(result.current.activeProbeIds.size).toBe(0)
     },
   )
 
@@ -693,7 +880,7 @@ describe("VerifyApiCredentialProfileDialog", () => {
       await oldRun
     })
     expect(result.current.isPersisting).toBe(true)
-    expect(result.current.activeProbeId).toBe("text-generation")
+    expect(result.current.activeProbeIds).toEqual(new Set(["text-generation"]))
     expect(result.current.persistedSummary).toBeNull()
     expect(
       await verificationResultHistoryStorage.getLatestSummary(
@@ -812,9 +999,13 @@ describe("VerifyApiCredentialProfileDialog", () => {
         ),
       )
       expect(
-        await within(probeCard).findByText(
-          "aiApiVerification:verifyDialog.modes.nonStreaming",
-        ),
+        await within(
+          within(probeCard)
+            .getByRole("button", {
+              name: "aiApiVerification:verifyDialog.probes.text-generation",
+            })
+            .closest<HTMLElement>("[data-verification-summary]")!,
+        ).findByText("aiApiVerification:verifyDialog.modes.nonStreaming"),
       ).toBeVisible()
       const target = requireHistoryTarget(
         createProfileModelVerificationHistoryTarget("p-1", "gpt-test"),
@@ -858,17 +1049,19 @@ describe("VerifyApiCredentialProfileDialog", () => {
     expect(sourceLink).toHaveAttribute("href", "https://example.com")
     expect(sourceLink).toHaveAttribute("target", "_blank")
     expect(
-      await screen.findByText("aiApiVerification:verifyDialog.probes.models"),
+      await screen.findByRole("button", {
+        name: "aiApiVerification:verifyDialog.probes.models",
+      }),
     ).toBeInTheDocument()
     expect(
-      await screen.findByText(
-        "aiApiVerification:verifyDialog.probes.text-generation",
-      ),
+      await screen.findByRole("button", {
+        name: "aiApiVerification:verifyDialog.probes.text-generation",
+      }),
     ).toBeInTheDocument()
     expect(
-      await screen.findByText(
-        "aiApiVerification:verifyDialog.probes.tool-calling",
-      ),
+      await screen.findByRole("button", {
+        name: "aiApiVerification:verifyDialog.probes.tool-calling",
+      }),
     ).toBeInTheDocument()
   })
 
@@ -908,7 +1101,7 @@ describe("VerifyApiCredentialProfileDialog", () => {
     )
 
     const suiteButton = await screen.findByRole("button", {
-      name: "aiApiVerification:verifyDialog.actions.run",
+      name: "aiApiVerification:verifyDialog.actions.runAll",
     })
     await user.click(suiteButton)
 
@@ -935,11 +1128,11 @@ describe("VerifyApiCredentialProfileDialog", () => {
     for (const probeButton of probeButtons) {
       expect(probeButton).toBeDisabled()
     }
-    expect(
-      screen.getByRole("button", {
-        name: "aiApiVerification:verifyDialog.actions.close",
-      }),
-    ).not.toHaveAttribute("aria-busy")
+    for (const button of screen.getAllByRole("button", {
+      name: "common:actions.close",
+    })) {
+      expect(button).not.toHaveAttribute("aria-busy")
+    }
 
     expect(mockRunApiVerificationProbe).toHaveBeenCalledTimes(1)
 
@@ -952,7 +1145,7 @@ describe("VerifyApiCredentialProfileDialog", () => {
 
     await waitFor(() => {
       const restoredButton = screen.getByRole("button", {
-        name: "aiApiVerification:verifyDialog.actions.run",
+        name: "aiApiVerification:verifyDialog.actions.runAll",
       })
       expect(restoredButton).toBeEnabled()
       expect(restoredButton).not.toHaveAttribute("aria-busy")
@@ -995,7 +1188,7 @@ describe("VerifyApiCredentialProfileDialog", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "aiApiVerification:verifyDialog.actions.run",
+        name: "aiApiVerification:verifyDialog.actions.runAll",
       }),
     )
     await waitFor(() => expect(probeSignal).toBeDefined())
@@ -1021,7 +1214,7 @@ describe("VerifyApiCredentialProfileDialog", () => {
 
     await waitFor(() => {
       const restoredButton = screen.getByRole("button", {
-        name: "aiApiVerification:verifyDialog.actions.run",
+        name: "aiApiVerification:verifyDialog.actions.runAll",
       })
       expect(restoredButton).toBeEnabled()
     })
@@ -1067,29 +1260,26 @@ describe("VerifyApiCredentialProfileDialog", () => {
     const probeCard = await screen.findByTestId(
       getApiCredentialProfileVerifyProbeTestId("models"),
     )
-    const probeButton = within(probeCard).getByRole("button", {
-      name: "aiApiVerification:verifyDialog.actions.runOne",
-    })
-    await user.click(probeButton)
+    const probeButton = () =>
+      within(probeCard).getByTestId(
+        API_CREDENTIAL_PROFILES_TEST_IDS.verifyProbeRunButton,
+      )
+    await user.click(probeButton())
     await waitFor(() =>
-      expect(probeButton).toHaveAccessibleName(
+      expect(probeButton()).toHaveAccessibleName(
         "aiApiVerification:verifyDialog.actions.stopProbe",
       ),
     )
 
-    await user.click(probeButton)
+    await user.click(probeButton())
 
     expect(probeSignal?.aborted).toBe(true)
     await waitFor(() =>
-      expect(probeButton).toHaveAccessibleName(
-        "aiApiVerification:verifyDialog.actions.retry",
-      ),
+      expect(probeButton()).toHaveAccessibleName("common:actions.retry"),
     )
-    expect(
-      within(probeCard).getByText(
-        "aiApiVerification:verifyDialog.summaries.stopped",
-      ),
-    ).toBeVisible()
+    expect(within(probeCard).getByRole("status")).toHaveTextContent(
+      "aiApiVerification:verifyDialog.summaries.stopped",
+    )
     expect(mockCompleteProductAnalyticsAction).toHaveBeenCalledWith(
       PRODUCT_ANALYTICS_RESULTS.Cancelled,
     )
@@ -1119,7 +1309,7 @@ describe("VerifyApiCredentialProfileDialog", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "aiApiVerification:verifyDialog.actions.run",
+        name: "aiApiVerification:verifyDialog.actions.runAll",
       }),
     )
 
@@ -1179,38 +1369,35 @@ describe("VerifyApiCredentialProfileDialog", () => {
     const siblingProbe = await screen.findByTestId(
       getApiCredentialProfileVerifyProbeTestId("text-generation"),
     )
-    const initiatingButton = within(initiatingProbe).getByRole("button", {
-      name: "aiApiVerification:verifyDialog.actions.runOne",
-    })
+    const initiatingButton = () =>
+      within(initiatingProbe).getByTestId(
+        API_CREDENTIAL_PROFILES_TEST_IDS.verifyProbeRunButton,
+      )
     const siblingButton = within(siblingProbe).getByRole("button", {
       name: "aiApiVerification:verifyDialog.actions.runOne",
     })
     const suiteButton = screen.getByRole("button", {
-      name: "aiApiVerification:verifyDialog.actions.run",
+      name: "aiApiVerification:verifyDialog.actions.runAll",
     })
 
-    await user.click(initiatingButton)
+    await user.click(initiatingButton())
 
     await waitFor(() => {
-      expect(initiatingButton).toHaveAccessibleName(
+      expect(initiatingButton()).toHaveAccessibleName(
         "aiApiVerification:verifyDialog.actions.stopProbe",
       )
     })
     // A single probe run is interruptible from its own row, so the button stays
     // actionable while it carries the progress state.
-    expect(initiatingButton).toBeEnabled()
-    expect(initiatingButton).toHaveAttribute("aria-busy", "true")
-    expect(siblingButton).toBeDisabled()
+    expect(initiatingButton()).toBeEnabled()
+    expect(initiatingButton()).toHaveAttribute("aria-busy", "true")
+    expect(siblingButton).toBeEnabled()
     expect(siblingButton).toHaveAccessibleName(
       "aiApiVerification:verifyDialog.actions.runOne",
     )
     expect(siblingButton).not.toHaveAttribute("aria-busy")
     expect(suiteButton).toBeDisabled()
     expect(suiteButton).not.toHaveAttribute("aria-busy")
-
-    // A disabled sibling cannot start a second probe while one is in flight.
-    fireEvent.click(siblingButton)
-    expect(mockRunApiVerificationProbe).toHaveBeenCalledTimes(1)
 
     deferredProbe.reject(new Error("probe failed"))
 
@@ -1221,32 +1408,28 @@ describe("VerifyApiCredentialProfileDialog", () => {
     })
     // Persistence is part of the run, so the button stays busy until it settles
     // even though the aborted request already returned.
-    expect(initiatingButton).toHaveAccessibleName(
+    expect(initiatingButton()).toHaveAccessibleName(
       "aiApiVerification:verifyDialog.actions.running",
     )
-    expect(initiatingButton).toHaveAttribute("aria-busy", "true")
+    expect(initiatingButton()).toHaveAttribute("aria-busy", "true")
     // Nothing is abortable in this window, so the row must not accept a restart.
-    expect(initiatingButton).toBeDisabled()
+    expect(initiatingButton()).toBeDisabled()
 
     persistDeferred.reject(new Error("persist failed"))
 
     await waitFor(() => {
-      expect(initiatingButton).toHaveAccessibleName(
-        "aiApiVerification:verifyDialog.actions.retry",
-      )
-      expect(initiatingButton).toBeEnabled()
-      expect(initiatingButton).not.toHaveAttribute("aria-busy")
+      expect(initiatingButton()).toHaveAccessibleName("common:actions.retry")
+      expect(initiatingButton()).toBeEnabled()
+      expect(initiatingButton()).not.toHaveAttribute("aria-busy")
       expect(siblingButton).toBeEnabled()
     })
 
-    await user.click(initiatingButton)
+    await user.click(initiatingButton())
     await waitFor(() => {
       expect(mockRunApiVerificationProbe).toHaveBeenCalledTimes(2)
-      expect(initiatingButton).toHaveAccessibleName(
-        "aiApiVerification:verifyDialog.actions.retry",
-      )
-      expect(initiatingButton).toBeEnabled()
-      expect(initiatingButton).not.toHaveAttribute("aria-busy")
+      expect(initiatingButton()).toHaveAccessibleName("common:actions.retry")
+      expect(initiatingButton()).toBeEnabled()
+      expect(initiatingButton()).not.toHaveAttribute("aria-busy")
     })
   })
 
@@ -1491,7 +1674,7 @@ describe("VerifyApiCredentialProfileDialog", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("runs a single probe and shows collapsible input/output", async () => {
+  it("runs a single probe and shows input/output in request details", async () => {
     const user = userEvent.setup()
 
     mockRunApiVerificationProbe.mockResolvedValueOnce({
@@ -1535,7 +1718,9 @@ describe("VerifyApiCredentialProfileDialog", () => {
     )
 
     expect(
-      await within(probeCard).findByText("Fetched models"),
+      await within(getVerificationHeader(probeCard)).findByText(
+        "Fetched models",
+      ),
     ).toBeInTheDocument()
     expect(mockStartProductAnalyticsAction).toHaveBeenCalledWith({
       featureId: PRODUCT_ANALYTICS_FEATURE_IDS.ApiCredentialProfiles,
@@ -1550,7 +1735,7 @@ describe("VerifyApiCredentialProfileDialog", () => {
 
     await user.click(
       within(probeCard).getByRole("button", {
-        name: "aiApiVerification:verifyDialog.details.input",
+        name: "aiApiVerification:verifyDialog.generation.requestDetails",
       }),
     )
     expect(
@@ -1712,9 +1897,8 @@ describe("VerifyApiCredentialProfileDialog", () => {
   })
 
   it("keeps the saved profile apiType when the fetched model belongs to another vendor", async () => {
-    mockFetchOpenAICompatibleModelIds.mockResolvedValueOnce([
-      "claude-3-5-sonnet",
-    ])
+    const models = createDeferred<string[]>()
+    mockFetchOpenAICompatibleModelIds.mockReturnValueOnce(models.promise)
 
     render(
       <VerifyApiCredentialProfileDialog
@@ -1734,12 +1918,15 @@ describe("VerifyApiCredentialProfileDialog", () => {
       />,
     )
 
-    expect(await screen.findByText("claude-3-5-sonnet")).toBeVisible()
-    expect(
-      screen.getByRole("combobox", {
-        name: "aiApiVerification:verifyDialog.meta.model",
-      }),
-    ).toHaveTextContent("claude-3-5-sonnet")
+    const modelSelect = await screen.findByRole("combobox", {
+      name: "aiApiVerification:verifyDialog.meta.model",
+    })
+    expect(modelSelect).not.toHaveTextContent("claude-3-5-sonnet")
+    await act(async () => {
+      models.resolve(["claude-3-5-sonnet"])
+    })
+    expect(within(modelSelect).getByText("claude-3-5-sonnet")).toBeVisible()
+    expect(modelSelect).toHaveTextContent("claude-3-5-sonnet")
     expect(getApiTypeSelect()).toHaveValue(API_TYPES.OPENAI_COMPATIBLE)
     expect(mockFetchAnthropicModelIds).not.toHaveBeenCalled()
   })
@@ -1796,14 +1983,13 @@ describe("VerifyApiCredentialProfileDialog", () => {
       expect(getApiTypeSelect()).toHaveValue(API_TYPES.ANTHROPIC)
     })
     expect(
-      await screen.findByText("apiCredentialProfiles:verify.override.badge"),
-    ).toBeInTheDocument()
+      await screen.findByText(
+        "apiCredentialProfiles:verify.override.description",
+      ),
+    ).toHaveAttribute("role", "note")
     expect(
-      screen.getByText("apiCredentialProfiles:verify.override.title"),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText("apiCredentialProfiles:verify.override.description"),
-    ).toBeInTheDocument()
+      screen.queryByText("apiCredentialProfiles:verify.override.title"),
+    ).not.toBeInTheDocument()
 
     await waitFor(() =>
       expect(mockFetchAnthropicModelIds).toHaveBeenCalledWith(
@@ -1878,16 +2064,15 @@ describe("VerifyApiCredentialProfileDialog", () => {
       />,
     )
 
-    const closeButton = await screen.findByText(
-      "aiApiVerification:verifyDialog.actions.close",
-      { selector: "button" },
-    )
+    const closeButton = await screen.findByText("common:actions.close", {
+      selector: "button",
+    })
     const footer = closeButton.parentElement
     if (!footer) throw new Error("Missing modal footer")
 
     await user.click(
       within(footer).getByRole("button", {
-        name: "aiApiVerification:verifyDialog.actions.run",
+        name: "aiApiVerification:verifyDialog.actions.runAll",
       }),
     )
 
@@ -1947,16 +2132,15 @@ describe("VerifyApiCredentialProfileDialog", () => {
       />,
     )
 
-    const closeButton = await screen.findByText(
-      "aiApiVerification:verifyDialog.actions.close",
-      { selector: "button" },
-    )
+    const closeButton = await screen.findByText("common:actions.close", {
+      selector: "button",
+    })
     const footer = closeButton.parentElement
     if (!footer) throw new Error("Missing modal footer")
 
     await user.click(
       within(footer).getByRole("button", {
-        name: "aiApiVerification:verifyDialog.actions.run",
+        name: "aiApiVerification:verifyDialog.actions.runAll",
       }),
     )
 
@@ -2016,16 +2200,15 @@ describe("VerifyApiCredentialProfileDialog", () => {
       />,
     )
 
-    const closeButton = await screen.findByText(
-      "aiApiVerification:verifyDialog.actions.close",
-      { selector: "button" },
-    )
+    const closeButton = await screen.findByText("common:actions.close", {
+      selector: "button",
+    })
     const footer = closeButton.parentElement
     if (!footer) throw new Error("Missing modal footer")
 
     await user.click(
       within(footer).getByRole("button", {
-        name: "aiApiVerification:verifyDialog.actions.run",
+        name: "aiApiVerification:verifyDialog.actions.runAll",
       }),
     )
 
@@ -2072,16 +2255,15 @@ describe("VerifyApiCredentialProfileDialog", () => {
       />,
     )
 
-    const closeButton = await screen.findByText(
-      "aiApiVerification:verifyDialog.actions.close",
-      { selector: "button" },
-    )
+    const closeButton = await screen.findByText("common:actions.close", {
+      selector: "button",
+    })
     const footer = closeButton.parentElement
     if (!footer) throw new Error("Missing modal footer")
 
     await user.click(
       within(footer).getByRole("button", {
-        name: "aiApiVerification:verifyDialog.actions.run",
+        name: "aiApiVerification:verifyDialog.actions.runAll",
       }),
     )
 
@@ -2159,16 +2341,15 @@ describe("VerifyApiCredentialProfileDialog", () => {
       />,
     )
 
-    const closeButton = await screen.findByText(
-      "aiApiVerification:verifyDialog.actions.close",
-      { selector: "button" },
-    )
+    const closeButton = await screen.findByText("common:actions.close", {
+      selector: "button",
+    })
     const footer = closeButton.parentElement
     if (!footer) throw new Error("Missing modal footer")
 
     await user.click(
       within(footer).getByRole("button", {
-        name: "aiApiVerification:verifyDialog.actions.run",
+        name: "aiApiVerification:verifyDialog.actions.runAll",
       }),
     )
 
@@ -2214,16 +2395,15 @@ describe("VerifyApiCredentialProfileDialog", () => {
       />,
     )
 
-    const closeButton = await screen.findByText(
-      "aiApiVerification:verifyDialog.actions.close",
-      { selector: "button" },
-    )
+    const closeButton = await screen.findByText("common:actions.close", {
+      selector: "button",
+    })
     const footer = closeButton.parentElement
     if (!footer) throw new Error("Missing modal footer")
 
     await user.click(
       within(footer).getByRole("button", {
-        name: "aiApiVerification:verifyDialog.actions.run",
+        name: "aiApiVerification:verifyDialog.actions.runAll",
       }),
     )
 
@@ -2267,10 +2447,9 @@ describe("VerifyApiCredentialProfileDialog", () => {
       />,
     )
 
-    const closeButton = await screen.findByText(
-      "aiApiVerification:verifyDialog.actions.close",
-      { selector: "button" },
-    )
+    const closeButton = await screen.findByText("common:actions.close", {
+      selector: "button",
+    })
     const footer = closeButton.parentElement
     if (!footer) throw new Error("Missing modal footer")
 
@@ -2281,7 +2460,7 @@ describe("VerifyApiCredentialProfileDialog", () => {
 
     await user.click(
       within(footer).getByRole("button", {
-        name: "aiApiVerification:verifyDialog.actions.run",
+        name: "aiApiVerification:verifyDialog.actions.runAll",
       }),
     )
 
@@ -2356,105 +2535,163 @@ describe("VerifyApiCredentialProfileDialog", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByText("aiApiVerification:verifyDialog.status.unverified"),
+        screen.queryByText(
+          "aiApiVerification:verifyDialog.history.lastVerified",
+        ),
+      ).not.toBeInTheDocument()
+    })
+  })
+
+  it.each([false, true])(
+    "reloads history for the active model and api type (late first read: %s)",
+    async (lateFirstRead) => {
+      const user = userEvent.setup()
+
+      mockFetchOpenAICompatibleModelIds.mockResolvedValue(["m0", "m1"])
+      mockFetchAnthropicModelIds.mockResolvedValue(["claude-3-5-sonnet"])
+
+      const initialTarget = requireHistoryTarget(
+        createProfileModelVerificationHistoryTarget("p-1", "m0"),
+      )
+      const selectedTarget = requireHistoryTarget(
+        createProfileModelVerificationHistoryTarget("p-1", "m1"),
+      )
+
+      const initialSummary = createVerificationHistorySummary({
+        target: initialTarget,
+        apiType: API_TYPES.OPENAI_COMPATIBLE,
+        preferredModelId: "m0",
+        results: [
+          {
+            id: "models",
+            status: "pass",
+            latencyMs: 3,
+            summary: "Stored m0 history",
+          },
+        ],
+      })
+      const selectedSummary = createVerificationHistorySummary({
+        target: selectedTarget,
+        apiType: API_TYPES.OPENAI_COMPATIBLE,
+        preferredModelId: "m1",
+        results: [
+          {
+            id: "models",
+            status: "pass",
+            latencyMs: 4,
+            summary: "Stored m1 history",
+          },
+        ],
+      })
+
+      if (!initialSummary || !selectedSummary) {
+        throw new Error("Expected history summaries")
+      }
+
+      await verificationResultHistoryStorage.upsertLatestSummary(initialSummary)
+      await verificationResultHistoryStorage.upsertLatestSummary(
+        selectedSummary,
+      )
+
+      const initialHistoryRead = createDeferred<void>()
+      const initialHistoryLoaded = createDeferred<void>()
+      const readSummary =
+        verificationResultHistoryStorage.getLatestSummary.bind(
+          verificationResultHistoryStorage,
+        )
+      const historyRead = vi
+        .spyOn(verificationResultHistoryStorage, "getLatestSummary")
+        .mockImplementation(async (...args) => {
+          const initial =
+            args[0].kind === "profile-model" && args[0].modelId === "m0"
+          if (initial) await initialHistoryRead.promise
+          const summary = await readSummary(...args)
+          if (initial) initialHistoryLoaded.resolve()
+          return summary
+        })
+
+      render(
+        <VerifyApiCredentialProfileDialog
+          isOpen={true}
+          onClose={() => {}}
+          profile={{
+            id: "p-1",
+            name: "Profile",
+            apiType: API_TYPES.OPENAI_COMPATIBLE,
+            baseUrl: "https://example.com",
+            apiKey: "sk-test",
+            tagIds: [],
+            notes: "",
+            createdAt: 1,
+            updatedAt: 1,
+          }}
+          initialModelId="m0"
+        />,
+      )
+
+      try {
+        await waitFor(() => expect(historyRead).toHaveBeenCalled())
+        expect(screen.queryByText("Stored m0 history")).not.toBeInTheDocument()
+        if (!lateFirstRead) {
+          await act(async () => {
+            initialHistoryRead.resolve()
+            await initialHistoryLoaded.promise
+          })
+          expect(
+            await within(getVerificationHeader("models")).findByText(
+              "Stored m0 history",
+            ),
+          ).toBeInTheDocument()
+        }
+        await user.click(
+          screen.getByTestId(API_CREDENTIAL_PROFILES_TEST_IDS.verifyModelId),
+        )
+        await user.click(await screen.findByText("m1"))
+        await waitFor(() =>
+          expect(
+            screen.getByTestId(API_CREDENTIAL_PROFILES_TEST_IDS.verifyModelId),
+          ).toHaveTextContent("m1"),
+        )
+        expect(
+          await within(getVerificationHeader("models")).findByText(
+            "Stored m1 history",
+          ),
+        ).toBeInTheDocument()
+        if (lateFirstRead) {
+          await act(async () => {
+            initialHistoryRead.resolve()
+            await initialHistoryLoaded.promise
+          })
+          expect(
+            within(getVerificationHeader("models")).getByText(
+              "Stored m1 history",
+            ),
+          ).toBeInTheDocument()
+        }
+        expect(screen.queryByText("Stored m0 history")).not.toBeInTheDocument()
+      } finally {
+        initialHistoryRead.resolve()
+        historyRead.mockRestore()
+      }
+
+      await selectApiTypeOption(user)
+
+      await waitFor(() =>
+        expect(
+          screen.getAllByText("aiApiVerification:verifyDialog.status.pending"),
+        ).not.toHaveLength(0),
+      )
+      expect(screen.queryByText("Stored m1 history")).not.toBeInTheDocument()
+
+      await selectOpenAICompatibleApiTypeOption(user)
+
+      expect(
+        await within(getVerificationHeader("models")).findByText(
+          "Stored m1 history",
+        ),
       ).toBeInTheDocument()
-    })
-  })
-
-  it("reloads persisted history for the active model and api type", async () => {
-    const user = userEvent.setup()
-
-    mockFetchOpenAICompatibleModelIds.mockResolvedValue(["m0", "m1"])
-    mockFetchAnthropicModelIds.mockResolvedValue(["claude-3-5-sonnet"])
-
-    const initialTarget = requireHistoryTarget(
-      createProfileModelVerificationHistoryTarget("p-1", "m0"),
-    )
-    const selectedTarget = requireHistoryTarget(
-      createProfileModelVerificationHistoryTarget("p-1", "m1"),
-    )
-
-    const initialSummary = createVerificationHistorySummary({
-      target: initialTarget,
-      apiType: API_TYPES.OPENAI_COMPATIBLE,
-      preferredModelId: "m0",
-      results: [
-        {
-          id: "models",
-          status: "pass",
-          latencyMs: 3,
-          summary: "Stored m0 history",
-        },
-      ],
-    })
-    const selectedSummary = createVerificationHistorySummary({
-      target: selectedTarget,
-      apiType: API_TYPES.OPENAI_COMPATIBLE,
-      preferredModelId: "m1",
-      results: [
-        {
-          id: "models",
-          status: "pass",
-          latencyMs: 4,
-          summary: "Stored m1 history",
-        },
-      ],
-    })
-
-    if (!initialSummary || !selectedSummary) {
-      throw new Error("Expected history summaries")
-    }
-
-    await verificationResultHistoryStorage.upsertLatestSummary(initialSummary)
-    await verificationResultHistoryStorage.upsertLatestSummary(selectedSummary)
-
-    render(
-      <VerifyApiCredentialProfileDialog
-        isOpen={true}
-        onClose={() => {}}
-        profile={{
-          id: "p-1",
-          name: "Profile",
-          apiType: API_TYPES.OPENAI_COMPATIBLE,
-          baseUrl: "https://example.com",
-          apiKey: "sk-test",
-          tagIds: [],
-          notes: "",
-          createdAt: 1,
-          updatedAt: 1,
-        }}
-        initialModelId="m0"
-      />,
-    )
-
-    expect(await screen.findByText("Stored m0 history")).toBeInTheDocument()
-
-    await user.click(
-      screen.getByTestId(API_CREDENTIAL_PROFILES_TEST_IDS.verifyModelId),
-    )
-    await user.click(await screen.findByText("m1"))
-
-    await waitFor(() => {
-      expect(
-        screen.getByTestId(API_CREDENTIAL_PROFILES_TEST_IDS.verifyModelId),
-      ).toHaveTextContent("m1")
-    })
-    expect(await screen.findByText("Stored m1 history")).toBeInTheDocument()
-    expect(screen.queryByText("Stored m0 history")).not.toBeInTheDocument()
-
-    await selectApiTypeOption(user)
-
-    await waitFor(() =>
-      expect(
-        screen.getAllByText("aiApiVerification:verifyDialog.status.pending"),
-      ).not.toHaveLength(0),
-    )
-    expect(screen.queryByText("Stored m1 history")).not.toBeInTheDocument()
-
-    await selectOpenAICompatibleApiTypeOption(user)
-
-    expect(await screen.findByText("Stored m1 history")).toBeInTheDocument()
-  })
+    },
+  )
 
   it.each([false, true])(
     "persists model-target history and handles clear failure: %s",
@@ -2566,7 +2803,7 @@ describe("VerifyApiCredentialProfileDialog", () => {
           ),
         ).toMatchObject({ resolvedModelId: "m1" })
         expect(
-          within(probeCard).getByText("Generated text"),
+          within(getVerificationHeader(probeCard)).getByText("Generated text"),
         ).toBeInTheDocument()
         return
       }
@@ -2620,8 +2857,8 @@ describe("VerifyApiCredentialProfileDialog", () => {
       />,
     )
 
-    const closeButton = await screen.findByRole("button", {
-      name: "aiApiVerification:verifyDialog.actions.close",
+    const closeButton = await screen.findByText("common:actions.close", {
+      selector: "button",
     })
     const clearButton = screen.getByRole("button", {
       name: "aiApiVerification:verifyDialog.history.clear",
@@ -2637,7 +2874,9 @@ describe("VerifyApiCredentialProfileDialog", () => {
     )
 
     await waitFor(() => {
-      expect(within(probeCard).getByText("Fetched models")).toBeInTheDocument()
+      expect(
+        within(getVerificationHeader(probeCard)).getByText("Fetched models"),
+      ).toBeInTheDocument()
       expect(closeButton).toBeDisabled()
       expect(clearButton).toBeDisabled()
     })
@@ -2649,7 +2888,9 @@ describe("VerifyApiCredentialProfileDialog", () => {
       expect(clearButton).toBeEnabled()
     })
 
-    expect(within(probeCard).getByText("Fetched models")).toBeInTheDocument()
+    expect(
+      within(getVerificationHeader(probeCard)).getByText("Fetched models"),
+    ).toBeInTheDocument()
     expect(
       screen.queryByText("aiApiVerification:verifyDialog.errors.unexpected"),
     ).not.toBeInTheDocument()
@@ -2764,6 +3005,117 @@ describe("VerifyApiCredentialProfileDialog", () => {
     ).toBeInTheDocument()
   })
 
+  it("keeps other test buttons available during a profile probe", async () => {
+    const user = userEvent.setup()
+    mockProbeDefinitions.mockReturnValue([
+      { id: "text-generation", requiresModelId: true },
+      { id: "models", requiresModelId: false },
+    ])
+    mockRunApiVerificationProbe.mockReturnValue(new Promise(() => {}))
+    mockRunPelicanTest.mockReturnValue(new Promise(() => {}))
+    render(<VerifyApiCredentialProfileDialog {...sessionProps} />)
+    const text = within(
+      await screen.findByTestId(
+        getApiCredentialProfileVerifyProbeTestId("text-generation"),
+      ),
+    )
+    const runText = text.getByTestId(
+      API_CREDENTIAL_PROFILES_TEST_IDS.verifyProbeRunButton,
+    )
+    await waitFor(() => expect(runText).toBeEnabled())
+    await user.click(runText)
+    const drawing = screen.getByRole("button", {
+      name: "aiApiVerification:verifyDialog.tools.pelican.run",
+    })
+    expect(drawing).toBeEnabled()
+    await user.click(drawing)
+    expect(
+      within(
+        screen.getByTestId(getApiCredentialProfileVerifyProbeTestId("models")),
+      ).getByTestId(API_CREDENTIAL_PROFILES_TEST_IDS.verifyProbeRunButton),
+    ).toBeEnabled()
+    expect(text.getByRole("button", { name: /stopProbe/ })).toBeEnabled()
+  })
+
+  it("keeps unrelated probes available while a completed probe saves history", async () => {
+    const user = userEvent.setup()
+    const saving = createDeferred<void>()
+    mockProbeDefinitions.mockReturnValue([
+      { id: "text-generation", requiresModelId: true },
+      { id: "models", requiresModelId: false },
+    ])
+    mockRunApiVerificationProbe.mockImplementation(async ({ probeId }) => ({
+      ...acceptedProbe,
+      id: probeId,
+    }))
+    render(<VerifyApiCredentialProfileDialog {...sessionProps} />)
+    const text = within(
+      await screen.findByTestId(
+        getApiCredentialProfileVerifyProbeTestId("text-generation"),
+      ),
+    )
+    const entered = createDeferred<void>()
+    const lockHeld = withExtensionStorageWriteLock(
+      STORAGE_LOCKS.API_VERIFICATION_HISTORY,
+      async () => {
+        entered.resolve()
+        await saving.promise
+      },
+    )
+    await entered.promise
+    await user.click(
+      text.getByTestId(API_CREDENTIAL_PROFILES_TEST_IDS.verifyProbeRunButton),
+    )
+    await waitFor(() =>
+      expect(
+        text.getByRole("button", {
+          name: "aiApiVerification:verifyDialog.actions.running",
+        }),
+      ).toBeDisabled(),
+    )
+    expect(
+      within(
+        screen.getByTestId(getApiCredentialProfileVerifyProbeTestId("models")),
+      ).getByTestId(API_CREDENTIAL_PROFILES_TEST_IDS.verifyProbeRunButton),
+    ).toBeEnabled()
+    const sibling = within(
+      screen.getByTestId(getApiCredentialProfileVerifyProbeTestId("models")),
+    )
+    await user.click(
+      sibling.getByTestId(
+        API_CREDENTIAL_PROFILES_TEST_IDS.verifyProbeRunButton,
+      ),
+    )
+    await waitFor(() =>
+      expect(mockRunApiVerificationProbe).toHaveBeenCalledTimes(2),
+    )
+    await act(async () => {
+      saving.resolve()
+      await lockHeld
+    })
+    await waitFor(() =>
+      expect(
+        text.getByRole("button", {
+          name: "common:actions.retry",
+        }),
+      ).toBeEnabled(),
+    )
+    await waitFor(async () => {
+      const summary = await verificationResultHistoryStorage.getLatestSummary(
+        requireHistoryTarget(
+          createProfileModelVerificationHistoryTarget(
+            sessionProfile.id,
+            "model",
+          ),
+        ),
+      )
+      expect(summary?.probes.map((probe) => probe.id).sort()).toEqual([
+        "models",
+        "text-generation",
+      ])
+    })
+  })
+
   it("offers the drawing test for a text profile and hides it for embedding models", async () => {
     const { result } = renderHook(useProfileVerification, {
       initialProps: sessionProps,
@@ -2779,7 +3131,7 @@ describe("VerifyApiCredentialProfileDialog", () => {
     expect(result.current.tools.canRunPelican).toBe(false)
   })
 
-  it("blocks closing the profile dialog while a drawing test runs", async () => {
+  it("runs independent probes alongside drawing and stops only the chosen probe", async () => {
     mockRunPelicanTest.mockReturnValue(new Promise(() => {}))
     const { result } = renderHook(useProfileVerification, {
       initialProps: sessionProps,
@@ -2791,6 +3143,38 @@ describe("VerifyApiCredentialProfileDialog", () => {
 
     await waitFor(() => expect(result.current.tools.isRunning).toBe(true))
     expect(result.current.canClose).toBe(false)
+    const text = createDeferred<ApiVerificationProbeResult>()
+    const models = createDeferred<ApiVerificationProbeResult>()
+    mockRunApiVerificationProbe.mockImplementation(({ probeId }) =>
+      probeId === "text-generation" ? text.promise : models.promise,
+    )
+    act(() => {
+      void result.current.runSingleProbe("text-generation")
+      void result.current.runSingleProbe("models")
+    })
+    await waitFor(() =>
+      expect(mockRunApiVerificationProbe).toHaveBeenCalledTimes(2),
+    )
+    act(() => result.current.stopProbe("text-generation"))
+    await act(async () => {
+      text.resolve(acceptedProbe)
+      models.resolve({
+        ...acceptedProbe,
+        id: "models",
+        summary: "Models completed",
+      })
+    })
+    await waitFor(() =>
+      expect(
+        result.current.probes.find((p) => p.definition.id === "models")?.result
+          ?.summary,
+      ).toBe("Models completed"),
+    )
+    expect(
+      result.current.probes.find((p) => p.definition.id === "text-generation")
+        ?.result?.summaryKey,
+    ).toBe("verifyDialog.summaries.stopped")
+    expect(result.current.tools.isRunning).toBe(true)
   })
 
   it("sends the profile's custom request headers to the drawing test", async () => {

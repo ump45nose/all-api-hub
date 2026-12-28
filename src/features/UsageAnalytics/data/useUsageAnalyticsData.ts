@@ -11,8 +11,10 @@ import {
   PRODUCT_ANALYTICS_RESULTS,
   PRODUCT_ANALYTICS_SURFACE_IDS,
 } from "~/services/productAnalytics/contracts"
-import type { SiteAccount } from "~/types"
+import { tagStorage } from "~/services/tags/tagStorage"
+import type { SiteAccount, TagStore } from "~/types"
 import type { UsageHistoryStore } from "~/types/usageHistory"
+import { getErrorMessage } from "~/utils/core/error"
 import { createLogger } from "~/utils/core/logger"
 
 /**
@@ -38,11 +40,14 @@ function hasUsageAnalyticsData(store: UsageHistoryStore) {
 }
 
 export const useUsageAnalyticsData = () => {
+  const hasLoadedStoreRef = useRef(false)
   const mountedRef = useRef(false)
   const loadGenerationRef = useRef(0)
+  const [tagStore, setTagStore] = useState<TagStore | null>(null)
   const [accounts, setAccounts] = useState<SiteAccount[]>([])
   const [store, setStore] = useState<UsageHistoryStore | null>(null)
   const [isLoading, setIsLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   const enabledAccounts = useMemo(
     () => accounts.filter((account) => account.disabled !== true),
@@ -77,25 +82,37 @@ export const useUsageAnalyticsData = () => {
 
       try {
         setIsLoading(true)
-        const [nextAccounts, nextStore] = await Promise.all([
-          accountQueries.getAllAccounts(),
+        const [nextAccounts, nextStore, tags] = await Promise.allSettled([
+          accountQueries.getAllAccountsOrThrow(),
           usageHistoryStorage.getStore(),
+          tagStorage.getTagStore(),
         ])
+        if (nextAccounts.status === "rejected") throw nextAccounts.reason
         if (isCurrent()) {
-          setAccounts(nextAccounts)
-          setStore(nextStore)
+          if (tags.status === "fulfilled") setTagStore(tags.value)
+          if (nextStore.status === "fulfilled" || !hasLoadedStoreRef.current)
+            setAccounts(nextAccounts.value)
+        }
+        if (nextStore.status === "rejected") throw nextStore.reason
+        if (isCurrent()) {
+          hasLoadedStoreRef.current = true
+          setStore(nextStore.value)
+          setLoadError(null)
         }
         tracker?.complete(PRODUCT_ANALYTICS_RESULTS.Success, {
           insights: {
-            itemCount: nextAccounts.length,
-            usageDataPresent: hasUsageAnalyticsData(nextStore),
+            itemCount: nextAccounts.value.length,
+            usageDataPresent: hasUsageAnalyticsData(nextStore.value),
           },
         })
       } catch (error) {
         tracker?.complete(PRODUCT_ANALYTICS_RESULTS.Failure, {
           errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unknown,
         })
-        if (isCurrent()) logger.error("Failed to load data", error)
+        if (isCurrent()) {
+          logger.error("Failed to load data", error)
+          setLoadError(getErrorMessage(error, "Failed to load usage history"))
+        }
       } finally {
         if (isCurrent()) setIsLoading(false)
       }
@@ -113,11 +130,14 @@ export const useUsageAnalyticsData = () => {
   }, [loadData])
 
   return {
+    tagStore,
     accounts,
     enabledAccounts,
     disabledAccountIdSet,
     store,
     isLoading,
+    loadError,
+    hasLoadedData: store !== null,
     loadData,
   }
 }

@@ -1,7 +1,8 @@
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
-import UsageHistorySyncStateTable from "~/features/BasicSettings/components/tabs/UsageHistorySync/UsageHistorySyncStateTable"
+import UsageHistorySyncStateTable from "~/features/UsageAnalytics/sync/UsageHistorySyncStateTable"
+import { USAGE_HISTORY_SYNC_STATES } from "~/types/usageHistory"
 import { render, screen, within } from "~~/tests/test-utils/render"
 
 const createDeferred = <T,>() => {
@@ -24,16 +25,14 @@ describe("UsageHistorySyncStateTable", () => {
           {
             id: "account-1",
             accountName: "Example Account 1",
-            state: "never",
+            state: USAGE_HISTORY_SYNC_STATES.Never,
             lastSyncAtMs: null,
-            lastSyncAtLabel: "Never",
           },
           {
             id: "account-2",
             accountName: "Example Account 2",
-            state: "never",
+            state: USAGE_HISTORY_SYNC_STATES.Never,
             lastSyncAtMs: null,
-            lastSyncAtLabel: "Never",
           },
         ]}
         isLoading={false}
@@ -48,16 +47,13 @@ describe("UsageHistorySyncStateTable", () => {
       },
     )
 
-    await user.click(
-      within(screen.getByRole("row", { name: /Example Account 1/ })).getByRole(
-        "checkbox",
-      ),
-    )
-    await user.click(
-      within(screen.getByRole("row", { name: /Example Account 2/ })).getByRole(
-        "checkbox",
-      ),
-    )
+    const selectAll = screen.getByRole("checkbox", {
+      name: "usageAnalytics:syncTab.table.selectAll",
+    })
+    await user.click(selectAll)
+    for (const checkbox of screen.getAllByRole("checkbox")) {
+      expect(checkbox).toBeChecked()
+    }
 
     const syncSelectedButton = screen.getByRole("button", {
       name: "usageAnalytics:syncTab.actions.syncSelected",
@@ -72,6 +68,11 @@ describe("UsageHistorySyncStateTable", () => {
         name: "usageAnalytics:syncTab.actions.clearSelection",
       }),
     ).toBeEnabled()
+
+    await user.click(selectAll)
+    for (const checkbox of screen.getAllByRole("checkbox")) {
+      expect(checkbox).not.toBeChecked()
+    }
   })
 
   it("locks selection controls without marking them busy while selected accounts sync", async () => {
@@ -85,16 +86,14 @@ describe("UsageHistorySyncStateTable", () => {
           {
             id: "account-1",
             accountName: "Example Account 1",
-            state: "never",
+            state: USAGE_HISTORY_SYNC_STATES.Never,
             lastSyncAtMs: null,
-            lastSyncAtLabel: "Never",
           },
           {
             id: "account-2",
             accountName: "Example Account 2",
-            state: "never",
+            state: USAGE_HISTORY_SYNC_STATES.Never,
             lastSyncAtMs: null,
-            lastSyncAtLabel: "Never",
           },
         ]}
         isLoading={false}
@@ -148,5 +147,12 @@ describe("UsageHistorySyncStateTable", () => {
     expect(restoredSyncSelectedButton).toBeEnabled()
     expect(restoredSyncSelectedButton).not.toHaveAttribute("aria-busy")
     expect(clearSelectionButton).toBeEnabled()
+
+    await user.click(clearSelectionButton)
+    expect(restoredSyncSelectedButton).not.toBeInTheDocument()
+    for (const checkbox of screen.getAllByRole("checkbox")) {
+      expect(checkbox).not.toBeChecked()
+    }
+    expect(onSyncAccounts).toHaveBeenCalledTimes(1)
   })
 })

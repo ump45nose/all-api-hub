@@ -1,3 +1,6 @@
+import type { VerificationGenerationMetrics } from "~/services/verification/aiApiVerification/generationMetrics"
+import type { VerificationGenerationProgress } from "~/services/verification/aiApiVerification/generationProgress"
+
 /**
  * Canonical API verification types shared by services and UI.
  */
@@ -45,6 +48,10 @@ export const API_VERIFICATION_PROBE_IDS = {
 export type ApiVerificationProbeId =
   (typeof API_VERIFICATION_PROBE_IDS)[keyof typeof API_VERIFICATION_PROBE_IDS]
 
+/** A timeout is a request failure even when the provider returned no HTTP status. */
+export const REQUEST_TIMEOUT_SUMMARY_KEY =
+  "verifyDialog.summaries.requestTimedOut"
+
 export const API_VERIFICATION_PROBE_STATUSES = {
   Pass: "pass",
   Fail: "fail",
@@ -67,6 +74,9 @@ export const API_VERIFICATION_MEDIA_TYPES = {
 export type ApiVerificationProbeResult = {
   id: ApiVerificationProbeId
   status: ApiVerificationProbeStatus
+  metrics?: VerificationGenerationMetrics[]
+  /** Sanitized evidence for this live result; omitted from persisted summaries. */
+  generation?: VerificationGenerationProgress
   latencyMs: number
   /**
    * Generation mode selected for this probe. Absent for non-generation probes

@@ -27,6 +27,45 @@ export async function getServiceWorker(
   return await getExtensionServiceWorker(context)
 }
 
+export const COOKIE_OVERRIDE_SCOPES = {
+  Tab: "tab",
+  Extension: "extension",
+} as const
+
+/** Playwright intercepts a routed request before Chromium applies tab-scoped DNR rules. */
+export function readTempWindowCookieOverrides(worker: Worker, url: string) {
+  return readCookieOverrides(worker, url, COOKIE_OVERRIDE_SCOPES.Tab)
+}
+
+/** Check the selected Cookie while routing a synthetic browser request before DNR dispatch. */
+export function readCookieOverrides(
+  worker: Worker,
+  url: string,
+  scope: (typeof COOKIE_OVERRIDE_SCOPES)[keyof typeof COOKIE_OVERRIDE_SCOPES],
+) {
+  return worker.evaluate(
+    async ({ url, tabScoped }) => {
+      const rules = await chrome.declarativeNetRequest.getSessionRules()
+      return rules
+        .filter(
+          ({ condition }) =>
+            (tabScoped
+              ? condition.tabIds?.length === 1
+              : condition.initiatorDomains?.includes(chrome.runtime.id)) &&
+            condition.regexFilter &&
+            new RegExp(condition.regexFilter).test(url),
+        )
+        .flatMap(({ action }) => action.requestHeaders ?? [])
+        .filter(
+          ({ header, operation }) =>
+            header.toLowerCase() === "cookie" && operation === "set",
+        )
+        .map(({ value }) => value ?? "")
+    },
+    { url, tabScoped: scope === COOKIE_OVERRIDE_SCOPES.Tab },
+  )
+}
+
 /**
  * Persist a Plasmo-backed local-storage value from inside the service worker.
  *
@@ -380,4 +419,41 @@ export async function holdExtensionWindowNavigation(
       (globalThis as any).__releaseFixtureNavigation(),
     )
   }
+}
+
+/** Let Playwright intercept the initial document of a tab opened by extension UI. */
+export async function holdExtensionTabNavigation(
+  context: BrowserContext,
+  targetUrl: string,
+) {
+  const openedTabs = new WeakMap<Page, Promise<Page>>()
+  await context.exposeBinding(
+    "__testTabNavigation",
+    async ({ page }, phase: "prepare" | "attached") => {
+      if (phase === "prepare") {
+        const opened = context.waitForEvent("page")
+        // Context teardown may reject this if tab creation itself fails.
+        void opened.catch(() => {})
+        openedTabs.set(page, opened)
+        return
+      }
+      const opened = openedTabs.get(page)
+      if (!opened) throw new Error("Extension tab navigation was not prepared")
+      await opened
+      openedTabs.delete(page)
+    },
+  )
+  await context.addInitScript((url) => {
+    const scope = globalThis as any
+    const tabs = scope.chrome?.tabs
+    if (!tabs?.create) return
+    const create = tabs.create.bind(tabs)
+    tabs.create = async (options: Record<string, unknown>) => {
+      if (options.url !== url) return create(options)
+      await scope.__testTabNavigation("prepare")
+      const opened = await create({ ...options, url: "about:blank" })
+      await scope.__testTabNavigation("attached")
+      return tabs.update(opened.id, { url: options.url })
+    }
+  }, targetUrl)
 }

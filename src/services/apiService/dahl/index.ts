@@ -1,22 +1,44 @@
-import { QUOTA_PER_USD } from "~/constants/money"
+import { ACCOUNT_USAGE_SCOPES } from "~/constants/accountUsage"
+import { defineCookieAccountRefresh } from "~/services/accountCredentialRecovery/savedRead"
 import type {
   AccountData,
   ApiServiceAccountRequest,
 } from "~/services/accounts/accountDataModel"
+import {
+  accountBalanceObservation,
+  accountBalanceScope,
+} from "~/services/accounts/balanceSnapshot"
 import { createUnsupportedTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStats"
 import { DAHL_WEB_ORIGIN } from "~/services/accountSiteDefinitions/identifiers"
+import { balancePosition } from "~/services/amounts/balance"
+import { addDecimal, parseDecimal } from "~/services/amounts/decimal"
+import {
+  ASSET_KINDS,
+  BALANCE_CASH_CLASSIFICATIONS,
+  BALANCE_LABEL_KEYS,
+  BALANCE_NATURES,
+  BALANCE_RELATIONS,
+  EVIDENCE_KINDS,
+  FINANCIAL_ENUMERATION,
+} from "~/services/amounts/financialConstants"
 import type { UserInfo } from "~/services/apiAdapters/contracts/accountBootstrap"
 import {
   AccountKeyResourceError,
   ACCOUNT_KEY_RESOURCE_FAILURE_CODES as failures,
   type ResourceFailure,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
-import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
+import {
+  API_ERROR_CODES,
+  ApiError,
+  isAuthenticationRequiredError,
+} from "~/services/apiTransport/errors"
 import { isSafeHttpMethod } from "~/services/apiTransport/httpMethods"
 import { fetchApi } from "~/services/apiTransport/request"
 import { notifyApiTransportObserver } from "~/services/apiTransport/requestExecution"
-import type { ApiServiceRequest } from "~/services/apiTransport/type"
-import { hasCookieInterceptorPermissions } from "~/services/permissions/permissionManager"
+import type {
+  ApiResponseErrorDecoder,
+  ApiServiceRequest,
+} from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 import { isRecord } from "~/utils/core/object"
 
@@ -25,13 +47,13 @@ import {
   DAHL_KEY_STATUSES,
   DAHL_KEYS_ENDPOINT,
   DAHL_MODELS_ENDPOINT,
+  DAHL_TOKEN_ASSET,
   DAHL_TRANSFER_DIRECTIONS,
   DAHL_USAGE_ENDPOINT,
-  DAHL_USD_PER_TOKEN,
   type DahlTransferDirection,
 } from "./constants"
 import { parseDahlIdentity } from "./identity"
-import { getDahlCookieSession, withDahlSession } from "./session"
+import { dahlSession, prepareDahlRequest, withDahlSession } from "./session"
 
 const origin = DAHL_WEB_ORIGIN
 const keyStatuses: readonly string[] = Object.values(DAHL_KEY_STATUSES)
@@ -42,6 +64,31 @@ const invalid = (endpoint: string) =>
     endpoint,
     API_ERROR_CODES.JSON_PARSE_ERROR,
   )
+
+/**
+ * The console rejects a signed-out session with
+ * `{error:{code:"invalid_api_key",message:"not signed in",type:"authentication_error"}}`.
+ * Only that provider envelope is attributable; proxy or page answers stay unattributed.
+ */
+const decodeDahlResponseError: ApiResponseErrorDecoder = (response) => {
+  if (response.ok || !isRecord(response.body)) return null
+  const error = response.body.error
+  if (!isRecord(error) || error.type !== "authentication_error") return null
+  const message =
+    typeof error.message === "string" && error.message.trim()
+      ? error.message.trim()
+      : undefined
+  const upstreamCode =
+    typeof error.code === "string" && /^[a-z_]{1,40}$/.test(error.code)
+      ? error.code
+      : undefined
+  if (!message && !upstreamCode) return null
+  return {
+    kind: "http",
+    ...(message ? { message } : {}),
+    ...(upstreamCode ? { upstreamCode } : {}),
+  }
+}
 
 /** Only the console's HttpOnly session authenticates account operations. */
 async function read(
@@ -61,40 +108,21 @@ async function read(
     )
   return withDahlSession(request, async (request) => {
     const method = (options.method ?? "GET").toUpperCase()
-    const session = getDahlCookieSession(request, new URL(endpoint, origin))
-    const firefox = import.meta.env.BROWSER === "firefox"
-    if (firefox && !(await hasCookieInterceptorPermissions()))
-      throw new ApiError(
-        "Dahl requires Cookie interceptor permissions",
-        undefined,
-        endpoint,
-        API_ERROR_CODES.COOKIE_PERMISSION_REQUIRED,
-      )
+    const prepared = await prepareDahlRequest(
+      request,
+      new URL(endpoint, origin),
+    )
     const body = await fetchApi<unknown>(
       {
-        ...request,
-        auth: {
-          ...request.auth,
-          accessToken: undefined,
-          ...(firefox ? { cookie: session.cookieHeader } : {}),
-        },
-        ...(firefox
-          ? {
-              // The existing interceptor sends the captured Cookie; never delegate
-              // this operation to a page using its mutable ambient login.
-              cookieSession: undefined,
-              fetchContext: undefined,
-              forceTempWindow: false,
-            }
-          : { cookieSession: session }),
+        ...prepared.request,
         // Preflight and readback failures cannot establish mutation dispatch.
         observer: isSafeHttpMethod(method) ? undefined : request.observer,
       },
       {
         endpoint,
         options: { cache: "no-store", ...options },
-        currentTabTransport: "disabled",
-        ...(firefox ? { tempWindowFallback: {} } : {}),
+        errorResponseDecoder: decodeDahlResponseError,
+        ...prepared.transport,
       },
       true,
     )
@@ -154,38 +182,119 @@ export async function fetchAccountData(
 ): Promise<AccountData> {
   return withDahlSession(request, async (request) => {
     const { body } = await account(request)
-    const tokens =
-      count(body.token_balance, DAHL_ACCOUNT_ENDPOINT) +
-      count(body.tokens_on_keys, DAHL_ACCOUNT_ENDPOINT)
-    const usageEndpoint = DAHL_USAGE_ENDPOINT
-    const usage = await read(request, usageEndpoint)
-    const totalTokens =
-      count(usage.total_input_tokens, usageEndpoint) +
-      count(usage.total_output_tokens, usageEndpoint)
-    return {
-      quota: Math.round(tokens * DAHL_USD_PER_TOKEN * QUOTA_PER_USD),
-      today_quota_consumption: 0,
-      today_prompt_tokens: 0,
-      today_completion_tokens: 0,
-      today_requests_count: 0,
-      today_income: 0,
-      // days=1 has no verified day-boundary contract. Do not label it "today".
-      todayStatsAvailability: createUnsupportedTodayStatsAvailability(),
-      usage: {
-        scope: "rolling_window",
-        totalTokens,
-        totalRequests: count(usage.total_requests, usageEndpoint),
-        totalCost: totalTokens * DAHL_USD_PER_TOKEN,
-      },
-      subscription: {
-        name: "Dahl",
-        billingType: "tokens",
-        remainingTokens: tokens,
-        isActive: true,
-      },
-      checkIn: request.checkIn,
-    }
+    return buildAccountData(request, body)
   })
+}
+
+type DahlProfile = { id: string; body: Record<string, unknown> }
+
+/** Verify the saved identity and keep the combined account body for the balance build. */
+async function readDahlProfile(request: ApiServiceRequest) {
+  const { body, user } = await account(request)
+  return { id: user.id, body }
+}
+
+export const refreshAccount = defineCookieAccountRefresh<DahlProfile>({
+  session: dahlSession,
+  identity: readDahlProfile,
+  readBalance: (request, profile) => buildAccountData(request, profile.body),
+  isRejected: isAuthenticationRequiredError,
+})
+
+/** Build token positions and the rolling usage window from a verified account body. */
+async function buildAccountData(
+  request: ApiServiceAccountRequest,
+  body: Record<string, unknown>,
+): Promise<AccountData> {
+  const capturedAt = Date.now()
+  const usageEndpoint = DAHL_USAGE_ENDPOINT
+  const usage = await read(request, usageEndpoint).catch(() => undefined)
+  const usageCount = (value: unknown) =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+      ? value
+      : undefined
+  const input = usageCount(usage?.total_input_tokens),
+    output = usageCount(usage?.total_output_tokens)
+  const totalTokens =
+    input !== undefined && output !== undefined ? input + output : undefined
+  const tokenAmount = (value: unknown) => {
+    const parsed = parseDecimal(value)
+    return parsed !== undefined && /^\d+$/.test(parsed) ? parsed : undefined
+  }
+  const pool = tokenAmount(body.token_balance),
+    keys = tokenAmount(body.tokens_on_keys)
+  let total: string | undefined
+  if (pool !== undefined && keys !== undefined) {
+    try {
+      total = addDecimal(pool, keys)
+    } catch {
+      // A bounded derived total must not discard independently valid balances.
+    }
+  }
+  const scope = accountBalanceScope(request)
+  const source = {
+    adapter: "dahl",
+    contractVersion: "2",
+    operation: DAHL_ACCOUNT_ENDPOINT,
+    kind: EVIDENCE_KINDS.Reported,
+  }
+  const position = (id: string, value: unknown) =>
+    balancePosition({
+      id,
+      scope,
+      value,
+      source,
+      observedAt: capturedAt,
+      asset: { kind: ASSET_KINDS.Quota, ...DAHL_TOKEN_ASSET },
+      nature: BALANCE_NATURES.Prepaid,
+      cashClassification: BALANCE_CASH_CLASSIFICATIONS.NotCash,
+    })
+  return {
+    ...accountBalanceObservation(
+      scope,
+      [
+        {
+          ...position("total", total),
+          labelKey: BALANCE_LABEL_KEYS.TotalTokens,
+          amount: {
+            ...position("total", total).amount,
+            source: {
+              ...source,
+              kind: EVIDENCE_KINDS.Derived,
+              inputs: ["token_balance", "tokens_on_keys"],
+            },
+          },
+        },
+        {
+          ...position("pool", pool),
+          labelKey: BALANCE_LABEL_KEYS.PoolTokens,
+          parentId: "total",
+          relation: BALANCE_RELATIONS.Component,
+        },
+        {
+          ...position("keys", keys),
+          labelKey: BALANCE_LABEL_KEYS.AllocatedTokens,
+          parentId: "total",
+          relation: BALANCE_RELATIONS.Allocation,
+        },
+      ],
+      capturedAt,
+      FINANCIAL_ENUMERATION.Complete,
+    ),
+    today_quota_consumption: 0,
+    today_prompt_tokens: 0,
+    today_completion_tokens: 0,
+    today_requests_count: 0,
+    today_income: 0,
+    // days=1 has no verified day-boundary contract. Do not label it "today".
+    todayStatsAvailability: createUnsupportedTodayStatsAvailability(),
+    usage: {
+      scope: ACCOUNT_USAGE_SCOPES.RollingWindow,
+      totalTokens,
+      totalRequests: usageCount(usage?.total_requests),
+    },
+    checkIn: request.checkIn,
+  }
 }
 
 export type DahlKey = {
@@ -332,6 +441,11 @@ export async function fetchModels(
     { endpoint: DAHL_MODELS_ENDPOINT },
     true,
   )
+  return parseDahlModels(response)
+}
+
+/** Parse the public IDs independently of the anonymous request. */
+export function parseDahlModels(response: unknown) {
   if (!isRecord(response) || !Array.isArray(response.data))
     throw invalid(DAHL_MODELS_ENDPOINT)
   return [

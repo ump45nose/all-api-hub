@@ -11,6 +11,11 @@ const PROVIDER_SETTINGS = {
 
 export type Sub2ApiOAuthProvider = keyof typeof PROVIDER_SETTINGS
 
+/** Static method labels; discovery may refine the deployment's OIDC display name. */
+export function getSub2ApiOAuthMethod(id: Sub2ApiOAuthProvider) {
+  return { id, label: PROVIDER_SETTINGS[id].label }
+}
+
 const COMPLETION_PATH = "/dashboard"
 const COMPLETION_REQUEST_PARAM = "all_api_hub_login"
 
@@ -39,7 +44,10 @@ export function discoverSub2ApiOAuthMethods(
         ? settings.oidc_oauth_provider_name.trim()
         : ""
     return [
-      { id, label: id === "oidc" && oidcName ? oidcName : provider.label },
+      {
+        ...getSub2ApiOAuthMethod(id),
+        ...(id === "oidc" && oidcName ? { label: oidcName } : {}),
+      },
     ]
   })
 }
@@ -88,14 +96,4 @@ export function isSub2ApiOAuthCompletionUrl(
   requestId: string,
 ): boolean {
   return url.href === completionUrl(origin, requestId).href
-}
-
-/** Sub2API user IDs are positive integers, not usernames or cached display names. */
-export function normalizeSub2ApiLoginIdentity(value: unknown): string | null {
-  if (typeof value === "number") {
-    return Number.isSafeInteger(value) && value > 0 ? String(value) : null
-  }
-  if (typeof value !== "string") return null
-  const id = value.trim()
-  return /^[1-9]\d*$/.test(id) ? id : null
 }

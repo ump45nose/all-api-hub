@@ -2,6 +2,7 @@ import userEvent from "@testing-library/user-event"
 import type { ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { CURRENCIES } from "~/constants/money"
 import {
   createAccountSource,
   createProfileSource,
@@ -14,6 +15,7 @@ import {
   type ModelGroupContext,
 } from "~/features/ModelList/groups/groupContext"
 import ModelItem from "~/features/ModelList/presentation/ModelItem"
+import { MODEL_LIST_TEST_IDS } from "~/features/ModelList/testIds"
 import {
   MODEL_PRICE_PRECISION_KINDS,
   MODEL_PRICE_SOURCE_KINDS,
@@ -106,7 +108,7 @@ describe("ModelItem profile actions", () => {
           usdPerMillionTokens: { input: 0, output: 0 },
         }}
         exchangeRate={1}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={true}
         groupRatios={{}}
         groupContext={NOT_APPLICABLE_GROUP_CONTEXT}
@@ -133,9 +135,7 @@ describe("ModelItem profile actions", () => {
       }),
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", {
-        name: "modelList:expandDetails",
-      }),
+      screen.queryByTestId(MODEL_LIST_TEST_IDS.modelExpandButton),
     ).not.toBeInTheDocument()
 
     await user.click(
@@ -159,6 +159,7 @@ describe("ModelItem profile actions", () => {
     expect(onVerifyCliSupport).toHaveBeenCalledWith(
       profileSource,
       "gpt-4o-mini",
+      undefined,
     )
   })
 
@@ -195,7 +196,7 @@ describe("ModelItem profile actions", () => {
           usdPerMillionTokens: { input: 0, output: 0 },
         }}
         exchangeRate={1}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={true}
         groupRatios={{}}
         groupContext={NOT_APPLICABLE_GROUP_CONTEXT}
@@ -274,7 +275,7 @@ describe("ModelItem profile actions", () => {
           usdPerMillionTokens: { input: 0, output: 0 },
         }}
         exchangeRate={1}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={true}
         groupRatios={{}}
         groupContext={NOT_APPLICABLE_GROUP_CONTEXT}
@@ -326,7 +327,7 @@ describe("ModelItem profile actions", () => {
           usdPerMillionTokens: { input: 0, output: 0 },
         }}
         exchangeRate={1}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={true}
         groupRatios={{}}
         groupContext={NOT_APPLICABLE_GROUP_CONTEXT}
@@ -381,7 +382,7 @@ describe("ModelItem profile actions", () => {
           usdPerMillionTokens: { input: 0, output: 0 },
         }}
         exchangeRate={1}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={true}
         groupRatios={{}}
         groupContext={NOT_APPLICABLE_GROUP_CONTEXT}
@@ -390,11 +391,15 @@ describe("ModelItem profile actions", () => {
       />,
     )
 
+    const profileBadge = await screen.findByText(
+      "modelList:sourceLabels.profileBadge",
+    )
+    expect(profileBadge).toBeInTheDocument()
+
+    await user.hover(profileBadge)
+
     expect(
-      await screen.findByText("modelList:sourceLabels.profileBadge"),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", {
+      await screen.findByRole("button", {
         name: "modelList:actions.copySiteUrl",
       }),
     ).toBeInTheDocument()
@@ -450,7 +455,7 @@ describe("ModelItem profile actions", () => {
           usdPerMillionTokens: { input: 0, output: 0 },
         }}
         exchangeRate={1}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={true}
         groupRatios={{ default: 1 }}
         effectiveGroup="default"
@@ -460,19 +465,19 @@ describe("ModelItem profile actions", () => {
       />,
     )
 
-    const sourceBadge = await screen.findByText("Example Account · example.com")
+    const sourceBadge = await screen.findByText("Example Account")
     expect(sourceBadge).toBeInTheDocument()
     expect(sourceBadge.closest("[data-slot]")).toHaveAttribute(
       "title",
       "https://example.com",
     )
-    expect(sourceBadge.closest("button")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Example Account" }),
+    ).toHaveAttribute("aria-haspopup", "dialog")
   })
 
-  it("lets callers reuse the source badge as an account-filter shortcut", async () => {
+  it("shows the compact source capsule and toolbar for selected single-account rows", async () => {
     const user = userEvent.setup()
-    const onFilterAccount = vi.fn()
-
     const accountSource = createAccountSource({
       id: "account-1",
       name: "Example Account",
@@ -508,7 +513,70 @@ describe("ModelItem profile actions", () => {
           usdPerMillionTokens: { input: 0, output: 0 },
         }}
         exchangeRate={1}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
+        showEndpointTypes={true}
+        groupRatios={{ default: 1 }}
+        effectiveGroup="default"
+        groupContext={NOT_APPLICABLE_GROUP_CONTEXT}
+        activeGroupContext={EMPTY_ACTIVE_GROUP_CONTEXT}
+        source={accountSource}
+      />,
+    )
+
+    const sourceBadge = await screen.findByText("Example Account")
+    expect(sourceBadge).toBeInTheDocument()
+
+    await user.hover(sourceBadge)
+    expect(
+      await screen.findByRole("button", {
+        name: "modelList:actions.copySiteUrl",
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "modelList:actions.openSite" }),
+    ).toBeInTheDocument()
+  })
+
+  it("lets callers reuse the source badge as an account-filter shortcut", async () => {
+    const user = userEvent.setup()
+    const onFilterAccount = vi.fn()
+
+    const accountSource = createAccountSource({
+      id: "account-1",
+      name: "Example Account",
+      username: "tester",
+      balance: { USD: 0, CNY: 0 },
+      todayConsumption: { USD: 0, CNY: 0 },
+      todayIncome: { USD: 0, CNY: 0 },
+      todayTokens: { upload: 0, download: 0 },
+      todayStatsAvailability: buildCompleteTodayStatsAvailability(),
+      health: { status: SiteHealthStatus.Healthy },
+      siteType: "new-api",
+      baseUrl: "https://example.com",
+      token: "token",
+      userId: "1",
+      authType: AuthTypeEnum.AccessToken,
+      checkIn: buildCheckInConfig(),
+    })
+
+    const { rerender } = render(
+      <ModelItem
+        resolvedVendor={{ state: "unknown" }}
+        model={{
+          model_name: "gpt-4o-mini",
+          quota_type: 0,
+          model_ratio: 0,
+          model_price: 0,
+          completion_ratio: 1,
+          enable_groups: ["default"],
+          supported_endpoint_types: [],
+        }}
+        calculatedPrice={{
+          kind: CALCULATED_PRICE_KINDS.TOKEN,
+          usdPerMillionTokens: { input: 0, output: 0 },
+        }}
+        exchangeRate={1}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={true}
         groupRatios={{ default: 1 }}
         effectiveGroup="default"
@@ -520,14 +588,186 @@ describe("ModelItem profile actions", () => {
     )
 
     const sourceBadgeButton = (
-      await screen.findByText("Example Account · example.com")
+      await screen.findByText("Example Account")
     ).closest("button")
     expect(sourceBadgeButton).not.toBeNull()
     expect(sourceBadgeButton).toHaveAttribute("title", "https://example.com")
+    expect(sourceBadgeButton).toHaveAttribute("aria-pressed", "false")
+    expect(
+      screen.queryByRole("button", { name: "modelList:actions.copySiteUrl" }),
+    ).not.toBeInTheDocument()
+
+    await user.hover(sourceBadgeButton!)
+    expect(
+      await screen.findByRole("button", {
+        name: "modelList:actions.copySiteUrl",
+      }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "modelList:actions.openSite" }),
+    ).toBeInTheDocument()
 
     await user.click(sourceBadgeButton!)
 
     expect(onFilterAccount).toHaveBeenCalledWith(accountSource.account.id)
+
+    rerender(
+      <ModelItem
+        resolvedVendor={{ state: "unknown" }}
+        model={{
+          model_name: "gpt-4o-mini",
+          quota_type: 0,
+          model_ratio: 0,
+          model_price: 0,
+          completion_ratio: 1,
+          enable_groups: ["default"],
+          supported_endpoint_types: [],
+        }}
+        calculatedPrice={{
+          kind: CALCULATED_PRICE_KINDS.TOKEN,
+          usdPerMillionTokens: { input: 0, output: 0 },
+        }}
+        exchangeRate={1}
+        priceDisplay={{ target: CURRENCIES.USD }}
+        showEndpointTypes={true}
+        groupRatios={{ default: 1 }}
+        effectiveGroup="default"
+        groupContext={NOT_APPLICABLE_GROUP_CONTEXT}
+        activeGroupContext={EMPTY_ACTIVE_GROUP_CONTEXT}
+        source={accountSource}
+        isAccountFilterActive={true}
+        onFilterAccount={onFilterAccount}
+      />,
+    )
+
+    expect(
+      screen.getByText("Example Account").closest("button"),
+    ).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("uses a divider-separated popover toolbar and direct clear chip on touch devices", async () => {
+    const user = userEvent.setup()
+    const onFilterAccount = vi.fn()
+    const previousMatchMedia = window.matchMedia
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes("hover: none") || query.includes("coarse"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+
+    try {
+      const accountSource = createAccountSource({
+        id: "account-1",
+        name: "Example Account",
+        username: "tester",
+        balance: { USD: 0, CNY: 0 },
+        todayConsumption: { USD: 0, CNY: 0 },
+        todayIncome: { USD: 0, CNY: 0 },
+        todayTokens: { upload: 0, download: 0 },
+        todayStatsAvailability: buildCompleteTodayStatsAvailability(),
+        health: { status: SiteHealthStatus.Healthy },
+        siteType: "new-api",
+        baseUrl: "https://example.com",
+        token: "token",
+        userId: "1",
+        authType: AuthTypeEnum.AccessToken,
+        checkIn: buildCheckInConfig(),
+      })
+
+      const { rerender } = render(
+        <ModelItem
+          resolvedVendor={{ state: "unknown" }}
+          model={{
+            model_name: "gpt-4o-mini",
+            quota_type: 0,
+            model_ratio: 0,
+            model_price: 0,
+            completion_ratio: 1,
+            enable_groups: ["default"],
+            supported_endpoint_types: [],
+          }}
+          calculatedPrice={{
+            kind: CALCULATED_PRICE_KINDS.TOKEN,
+            usdPerMillionTokens: { input: 0, output: 0 },
+          }}
+          exchangeRate={1}
+          priceDisplay={{ target: CURRENCIES.USD }}
+          showEndpointTypes={true}
+          groupRatios={{ default: 1 }}
+          effectiveGroup="default"
+          groupContext={NOT_APPLICABLE_GROUP_CONTEXT}
+          activeGroupContext={EMPTY_ACTIVE_GROUP_CONTEXT}
+          source={accountSource}
+          onFilterAccount={onFilterAccount}
+        />,
+      )
+
+      const trigger = (await screen.findByText("Example Account")).closest(
+        "button",
+      )
+      expect(trigger).not.toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "modelList:actions.copySiteUrl" }),
+      ).not.toBeInTheDocument()
+
+      await user.click(trigger!)
+
+      expect(await screen.findByText("https://example.com")).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "modelList:actions.copySiteUrl" }),
+      ).toBeInTheDocument()
+      expect(
+        screen.getByRole("button", { name: "modelList:actions.openSite" }),
+      ).toBeInTheDocument()
+
+      const filterButtons = screen.getAllByRole("button", {
+        name: "Example Account",
+      })
+      await user.click(filterButtons[filterButtons.length - 1]!)
+      expect(onFilterAccount).toHaveBeenCalledWith(accountSource.account.id)
+
+      rerender(
+        <ModelItem
+          resolvedVendor={{ state: "unknown" }}
+          model={{
+            model_name: "gpt-4o-mini",
+            quota_type: 0,
+            model_ratio: 0,
+            model_price: 0,
+            completion_ratio: 1,
+            enable_groups: ["default"],
+            supported_endpoint_types: [],
+          }}
+          calculatedPrice={{
+            kind: CALCULATED_PRICE_KINDS.TOKEN,
+            usdPerMillionTokens: { input: 0, output: 0 },
+          }}
+          exchangeRate={1}
+          priceDisplay={{ target: CURRENCIES.USD }}
+          showEndpointTypes={true}
+          groupRatios={{ default: 1 }}
+          effectiveGroup="default"
+          groupContext={NOT_APPLICABLE_GROUP_CONTEXT}
+          activeGroupContext={EMPTY_ACTIVE_GROUP_CONTEXT}
+          source={accountSource}
+          isAccountFilterActive={true}
+          onFilterAccount={onFilterAccount}
+        />,
+      )
+
+      const clearButton = screen.getByRole("button", {
+        name: "common:actions.clear",
+      })
+      await user.click(clearButton)
+      expect(onFilterAccount).toHaveBeenCalledTimes(2)
+    } finally {
+      window.matchMedia = previousMatchMedia
+    }
   })
 
   it("renders account-key fallback rows as catalog-only cards", async () => {
@@ -566,7 +806,7 @@ describe("ModelItem profile actions", () => {
           usdPerMillionTokens: { input: 0, output: 0 },
         }}
         exchangeRate={1}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={true}
         groupRatios={{ default: 1 }}
         effectiveGroup="default"
@@ -594,9 +834,7 @@ describe("ModelItem profile actions", () => {
       screen.queryByText(/modelList:(currentUsableGroups|siteSupportedGroups)/),
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("button", {
-        name: "modelList:expandDetails",
-      }),
+      screen.queryByTestId(MODEL_LIST_TEST_IDS.modelExpandButton),
     ).not.toBeInTheDocument()
   })
 
@@ -642,7 +880,7 @@ describe("ModelItem profile actions", () => {
           reason: MODEL_UNAVAILABLE_PRICE_REASONS.MODEL_LIST_ONLY,
         }}
         exchangeRate={1}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={true}
         groupRatios={{ default: 1 }}
         groupContext={NOT_APPLICABLE_GROUP_CONTEXT}
@@ -714,7 +952,7 @@ describe("ModelItem profile actions", () => {
           usdPerMillionTokens: { input: 0, output: 0 },
         }}
         exchangeRate={1}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={true}
         groupRatios={{ default: 1 }}
         effectiveGroup="default"
@@ -781,7 +1019,7 @@ describe("ModelItem profile actions", () => {
           usdPerMillionTokens: { input: 2, output: 2 },
         }}
         exchangeRate={7}
-        showRealPrice={true}
+        priceDisplay={{ target: CURRENCIES.CNY }}
         showEndpointTypes={true}
         groupRatios={{ default: 1 }}
         effectiveGroup="default"

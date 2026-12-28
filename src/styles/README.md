@@ -200,7 +200,9 @@ text such as badge counts follows its parent and must not receive a second
 increment.
 
 `MarkdownContent` owns Markdown parsing, sanitization, links, typography, and
-native disclosure state. Announcements and feedback previews share it. Enable
+native disclosure state through Streamdown. Announcements, feedback previews,
+and incremental verification output share it; use `streaming` while a response
+is arriving so incomplete Markdown remains readable. Enable
 only the typography plugin in the Tailwind v4 stylesheet; loading the legacy
 Tailwind config would also enable unrelated form resets. The `prose-sm` root
 uses `text-sm`; headings and other relative text follow it. Semantic prose
@@ -228,8 +230,11 @@ content UI sets it only on its Shadow DOM appearance wrapper. Never write these
 preferences to the host webpage's document or body.
 
 Content UI imports `content.css`, a separate stylesheet entry. The content-only
-PostCSS pass resolves declaration-level rem lengths at a 16px baseline,
-including typography, spacing, control geometry, and CSS variables. It leaves
+PostCSS pass resolves rem lengths in declarations and container queries at a
+16px baseline, including typography, spacing, control geometry, and CSS variables.
+Import shared verification workspace styles through `style.css` so the injected
+panel receives this pass even on pages with a 100px root font. A component-level
+CSS import bypasses the content entry. The pass leaves
 relative em values, strings, URLs, and media-query breakpoints intact. Merely
 setting a Shadow DOM wrapper's font-size cannot isolate rem from the host html.
 Extension document CSS keeps rem values, and browser page zoom continues to

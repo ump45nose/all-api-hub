@@ -9,6 +9,8 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { ConfirmDialog } from "~/components/ui"
+import { BASIC_SETTINGS_TAB_IDS } from "~/constants/basicSettingsTabs"
+import { SETTINGS_ANCHORS } from "~/constants/settingsAnchors"
 import { SITE_TYPES } from "~/constants/siteType"
 import { ManagedSiteTokenBatchExportDialog } from "~/features/KeyManagement/batchExport/ManagedSiteTokenBatchExportDialog"
 import { ManagedSiteTokenBatchExportFooter } from "~/features/KeyManagement/batchExport/ManagedSiteTokenBatchExportFooter"
@@ -33,11 +35,14 @@ import {
   PROTECTION_BYPASS_SURFACES,
   PROTECTION_BYPASS_USER_COMMANDS,
 } from "~/services/protectionBypass/contracts"
+import { API_TYPES } from "~/services/verification/aiApiVerification/types"
 import {
+  MANAGED_SITE_TOKEN_BATCH_IMPORT_MODES as IMPORT_MODES,
   MANAGED_SITE_TOKEN_BATCH_EXPORT_BLOCKED_DETAIL_CODES,
   MANAGED_SITE_TOKEN_BATCH_EXPORT_BLOCKED_REASON_CODES,
   MANAGED_SITE_TOKEN_BATCH_EXPORT_PREVIEW_STATUSES,
   MANAGED_SITE_TOKEN_BATCH_EXPORT_WARNING_CODES,
+  MANAGED_SITE_TOKEN_BATCH_IMPORT_SOURCES,
   type ManagedSiteTokenBatchExportExecutionResult,
   type ManagedSiteTokenBatchExportPreview,
   type ManagedSiteTokenBatchExportPreviewItem,
@@ -66,7 +71,7 @@ const manualPreviewTarget = {
 }
 
 const trustedRepairIntent = {
-  source: "repair-created",
+  source: MANAGED_SITE_TOKEN_BATCH_IMPORT_SOURCES.REPAIR_CREATED,
   verification: "trusted-new",
 } as const
 
@@ -80,11 +85,14 @@ const {
   mockLoadNewApiChannelKeyWithVerification,
   mockOpenNewApiManagedVerification,
   mockOpenSettingsTab,
+  mockOpenSettingsTabInNewTab,
+  mockOpenManagedSiteChannelsPage,
   mockPreparePreview,
   mockPushWithinOptionsPage,
   mockTrackProductAnalyticsActionCompleted,
   mockTrackProductAnalyticsActionStarted,
   mockToastSuccess,
+  mockToastWarning,
   mockToastError,
   mockUserPreferencesContextValue,
   mockVerificationDialogState,
@@ -102,11 +110,14 @@ const {
   mockLoadNewApiChannelKeyWithVerification: vi.fn(),
   mockOpenNewApiManagedVerification: vi.fn(),
   mockOpenSettingsTab: vi.fn(),
+  mockOpenSettingsTabInNewTab: vi.fn(),
+  mockOpenManagedSiteChannelsPage: vi.fn(),
   mockPreparePreview: vi.fn(),
   mockPushWithinOptionsPage: vi.fn(),
   mockTrackProductAnalyticsActionCompleted: vi.fn(),
   mockTrackProductAnalyticsActionStarted: vi.fn(),
   mockToastSuccess: vi.fn(),
+  mockToastWarning: vi.fn(),
   mockToastError: vi.fn(),
   mockUserPreferencesContextValue: {
     current: {} as Record<string, unknown>,
@@ -119,7 +130,12 @@ const {
 vi.mock("~/utils/navigation", async (importOriginal) => {
   const actual = await importOriginal<typeof import("~/utils/navigation")>()
 
-  return { ...actual, openSettingsTab: mockOpenSettingsTab }
+  return {
+    ...actual,
+    openSettingsTab: mockOpenSettingsTab,
+    openSettingsTabInNewTab: mockOpenSettingsTabInNewTab,
+    openManagedSiteChannelsPage: mockOpenManagedSiteChannelsPage,
+  }
 })
 vi.mock("~/utils/navigation/optionsPage", async (importOriginal) => {
   const actual =
@@ -238,6 +254,7 @@ vi.mock("~/services/productAnalytics/actions", () => ({
 vi.mock("~/lib/notify", () => ({
   default: {
     success: mockToastSuccess,
+    warning: mockToastWarning,
     error: mockToastError,
   },
 }))
@@ -636,6 +653,7 @@ const sub2ApiPreview: ManagedSiteTokenBatchExportPreview = {
 }
 
 const renderDialog = (props?: {
+  isPopup?: boolean
   onClose?: () => void
   onCompleted?: (result: unknown) => void
   intent?: typeof manualPreviewTarget.intent | typeof trustedRepairIntent
@@ -644,6 +662,7 @@ const renderDialog = (props?: {
   render(
     <ManagedSiteTokenBatchExportDialog
       isOpen={true}
+      isPopup={props?.isPopup}
       onClose={props?.onClose ?? vi.fn()}
       items={props?.items ?? [{ account, runtimeKey }]}
       intent={props?.intent}
@@ -791,7 +810,7 @@ describe("ManagedSiteTokenBatchExportDialog", () => {
         ...(mockUserPreferencesContextValue.current
           .preferences as Partial<UserPreferences>),
         managedSiteTokenBatchImportModes: {
-          [manualPreviewTarget.targetFingerprint]: "grouped",
+          [manualPreviewTarget.targetFingerprint]: IMPORT_MODES.GROUPED,
         },
       }
       mockPreparePreview.mockResolvedValue(preview)
@@ -828,7 +847,14 @@ describe("ManagedSiteTokenBatchExportDialog", () => {
         draft: item.draft ? { ...item.draft, type: "chat" } : null,
       })),
     })
-    renderDialog()
+    render(
+      <ManagedSiteTokenBatchExportDialog
+        isOpen
+        items={[{ account, runtimeKey }]}
+        onClose={vi.fn()}
+        staleRuntimeKeyIds={new Set()}
+      />,
+    )
     await screen.findByRole("checkbox", { name: "Account 1 / Token 1" })
     expect(
       within(
@@ -858,10 +884,12 @@ describe("ManagedSiteTokenBatchExportDialog", () => {
     await user.click(getBatchImportConfirmButton())
     expect(mockExecuteBatchExport).toHaveBeenCalledWith(
       expect.objectContaining({
-        mode: "reuse",
+        mode: IMPORT_MODES.REUSE,
         targetsByGroupId: { [preview.items[0]!.id]: target.ref },
       }),
     )
+    const { runtimeKeySignals } = mockExecuteBatchExport.mock.calls[0]![0]
+    expect(new Set(runtimeKeySignals.values()).size).toBe(2)
   })
 
   it.each(["existing", "new"])(
@@ -888,7 +916,7 @@ describe("ManagedSiteTokenBatchExportDialog", () => {
         ...(mockUserPreferencesContextValue.current
           .preferences as Partial<UserPreferences>),
         managedSiteTokenBatchImportModes: {
-          [manualPreviewTarget.targetFingerprint]: "reuse",
+          [manualPreviewTarget.targetFingerprint]: IMPORT_MODES.REUSE,
         },
       }
       renderDialog()
@@ -921,7 +949,7 @@ describe("ManagedSiteTokenBatchExportDialog", () => {
       await user.click(getBatchImportConfirmButton())
       expect(mockExecuteBatchExport).toHaveBeenCalledWith(
         expect.objectContaining({
-          mode: "reuse",
+          mode: IMPORT_MODES.REUSE,
           targetsByGroupId: {
             [preview.items[0]!.id]:
               choice === "existing" ? targets[1]!.ref : null,
@@ -1000,7 +1028,7 @@ describe("ManagedSiteTokenBatchExportDialog", () => {
     await waitFor(() =>
       expect(mockExecuteBatchExport).toHaveBeenCalledWith(
         expect.objectContaining({
-          mode: "grouped",
+          mode: IMPORT_MODES.GROUPED,
           resourceNamesByItemId: { [preview.items[0]!.id]: "Shared provider" },
         }),
       ),
@@ -1012,7 +1040,7 @@ describe("ManagedSiteTokenBatchExportDialog", () => {
     ).toBeVisible()
   })
 
-  it.each(["grouped", "independent"] as const)(
+  it.each([IMPORT_MODES.GROUPED, IMPORT_MODES.INDEPENDENT] as const)(
     "restores %s only for the current target connection",
     async (mode) => {
       const preferences = mockUserPreferencesContextValue.current
@@ -1023,7 +1051,10 @@ describe("ManagedSiteTokenBatchExportDialog", () => {
           ...preferences,
           managedSiteTokenBatchImportModes: {
             "test-target-fingerprint": mode,
-            "different-target": mode === "grouped" ? "independent" : "grouped",
+            "different-target":
+              mode === IMPORT_MODES.GROUPED
+                ? IMPORT_MODES.INDEPENDENT
+                : IMPORT_MODES.GROUPED,
           },
         },
       }
@@ -1379,7 +1410,7 @@ describe("ManagedSiteTokenBatchExportDialog", () => {
   it("keeps selection and edited models when repair review switches to complete checks", async () => {
     const user = userEvent.setup()
     const completeIntent = {
-      source: "repair-created",
+      source: MANAGED_SITE_TOKEN_BATCH_IMPORT_SOURCES.REPAIR_CREATED,
       verification: "complete",
     } as const
     const trustedPreview = {
@@ -1628,46 +1659,60 @@ describe("ManagedSiteTokenBatchExportDialog", () => {
     )
   })
 
-  it("replaces an in-flight preview when the active runtime configuration changes", async () => {
-    const stalePreview = createDeferred<ManagedSiteTokenBatchExportPreview>()
-    mockPreparePreview
-      .mockReturnValueOnce(stalePreview.promise)
-      .mockResolvedValue(preview)
-    const items = [{ account, runtimeKey }]
-    const view = renderDialog({ items })
-    await waitFor(() => expect(mockPreparePreview).toHaveBeenCalledOnce())
+  it.each(["success", "failure"])(
+    "discards late preview %s when the active runtime configuration changes",
+    async (outcome) => {
+      const stalePreview = createDeferred<ManagedSiteTokenBatchExportPreview>()
+      mockPreparePreview
+        .mockReturnValueOnce(stalePreview.promise)
+        .mockResolvedValue(preview)
+      const items = [{ account, runtimeKey }]
+      const view = renderDialog({ items })
+      await waitFor(() => expect(mockPreparePreview).toHaveBeenCalledOnce())
 
-    const context = mockUserPreferencesContextValue.current
-    const preferences = context.preferences as UserPreferences
-    mockUserPreferencesContextValue.current = {
-      ...context,
-      newApiUserId: "2",
-      preferences: {
-        ...preferences,
-        newApi: { ...preferences.newApi, userId: "2" },
-      },
-    }
-    view.rerender(
-      <ManagedSiteTokenBatchExportDialog
-        isOpen
-        onClose={vi.fn()}
-        items={items}
-      />,
-    )
-    expect(await screen.findByText("Account 1 / Token 1")).toBeVisible()
+      const context = mockUserPreferencesContextValue.current
+      const preferences = context.preferences as UserPreferences
+      mockUserPreferencesContextValue.current = {
+        ...context,
+        newApiUserId: "2",
+        preferences: {
+          ...preferences,
+          newApi: { ...preferences.newApi, userId: "2" },
+        },
+      }
+      view.rerender(
+        <ManagedSiteTokenBatchExportDialog
+          isOpen
+          onClose={vi.fn()}
+          items={items}
+        />,
+      )
+      expect(await screen.findByText("Account 1 / Token 1")).toBeVisible()
 
-    await act(async () => {
-      stalePreview.resolve(buildSingleRecoverablePreview())
-      await stalePreview.promise
-    })
+      await act(async () => {
+        if (outcome === "failure") {
+          stalePreview.reject(new Error("stale preview failed"))
+          await stalePreview.promise.catch(() => undefined)
+        } else {
+          stalePreview.resolve(buildSingleRecoverablePreview())
+          await stalePreview.promise
+        }
+      })
 
-    expect(
-      screen.queryByRole("button", {
-        name: "keyManagement:batchManagedSiteExport.actions.verifyAndRefresh",
-      }),
-    ).not.toBeInTheDocument()
-    expect(mockPreparePreview).toHaveBeenCalledTimes(2)
-  })
+      expect(screen.getByText("Account 1 / Token 1")).toBeVisible()
+      expect(
+        screen.queryByText(
+          "keyManagement:batchManagedSiteExport.preview.loadFailed",
+        ),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", {
+          name: "keyManagement:batchManagedSiteExport.actions.verifyAndRefresh",
+        }),
+      ).not.toBeInTheDocument()
+      expect(mockPreparePreview).toHaveBeenCalledTimes(2)
+    },
+  )
 
   it.each(["success", "failure"] as const)(
     "discards deferred verification %s after the active account changes",
@@ -2265,57 +2310,148 @@ describe("ManagedSiteTokenBatchExportDialog", () => {
     expect(actions?.parentElement).toHaveClass("flex-col", "sm:flex-row")
   })
 
-  it("closes the completed dialog before navigating to managed-site channels", async () => {
+  it("cancels pending credential writes when the preview unmounts", async () => {
     const user = userEvent.setup()
-    const onClose = vi.fn()
-    mockPreparePreview.mockResolvedValue(preview)
-    mockExecuteBatchExport.mockResolvedValue({
-      totalSelected: 1,
-      attemptedCount: 1,
-      createdCount: 1,
-      failedCount: 0,
-      skippedCount: 0,
-      items: [
-        {
-          id: "account_token:account-1:1",
-          accountName: "Account 1",
-          runtimeKeyName: "Token 1",
-          success: true,
-          skipped: false,
+    const execution =
+      createDeferred<ManagedSiteTokenBatchExportExecutionResult>()
+    mockPreparePreview.mockResolvedValue({
+      ...preview,
+      items: preview.items.map((item) => ({
+        ...item,
+        credentialSource: {
+          baseUrl: "https://example.com",
+          apiType: API_TYPES.OPENAI,
         },
-      ],
+      })),
     })
-
-    renderDialog({ onClose })
-
-    expect(await screen.findByText("Account 1 / Token 1")).toBeInTheDocument()
+    mockExecuteBatchExport.mockReturnValueOnce(execution.promise)
+    const { unmount } = renderDialog({ isPopup: true })
+    await screen.findByText("Account 1 / Token 1")
     await user.click(
       screen.getByRole("button", {
         name: "keyManagement:batchManagedSiteExport.actions.start",
       }),
     )
-    const confirmDialog = screen.getByRole("dialog", {
-      name: "keyManagement:batchManagedSiteExport.confirm.title",
+    await user.click(getBatchImportConfirmButton())
+    await waitFor(() => expect(mockExecuteBatchExport).toHaveBeenCalledOnce())
+    const signal: AbortSignal = atIndex(mockExecuteBatchExport.mock.calls, 0)[0]
+      .credentialSessionSignal
+    expect(signal.aborted).toBe(false)
+    unmount()
+    expect(signal.aborted).toBe(true)
+    await act(async () => {
+      execution.reject(new Error("cancelled"))
+      await execution.promise.catch(() => undefined)
     })
-    await user.click(
-      within(confirmDialog).getByRole("button", {
+    expect(mockToastError).not.toHaveBeenCalled()
+  })
+
+  it("keeps unconfigured rows blocked and offers settings recovery after a failed navigation", async () => {
+    const user = userEvent.setup()
+    mockPreparePreview.mockResolvedValue({
+      ...preview,
+      readyCount: 0,
+      blockedCount: preview.totalCount,
+      items: preview.items.map((item) => ({
+        ...item,
+        draft: undefined,
+        status: MANAGED_SITE_TOKEN_BATCH_EXPORT_PREVIEW_STATUSES.BLOCKED,
+        blockingReasonCode:
+          MANAGED_SITE_TOKEN_BATCH_EXPORT_BLOCKED_REASON_CODES.CONFIG_MISSING,
+      })),
+    })
+    mockOpenSettingsTabInNewTab.mockRejectedValueOnce(
+      new Error("cannot open tab"),
+    )
+    renderDialog({ isPopup: true })
+    const configure = await screen.findByRole("button", {
+      name: "keyManagement:managedSiteSetupRecovery.configureManagedSite",
+    })
+    for (const item of preview.items)
+      expect(screen.getByText(item.runtimeKeyName)).toBeVisible()
+    expect(
+      screen.getByRole("button", {
         name: "keyManagement:batchManagedSiteExport.actions.start",
       }),
+    ).toBeDisabled()
+    await user.click(configure)
+    await waitFor(() =>
+      expect(mockToastError).toHaveBeenCalledWith(
+        "keyManagement:repairMissingKeys.managedSiteImport.configurationOpenFailed",
+      ),
     )
-    await user.click(
-      await screen.findByRole("button", {
-        name: "keyManagement:batchManagedSiteExport.actions.viewChannels",
-      }),
+    await user.click(configure)
+    expect(mockOpenSettingsTabInNewTab).toHaveBeenCalledTimes(2)
+    expect(mockOpenSettingsTabInNewTab).toHaveBeenLastCalledWith(
+      BASIC_SETTINGS_TAB_IDS.ManagedSite,
+      { anchor: SETTINGS_ANCHORS.MANAGED_SITE_SELECTOR },
     )
-
-    expect(onClose).toHaveBeenCalledTimes(1)
-    expect(mockPushWithinOptionsPage).toHaveBeenCalledWith(
-      "#managedSiteChannels",
-    )
-    expect(onClose.mock.invocationCallOrder[0]).toBeLessThan(
-      atIndex(mockPushWithinOptionsPage.mock.invocationCallOrder, 0),
-    )
+    expect(mockExecuteBatchExport).not.toHaveBeenCalled()
   })
+
+  it.each([false, true])(
+    "closes the completed dialog before navigating to managed-site channels (popup %s)",
+    async (isPopup) => {
+      const user = userEvent.setup()
+      const onClose = vi.fn()
+      mockPreparePreview.mockResolvedValue(preview)
+      mockExecuteBatchExport.mockResolvedValue({
+        totalSelected: 1,
+        attemptedCount: 1,
+        createdCount: 1,
+        failedCount: 0,
+        skippedCount: 0,
+        items: [
+          {
+            id: "account_token:account-1:1",
+            accountName: "Account 1",
+            runtimeKeyName: "Token 1",
+            success: true,
+            skipped: false,
+          },
+        ],
+      })
+
+      renderDialog({ onClose, isPopup })
+
+      expect(await screen.findByText("Account 1 / Token 1")).toBeInTheDocument()
+      await user.click(
+        screen.getByRole("button", {
+          name: "keyManagement:batchManagedSiteExport.actions.start",
+        }),
+      )
+      const confirmDialog = screen.getByRole("dialog", {
+        name: "keyManagement:batchManagedSiteExport.confirm.title",
+      })
+      await user.click(
+        within(confirmDialog).getByRole("button", {
+          name: "keyManagement:batchManagedSiteExport.actions.start",
+        }),
+      )
+      await user.click(
+        await screen.findByRole("button", {
+          name: "keyManagement:batchManagedSiteExport.actions.viewChannels",
+        }),
+      )
+
+      expect(onClose).toHaveBeenCalledTimes(1)
+      if (isPopup) {
+        expect(mockOpenManagedSiteChannelsPage).toHaveBeenCalledOnce()
+        expect(mockPushWithinOptionsPage).not.toHaveBeenCalled()
+      } else {
+        expect(mockPushWithinOptionsPage).toHaveBeenCalledWith(
+          "#managedSiteChannels",
+        )
+        expect(mockOpenManagedSiteChannelsPage).not.toHaveBeenCalled()
+      }
+      const navigate = isPopup
+        ? mockOpenManagedSiteChannelsPage
+        : mockPushWithinOptionsPage
+      expect(onClose.mock.invocationCallOrder[0]).toBeLessThan(
+        atIndex(navigate.mock.invocationCallOrder, 0),
+      )
+    },
+  )
 
   it("keeps only Close in the result footer when no channels were created", async () => {
     const user = userEvent.setup()
@@ -3809,6 +3945,318 @@ describe("ManagedSiteTokenBatchExportDialog", () => {
     ).toBeVisible()
   })
 
+  it.each([
+    "before retry",
+    "during retry",
+    "with preview recovery",
+    "in a skipped group",
+  ])("retries only unchanged keys when another rotates %s", async (timing) => {
+    const skipped = timing === "in a skipped group"
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    const items = preview.items.map(({ id }) => ({
+      account,
+      runtimeKey: { ...runtimeKey, id },
+    }))
+    const dialog = (ids: string[]) => (
+      <ManagedSiteTokenBatchExportDialog
+        isOpen
+        onClose={onClose}
+        items={items}
+        staleRuntimeKeyIds={new Set(ids)}
+      />
+    )
+    const [changed, unchanged] = [
+      atIndex(preview.items, 0),
+      atIndex(preview.items, 1),
+    ]
+    mockPreparePreview.mockResolvedValueOnce(preview)
+    if (timing === "during retry")
+      mockPreparePreview.mockResolvedValueOnce(preview)
+    if (timing === "with preview recovery")
+      mockPreparePreview.mockRejectedValueOnce(new Error("offline"))
+    mockPreparePreview.mockResolvedValueOnce({
+      ...preview,
+      totalCount: 1,
+      readyCount: 1,
+      items: [unchanged],
+    })
+    mockExecuteBatchExport
+      .mockResolvedValueOnce({
+        totalSelected: 2,
+        attemptedCount: skipped ? 0 : 2,
+        createdCount: 0,
+        failedCount: skipped ? 0 : 2,
+        uncertainCount: 0,
+        skippedCount: skipped ? 2 : 0,
+        items: preview.items.map(({ id, accountName, runtimeKeyName }) => ({
+          id,
+          accountName,
+          runtimeKeyName,
+          result: skipped ? "skipped" : "failed",
+          success: false,
+          skipped,
+        })),
+      })
+      .mockResolvedValueOnce({
+        totalSelected: 1,
+        attemptedCount: 1,
+        createdCount: 1,
+        failedCount: 0,
+        uncertainCount: 0,
+        skippedCount: 0,
+        items: [
+          {
+            id: unchanged.id,
+            result: "created",
+            success: true,
+            skipped: false,
+          },
+        ],
+      })
+    const { rerender } = render(dialog([]))
+    const confirm = async () => {
+      await user.click(
+        screen.getByRole("button", {
+          name: "keyManagement:batchManagedSiteExport.actions.start",
+        }),
+      )
+      await user.click(getBatchImportConfirmButton())
+    }
+    await screen.findByText("Account 1 / Token 1")
+    await confirm()
+    const retry = () =>
+      user.click(
+        screen.getByTestId(
+          "key-management-managed-site-batch-export-retry-button",
+        ),
+      )
+    if (timing === "during retry") await retry()
+    rerender(dialog([changed.id]))
+    if (skipped)
+      expect(
+        screen.getByTestId(
+          "key-management-managed-site-batch-export-retry-button",
+        ),
+      ).toHaveTextContent("common:actions.retry")
+    await retry()
+    if (timing === "with preview recovery") {
+      await user.click(
+        await screen.findByRole("button", {
+          name: "keyManagement:batchManagedSiteExport.actions.refreshPreview",
+        }),
+      )
+    }
+    expect(onClose).not.toHaveBeenCalled()
+    expect(mockPreparePreview.mock.calls.at(-1)![0].items).toEqual([items[1]])
+    await confirm()
+    expect(mockExecuteBatchExport.mock.calls[1]![0].selectedItemIds).toEqual([
+      unchanged.id,
+    ])
+    expect(
+      screen.getByText(
+        "keyManagement:batchManagedSiteExport.results.status.success",
+      ),
+    ).toBeVisible()
+    expect(
+      screen.getByText(
+        skipped
+          ? "keyManagement:batchManagedSiteExport.results.status.skipped"
+          : "keyManagement:batchManagedSiteExport.results.status.failed",
+      ),
+    ).toBeVisible()
+    expect(
+      screen.queryByTestId(
+        "key-management-managed-site-batch-export-retry-button",
+      ),
+    ).toBeNull()
+  })
+
+  it.each(["skipped", "failed"])(
+    "retains unchecked %s rows for a later retry",
+    async (status) => {
+      const user = userEvent.setup()
+      const [stale, submitted] = [
+        atIndex(preview.items, 0),
+        atIndex(preview.items, 1),
+      ]
+      const third = {
+        ...stale,
+        id: "account_token:account-1:3",
+        runtimeKeyId: "account_token:account-1:3",
+        runtimeKeyName: "Token 3",
+        draft: { ...stale.draft!, key: "third-key" },
+      }
+      const rows = [stale, submitted, third]
+      const items = rows.map(({ id }) => ({
+        account,
+        runtimeKey: { ...runtimeKey, id },
+      }))
+      const dialog = (ids: string[]) => (
+        <ManagedSiteTokenBatchExportDialog
+          isOpen
+          items={items}
+          staleRuntimeKeyIds={new Set(ids)}
+          onClose={vi.fn()}
+        />
+      )
+      mockPreparePreview
+        .mockResolvedValueOnce({
+          ...preview,
+          totalCount: 3,
+          readyCount: 3,
+          items: rows,
+        })
+        .mockResolvedValueOnce({ ...preview, items: [submitted, third] })
+        .mockResolvedValueOnce({
+          ...preview,
+          totalCount: 1,
+          readyCount: 1,
+          items: [third],
+        })
+      const skipped = status === "skipped"
+      mockExecuteBatchExport
+        .mockResolvedValueOnce({
+          totalSelected: 3,
+          attemptedCount: skipped ? 0 : 3,
+          createdCount: 0,
+          failedCount: skipped ? 0 : 3,
+          uncertainCount: 0,
+          skippedCount: skipped ? 3 : 0,
+          items: rows.map(({ id, accountName, runtimeKeyName }) => ({
+            id,
+            accountName,
+            runtimeKeyName,
+            result: status,
+            success: false,
+            skipped,
+          })),
+        })
+        .mockResolvedValueOnce({
+          totalSelected: 1,
+          attemptedCount: 1,
+          createdCount: 1,
+          failedCount: 0,
+          uncertainCount: 0,
+          skippedCount: 0,
+          items: [
+            {
+              id: submitted.id,
+              result: "created",
+              success: true,
+              skipped: false,
+            },
+          ],
+        })
+      const { rerender } = render(dialog([]))
+      const confirm = async () => {
+        await user.click(
+          await screen.findByRole("button", {
+            name: "keyManagement:batchManagedSiteExport.actions.start",
+          }),
+        )
+        await user.click(getBatchImportConfirmButton())
+      }
+      const retry = () =>
+        user.click(
+          screen.getByTestId(
+            "key-management-managed-site-batch-export-retry-button",
+          ),
+        )
+      await screen.findByText("Account 1 / Token 3")
+      await confirm()
+      rerender(dialog([stale.id]))
+      await retry()
+      await user.click(
+        await screen.findByRole("checkbox", { name: "Account 1 / Token 3" }),
+      )
+      await confirm()
+      expect(mockExecuteBatchExport.mock.calls[1]![0].selectedItemIds).toEqual([
+        submitted.id,
+      ])
+      expect(
+        screen.getAllByText(
+          `keyManagement:batchManagedSiteExport.results.status.${status}`,
+        ),
+      ).toHaveLength(2)
+      await retry()
+      expect(mockPreparePreview.mock.calls[2]![0].items).toEqual([items[2]])
+    },
+  )
+
+  it("restores the receipt when rotation invalidates a pending retry preview", async () => {
+    const user = userEvent.setup()
+    const pending = createDeferred<typeof preview>()
+    mockPreparePreview
+      .mockResolvedValueOnce(preview)
+      .mockReturnValueOnce(pending.promise)
+    mockExecuteBatchExport.mockResolvedValueOnce({
+      totalSelected: 2,
+      attemptedCount: 2,
+      createdCount: 1,
+      failedCount: 1,
+      uncertainCount: 0,
+      skippedCount: 0,
+      items: preview.items.map(
+        ({ id, accountName, runtimeKeyName }, index) => ({
+          id,
+          accountName,
+          runtimeKeyName,
+          result: index ? "failed" : "created",
+          success: !index,
+          skipped: false,
+        }),
+      ),
+    })
+    const onClose = vi.fn()
+    const onCompleted = vi.fn()
+    const items = preview.items.map(({ id }) => ({
+      account,
+      runtimeKey: { ...runtimeKey, id },
+    }))
+    const dialog = (ids: string[]) => (
+      <ManagedSiteTokenBatchExportDialog
+        isOpen
+        onClose={onClose}
+        items={items}
+        onCompleted={onCompleted}
+        staleRuntimeKeyIds={new Set(ids)}
+      />
+    )
+    const { rerender } = render(dialog([]))
+    await screen.findByText("Account 1 / Token 1")
+    await user.click(
+      screen.getByRole("button", {
+        name: "keyManagement:batchManagedSiteExport.actions.start",
+      }),
+    )
+    await user.click(getBatchImportConfirmButton())
+    await user.click(
+      await screen.findByTestId(
+        "key-management-managed-site-batch-export-retry-button",
+      ),
+    )
+    await waitFor(() => expect(mockPreparePreview).toHaveBeenCalledTimes(2))
+    rerender(dialog([preview.items[1]!.id]))
+    expect(onClose).not.toHaveBeenCalled()
+    expect(mockPreparePreview.mock.calls[1]![0].signal.aborted).toBe(true)
+    await act(async () => pending.resolve(preview))
+    for (const status of ["success", "failed"]) {
+      expect(
+        screen.getByText(
+          `keyManagement:batchManagedSiteExport.results.status.${status}`,
+        ),
+      ).toBeVisible()
+    }
+    expect(
+      screen.queryByTestId(
+        "key-management-managed-site-batch-export-retry-button",
+      ),
+    ).toBeNull()
+    expect(mockExecuteBatchExport).toHaveBeenCalledOnce()
+    expect(onCompleted).toHaveBeenCalledOnce()
+  })
+
   it("retries only failed rows and keeps confirmed successes visible", async () => {
     const user = userEvent.setup()
     const firstResult = {
@@ -3886,6 +4334,10 @@ describe("ManagedSiteTokenBatchExportDialog", () => {
         "key-management-managed-site-batch-export-retry-button",
       ),
     ).toBeInTheDocument()
+    expect(mockToastWarning).toHaveBeenCalledWith(
+      "keyManagement:batchManagedSiteExport.messages.completed",
+    )
+    expect(mockToastSuccess).not.toHaveBeenCalled()
     await user.click(
       screen.getByTestId(
         "key-management-managed-site-batch-export-retry-button",
@@ -3929,6 +4381,10 @@ describe("ManagedSiteTokenBatchExportDialog", () => {
         "keyManagement:batchManagedSiteExport.results.status.success",
       ),
     ).toHaveLength(2)
+    expect(mockToastSuccess).toHaveBeenCalledOnce()
+    for (const name of ["Account 1 / Token 1", "Account 1 / Token 2"]) {
+      expect(screen.getByRole("checkbox", { name })).not.toBeChecked()
+    }
     expect(
       screen.queryByTestId(
         "key-management-managed-site-batch-export-retry-button",

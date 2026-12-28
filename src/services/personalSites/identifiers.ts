@@ -33,7 +33,6 @@ export const PERSONAL_AUTO_CHECKIN_METHOD_IDS = {
   FortyTwoBrowserCheckIn: "42-api:browser-checkin",
   CcwuBrowserCheckIn: "ccwu:browser-checkin",
   KeungliangBrowserCheckIn: "keungliang:browser-checkin",
-  LoxoDailyCheckIn: "loxo:daily-checkin",
   HuanBrowserCheckIn: "huan:browser-checkin",
 } as const
 

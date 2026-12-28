@@ -3,6 +3,13 @@
     "shareAccountSnapshot": "Konto-Snapshot teilen",
     "shareOverviewSnapshot": "Übersichts-Schnappschuss teilen"
   },
+  "financial": {
+    "complete": "Vollständige Abdeckung",
+    "detailsInCaption": "Weitere Details im vollständigen Begleittext",
+    "partial": "Teilweise Abdeckung",
+    "unavailable": "Nicht verfügbar",
+    "unknown": "Abdeckung unbekannt"
+  },
   "labels": {
     "accounts": "Konten",
     "asOf": "Stand",

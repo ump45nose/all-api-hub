@@ -9,18 +9,12 @@ import {
   RefreshCw,
   type LucideIcon,
 } from "lucide-react"
-import { useEffect, useId, useRef, useState } from "react"
+import { useEffect, useId, useReducer, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { DateTime } from "~/components/DateTime"
 import { WorkflowTransitionIcon } from "~/components/icons/WorkflowTransitionIcon"
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  Heading6,
-  IconButton,
-} from "~/components/ui"
+import { Badge, Button, Heading6, IconButton } from "~/components/ui"
 import {
   Collapsible,
   CollapsibleContent,
@@ -45,8 +39,11 @@ import {
   getApiCredentialProfileRowTargetId,
   getApiCredentialProfileRowTestId,
 } from "~/features/ApiCredentialProfiles/testIds"
+import { BatchSelectionControl } from "~/features/KeyManagement/inventory/BatchSelectionControl"
 import { VerificationHistorySummary } from "~/features/Verification/api/VerificationHistorySummary"
+import { useCurrentTime } from "~/hooks/useCurrentTime"
 import { cn } from "~/lib/utils"
+import { isPmplanModelOnlyTelemetry } from "~/services/apiCredentialProfiles/telemetry/modePlanner"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_ENTRYPOINTS,
@@ -56,6 +53,7 @@ import {
 import { getApiVerificationApiTypeLabel } from "~/services/verification/aiApiVerification/i18n"
 import type { ApiVerificationHistorySummary } from "~/services/verification/verificationResultHistory"
 import {
+  API_CREDENTIAL_TELEMETRY_ATTEMPT_STATUSES,
   API_CREDENTIAL_TELEMETRY_HEALTH_REASONS,
   API_CREDENTIAL_TELEMETRY_SOURCES,
   LEGACY_INSUFFICIENT_BALANCE_REASONS,
@@ -66,14 +64,28 @@ import {
   formatLocaleDateTime,
   maskSecretForDisplay,
 } from "~/utils/core/formatters"
+import type { TimeInput } from "~/utils/core/timeDisplay"
 import { revealNavigationTarget } from "~/utils/dom/navigationTarget"
 import {
   getHealthStatusDisplay,
   getStatusIndicatorColor,
 } from "~/utils/healthStatus"
 
+import {
+  API_CREDENTIAL_ALLOWANCE_LEVELS,
+  buildExpiryAllowanceSignal,
+  getCredentialAllowanceFacts,
+} from "../allowance/apiCredentialAllowance"
+import {
+  CredentialExpiryNotice,
+  type ExpiryCheck,
+} from "./CredentialExpiryNotice"
+
 interface ApiCredentialProfileListItemProps {
   profile: ApiCredentialProfile
+  displayName?: string
+  isSelected?: boolean
+  onSelectionChange?: (checked: boolean) => void
   verificationSummary: ApiVerificationHistorySummary | null
   tagNames: string[]
   visibleKeys: Set<string>
@@ -102,20 +114,13 @@ interface ApiCredentialProfileListItemProps {
   onUnlinkAssociatedKey?: (associationId: string) => void
 }
 
-const COMPACT_AUDIT_TIME_FORMAT: Intl.DateTimeFormatOptions = {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-}
 const GUIDED_IMPORT_HIGHLIGHT_DURATION_MS = 5_000
 const TARGET_PROFILE_HIGHLIGHT_DURATION_MS = 5_000
 
 interface AuditTimeBadgeProps {
   Icon: LucideIcon
   label: string
-  timestamp: number | string | Date | null | undefined
+  timestamp: TimeInput
   fallback: string
 }
 
@@ -132,14 +137,12 @@ function AuditTimeBadge({
     <Badge
       variant="outline"
       size="sm"
-      className="dark:bg-secondary/50 bg-surface-subtle text-muted-foreground max-w-full font-normal tabular-nums"
-      title={fullLabel}
+      className="max-w-full bg-surface-subtle font-normal text-muted-foreground tabular-nums dark:bg-secondary/50"
       aria-label={`${label}: ${fullLabel}`}
     >
       <Icon aria-hidden="true" />
       <span className="truncate">
-        {label}{" "}
-        {formatLocaleDateTime(timestamp, fallback, COMPACT_AUDIT_TIME_FORMAT)}
+        {label} <DateTime value={timestamp} fallback={fallback} label={label} />
       </span>
     </Badge>
   )
@@ -169,6 +172,9 @@ function getTelemetrySourceLabel(
   }
   if (source === API_CREDENTIAL_TELEMETRY_SOURCES.OpenCodeGoUsage) {
     return t("apiCredentialProfiles:telemetry.source.openCodeGoUsage")
+  }
+  if (source === API_CREDENTIAL_TELEMETRY_SOURCES.TeamorouterUsage) {
+    return t("apiCredentialProfiles:telemetry.source.teamorouterUsage")
   }
   if (source === API_CREDENTIAL_TELEMETRY_SOURCES.OpenAiBilling) {
     return t("apiCredentialProfiles:telemetry.source.openaiBilling")
@@ -237,6 +243,9 @@ const rowActionsSurface =
  */
 export function ApiCredentialProfileListItem({
   profile,
+  displayName = profile.name,
+  isSelected,
+  onSelectionChange,
   verificationSummary,
   tagNames,
   visibleKeys,
@@ -269,6 +278,40 @@ export function ApiCredentialProfileListItem({
     "account",
   ])
   const telemetry = profile.telemetrySnapshot
+  const now = useCurrentTime()
+  const expiresAtProvider = telemetry?.facts?.usage?.expiresAt
+  const [providerExpiry] = buildExpiryAllowanceSignal(expiresAtProvider, now)
+  const reminderDeadline = expiresAtProvider ?? telemetry?.lastConfirmedExpiry
+  // Only wake this row if the deadline falls before the next shared minute tick.
+  const [, refreshExpiry] = useReducer((tick) => tick + 1, 0)
+  useEffect(() => {
+    if (
+      !reminderDeadline ||
+      reminderDeadline <= now ||
+      reminderDeadline - now > 60_000
+    )
+      return
+    const timer = setTimeout(
+      refreshExpiry,
+      Math.max(0, reminderDeadline - Date.now()),
+    )
+    return () => clearTimeout(timer)
+  }, [reminderDeadline, now])
+  const allowanceFacts = getCredentialAllowanceFacts(profile)
+  const customExpiry = !!providerExpiry && !allowanceFacts?.usage?.expiresAt
+  const [checkResult, setCheckResult] = useState<ExpiryCheck>()
+  const checked =
+    checkResult?.updatedAt === profile.updatedAt &&
+    checkResult?.checkedAt === telemetry?.lastSyncTime
+      ? checkResult
+      : undefined
+  const usageError = !telemetry?.source
+    ? telemetry?.attempts.find(
+        (item) =>
+          item.source !== API_CREDENTIAL_TELEMETRY_SOURCES.Models &&
+          item.status === API_CREDENTIAL_TELEMETRY_ATTEMPT_STATUSES.Error,
+      )
+    : undefined
   const sourceUrl = profile.sourceUrl?.trim() ?? ""
   const hasTelemetryDetails = hasApiCredentialTelemetryDetailData(telemetry)
   const [isTelemetryOpen, setIsTelemetryOpen] = useState(hasTelemetryDetails)
@@ -278,7 +321,7 @@ export function ApiCredentialProfileListItem({
     useState(false)
   const managedSiteImportButtonRef = useRef<HTMLButtonElement>(null)
   const [isTargetHighlighted, setIsTargetHighlighted] = useState(false)
-  const cardRef = useRef<HTMLDivElement>(null)
+  const rowRef = useRef<HTMLDivElement>(null)
   const rowTargetId = getApiCredentialProfileRowTargetId(profile.id)
   const rowHeadingId = `${rowTargetId}-name`
   const handleRefreshTelemetry = () => {
@@ -305,7 +348,7 @@ export function ApiCredentialProfileListItem({
   const isExpired =
     expiresAt !== undefined &&
     hasExpiration &&
-    getStartOfLocalDay(expiresAt) < getStartOfLocalDay(Date.now())
+    getStartOfLocalDay(expiresAt) < getStartOfLocalDay(now)
   const expirationStatusLabel = hasExpiration
     ? isExpired
       ? t("apiCredentialProfiles:list.expirationStatus.expired", {
@@ -323,9 +366,9 @@ export function ApiCredentialProfileListItem({
       return
     }
 
-    const card = cardRef.current
-    if (!card) return
-    return revealNavigationTarget(card, {
+    const row = rowRef.current
+    if (!row) return
+    return revealNavigationTarget(row, {
       block: "center",
       inline: "nearest",
       focus: true,
@@ -371,29 +414,37 @@ export function ApiCredentialProfileListItem({
       featureId={PRODUCT_ANALYTICS_FEATURE_IDS.ApiCredentialProfiles}
       surfaceId={rowActionsSurface}
     >
-      <Card
-        ref={cardRef}
+      <div
+        ref={rowRef}
         data-page-motion-ready-item
         id={rowTargetId}
         data-testid={getApiCredentialProfileRowTestId(profile.id)}
         tabIndex={-1}
         aria-labelledby={rowHeadingId}
         className={cn(
-          "focus-visible:ring-ring transition-shadow outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
+          "text-foreground transition-shadow outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          isSelected && "bg-primary-soft/40",
           isTargetHighlighted &&
-            "ring-theme-500 dark:ring-theme-400 ring-2 ring-offset-2",
+            "ring-2 ring-theme-500 ring-inset dark:ring-theme-400",
         )}
       >
-        <CardContent padding="md" spacing="sm">
-          <div className="gap-density-5 flex min-w-0 flex-col">
-            <div className="gap-density-2 flex min-w-0 flex-1 flex-col">
-              <div className="gap-x-density-3 gap-y-density-2 flex min-w-0 flex-wrap items-start justify-between">
-                <div className="gap-density-2 flex min-w-0 flex-1 flex-wrap items-center">
+        <div className="px-3 py-density-4 sm:px-4">
+          <div className="flex min-w-0 flex-col gap-density-5">
+            <div className="flex min-w-0 flex-1 flex-col gap-density-2">
+              <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-density-3 gap-y-density-2">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-density-2">
+                  <BatchSelectionControl
+                    checked={isSelected}
+                    label={t("apiCredentialProfiles:grouping.selectEntry", {
+                      name: displayName,
+                    })}
+                    onSelectionChange={onSelectionChange}
+                  />
                   <Heading6
                     id={rowHeadingId}
                     className="max-w-full min-w-0 truncate"
                   >
-                    {profile.name}
+                    {displayName}
                   </Heading6>
                   <Badge
                     variant="outline"
@@ -402,13 +453,34 @@ export function ApiCredentialProfileListItem({
                   >
                     {getApiVerificationApiTypeLabel(t, profile.apiType)}
                   </Badge>
-                  <Badge
-                    variant={isExpired ? "danger" : "outline"}
-                    size="sm"
-                    className="max-w-full truncate"
-                  >
-                    {expirationStatusLabel}
-                  </Badge>
+                  {(hasExpiration ||
+                    (!providerExpiry && !checked && !usageError)) && (
+                    <Badge
+                      variant="outline"
+                      size="sm"
+                      className="max-w-full truncate"
+                    >
+                      {hasExpiration && (providerExpiry || checked)
+                        ? t("apiCredentialProfiles:expiry.localDate", {
+                            date: expirationDate,
+                          })
+                        : expirationStatusLabel}
+                    </Badge>
+                  )}
+                  {(customExpiry ||
+                    (checked && (!providerExpiry || checked.failed)) ||
+                    (!hasExpiration && !providerExpiry && usageError)) && (
+                    <Badge variant="warning" size="sm">
+                      {t("apiCredentialProfiles:expiry.pending")}
+                    </Badge>
+                  )}
+                  {!customExpiry &&
+                    providerExpiry?.level ===
+                      API_CREDENTIAL_ALLOWANCE_LEVELS.Critical && (
+                      <Badge variant="danger" size="sm">
+                        {t("apiCredentialProfiles:expiry.badge")}
+                      </Badge>
+                    )}
                   {sourceUrl ? (
                     <Badge
                       asChild
@@ -425,7 +497,7 @@ export function ApiCredentialProfileListItem({
                         rel="noreferrer"
                         title={sourceUrl}
                         aria-label={t("apiCredentialProfiles:list.sourceUrl")}
-                        className="focus-visible:ring-ring gap-density-1 text-link inline-flex min-w-0 items-center gap-1 text-xs underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:ring-1 focus-visible:outline-none"
+                        className="inline-flex min-w-0 items-center gap-1 gap-density-1 text-xs text-link underline-offset-2 hover:underline focus-visible:rounded-sm focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
                       >
                         <span className="min-w-0 truncate">
                           {t("apiCredentialProfiles:list.sourceUrl")}
@@ -447,9 +519,7 @@ export function ApiCredentialProfileListItem({
                       {tag}
                     </Badge>
                   ))}
-                  <ApiCredentialProfileAllowanceBadge
-                    facts={telemetry?.facts}
-                  />
+                  <ApiCredentialProfileAllowanceBadge facts={allowanceFacts} />
                 </div>
                 <div className="min-w-0 shrink-0 -translate-y-1">
                   <ApiCredentialProfileKeyAssociations
@@ -462,13 +532,13 @@ export function ApiCredentialProfileListItem({
                 </div>
               </div>
 
-              <div className="gap-density-2 flex flex-1 flex-col text-xs">
-                <div className="gap-density-1 sm:gap-density-2 flex min-w-0 flex-col sm:flex-row sm:items-center">
-                  <span className="text-muted-foreground shrink-0 whitespace-nowrap">
+              <div className="flex flex-1 flex-col gap-density-2 text-xs">
+                <div className="flex min-w-0 flex-col gap-density-1 sm:flex-row sm:items-center sm:gap-density-2">
+                  <span className="shrink-0 whitespace-nowrap text-muted-foreground">
                     {t("apiCredentialProfiles:list.apiKey")}
                   </span>
                   <div className="flex w-full min-w-0 items-center gap-0.5 sm:flex-1">
-                    <code className="dark:bg-secondary bg-muted text-secondary-foreground py-density-1 text-3xs min-w-0 flex-1 truncate rounded px-2 font-mono sm:text-xs">
+                    <code className="min-w-0 flex-1 truncate rounded bg-muted px-2 py-density-1 font-mono text-3xs text-secondary-foreground sm:text-xs dark:bg-secondary">
                       {visibleKeys.has(profile.id)
                         ? profile.apiKey
                         : maskSecretForDisplay(profile.apiKey)}
@@ -514,28 +584,39 @@ export function ApiCredentialProfileListItem({
                   </div>
                 </div>
 
-                <div className="gap-density-1-5 sm:gap-density-2 flex min-w-0 flex-wrap items-center">
-                  <span className="text-muted-foreground shrink-0 whitespace-nowrap">
+                <CredentialExpiryNotice
+                  profile={profile}
+                  expiry={providerExpiry}
+                  now={now}
+                  customExpiry={customExpiry}
+                  httpStatus={usageError?.httpStatus}
+                  checked={checked}
+                  onCheck={setCheckResult}
+                  localExpired={isExpired}
+                  onEdit={onEdit}
+                />
+                <div className="flex min-w-0 flex-wrap items-center gap-density-1-5 sm:gap-density-2">
+                  <span className="shrink-0 whitespace-nowrap text-muted-foreground">
                     {t("aiApiVerification:verifyDialog.history.lastVerified")}
                   </span>
                   <VerificationHistorySummary
                     summary={verificationSummary}
-                    className="gap-density-1-5 sm:gap-density-2 flex min-w-0 flex-wrap items-center"
+                    className="flex min-w-0 flex-wrap items-center gap-density-1-5 sm:gap-density-2"
                   />
                 </div>
 
                 <Collapsible
                   open={isTelemetryOpen}
                   onOpenChange={setIsTelemetryOpen}
-                  className="dark:bg-secondary/60 border-border-subtle bg-surface-subtle py-density-2 sm:py-density-3 flex flex-col rounded-lg border px-2 sm:px-3"
+                  className="flex flex-col rounded-lg border border-border-subtle bg-surface-subtle px-2 py-density-2 sm:px-3 sm:py-density-3 dark:bg-secondary/60"
                   data-testid={API_CREDENTIAL_PROFILES_TEST_IDS.telemetryPanel}
                 >
-                  <div className="gap-density-2 flex min-w-0 items-center justify-between">
+                  <div className="flex min-w-0 items-center justify-between gap-density-2">
                     <CollapsibleTrigger asChild>
                       <Button
                         type="button"
                         variant="ghost"
-                        className="gap-density-2 py-density-1 group h-auto min-h-0 min-w-0 flex-1 justify-start px-1.5 text-left"
+                        className="group h-auto min-h-0 min-w-0 flex-1 justify-start gap-density-2 px-1.5 py-density-1 text-left"
                         aria-label={t("apiCredentialProfiles:telemetry.title")}
                         aria-expanded={isTelemetryOpen}
                         aria-controls={telemetryContentId}
@@ -551,7 +632,7 @@ export function ApiCredentialProfileListItem({
                           aria-label={healthTitle}
                           role="img"
                         />
-                        <span className="text-secondary-foreground min-w-0 truncate text-xs font-medium">
+                        <span className="min-w-0 truncate text-xs font-medium text-secondary-foreground">
                           {t("apiCredentialProfiles:telemetry.title")}
                         </span>
                         {telemetry?.source ? (
@@ -565,7 +646,7 @@ export function ApiCredentialProfileListItem({
                         ) : null}
                         <ChevronDown
                           className={cn(
-                            "text-muted-foreground ml-auto h-3.5 w-3.5 shrink-0 transition-transform",
+                            "ml-auto h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform",
                             isTelemetryOpen ? "rotate-180" : "rotate-0",
                           )}
                           aria-hidden="true"
@@ -576,14 +657,14 @@ export function ApiCredentialProfileListItem({
                       type="button"
                       variant="ghost"
                       size="sm"
-                      className="dark:hover:text-foreground text-muted-foreground hover:text-secondary-foreground gap-density-1 py-density-1 text-2xs h-auto min-h-0 shrink-0 px-1.5"
+                      className="h-auto min-h-0 shrink-0 gap-density-1 px-1.5 py-density-1 text-2xs text-muted-foreground hover:text-secondary-foreground dark:hover:text-foreground"
                       onClick={handleRefreshTelemetry}
                       loading={isTelemetryRefreshing}
                       leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
                     >
                       {isTelemetryRefreshing
                         ? t("apiCredentialProfiles:telemetry.refreshing")
-                        : t("apiCredentialProfiles:telemetry.actions.refresh")}
+                        : t("common:actions.refresh")}
                     </Button>
                   </div>
 
@@ -591,14 +672,24 @@ export function ApiCredentialProfileListItem({
                     <ApiCredentialProfileTelemetryDetails
                       snapshot={telemetry}
                       missingTelemetryValue={missingTelemetryValue}
+                      usageNotice={
+                        isPmplanModelOnlyTelemetry(
+                          profile.baseUrl,
+                          profile.telemetryConfig?.mode,
+                        )
+                          ? t(
+                              "apiCredentialProfiles:telemetry.pmplanAccountUsageHint",
+                            )
+                          : undefined
+                      }
                     />
                   </CollapsibleContent>
                 </Collapsible>
               </div>
 
               {profile.notes?.trim() ? (
-                <div className="border-primary-soft-border bg-primary-soft text-primary-soft-foreground py-density-2 border-l-2 px-3 text-xs">
-                  <div className="text-theme-600 dark:text-theme-300 mb-density-1 text-2xs font-medium tracking-wide">
+                <div className="border-l-2 border-primary-soft-border bg-primary-soft px-3 py-density-2 text-xs text-primary-soft-foreground">
+                  <div className="mb-density-1 text-2xs font-medium tracking-wide text-theme-600 dark:text-theme-300">
                     {t("apiCredentialProfiles:dialog.fields.notes")}
                   </div>
                   <div className="max-h-24 overflow-y-auto leading-relaxed break-words whitespace-pre-wrap">
@@ -608,8 +699,8 @@ export function ApiCredentialProfileListItem({
               ) : null}
             </div>
 
-            <div className="gap-x-density-4 gap-y-density-2 flex w-full min-w-0 flex-wrap items-center justify-between">
-              <div className="gap-density-1-5 sm:gap-density-2 flex min-w-0 flex-wrap items-center">
+            <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-density-4 gap-y-density-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-density-1-5 sm:gap-density-2">
                 <AuditTimeBadge
                   Icon={CalendarPlus}
                   label={t("apiCredentialProfiles:list.createdAt")}
@@ -640,8 +731,8 @@ export function ApiCredentialProfileListItem({
               />
             </div>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </ProductAnalyticsScope>
   )
 }

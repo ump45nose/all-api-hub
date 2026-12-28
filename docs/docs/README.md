@@ -41,7 +41,7 @@ features:
   - title: "🚀 网页录入与一键导出"
     details: "从网页快速识别 Base URL 或 API Key，并一键导出至常用 AI 客户端。"
   - title: "🛠️ 主流 AI 网关支持"
-    details: "统一管理 CLIProxyAPI、New API、Sub2API、AxonHub、Claude Code Hub、Octopus、Veloera、DoneHub 自建网关；可用已保存的站点账号或 API 凭据快速添加站点配置，并按站点能力提供模型同步与重定向。"
+    details: "统一管理 OmniRoute、CLIProxyAPI、New API、Magpie、Sub2API、gpt-load、AxonHub、Claude Code Hub、Octopus、Veloera、DoneHub 自建网关；可用已保存的站点账号或 API 凭据快速添加站点配置，并按站点能力提供模型同步与重定向。"
   - title: "🔐 本地优先与自动同步"
     details: "数据默认保存在浏览器本地；开启加密 WebDAV 自动同步后，可在多台设备间安全同步，换电脑也能接着使用。"
 
@@ -63,7 +63,7 @@ footer: "AGPL-3.0 Licensed | Copyright 2025-present All API Hub"
 
 ### 🛠️ 我是进阶玩家 (Key 收藏家)
 - **密钥管理**：[将独立 URL+Key 保存到 API 凭据库](./api-credential-profiles.md)
-- **可用性测试**：[批量验证接口与 CLI 兼容性](./web-ai-api-check.md)
+- **可用性测试**：[网页 API 测试与客户端兼容性检查](./web-ai-api-check.md)
 - **跨端同步**：[配置 WebDAV 加密备份](./webdav-sync.md)
 
 ### 👑 我是站点管理员 (站长专区)
@@ -74,9 +74,9 @@ footer: "AGPL-3.0 Licensed | Copyright 2025-present All API Hub"
 ## 🧩 支持的系统架构
 
 不论你用的是哪种架构，我们基本都支持：
-- **账号站点兼容架构**：New API, One API, Sub2API, One-Hub, Veloera, Done-Hub 等。
+- **账号站点兼容架构**：New API, Sub2API, One API, one-hub, Veloera, DoneHub 等。
 - **特色账号平台与兼容实现**：[OpenRouter](https://openrouter.ai/)、[AnyRouter](https://anyrouter.top/register?aff=tDKX)、[AgentRouter](https://agentrouter.org/register?aff=TUX6)、[AIHubMix](https://aihubmix.com/?aff=W3DN)、Super-API、v-api、Neo-API 等。
-- **自建管理后台**：CLIProxyAPI、New API、Sub2API、AxonHub、Claude Code Hub、Octopus、Veloera、DoneHub 等，用于后台管理，并按站点能力提供迁移和模型同步。
+- **自建管理后台**：OmniRoute、CLIProxyAPI、New API、Magpie、Sub2API、gpt-load、AxonHub、Claude Code Hub、Octopus、Veloera、DoneHub 等，用于后台管理，并按站点能力提供迁移和模型同步。
 
 > 如果你在 macOS 上使用 Safari，请先查看 [Safari 安装指南](./safari-install.md)。
 > 如果你使用 QQ/360/Brave/Vivaldi/Opera 等浏览器，请查看 [其他浏览器安装指南](./other-browser-install.md)。
@@ -106,25 +106,12 @@ footer: "AGPL-3.0 Licensed | Copyright 2025-present All API Hub"
 
 <div class="readme-sponsor">
   <div class="readme-sponsor-logo">
-    <a href="https://s.qiniu.com/qE3eai">
-      <img src="../../resources/partners/qiniu.png" alt="七牛云AI">
+    <a href="https://apinebula.cc/ref/97b659cbbcbd035f">
+      <img src="../../resources/partners/apinebula.png" alt="APINEBULA">
     </a>
   </div>
   <p class="readme-sponsor-copy">
-    七牛云AI 是七牛云（02567.HK）旗下企业级大模型 MaaS 平台，一站式调用全球 150+ 主流模型，兼容全球主流模型厂商协议，覆盖文本、图像、音频、视频、文件处理等全模态处理能力，服务超过 169 万企业及开发者用户。企业用户可通过<a href="https://s.qiniu.com/qE3eai">此链接</a>免费领取 1200 万 Token，邀请好友最高可得百亿 Token。
-  </p>
-</div>
-
-<hr class="readme-sponsor-divider">
-
-<div class="readme-sponsor">
-  <div class="readme-sponsor-logo">
-    <a href="https://api.fenno.ai/s/DCGC">
-      <img src="../../resources/partners/fennoai.jpg" alt="FennoAI">
-    </a>
-  </div>
-  <p class="readme-sponsor-copy">
-    FennoAI 是一家稳定、高效的 API 中转服务商，目前主要提供 Codex 中转服务，兼容 OpenAI 及 Anthropic 协议，可灵活接入 Codex、Claude Code、OpenCode 等主流编程工具，可稳定支撑千亿 Token/日的企业级调用需求，支持国内及海外主体公对公结算、开票。FennoAI 为 All API Hub 用户提供专属福利：通过<a href="https://api.fenno.ai/s/DCGC">专属链接</a>购买订阅，仅需 1.99 美元即可获得价值 50 美元的 Coding Plan 额度。同时支持邀请奖励，邀请好友购买最高可获得 20% 返佣，邀请越多，奖励越高（<a href="./service-guides/fenno.md">使用教程</a>）。
+    APINEBULA 是银河录像局旗下的企业级 AI 聚合平台，通过一个接口提供 Claude、GPT、Gemini 等模型，支持高并发、签订正式合同、对公打款和开票。模型价格低至 0.6 折，6.3 Astra 限时 0.47 折。通过<a href="https://apinebula.cc/ref/97b659cbbcbd035f">此链接</a>注册，充值时填写优惠码 <code>AIHUB</code> 可享九折优惠。
   </p>
 </div>
 
@@ -146,12 +133,12 @@ footer: "AGPL-3.0 Licensed | Copyright 2025-present All API Hub"
 
 <div class="readme-sponsor">
   <div class="readme-sponsor-logo">
-    <a href="https://ai.centos.hk">
-      <img class="readme-sponsor-logo-small" src="../../resources/partners/xingchen.png" alt="星辰AI">
+    <a href="https://apione.ai/?source=all-api-hub">
+      <img src="../../resources/partners/apione.png" alt="APIONE">
     </a>
   </div>
   <p class="readme-sponsor-copy">
-    星辰AI是一家稳定、高效的 API 中转服务商，提供 Claude Code、Codex、Gemini 等多种中转服务。充值比例 1:1，可开发票；Claude 低至 4 折。欢迎通过<a href="https://ai.centos.hk">此链接</a>了解和使用（<a href="./sponsor-guides/xingchen.md">使用教程</a>）。
+    感谢 <a href="https://apione.ai/?source=all-api-hub">APIONE</a> 对本项目的赞助！还在为模型掺水、提示词注入、上游不稳定而烦恼？APIONE 坚持 0 掺水、0 注入，支持 Claude、GPT、Gemini 等主流模型，兼容 Claude Code、Codex 等 AI 编程工具。欢迎各大中转站个人用户接入，提供专属代理价格，量大更优惠！
   </p>
 </div>
 
@@ -172,12 +159,12 @@ footer: "AGPL-3.0 Licensed | Copyright 2025-present All API Hub"
 
 <div class="readme-sponsor">
   <div class="readme-sponsor-logo">
-    <a href="https://88api.ai/register?aff=XcTj">
+    <a href="https://88api.net/sign-up?aff=XcTj">
       <img src="../../resources/partners/88api.jpg" alt="88API Token聚合平台">
     </a>
   </div>
   <p class="readme-sponsor-copy">
-    <strong>88API Token聚合平台</strong> 由香港企业运营的一站式多模型 API 平台，面向开发者、创作者与 AI 应用用户，通过统一接口接入文本、图片、语音和视频模型，覆盖 AI 编程、智能翻译、内容创作、配音、图像生成、视频生成等常见工作流。可直接在 CC Switch 中添加并切换 Provider，支持国际主流付款方式、发票与企业级稳定服务。 <a href="https://88api.ai/register?aff=XcTj">通过专属链接注册可获取赠送额度！</a>
+    <strong>88API Token聚合平台</strong> 由香港企业运营的一站式多模型 API 平台，面向开发者、创作者与 AI 应用用户，通过统一接口接入文本、图片、语音和视频模型，覆盖 AI 编程、智能翻译、内容创作、配音、图像生成、视频生成等常见工作流。可直接在 CC Switch 中添加并切换 Provider，支持国际主流付款方式、发票与企业级稳定服务。 <a href="https://88api.net/sign-up?aff=XcTj">通过专属链接注册可获取赠送额度！</a>
   </p>
 </div>
 
@@ -185,12 +172,25 @@ footer: "AGPL-3.0 Licensed | Copyright 2025-present All API Hub"
 
 <div class="readme-sponsor">
   <div class="readme-sponsor-logo">
-    <a href="https://dzhsmartai.com/">
-      <img class="readme-sponsor-logo-small" src="../../resources/partners/ccccccapi.jpg" alt="ccccccapi">
+    <a href="https://noonoo.ai/login?aff=Y3u6">
+      <img src="../../resources/partners/noonoo-ai.jpg" alt="noonoo.ai">
     </a>
   </div>
   <p class="readme-sponsor-copy">
-    <strong>ccccccapi</strong> 支持 ChatGPT、Claude、Gemini、Deepseek 等，全网最低价，用的不烧心，<a href="https://dzhsmartai.com/">是兄弟就来砍我！</a>
+    noonoo.ai 是面向开发者与企业的一站式 AI API 服务平台，提供 Claude、GPT、Gemini 等主流模型接入，兼容 OpenAI 与 Anthropic API 协议。平台以低价、稳定、易接入为核心，多款 Claude 模型价格低至官方标价约 0.75 折，部分 GPT 模型输入或输出单价低至官方标价约 0.7 折，帮助用户降低调用成本，为智能编程、AI 应用与自动化工作流提供稳定可靠的模型服务。欢迎访问 <a href="https://noonoo.ai/login?aff=Y3u6">noonoo.ai</a> 了解和使用。
+  </p>
+</div>
+
+<hr class="readme-sponsor-divider">
+
+<div class="readme-sponsor">
+  <div class="readme-sponsor-logo">
+    <a href="https://kejicode.com/register?aff=ALLAPIHUB26">
+      <img class="sponsor-logo-small" src="../../resources/partners/kejicode.png" alt="KejiCode">
+    </a>
+  </div>
+  <p class="readme-sponsor-copy">
+    <a href="https://kejicode.com/register?aff=ALLAPIHUB26">KejiCode</a> — 高质不降智，倍率明码标价，充值 1:1。GPT 特价 0.12x、主力 0.22x、旗舰高速 0.32x，独家 GPT 破甲专线 0.35x、Ultrafst 破甲 0.50x。Claude 特惠 0.12x 起，kiro 企业 0.60x，ccmax 满血 1.50x。国模专属倍率低至 0.15x，Kimi 0.28x 起、K3.2 Flash 官转 0.60x、DeepSeek 0.28x 起、GLM 特惠 0.15x。Gemini Ultra 0.80x，真 4K 生图 ¥0.03/张。支持支付宝、微信支付，可开发票。
   </p>
 </div>
 

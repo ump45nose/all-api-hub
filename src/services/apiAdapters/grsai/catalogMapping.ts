@@ -5,7 +5,10 @@ import {
   toOptionalString,
 } from "~/services/apiService/grsai/parsing"
 import type { GrsaiModel } from "~/services/apiService/grsai/type"
-import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
+import {
+  MODEL_GROUP_ACCESS_EVIDENCE_KINDS,
+  type ModelCatalogSnapshot,
+} from "~/services/modelCatalog/snapshot"
 import {
   MODEL_LIST_SOURCE_KINDS,
   MODEL_PRICE_PRECISION_KINDS,
@@ -52,7 +55,7 @@ const toModelPricing = (model: GrsaiModel): ModelPricing | null => {
           // Models the console prices per resolution (video) or per quality
           // tier report no per-call figure, so no single price is honest.
           unavailable_reason:
-            MODEL_UNAVAILABLE_PRICE_REASONS.PRICING_SOURCE_UNAVAILABLE,
+            MODEL_UNAVAILABLE_PRICE_REASONS.NO_FIXED_UNIT_PRICE,
         },
     completion_ratio: 1,
     // The console sells one catalog for the whole account and groups keys
@@ -95,7 +98,7 @@ export function buildGrsaiPricingResponse(
     success: true,
     data: Array.from(modelsByName.values()),
     groupRatios: {},
-    groupAccess: { kind: "not-applicable" },
+    groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.NOT_APPLICABLE },
     model_list_source: {
       kind: MODEL_LIST_SOURCE_KINDS.USER_SCOPED,
       provider: SITE_TYPES.GRSAI,

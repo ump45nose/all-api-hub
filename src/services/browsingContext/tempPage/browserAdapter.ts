@@ -1,13 +1,27 @@
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
+import { getAccountCookieCredential } from "~/services/accountSiteDefinitions/cookieSessions"
+import { WEIWAN_ORIGINS } from "~/services/accountSiteDefinitions/identifiers"
 import { startAbortableTask } from "~/services/apiTransport/abortableTask"
-import { checkTempContextProtectionGuards } from "~/services/browsingContext/tempPage/tempContextProtectionGuards"
+import {
+  composeBrowserCookieSession,
+  cookieScopeUnavailable,
+} from "~/services/apiTransport/cookieOperationSession"
+import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
+import { HTTP_METHODS } from "~/services/apiTransport/httpMethods"
+import {
+  checkTempContextProtectionGuards,
+  ProtectionPageTimeoutError,
+} from "~/services/browsingContext/tempPage/tempContextProtectionGuards"
+import { createDeploymentProbeMemory } from "~/services/core/deploymentProbeMemory"
 import {
   DEFAULT_TEMP_CONTEXT_PREFERENCE,
   type TempWindowFallbackPreferences,
 } from "~/services/preferences/tempWindowFallbackPreferences"
 import { userPreferences } from "~/services/preferences/userPreferences"
+import { readAliyunScriptClearance } from "~/services/protectionBypass/aliyunWaf"
 import { AuthTypeEnum } from "~/types"
+import { isChromium } from "~/utils/browser"
 import {
   addAuthMethodHeader,
   AUTH_MODE,
@@ -22,12 +36,21 @@ import {
 import { removeFirefoxTempWindowDownloadBlockRule } from "~/utils/browser/firefoxTempWindowDownloadBlocker"
 import { isProtectionBypassFirefoxEnv } from "~/utils/browser/protectionBypass"
 import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
+import { executeIsolatedFunction } from "~/utils/browser/scripting"
 import { getTab, updateTab } from "~/utils/browser/tabs"
 import { getErrorMessage } from "~/utils/core/error"
+import { tryParseHttpUrl } from "~/utils/core/urlParsing"
 import { t } from "~/utils/i18n/core"
 
 import { type TempContext, type TempContextTabSnapshot } from "./contracts"
 import { logger, logTempWindow } from "./diagnostics"
+
+// Chrome's declarativeNetRequest API expects lowercase method names.
+const RULE_METHODS = {
+  Get: "get",
+  Post: "post",
+  Delete: "delete",
+} as const
 
 /**
  * Removes any download-block rules installed for a temp-context tab.
@@ -117,6 +140,40 @@ export async function resolveTempContextPreferenceMode(): Promise<
   }
 }
 
+/** Recheck page and account scope before reading any browser supplements. */
+function resolvePageCredential(
+  params: {
+    siteType?: string
+    originUrl?: string
+    url: string
+    useIncognito?: boolean
+    cookieStoreId?: string
+  },
+  account?: { site_type?: string; site_url: string } | null,
+) {
+  const siteType = account?.site_type ?? params.siteType
+  const source = account?.site_url ?? params.originUrl
+  const credential = getAccountCookieCredential(siteType, source ?? "")
+  const target = getAccountCookieCredential(
+    params.siteType ?? siteType,
+    params.url,
+  )
+  if (!credential && !target) return
+  if (
+    !credential ||
+    !target ||
+    credential.origin !== target.origin ||
+    (params.siteType && params.siteType !== siteType) ||
+    // A private tab alone cannot scope the browser Cookie query to its store.
+    (params.useIncognito && !params.cookieStoreId) ||
+    (params.originUrl &&
+      tryParseHttpUrl(params.originUrl)?.origin !== credential.origin)
+  ) {
+    throw cookieScopeUnavailable()
+  }
+  return credential
+}
+
 /**
  * Prepares fetch options for temp-context requests by applying cookie/session overrides when needed.
  */
@@ -125,22 +182,86 @@ export async function prepareTempContextFetchOptions(params: {
   url: string
   rawOptions: RequestInit
   resolvedAuthType?: AuthTypeEnum
+  siteType?: string
+  originUrl?: string
+  useIncognito?: boolean
   accountId?: string
   cookieAuthSessionCookie?: string
   cookieStoreId?: string
   addFirefoxAuthModeHeader?: boolean
+  scriptChallengeRead?: boolean
+  deferCookiePost?: boolean
 }): Promise<{
   ruleIds: number[]
+  installCookiePostRule?: () => Promise<number>
+  firefoxCookie?: { cookie: string; method: string }
   effectiveFetchOptions: RequestInit
 }> {
   const { tabId, url, rawOptions, resolvedAuthType } = params
 
   const ruleIds = new Set<number>()
   let effectiveFetchOptions: RequestInit = rawOptions
+  const explicit =
+    resolvedAuthType === AuthTypeEnum.Cookie &&
+    typeof params.cookieAuthSessionCookie === "string"
+      ? params.cookieAuthSessionCookie.trim()
+      : undefined
+  const account =
+    resolvedAuthType === AuthTypeEnum.Cookie &&
+    params.accountId &&
+    (!explicit || !params.siteType)
+      ? await accountQueries.getAccountById(params.accountId)
+      : undefined
+  const sessionCookie = explicit || account?.cookieAuth?.sessionCookie
 
-  // Chromium-based browsers: for token-auth (credentials=omit) we still need WAF cookies,
-  // but MUST exclude session cookies to prevent cross-account contamination (issue #204).
-  if (!isProtectionBypassFirefoxEnv() && rawOptions.credentials === "omit") {
+  const firefox = isProtectionBypassFirefoxEnv()
+  if (
+    params.scriptChallengeRead &&
+    resolvedAuthType === AuthTypeEnum.AccessToken &&
+    rawOptions.credentials === "omit"
+  ) {
+    // A browser login may use any cookie name. Never fall through to the
+    // browser cookie store when the exact clearance rule is unavailable.
+    const method = rawOptions.method?.toLowerCase()
+    if (
+      (method !== RULE_METHODS.Get && method !== RULE_METHODS.Post) ||
+      !/^Bearer \S+$/i.test(
+        new Headers(rawOptions.headers).get("authorization") ?? "",
+      ) ||
+      (!firefox && !isChromium())
+    ) {
+      return { ruleIds: [], effectiveFetchOptions: rawOptions }
+    }
+    const cookieHeader = await executeIsolatedFunction(
+      tabId,
+      readAliyunScriptClearance,
+      [new URL(url).origin],
+    ).catch(() => undefined)
+    if (!cookieHeader) return { ruleIds: [], effectiveFetchOptions: rawOptions }
+    if (firefox) {
+      return {
+        ruleIds: [],
+        effectiveFetchOptions: rawOptions,
+        firefoxCookie: {
+          cookie: cookieHeader,
+          method: method.toUpperCase(),
+        },
+      }
+    }
+    const ruleId = await applyTempWindowCookieRule({
+      tabId,
+      url,
+      cookieHeader,
+      exactRequestMethod: method,
+    })
+    return {
+      ruleIds: ruleId ? [ruleId] : [],
+      effectiveFetchOptions: rawOptions,
+    }
+  }
+
+  // Ordinary Chromium token requests retain the existing Cookie policy.
+  if (!firefox && rawOptions.credentials === "omit" && !sessionCookie?.trim()) {
     const cookieHeader = await getCookieHeaderForUrl(url, {
       includeSession: false,
       ...(params.cookieStoreId ? { storeId: params.cookieStoreId } : {}),
@@ -163,42 +284,81 @@ export async function prepareTempContextFetchOptions(params: {
     }
   }
 
-  // Multi-account cookie auth: merge WAF cookies (no session) + per-account session cookie bundle.
+  // Only registered deployments can identify browser login fields beyond session.
   if (resolvedAuthType === AuthTypeEnum.Cookie) {
-    const sessionCookie =
-      typeof params.cookieAuthSessionCookie === "string" &&
-      params.cookieAuthSessionCookie.trim()
-        ? params.cookieAuthSessionCookie
-        : params.accountId
-          ? (await accountQueries.getAccountById(params.accountId))?.cookieAuth
-              ?.sessionCookie
-          : undefined
-
     if (sessionCookie && sessionCookie.trim()) {
-      const wafCookieHeader = await getCookieHeaderForUrl(url, {
-        includeSession: false,
-        ...(params.cookieStoreId ? { storeId: params.cookieStoreId } : {}),
-      })
-      const mergedCookieHeader = mergeCookieHeaders(
-        wafCookieHeader,
-        sessionCookie,
-      )
+      const credential = resolvePageCredential(params, account)
+      const mergedCookieHeader = credential
+        ? (
+            await composeBrowserCookieSession(
+              {
+                ...credential,
+                cookieHeader: sessionCookie,
+              },
+              new URL(url),
+              params.cookieStoreId,
+            )
+          ).cookieHeader
+        : mergeCookieHeaders(
+            await getCookieHeaderForUrl(url, {
+              includeSession: false,
+              ...(params.cookieStoreId
+                ? { storeId: params.cookieStoreId }
+                : {}),
+            }),
+            sessionCookie,
+          )
 
-      if (!isProtectionBypassFirefoxEnv()) {
-        // Chromium: inject Cookie header per-tab using DNR.
-        const authRuleId = await applyTempWindowCookieRule({
-          tabId,
-          url,
-          cookieHeader: mergedCookieHeader,
-        })
-
-        if (authRuleId) {
-          ruleIds.add(authRuleId)
-          effectiveFetchOptions = {
+      if (firefox && credential) {
+        return {
+          ruleIds: [],
+          effectiveFetchOptions: {
             ...rawOptions,
-            credentials: "include",
-          }
+            credentials: "omit",
+            redirect: rawOptions.redirect === "manual" ? "manual" : "error",
+          },
+          firefoxCookie: {
+            cookie: mergedCookieHeader,
+            method: (rawOptions.method ?? HTTP_METHODS.Get).toUpperCase(),
+          },
         }
+      }
+      if (!firefox) {
+        // Weiwan verifies the saved login for one key write in this tab.
+        const method = rawOptions.method?.toLowerCase()
+        const weiwanKeyWrite =
+          (method === RULE_METHODS.Post || method === RULE_METHODS.Delete) &&
+          WEIWAN_ORIGINS.some((origin) =>
+            url.startsWith(`${origin}/api/token/`),
+          )
+        const deferredPost =
+          params.deferCookiePost && method === RULE_METHODS.Post
+        const install = async () => {
+          const id = await applyTempWindowCookieRule({
+            tabId,
+            url,
+            cookieHeader: mergedCookieHeader,
+            ...(weiwanKeyWrite || deferredPost
+              ? { exactRequestMethod: method }
+              : {}),
+          })
+          if (!id)
+            throw new ApiError(
+              t("messages:cookieTransport.requestUnavailable"),
+              undefined,
+              undefined,
+              API_ERROR_CODES.COOKIE_REQUEST_UNAVAILABLE,
+            )
+          return id
+        }
+        effectiveFetchOptions = { ...rawOptions, credentials: "include" }
+        if (deferredPost)
+          return {
+            ruleIds: [],
+            effectiveFetchOptions,
+            installCookiePostRule: install,
+          }
+        ruleIds.add(await install())
       } else {
         // Firefox: pass session cookie bundle through a private header.
         const headers = new Headers(rawOptions.headers ?? {})
@@ -214,7 +374,7 @@ export async function prepareTempContextFetchOptions(params: {
 
   // Firefox cookie interceptor: add auth-mode header so the webRequest layer knows
   // whether to include session cookies for this request.
-  if (params.addFirefoxAuthModeHeader && isProtectionBypassFirefoxEnv()) {
+  if (params.addFirefoxAuthModeHeader && firefox) {
     const mode =
       resolvedAuthType === AuthTypeEnum.Cookie
         ? AUTH_MODE.COOKIE_AUTH_MODE
@@ -241,7 +401,12 @@ export async function prepareTempContextFetchOptions(params: {
 export async function navigateTempContextToPage(
   context: TempContext,
   url: string,
-  meta: { requestId: string; origin: string; signal?: AbortSignal },
+  meta: {
+    requestId: string
+    origin: string
+    signal?: AbortSignal
+    allowInteractive?: boolean
+  },
 ) {
   meta.signal?.throwIfAborted()
   const currentTab = await getTempContextTabSnapshot(context.tabId)
@@ -256,7 +421,12 @@ export async function navigateTempContextToPage(
     context.currentUrl = url
   }
 
-  await waitForTabComplete(context.tabId, meta)
+  await (meta.allowInteractive
+    ? waitForTabDocumentReady(context.tabId, url, {
+        ...meta,
+        allowLoadedRedirect: true,
+      })
+    : waitForTabComplete(context.tabId, meta))
   context.currentUrl =
     (await getTempContextTabSnapshot(context.tabId))?.url ?? url
 }
@@ -285,7 +455,12 @@ export async function getTempContextTabSnapshot(
 /** Probe only read-only handlers before reusing a tab; an open tab can have a dead content receiver. */
 export async function isTempContextContentReady(
   tabId: number,
-  meta: { requestId: string; origin: string; signal?: AbortSignal },
+  meta: {
+    requestId: string
+    origin: string
+    signal?: AbortSignal
+    interactiveUrl?: string
+  },
 ): Promise<boolean> {
   try {
     const guards = await startAbortableTask(
@@ -293,8 +468,20 @@ export async function isTempContextContentReady(
         checkTempContextProtectionGuards({ tabId, requestId: meta.requestId }),
       { timeoutMs: 2000, signals: [meta.signal] },
     ).result
-    if (!guards.cap?.success || !guards.cloudflare?.success) return false
-    if (!guards.passed) await waitForTabComplete(tabId, meta)
+    if (
+      !guards.cap?.success ||
+      !guards.cloudflare?.success ||
+      !guards.aliyun?.success
+    )
+      return false
+    if (!guards.passed) {
+      await (meta.interactiveUrl
+        ? waitForTabDocumentReady(tabId, meta.interactiveUrl, {
+            ...meta,
+            allowLoadedRedirect: true,
+          })
+        : waitForTabComplete(tabId, meta))
+    }
     return true
   } catch {
     meta.signal?.throwIfAborted()
@@ -302,16 +489,101 @@ export async function isTempContextContentReady(
   }
 }
 
-/**
- * Wait for the temp-context tab to finish loading and clear any protection pages
- * (Cloudflare and/or CAP checkpoint). Rejects on timeout or errors.
- */
+type ProtectedTabWaitOptions = {
+  requestId?: string
+  origin?: string
+  signal?: AbortSignal
+  /** Tracks the current document read, protection check and stability check. */
+  onProbeActive?: (active: boolean) => void
+  /** Report challenges immediately, but only clear them after stable readiness. */
+  onVerification?: (required: boolean) => void
+}
+
+const TAB_LOAD_TIMEOUT_MS = 20_000
+const DOCUMENT_FALLBACK_BUDGET_MS = 3_000
+const admittedDocuments = createDeploymentProbeMemory<{
+  url: string
+  timeOrigin: number
+}>({ ttlMs: 120_000 })
+
+/** Wait for full tab load and clear any protection pages. */
 export function waitForTabComplete(
   tabId: number,
-  meta?: { requestId?: string; origin?: string; signal?: AbortSignal },
+  meta?: ProtectedTabWaitOptions,
+) {
+  return waitForProtectedTab(tabId, meta)
+}
+
+/** Wait for a committed target document and clear any protection pages. */
+export function waitForTabDocumentReady(
+  tabId: number,
+  url: string,
+  meta?: ProtectedTabWaitOptions & {
+    allowLoadedRedirect?: boolean
+    /** Allow an interactive document at this exact URL before subresources finish. */
+    probeInteractiveImmediately?: boolean
+    timeoutMs?: number
+  },
+) {
+  const target = tryParseHttpUrl(url)
+  if (!target) return Promise.reject(new Error("Invalid document URL"))
+  return waitForProtectedTab(tabId, meta, {
+    target,
+    probeInteractiveImmediately: meta?.probeInteractiveImmediately,
+    allowLoadedRedirect: meta?.allowLoadedRedirect,
+    timeoutMs: meta?.timeoutMs,
+  })
+}
+
+/** Reads the top-level document's identity after it reaches the required state. */
+async function readDocumentTime(
+  tabId: number,
+  url: string,
+  minimumReadyState: "complete" | "interactive",
+) {
+  try {
+    const response = await sendTabMessageWithRetry<{
+      url: string
+      readyState: string
+      timeOrigin: number
+    }>(
+      tabId,
+      { action: RuntimeActionIds.ContentGetDocumentState },
+      { frameId: 0, maxAttempts: 1 },
+    )
+    if (
+      response?.url === url &&
+      (response.readyState === "complete" ||
+        (minimumReadyState === "interactive" &&
+          response.readyState === "interactive")) &&
+      Number.isFinite(response.timeOrigin)
+    )
+      return response.timeOrigin
+  } catch {
+    return undefined
+  }
+}
+
+/** Share protection checks and timeouts across both readiness modes. */
+function waitForProtectedTab(
+  tabId: number,
+  meta?: ProtectedTabWaitOptions,
+  document?: {
+    target: URL
+    probeInteractiveImmediately?: boolean
+    allowLoadedRedirect?: boolean
+    timeoutMs?: number
+  },
 ): Promise<void> {
+  const loadTimeout = document?.timeoutMs ?? TAB_LOAD_TIMEOUT_MS
+  const fallbackAt =
+    Date.now() + (document?.probeInteractiveImmediately ? 0 : loadTimeout)
+  const documentKey =
+    document && meta?.requestId ? `${tabId}:${meta.requestId}` : undefined
+  const cached = documentKey ? admittedDocuments.read(documentKey) : undefined
   return new Promise((resolve, reject) => {
     let settled = false
+    let verificationRequired = false
     let retry: ReturnType<typeof setTimeout> | undefined
     const finish = (error?: unknown) => {
       if (settled) return
@@ -320,17 +592,30 @@ export function waitForTabComplete(
       clearTimeout(retry)
       meta?.signal?.removeEventListener("abort", cancel)
       if (error) reject(error)
-      else resolve()
+      else {
+        resolve()
+        meta?.onVerification?.(false)
+      }
     }
     const cancel = () => finish(new Error("Temporary page cancelled"))
-    const timeout = setTimeout(() => {
-      logTempWindow("waitForTabCompleteTimeout", {
-        tabId,
-        requestId: meta?.requestId ?? null,
-        origin: meta?.origin ?? null,
-      })
-      finish(new Error(t("messages:background.pageLoadTimeout")))
-    }, 20000) // 20秒超时
+    const timeout = setTimeout(
+      () => {
+        meta?.onProbeActive?.(false)
+        logTempWindow("waitForTabCompleteTimeout", {
+          tabId,
+          requestId: meta?.requestId ?? null,
+          origin: meta?.origin ?? null,
+        })
+        finish(
+          verificationRequired
+            ? new ProtectionPageTimeoutError(
+                t("messages:background.pageLoadTimeout"),
+              )
+            : new Error(t("messages:background.pageLoadTimeout")),
+        )
+      },
+      loadTimeout + (document ? DOCUMENT_FALLBACK_BUDGET_MS : 0),
+    )
 
     meta?.signal?.addEventListener("abort", cancel, { once: true })
     if (meta?.signal?.aborted) {
@@ -342,6 +627,7 @@ export function waitForTabComplete(
     let lastPassed: boolean | null = null
     let lastCapPassed: boolean | null = null
     let lastCloudflarePassed: boolean | null = null
+    let lastAliyunPassed: boolean | null = null
     let lastTabStatus: string | undefined
 
     logTempWindow("waitForTabCompleteStart", {
@@ -350,10 +636,17 @@ export function waitForTabComplete(
       origin: meta?.origin ?? null,
     })
 
+    const scheduleRecheck = (delay: number) => {
+      meta?.onProbeActive?.(false)
+      if (!settled) retry = setTimeout(checkStatus, delay)
+    }
+
     const checkStatus = async () => {
       if (settled) return
       try {
-        const tab = await getTab(tabId)
+        meta?.onProbeActive?.(true)
+        const tab: browser.tabs.Tab & { pendingUrl?: string } =
+          await getTab(tabId)
 
         if (settled) return
         attempts += 1
@@ -368,9 +661,51 @@ export function waitForTabComplete(
           })
         }
 
-        if (tab.status === "complete") {
+        const current = document && tryParseHttpUrl(tab.url)
+        const loaded =
+          tab.status === "complete" &&
+          (!document ||
+            (!tab.pendingUrl &&
+              (document.probeInteractiveImmediately
+                ? current?.href === document.target.href
+                : document.allowLoadedRedirect ||
+                  (current?.origin === document.target.origin &&
+                    current.pathname === document.target.pathname))))
+        const canProbeInteractive =
+          document &&
+          tab.status === "loading" &&
+          !tab.pendingUrl &&
+          current?.href === document.target.href &&
+          (Date.now() >= fallbackAt || cached?.url === current.href)
+        const readyState =
+          loaded && current
+            ? "complete"
+            : canProbeInteractive
+              ? "interactive"
+              : undefined
+        const documentTime =
+          current && readyState
+            ? await readDocumentTime(tabId, current.href, readyState)
+            : undefined
+        if (settled) return
+        const observedDocument =
+          current &&
+          readyState &&
+          documentTime !== undefined &&
+          (readyState === "complete" ||
+            Date.now() >= fallbackAt ||
+            cached?.timeOrigin === documentTime)
+            ? ({
+                url: current.href,
+                readyState,
+                timeOrigin: documentTime,
+              } as const)
+            : undefined
+        if ((loaded && !document) || observedDocument) {
           let capPassed = false
           let cloudflarePassed = false
+          let aliyunPassed = false
+          let passed = false
 
           try {
             const result = await checkTempContextProtectionGuards({
@@ -379,21 +714,26 @@ export function waitForTabComplete(
             })
             capPassed = result.capPassed
             cloudflarePassed = result.cloudflarePassed
+            aliyunPassed = result.aliyunPassed
+            passed = result.passed
+            verificationRequired = result.verificationRequired
+            if (!settled && verificationRequired) meta?.onVerification?.(true)
           } catch (error) {
             logger.warn("Guard checks via content script failed", error)
           }
 
           if (settled) return
-          const passed = capPassed && cloudflarePassed
 
           if (
             lastPassed !== passed ||
             lastCapPassed !== capPassed ||
-            lastCloudflarePassed !== cloudflarePassed
+            lastCloudflarePassed !== cloudflarePassed ||
+            lastAliyunPassed !== aliyunPassed
           ) {
             lastPassed = passed
             lastCapPassed = capPassed
             lastCloudflarePassed = cloudflarePassed
+            lastAliyunPassed = aliyunPassed
             logTempWindow("protectionGuardCheck", {
               tabId,
               requestId: meta?.requestId ?? null,
@@ -401,19 +741,55 @@ export function waitForTabComplete(
               passed,
               capPassed,
               cloudflarePassed,
+              aliyunPassed,
               attempt: attempts,
             })
           }
           if (passed) {
-            clearTimeout(timeout)
-            retry = setTimeout(() => finish(), 500) // 再等待半秒，确保页面 JS 执行完
+            if (observedDocument) {
+              retry = setTimeout(async () => {
+                try {
+                  const latest: browser.tabs.Tab & { pendingUrl?: string } =
+                    await getTab(tabId)
+                  if (
+                    latest.url === observedDocument.url &&
+                    latest.status === tab.status &&
+                    !latest.pendingUrl &&
+                    (await readDocumentTime(
+                      tabId,
+                      observedDocument.url,
+                      observedDocument.readyState,
+                    )) === observedDocument.timeOrigin
+                  ) {
+                    if (settled) return
+                    if (
+                      observedDocument.readyState === "interactive" &&
+                      documentKey
+                    )
+                      admittedDocuments.remember(documentKey, {
+                        url: observedDocument.url,
+                        timeOrigin: observedDocument.timeOrigin,
+                      })
+                    finish()
+                    return
+                  }
+                } catch {
+                  // Recheck under the normal timeout if the document was replaced.
+                }
+                meta?.onProbeActive?.(false)
+                void checkStatus()
+              }, 500)
+            } else {
+              clearTimeout(timeout)
+              retry = setTimeout(() => finish(), 500)
+            }
           } else {
             // 盾页面未通过，继续轮询
-            retry = setTimeout(checkStatus, 500)
+            scheduleRecheck(500)
           }
         } else {
           // 页面未完全加载，继续轮询
-          retry = setTimeout(checkStatus, 100)
+          scheduleRecheck(100)
         }
       } catch (error) {
         clearTimeout(timeout)

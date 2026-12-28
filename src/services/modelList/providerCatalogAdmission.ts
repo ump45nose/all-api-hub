@@ -1,10 +1,16 @@
 import { z } from "zod"
 
+import { CURRENCIES } from "~/constants/money"
 import type { AccountSiteType } from "~/constants/siteType"
-import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
+import { quotaAssetSchema } from "~/services/amounts/assets"
+import {
+  MODEL_GROUP_ACCESS_EVIDENCE_KINDS,
+  type ModelCatalogSnapshot,
+} from "~/services/modelCatalog/snapshot"
 import {
   MODEL_CATALOG_FAILURE_CATEGORIES,
   MODEL_CATALOG_SCOPES,
+  MODEL_LIST_PRICING_KINDS,
   MODEL_LIST_SOURCE_KINDS,
   MODEL_PRICE_PRECISION_KINDS,
   MODEL_PRICE_SOURCE_KINDS,
@@ -14,13 +20,23 @@ import {
   type ModelPriceMetadata,
   type ProductCanonicalModel,
 } from "~/services/modelList/pricingModel"
-import { PRICING_METERS } from "~/services/modelPricing/pricingConstants"
-import { pricingPlanSchema } from "~/services/modelPricing/pricingPlan"
+import {
+  PRICE_RATE_UNITS,
+  PRICING_METERS,
+} from "~/services/modelPricing/pricingConstants"
+import {
+  getPriceMeterUnit,
+  PRICE_METERS,
+  pricingPlanSchema,
+} from "~/services/modelPricing/pricingPlan"
+import { quotaPricingPlanSchema } from "~/services/modelPricing/quotaPricing"
 import { isIsoCalendarDate } from "~/services/models/isoCalendarDate"
 import { MODEL_VENDOR_EVIDENCE_KINDS } from "~/services/models/modelDescriptor"
 import {
   isModelDisplayTranslationKey,
   MODEL_DISPLAY_FACT_TYPES,
+  MODEL_DISPLAY_NUMBER_UNITS,
+  MODEL_DISPLAY_PRICE_CONDITION_TYPES,
   MODEL_DISPLAY_PRICE_UNITS,
 } from "~/services/models/modelDisplayFacts"
 
@@ -100,17 +116,32 @@ const modelDisplayPriceSchema = z.strictObject({
 
 const modelDisplayPriceConditionSchema = z.discriminatedUnion("type", [
   z.strictObject({
-    type: z.literal("minimum-prompt-tokens"),
+    type: z.literal(MODEL_DISPLAY_PRICE_CONDITION_TYPES.MinimumPromptTokens),
     value: z.number().int().nonnegative(),
   }),
   z.strictObject({
-    type: z.literal("utc-window"),
+    type: z.literal(MODEL_DISPLAY_PRICE_CONDITION_TYPES.UtcWindow),
     start: utcClockSchema,
     end: utcClockSchema,
   }),
 ])
 
 const modelDisplayFactSchema = z.discriminatedUnion("type", [
+  z.strictObject({
+    type: z.literal(MODEL_DISPLAY_FACT_TYPES.PriceTable),
+    label: modelDisplayLabelSchema,
+    entries: z
+      .array(
+        z.strictObject({
+          label: modelDisplayLabelSchema,
+          rulesUnavailable: z.boolean().optional(),
+          rates: pricingPlanSchema.shape.rates.refine(
+            (rates) => Object.keys(rates).length > 0,
+          ),
+        }),
+      )
+      .min(1),
+  }),
   z.strictObject({
     type: z.literal(MODEL_DISPLAY_FACT_TYPES.Text),
     label: modelDisplayLabelSchema,
@@ -133,6 +164,7 @@ const modelDisplayFactSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     type: z.literal(MODEL_DISPLAY_FACT_TYPES.Number),
+    unit: z.enum(MODEL_DISPLAY_NUMBER_UNITS).optional(),
     label: modelDisplayLabelSchema,
     value: z.number().finite(),
   }),
@@ -182,6 +214,7 @@ const modelDisplayFactSchema = z.discriminatedUnion("type", [
 
 const modelPresentationSchema = z
   .strictObject({
+    descriptionInDetails: z.boolean().optional(),
     summaryFacts: z.array(modelDisplayFactSchema).min(1).optional(),
     sections: z
       .array(
@@ -195,8 +228,36 @@ const modelPresentationSchema = z
       .optional(),
   })
   .refine((presentation) =>
-    Boolean(presentation.summaryFacts || presentation.sections),
+    Boolean(
+      presentation.summaryFacts ||
+      presentation.sections ||
+      presentation.descriptionInDetails,
+    ),
   )
+
+const publishedUnitPriceSchema = z
+  .strictObject({
+    asset: z.discriminatedUnion("kind", [
+      z.strictObject({
+        kind: z.literal("currency"),
+        code: z.enum([CURRENCIES.USD, CURRENCIES.CNY]),
+      }),
+      quotaAssetSchema.extend({ kind: z.literal("quota") }),
+    ]),
+    condition: trimmedNonBlankStringSchema.optional(),
+    meter: z.enum(PRICE_METERS),
+    unit: z.enum(PRICE_RATE_UNITS),
+    amount: finiteNonnegativeNumberSchema,
+    per: z.number().finite().positive(),
+  })
+  .superRefine((price, context) => {
+    if (price.unit !== getPriceMeterUnit(price.meter))
+      context.addIssue({
+        code: "custom",
+        path: ["unit"],
+        message: "Published price meter and unit disagree",
+      })
+  })
 
 const vendorEvidenceSchema = z.strictObject({
   kind: z.union([
@@ -237,8 +298,11 @@ const priceMetadataSchema = z
         z.literal(MODEL_UNAVAILABLE_PRICE_REASONS.GROUP_RATIO_UNAVAILABLE),
         z.literal(MODEL_UNAVAILABLE_PRICE_REASONS.KEY_GROUP_UNKNOWN),
         z.literal(MODEL_UNAVAILABLE_PRICE_REASONS.OFFICIAL_PRICE_MISSING),
+        z.literal(MODEL_UNAVAILABLE_PRICE_REASONS.NATIVE_QUOTA_ONLY),
         z.literal(MODEL_UNAVAILABLE_PRICE_REASONS.OFFICIAL_PRICE_INVALID),
         z.literal(MODEL_UNAVAILABLE_PRICE_REASONS.PRICING_SOURCE_UNAVAILABLE),
+        z.literal(MODEL_UNAVAILABLE_PRICE_REASONS.NO_FIXED_UNIT_PRICE),
+        z.literal(MODEL_UNAVAILABLE_PRICE_REASONS.UNSUPPORTED_RULE),
         z.literal(MODEL_UNAVAILABLE_PRICE_REASONS.PRICING_RULES_UNAVAILABLE),
       ])
       .optional(),
@@ -278,6 +342,25 @@ const productCanonicalModelSchema = z
     presentation: modelPresentationSchema.optional(),
     quota_type: z.union([z.literal(0), z.literal(1)]),
     pricingPlan: pricingPlanSchema.optional(),
+    publishedUnitPrices: z.array(publishedUnitPriceSchema).optional(),
+    publishedOffers: z
+      .array(
+        z.strictObject({
+          scope: z.strictObject({
+            kind: z.enum(["reference", "route"]),
+            id: trimmedNonBlankStringSchema,
+            label: trimmedNonBlankStringSchema,
+          }),
+          quotaPricing: quotaPricingPlanSchema.optional(),
+          browsePriority: finiteNonnegativeNumberSchema.optional(),
+          billingModeKnown: z.boolean().optional(),
+          billingType: z.union([z.literal(0), z.literal(1)]),
+          pricingPlan: pricingPlanSchema.optional(),
+          publishedUnitPrices: z.array(publishedUnitPriceSchema).optional(),
+          publishedPriceText: trimmedNonBlankStringSchema.optional(),
+        }),
+      )
+      .optional(),
     model_ratio: finiteNonnegativeNumberSchema,
     model_price: z.union([finiteNonnegativeNumberSchema, perCallPriceSchema]),
     token_price_usd_per_million: tokenPriceSchema.optional(),
@@ -285,6 +368,9 @@ const productCanonicalModelSchema = z
     owner_by: trimmedNonBlankStringSchema.optional(),
     completion_ratio: finiteNonnegativeNumberSchema,
     enable_groups: stringListSchema,
+    groupDisplayNames: z
+      .record(trimmedNonBlankStringSchema, trimmedNonBlankStringSchema)
+      .optional(),
     supported_endpoint_types: stringListSchema,
   })
   .superRefine((model, context) => {
@@ -320,14 +406,20 @@ const productCanonicalModelSchema = z
     }
 
     const prices = model.token_price_usd_per_million
+    const hasPublishedOfferRate = model.publishedOffers?.some(
+      (offer) => offer.publishedUnitPrices?.length,
+    )
     if (
       !hasPrimaryPlanRate &&
+      !model.publishedUnitPrices?.length &&
+      !hasPublishedOfferRate &&
       (prices?.input === undefined || prices.output === undefined)
     ) {
       context.addIssue({
         code: "custom",
         path: ["token_price_usd_per_million"],
-        message: "Exact provider prices require input and output token prices",
+        message:
+          "Exact provider prices require published rates or input and output token prices",
       })
     }
   })
@@ -343,8 +435,11 @@ const actionPolicySchema = z.strictObject({
 
 const providerModelCatalogSourceSchema = z.strictObject({
   kind: z.literal(MODEL_LIST_SOURCE_KINDS.PROVIDER_CATALOG),
+  offerScopeKind: z.literal("route").optional(),
+  pricingKind: z.enum(MODEL_LIST_PRICING_KINDS).optional(),
   provider: trimmedNonBlankStringSchema,
   catalogScope: z.enum(MODEL_CATALOG_SCOPES).optional(),
+  pricingCurrency: z.enum([CURRENCIES.USD, CURRENCIES.CNY]).optional(),
   catalogFallback: z
     .strictObject({
       from: z.enum(MODEL_CATALOG_SCOPES),
@@ -360,7 +455,9 @@ const providerModelCatalogPricingResponseSchema = z.strictObject({
   data: z.array(productCanonicalModelSchema),
   groupRatios: z.record(z.string(), finiteNonnegativeNumberSchema),
   success: z.literal(true),
-  groupAccess: z.strictObject({ kind: z.literal("not-applicable") }),
+  groupAccess: z.strictObject({
+    kind: z.literal(MODEL_GROUP_ACCESS_EVIDENCE_KINDS.NOT_APPLICABLE),
+  }),
   model_list_source: providerModelCatalogSourceSchema,
 })
 

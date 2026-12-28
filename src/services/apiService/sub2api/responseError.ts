@@ -1,10 +1,11 @@
-import { SUB2API_SESSION_BINDING_MISMATCH_CODE } from "~/services/apiService/sub2api/auth/browserAuth"
+import {
+  SUB2API_JWT_AUTH_REJECTION_CODES,
+  SUB2API_SESSION_BINDING_MISMATCH_CODE,
+} from "~/services/apiService/sub2api/type"
 import { readSafeUpstreamCode } from "~/services/apiTransport/responseError"
 import type { ApiResponseErrorDecoder } from "~/services/apiTransport/type"
 import { getErrorMessage } from "~/utils/core/error"
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
+import { isRecord } from "~/utils/core/object"
 
 type Sub2ApiFailureEnvelope = {
   message?: string
@@ -13,6 +14,12 @@ type Sub2ApiFailureEnvelope = {
   reason?: string
 }
 
+/** The session-binding middleware can answer with only its primary code. */
+export const readSub2ApiSessionBindingMismatch = (body: unknown) =>
+  isRecord(body) && body.code === SUB2API_SESSION_BINDING_MISMATCH_CODE
+    ? SUB2API_SESSION_BINDING_MISMATCH_CODE
+    : undefined
+
 /** Reads only verified Sub2API failure envelopes and machine codes. */
 export const readSub2ApiFailureEnvelope = (
   body: unknown,
@@ -20,8 +27,7 @@ export const readSub2ApiFailureEnvelope = (
   if (!isRecord(body)) return null
 
   const isNumericFailure = typeof body.code === "number" && body.code !== 0
-  const isSessionBindingMismatch =
-    body.code === SUB2API_SESSION_BINDING_MISMATCH_CODE
+  const isSessionBindingMismatch = readSub2ApiSessionBindingMismatch(body)
   if (!isNumericFailure && !isSessionBindingMismatch) return null
 
   const upstreamCode = readSafeUpstreamCode(body.code)
@@ -42,12 +48,26 @@ export const readSub2ApiFailureEnvelope = (
   }
 }
 
+/** An access JWT rejection does not classify the outcome of refresh-token rotation. */
+export function readSub2ApiJwtAuthRejection(
+  body: unknown,
+): { code: string; message: string } | null {
+  if (
+    !isRecord(body) ||
+    typeof body.code !== "string" ||
+    !SUB2API_JWT_AUTH_REJECTION_CODES.has(body.code) ||
+    typeof body.message !== "string"
+  )
+    return null
+  const message = body.message.trim()
+  return message ? { code: body.code, message } : null
+}
+
 /**
  * Decodes Sub2API HTTP failures without applying disclosure policy.
  * The standard provider contract uses numeric `code`, string `message`, and
- * `code === 0` for success. Session binding middleware has one documented
- * string-code exception that auth recovery must preserve. The existing 2xx
- * parser remains authoritative for business data.
+ * `code === 0` for success. JWT and session-binding middleware use named
+ * codes that auth recovery must preserve. The 2xx parser owns business data.
  * https://github.com/Wei-Shaw/sub2api/blob/b1748c4ea99ce2120401a269142aa071e18a84da/backend/internal/pkg/response/response.go
  * https://github.com/Wei-Shaw/sub2api/blob/b1748c4ea99ce2120401a269142aa071e18a84da/backend/internal/server/middleware/session_binding.go
  */
@@ -56,7 +76,11 @@ export const decodeSub2ApiResponseError: ApiResponseErrorDecoder = (
 ) => {
   if (response.ok) return null
 
-  const failure = readSub2ApiFailureEnvelope(response.body)
+  const jwtRejection =
+    response.status === 401 ? readSub2ApiJwtAuthRejection(response.body) : null
+  const failure: Sub2ApiFailureEnvelope | null = jwtRejection
+    ? { upstreamCode: jwtRejection.code, message: jwtRejection.message }
+    : readSub2ApiFailureEnvelope(response.body)
   return {
     kind: failure ? "business" : "http",
     message: getErrorMessage(
@@ -65,6 +89,6 @@ export const decodeSub2ApiResponseError: ApiResponseErrorDecoder = (
     ),
     ...(failure
       ? { upstreamCode: failure.reason ?? failure.upstreamCode }
-      : {}),
+      : { unattributedMessage: true }),
   }
 }

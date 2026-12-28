@@ -11,14 +11,19 @@ import type {
   TempWindowRequestyManagementKeyActionParams,
   TempWindowRequestyManagementKeyActionResult,
 } from "~/services/apiAdapters/requesty/keys/managementKeyPageContract"
-import type {
-  CheckInFeedbackClues,
-  CheckInFeedbackScanInput,
-} from "~/services/checkin/feedback/scanTypes"
+import { isSafeHttpMethod } from "~/services/apiTransport/httpMethods"
+import { normalizeCheckInPagePath } from "~/services/checkin/autoCheckin/configuration/nativePagePath"
+import {
+  CHECK_IN_EVIDENCE_SCAN_PURPOSES,
+  type CheckInEvidence,
+  type CheckInEvidenceScanInput,
+} from "~/services/checkin/discovery/evidence/scanTypes"
+import type { NativeCheckInPageExploration } from "~/services/checkin/discovery/nativePageDiscovery"
 import { AuthTypeEnum } from "~/types/auth"
 import {
   OCTOPUS_API_RESOURCE_BINDINGS,
   TEMP_WINDOW_REQUEST_SOURCES,
+  TEMP_WINDOW_RESPONSE_TYPES,
   type TempWindowRequestSource,
   type TempWindowResponseType,
 } from "~/types/tempWindowFetch"
@@ -95,10 +100,12 @@ export type ProtectionBypassDeniedReason =
 const PROTECTION_BYPASS_FEATURE_CATALOG = {
   AccountRefresh: "account_refresh",
   BalanceHistory: "balance_history",
+  UsageHistory: "usage_history",
   Checkin: "checkin",
   RedemptionAssist: "redemption_assist",
   LdohSiteLookup: "ldoh_site_lookup",
   KeyManagement: "key_management",
+  ModelList: "model_list",
   ManagedSiteChannels: "managed_site_channels",
   ManagedSiteModelSync: "managed_site_model_sync",
   AccountOnboarding: "account_onboarding",
@@ -119,6 +126,7 @@ export const PROTECTION_BYPASS_AUTOMATIC_FEATURES = {
   RedemptionAssist: PROTECTION_BYPASS_FEATURES.RedemptionAssist,
   LdohSiteLookup: PROTECTION_BYPASS_FEATURES.LdohSiteLookup,
   KeyManagement: PROTECTION_BYPASS_FEATURES.KeyManagement,
+  ModelList: PROTECTION_BYPASS_FEATURES.ModelList,
   ManagedSiteChannels: PROTECTION_BYPASS_FEATURES.ManagedSiteChannels,
   ManagedSiteModelSync: PROTECTION_BYPASS_FEATURES.ManagedSiteModelSync,
 } as const satisfies Record<string, ProtectionBypassFeature>
@@ -131,8 +139,11 @@ const PROTECTION_BYPASS_USER_COMMAND_CATALOG = {
   RefreshAllAccounts: "refresh_all_accounts",
   RefreshDisabledAccounts: "refresh_disabled_accounts",
   ManualCheckin: "manual_checkin",
+  SyncUsageHistory: "sync_usage_history",
   CheckinFeedback: "checkin_feedback",
+  FindCheckinPage: "find_checkin_page",
   RetryCheckinAccount: "retry_checkin_account",
+  VerifyCheckinStatus: "verify_checkin_status",
   AddAccount: "add_account",
   DetectAccount: "detect_account",
   ReauthenticateAccount: "reauthenticate_account",
@@ -168,9 +179,15 @@ export const PROTECTION_BYPASS_USER_COMMAND_FEATURES = {
     PROTECTION_BYPASS_FEATURES.AccountRefresh,
   [PROTECTION_BYPASS_USER_COMMANDS.CheckinFeedback]:
     PROTECTION_BYPASS_FEATURES.Checkin,
+  [PROTECTION_BYPASS_USER_COMMANDS.FindCheckinPage]:
+    PROTECTION_BYPASS_FEATURES.Checkin,
+  [PROTECTION_BYPASS_USER_COMMANDS.SyncUsageHistory]:
+    PROTECTION_BYPASS_FEATURES.UsageHistory,
   [PROTECTION_BYPASS_USER_COMMANDS.ManualCheckin]:
     PROTECTION_BYPASS_FEATURES.Checkin,
   [PROTECTION_BYPASS_USER_COMMANDS.RetryCheckinAccount]:
+    PROTECTION_BYPASS_FEATURES.Checkin,
+  [PROTECTION_BYPASS_USER_COMMANDS.VerifyCheckinStatus]:
     PROTECTION_BYPASS_FEATURES.Checkin,
   [PROTECTION_BYPASS_USER_COMMANDS.AddAccount]:
     PROTECTION_BYPASS_FEATURES.AccountOnboarding,
@@ -411,11 +428,21 @@ export const TEMP_CONTEXT_TASK_KINDS = {
   CredentialPageInspect: "credential_page_inspect",
   RenderedTitle: "rendered_title",
   CheckinFeedbackScan: "checkin_feedback_scan",
+  CheckinPageDiscovery: "checkin_page_discovery",
   SessionRead: "session_read",
   NewApiSessionRead: "new_api_session_read",
   OctopusApiFetch: "octopus_api_fetch",
   OpenContext: "open_context",
 } as const
+
+export const CREDENTIAL_PAGE_STATES = {
+  Credential: "credential",
+  NotFound: "not_found",
+  Unknown: "unknown",
+} as const
+
+export type CredentialPageState =
+  (typeof CREDENTIAL_PAGE_STATES)[keyof typeof CREDENTIAL_PAGE_STATES]
 
 /**
  * Public task-kind contract shared by task dispatch and policy metadata.
@@ -436,11 +463,20 @@ type WithoutProtectionBypassIntent<T> = Omit<
 
 export type TempContextTask =
   | {
+      kind: typeof TEMP_CONTEXT_TASK_KINDS.CheckinPageDiscovery
+      params: {
+        originUrl: string
+        requestId: string
+        siteType: AccountSiteType
+        nativePagePath?: string
+      }
+    }
+  | {
       kind: typeof TEMP_CONTEXT_TASK_KINDS.CheckinFeedbackScan
       params: {
         originUrl: string
         requestId: string
-        input: CheckInFeedbackScanInput
+        input: CheckInEvidenceScanInput
       }
     }
   | {
@@ -504,9 +540,13 @@ export type ProtectionBypassExecuteRequest<
 }
 
 type TempContextTaskResultMap = {
+  [TEMP_CONTEXT_TASK_KINDS.CheckinPageDiscovery]: {
+    success: boolean
+    data?: NativeCheckInPageExploration
+  }
   [TEMP_CONTEXT_TASK_KINDS.CheckinFeedbackScan]: {
     success: boolean
-    data?: CheckInFeedbackClues
+    data?: CheckInEvidence
   }
   [TEMP_CONTEXT_TASK_KINDS.ApiFallbackFetch]: TempWindowFetch
   [TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch]: TempWindowFetch
@@ -517,7 +557,7 @@ type TempContextTaskResultMap = {
   [TEMP_CONTEXT_TASK_KINDS.RequestyManagementKeyAction]: TempWindowRequestyManagementKeyActionResult
   [TEMP_CONTEXT_TASK_KINDS.CredentialPageInspect]: {
     success: boolean
-    state?: "credential" | "not_found" | "unknown"
+    state?: CredentialPageState
   }
   [TEMP_CONTEXT_TASK_KINDS.RenderedTitle]: TempWindowRenderedTitleResponse
   [TEMP_CONTEXT_TASK_KINDS.SessionRead]: TempWindowFetch
@@ -560,12 +600,9 @@ const OCTOPUS_API_FETCH_PARAM_KEYS = new Set(
   Object.keys(OCTOPUS_API_FETCH_PARAM_KEY_RECORD),
 )
 
-const TEMP_WINDOW_RESPONSE_TYPES = new Set<TempWindowResponseType>([
-  "json",
-  "text",
-  "arrayBuffer",
-  "blob",
-])
+const TEMP_WINDOW_RESPONSE_TYPE_VALUES = new Set(
+  Object.values(TEMP_WINDOW_RESPONSE_TYPES),
+)
 
 const AUTH_TYPE_VALUES = new Set<AuthTypeEnum>(Object.values(AuthTypeEnum))
 
@@ -597,6 +634,36 @@ function isOptionalPositiveNumber(value: unknown): value is number | undefined {
   )
 }
 
+/** Saved reads and account-key repairs use disjoint guards and methods. */
+function hasValidFetchHandoff(
+  value: Record<string, unknown>,
+  method: unknown,
+): boolean {
+  const { savedReadFingerprint, repairFingerprint, repairRequirementKey } =
+    value
+  if (
+    repairRequirementKey !== undefined &&
+    (repairFingerprint === undefined || !isNonEmptyString(repairRequirementKey))
+  )
+    return false
+  if (savedReadFingerprint === undefined && repairFingerprint === undefined)
+    return true
+  if (savedReadFingerprint !== undefined && repairFingerprint !== undefined)
+    return false
+  const fingerprint = savedReadFingerprint ?? repairFingerprint
+  if (
+    !isNonEmptyString(value.accountId) ||
+    !isNonEmptyString(value.requestId) ||
+    typeof fingerprint !== "string" ||
+    !/^[a-f0-9]{64}$/.test(fingerprint)
+  )
+    return false
+  if (method === undefined) return repairFingerprint === undefined
+  if (!isNonEmptyString(method)) return false
+  const safe = isSafeHttpMethod(method.trim().toUpperCase())
+  return repairFingerprint === undefined ? safe : !safe
+}
+
 /** Checks optional shared fetch fields without duplicating RequestInit. */
 function hasValidSharedFetchParams(value: Record<string, unknown>): boolean {
   return (
@@ -604,8 +671,9 @@ function hasValidSharedFetchParams(value: Record<string, unknown>): boolean {
     isHttpUrl(value.fetchUrl) &&
     (value.fetchOptions === undefined || isPlainObject(value.fetchOptions)) &&
     isOptionalRequestId(value.requestId) &&
+    hasValidFetchHandoff(value, value.fetchOptions?.method) &&
     (value.responseType === undefined ||
-      TEMP_WINDOW_RESPONSE_TYPES.has(
+      TEMP_WINDOW_RESPONSE_TYPE_VALUES.has(
         value.responseType as TempWindowResponseType,
       )) &&
     (value.tempContextTaskKind === undefined ||
@@ -614,6 +682,7 @@ function hasValidSharedFetchParams(value: Record<string, unknown>): boolean {
       value.tempContextTaskKind ===
         TEMP_CONTEXT_TASK_KINDS.ProfileIsolatedFetch) &&
     isOptionalBoolean(value.suppressMinimize) &&
+    isOptionalBoolean(value.scriptChallengeRead) &&
     isOptionalBoolean(value.useIncognito) &&
     isOptionalString(value.accountId) &&
     (value.authType === undefined ||
@@ -655,8 +724,13 @@ function isRequestyManagementKeyActionParams(
 /** Checks the fields read by the native page-action handler. */
 function isNativePageActionParams(value: Record<string, unknown>): boolean {
   return (
+    isOptionalBoolean(value.allowManualVerification) &&
+    isOptionalBoolean(value.waitForVerificationBeforeClick) &&
     isHttpUrl(value.originUrl) &&
     isHttpUrl(value.pageUrl) &&
+    isOptionalBoolean(value.discoverCheckInPage) &&
+    (value.learnedPagePath === undefined ||
+      Boolean(normalizeCheckInPagePath(value.learnedPagePath))) &&
     isAccountSiteType(value.siteType) &&
     isNonEmptyString(value.expectedUserId) &&
     isOptionalRequestId(value.requestId) &&
@@ -759,7 +833,8 @@ function isTempWindowOctopusApiFetchParams(
   }
   if (
     !isOptionalRequestId(value.requestId) ||
-    (value.responseType !== undefined && value.responseType !== "json") ||
+    (value.responseType !== undefined &&
+      value.responseType !== TEMP_WINDOW_RESPONSE_TYPES.Json) ||
     (value.resourceBinding !== undefined &&
       value.resourceBinding !== OCTOPUS_API_RESOURCE_BINDINGS.ConfigurationTest)
   ) {
@@ -812,8 +887,14 @@ export function isTempContextTask(value: unknown): value is TempContextTask {
       return hasValidSharedFetchParams(params)
     case TEMP_CONTEXT_TASK_KINDS.TurnstileFetch:
       return (
+        params.savedReadFingerprint === undefined &&
+        params.repairFingerprint === undefined &&
         hasValidSharedFetchParams(params) &&
         isHttpUrl(params.pageUrl) &&
+        isOptionalBoolean(params.discoverCheckInPage) &&
+        isOptionalBoolean(params.allowManualVerification) &&
+        isOptionalBoolean(params.allowSignInCap) &&
+        isOptionalBoolean(params.afterSignInCap) &&
         isOptionalPositiveNumber(params.turnstileTimeoutMs) &&
         isOptionalPositiveNumber(params.turnstileExpectWidgetMs) &&
         isOptionalString(params.turnstileParamName) &&
@@ -835,6 +916,20 @@ export function isTempContextTask(value: unknown): value is TempContextTask {
       return isRequestyManagementKeyActionParams(params)
     case TEMP_CONTEXT_TASK_KINDS.CheckinFeedbackScan:
       return isCheckinFeedbackScanParams(params)
+    case TEMP_CONTEXT_TASK_KINDS.CheckinPageDiscovery:
+      return (
+        isHttpUrl(params.originUrl) &&
+        new URL(params.originUrl).origin === params.originUrl &&
+        isNonEmptyString(params.requestId) &&
+        isAccountSiteType(params.siteType) &&
+        Object.keys(params).every((key) =>
+          ["originUrl", "requestId", "siteType", "nativePagePath"].includes(
+            key,
+          ),
+        ) &&
+        (params.nativePagePath === undefined ||
+          Boolean(normalizeCheckInPagePath(params.nativePagePath)))
+      )
     case TEMP_CONTEXT_TASK_KINDS.CredentialPageInspect:
     case TEMP_CONTEXT_TASK_KINDS.RenderedTitle:
       return (
@@ -873,6 +968,10 @@ interface TempContextTaskMetadata {
 }
 
 const TEMP_CONTEXT_TASK_METADATA = {
+  [TEMP_CONTEXT_TASK_KINDS.CheckinPageDiscovery]: {
+    operation: PROTECTION_BYPASS_OPERATIONS.RenderedTitle,
+    cause: PROTECTION_BYPASS_CAUSES.RenderedPageRequired,
+  },
   [TEMP_CONTEXT_TASK_KINDS.CheckinFeedbackScan]: {
     operation: PROTECTION_BYPASS_OPERATIONS.Fetch,
     cause: PROTECTION_BYPASS_CAUSES.RenderedPageRequired,
@@ -944,12 +1043,18 @@ export const PROTECTION_BYPASS_FEATURE_TASK_KINDS = {
     TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch,
     TEMP_CONTEXT_TASK_KINDS.SessionRead,
   ],
+  [PROTECTION_BYPASS_FEATURES.UsageHistory]: [
+    TEMP_CONTEXT_TASK_KINDS.ApiFallbackFetch,
+    TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch,
+    TEMP_CONTEXT_TASK_KINDS.SessionRead,
+  ],
   [PROTECTION_BYPASS_FEATURES.BalanceHistory]: [
     TEMP_CONTEXT_TASK_KINDS.ApiFallbackFetch,
     TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch,
     TEMP_CONTEXT_TASK_KINDS.SessionRead,
   ],
   [PROTECTION_BYPASS_FEATURES.Checkin]: [
+    TEMP_CONTEXT_TASK_KINDS.CheckinPageDiscovery,
     TEMP_CONTEXT_TASK_KINDS.CheckinFeedbackScan,
     TEMP_CONTEXT_TASK_KINDS.ApiFallbackFetch,
     TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch,
@@ -971,6 +1076,11 @@ export const PROTECTION_BYPASS_FEATURE_TASK_KINDS = {
     TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch,
     TEMP_CONTEXT_TASK_KINDS.SessionRead,
     TEMP_CONTEXT_TASK_KINDS.NewApiSessionRead,
+  ],
+  [PROTECTION_BYPASS_FEATURES.ModelList]: [
+    TEMP_CONTEXT_TASK_KINDS.ApiFallbackFetch,
+    TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch,
+    TEMP_CONTEXT_TASK_KINDS.SessionRead,
   ],
   [PROTECTION_BYPASS_FEATURES.ManagedSiteChannels]: [
     TEMP_CONTEXT_TASK_KINDS.NewApiSessionRead,
@@ -1024,8 +1134,28 @@ function isCheckinFeedbackScanParams(params: Record<string, unknown>): boolean {
     return false
   if (
     Object.keys(input).some(
-      (key) => !["baseUrl", "siteType", "auth", "routePaths"].includes(key),
+      (key) =>
+        ![
+          "baseUrl",
+          "siteType",
+          "auth",
+          "routePaths",
+          "nativePagePath",
+          "purpose",
+        ].includes(key),
     )
+  )
+    return false
+  if (
+    input.purpose !== undefined &&
+    (input.purpose !== CHECK_IN_EVIDENCE_SCAN_PURPOSES.NativePage ||
+      input.auth !== undefined ||
+      input.routePaths !== undefined)
+  )
+    return false
+  if (
+    input.nativePagePath !== undefined &&
+    !normalizeCheckInPagePath(input.nativePagePath)
   )
     return false
   if (

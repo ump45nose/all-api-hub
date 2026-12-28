@@ -1,14 +1,18 @@
 import type { AccountSiteType } from "~/constants/siteType"
+import type { ConsoleCookieBinding } from "~/services/accountSiteDefinitions/accountCookies"
 import type { DeferredAbortDeadline } from "~/services/apiTransport/abortableTask"
 import type { CookieRequestSession } from "~/services/apiTransport/headerOverrides"
 import type { RequestScheduling } from "~/services/apiTransport/requestScheduling"
 import type { ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
 import { type AuthTypeEnum } from "~/types"
 import type {
+  RepairHandoff,
+  SavedReadHandoff,
   TempWindowFallbackAllowlist,
   TempWindowRequestSource,
   TempWindowResponseType,
 } from "~/types/tempWindowFetch"
+import type { DispatchBoundRequestInit } from "~/utils/browser/requestInitMessage"
 
 export interface ApiResponse<T = any> {
   success: boolean
@@ -30,12 +34,15 @@ export interface DecodedApiResponseError {
   kind: ApiResponseErrorKind
   message?: string
   upstreamCode?: string
+  /** True for local HTTP fallback copy that cannot establish a site rejection. */
+  unattributedMessage?: boolean
 }
 
 /**
  * Interprets one provider response without performing disclosure or redaction.
  * Implementations must be total for unknown bodies and return null when the
- * response does not match their protocol.
+ * response does not match their protocol, or mark a local HTTP fallback message
+ * as unattributed.
  */
 export type ApiResponseErrorDecoder = (
   response: ApiTransportResponse<unknown>,
@@ -78,11 +85,15 @@ export type ApiTransportBrowserFetchContext = {
   cookieStoreId?: string
 }
 
+/** Opaque read handle for credentials kept in one content document. */
+export type ApiTransportBrowserSessionBinding = { id: string; userId: string }
+
 export type ApiTransportFetchContext =
   | (ApiTransportBrowserFetchContext & {
       kind: typeof API_TRANSPORT_FETCH_CONTEXT_KINDS.CURRENT_TAB
       tabId: number
       origin: string
+      browserSession?: ApiTransportBrowserSessionBinding
     })
   | (ApiTransportBrowserFetchContext & {
       kind: typeof API_TRANSPORT_FETCH_CONTEXT_KINDS.BROWSER_CONTEXT
@@ -125,13 +136,50 @@ export const summarizeApiServiceFetchContext = summarizeApiTransportFetchContext
 export interface ApiTransportRequestObserver {
   onDispatch(): void
   onResponse(): void
+  /**
+   * An admitted read succeeded with this recovered Cookie. Generation is the
+   * process-local recovery order, assigned before the retry starts.
+   */
+  onCookieRecovered?(cookie: string, generation: number): void
   /** Provider protocol confirmed one mutating request succeeded, before any follow-up. */
   onMutationAccepted?(): void
   /** Clears pre-handler evidence before a bounded recovered mutation attempt. */
   onPreHandlerUnauthorized?(): void
 }
 
-export interface ApiTransportRequest {
+export const API_DIRECT_REQUEST_REASONS = {
+  Passive: "passive",
+  CallerManaged: "caller_managed",
+  CredentialIsolation: "credential_isolation",
+  ProviderProtocol: "provider_protocol",
+} as const
+
+export type ApiDirectRequestReason =
+  (typeof API_DIRECT_REQUEST_REASONS)[keyof typeof API_DIRECT_REQUEST_REASONS]
+
+/** Absence of invocation intent must be an explicit choice, never an omitted field. */
+export type ApiTransportRecovery =
+  | {
+      protectionBypassExecution: ProtectionBypassExecution
+      directRequestReason?: never
+    }
+  | {
+      protectionBypassExecution?: undefined
+      directRequestReason: ApiDirectRequestReason
+    }
+
+export const API_OPERATION_SEMANTICS = {
+  Read: "read",
+  Mutation: "mutation",
+} as const
+
+export type ApiOperationSemantics =
+  (typeof API_OPERATION_SEMANTICS)[keyof typeof API_OPERATION_SEMANTICS]
+
+export type ApiTransportRequest = ApiTransportRequestFields &
+  ApiTransportRecovery
+
+export interface ApiTransportRequestFields {
   /** Known account/managed site type used to select a client request budget. */
   siteType?: AccountSiteType
   /**
@@ -142,6 +190,12 @@ export interface ApiTransportRequest {
   aimlApiKey?: string
   /** Explicit private credentials: direct transport only, with no ambient Cookie fallback. */
   cookieSession?: CookieRequestSession
+  /** A challenged Firefox request must keep the same deployment and browser profile. */
+  firefoxCookieBinding?: ConsoleCookieBinding & {
+    siteType: AccountSiteType
+    storeId?: string
+    incognito?: boolean
+  }
   /** Credential-owned headers applied last by the extension transport. */
   requestHeaders?: Record<string, string>
   requestScheduling?: RequestScheduling
@@ -151,6 +205,8 @@ export interface ApiTransportRequest {
   managementApiBaseUrl?: string
   data?: Record<string, any>
   accountId?: string
+  /** Explicit account operation admission; passive probes leave this unset. */
+  allowAccountCredentialRecovery?: boolean
   abortSignal?: AbortSignal
   /** Maximum dispatched request duration; limiter queue time is excluded. */
   requestTimeoutMs?: number
@@ -162,30 +218,65 @@ export interface ApiTransportRequest {
   currentTabFallback?: ApiTransportCurrentTabFallbackMode
   /** Originating extension surface for temporary-window presentation policy. */
   tempWindowRequestSource?: TempWindowRequestSource
-  /** Invocation intent for protected temporary-context work. */
-  protectionBypassExecution?: ProtectionBypassExecution
   /** Force the request through the protected temporary context from the start. */
   forceTempWindow?: boolean
   /** Skip the generic per-site limiter when the caller already applies a narrower limiter. */
   bypassSiteRequestLimit?: boolean
+  /** Local check on site admission and before sending or handing off a request. */
+  isRequestCurrent?: () => boolean
+  /** Process-local operation guard for each dispatch, including queued follow-up reads. */
+  beforeDispatch?: (() => Promise<void>) & { savedRead?: SavedReadHandoff }
+  /** Local admission for writes only, after any inventory reads and site scheduling. */
+  beforeMutationDispatch?: (() => Promise<void>) & {
+    repairHandoff?: RepairHandoff
+  }
   /** Process-local lifecycle evidence; callbacks must never cross extension messaging. */
   observer?: ApiTransportRequestObserver
+  /** Process-local HTTP lifecycle, independent of adapter-specific mutation evidence. */
+  fetchObserver?: {
+    onDispatch(): void
+    /** The dispatched fetch received a response or finished without one. */
+    onSettled(): void
+  }
 }
 
 export type ApiServiceRequest = ApiTransportRequest
 
+export interface BrowserSessionFallback {
+  /** A readback may authorize replay only until an absolute dispatch deadline. */
+  shouldReplayMutation?: () => Promise<boolean | { dispatchDeadlineAt: number }>
+  /**
+   * Opts a server-deduplicated mutation into one retry on a recognized challenge.
+   * Revalidates the operation immediately before browser dispatch.
+   */
+  beforeMutationReplay?: () => Promise<void>
+}
+
 export interface FetchApiOptions {
   endpoint: string
-  options?: RequestInit
+  /** Retain the saved Bearer token when a same-origin HTTPS fallback uses browser cookies. */
+  browserSessionFallback?: BrowserSessionFallback
+  /** Process-local guard run immediately before local fetch or browser handoff. */
+  beforeDispatch?: () => Promise<void>
+  /**
+   * Mutation prohibits ordinary replay. Read opts POST and text API reads into
+   * same-origin HTTPS Bearer recovery for verified direct script challenges.
+   * It never authorizes replay after an ambiguous POST dispatch.
+   */
+  operationSemantics?: ApiOperationSemantics
+  options?: DispatchBoundRequestInit
   responseType?: TempWindowResponseType
   tempWindowFallback?: TempWindowFallbackAllowlist
   currentTabTransport?: "prefer" | "disabled"
   authTokenMode?: ApiAuthTokenMode
   /** Process-local provider decoder; it never crosses extension messaging. */
   errorResponseDecoder?: ApiResponseErrorDecoder
+  /** Inspect an isolated snapshot before decoding, excluding direct cross-origin redirects. */
+  onParsedResponse?: (response: Readonly<ApiTransportResponse>) => void
 }
 
 export interface OpenAIAuthParams {
+  beforeDispatch?: () => Promise<void>
   requestHeaders?: Record<string, string>
   requestScheduling?: RequestScheduling
   baseUrl: string

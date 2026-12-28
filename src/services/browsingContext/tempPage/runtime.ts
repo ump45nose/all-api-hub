@@ -1,8 +1,10 @@
+import { LOGIN_VERIFICATION_REASONS } from "~/constants/browserLogin"
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import type { ApiTransportBrowserFetchContext } from "~/services/apiTransport/type"
 import {
   getLoginVerificationContext,
   hasLoginVerificationTab,
+  LOGIN_NOTICE_PORT,
   setLoginVerificationNoticeCleanup,
   setLoginVerificationPresenter,
 } from "~/services/browserLogin/verificationContexts"
@@ -23,9 +25,11 @@ import {
   readBrowserFocusState,
 } from "~/utils/browser/browserFocus"
 import { getDeviceTypeInfo } from "~/utils/browser/device"
+import { onExtensionPageConnect } from "~/utils/browser/runtime"
 import { getTab, onTabRemoved } from "~/utils/browser/tabs"
 import { onWindowRemoved } from "~/utils/browser/windows"
 import { getErrorMessage } from "~/utils/core/error"
+import { safeRandomUUID } from "~/utils/core/identifier"
 import { sanitizeUrlForLog } from "~/utils/core/sanitizeUrlForLog"
 import { t } from "~/utils/i18n/core"
 
@@ -50,6 +54,7 @@ import {
   TEMP_CONTEXT_TYPES,
   type AuthorizeTempContextAtAcquire,
   type TempContext,
+  type TempContextAcquireOptions,
   type TempContextReleaseOptions,
 } from "./contracts"
 import { logger, logTempWindow, normalizeOrigin } from "./diagnostics"
@@ -57,23 +62,69 @@ import {
   createProtectionBypassDecisionError,
   reportAuthorizedTempContextOutcome,
 } from "./failures"
-import { createTempContextTurnstileAssist } from "./turnstileAssist"
+import {
+  createTempContextTurnstileAssist,
+  type LoginOpenResult,
+  type PageLoginNotice,
+} from "./turnstileAssist"
 
 const contextPool = createTempContextPool({
   cleanup: cleanupContext,
   isAlive: isContextAlive,
   onRequestDetached: (requestId) => turnstileAssist.drop(requestId),
 })
+const pageLoginNotices = new Map<string, PageLoginNotice>()
 const turnstileAssist = createTempContextTurnstileAssist({
   getRequestContext: (requestId) =>
     contextPool.getByRequestId(requestId) ??
-    getLoginVerificationContext(requestId),
+    getLoginVerificationContext(requestId) ??
+    pageLoginNotices.get(requestId),
   hasTab: (tabId) =>
     Boolean(contextPool.getByTabId(tabId)) || hasLoginVerificationTab(tabId),
 })
 export const presentTempContextForTurnstileAssist = turnstileAssist.present
 setLoginVerificationNoticeCleanup(turnstileAssist.drop)
 setLoginVerificationPresenter(turnstileAssist.present)
+
+/** Bind one page-owned reminder to its sender, including dismissal on unload. */
+function handleLoginNotice(port: browser.runtime.Port) {
+  const id = safeRandomUUID("oauth-notice")
+  let confirmOpen: ((accepted: LoginOpenResult) => void) | undefined
+  let opening: Promise<LoginOpenResult> | undefined
+  const finish = (accepted: LoginOpenResult) => {
+    confirmOpen?.(accepted)
+    if (pageLoginNotices.delete(id)) turnstileAssist.drop(id)
+  }
+  port.onDisconnect.addListener(() => finish(false))
+  port.onMessage.addListener(
+    (notice: {
+      authorization?: PageLoginNotice["authorization"]
+      accepted?: boolean
+    }) => {
+      if (typeof notice.accepted === "boolean" && confirmOpen) {
+        finish(notice.accepted || "focus_failed")
+        port.disconnect()
+        return
+      }
+      if (pageLoginNotices.has(id) || !notice.authorization) return
+      pageLoginNotices.set(id, {
+        authorization: notice.authorization,
+        reason: LOGIN_VERIFICATION_REASONS.Login,
+        openLogin: () =>
+          (opening ??= new Promise<LoginOpenResult>((resolve) => {
+            confirmOpen = resolve
+            port.postMessage({ open: true })
+          })),
+      })
+      void turnstileAssist
+        .present(id)
+        .catch(() => ({ presented: false }))
+        .then(({ presented }) => {
+          if (pageLoginNotices.has(id)) port.postMessage({ presented })
+        })
+    },
+  )
+}
 
 const {
   withOriginLock,
@@ -103,6 +154,7 @@ async function runTempPageHandler(
  * - 清理对应的临时上下文和映射
  */
 export function setupTempWindowListeners() {
+  onExtensionPageConnect(LOGIN_NOTICE_PORT, handleLoginNotice)
   // 监听窗口/标签页关闭事件，清理记录
   onWindowRemoved(handleTempWindowRemoved)
 
@@ -267,12 +319,12 @@ async function acquireTempContext(
   url: string,
   requestId: string,
   suppressMinimize?: boolean,
-  options: ApiTransportBrowserFetchContext & {
-    signal?: AbortSignal
-  } = {},
+  options: TempContextAcquireOptions = {},
   authorizeAtAcquire?: AuthorizeTempContextAtAcquire,
 ) {
-  const origin = buildTempContextPoolKey(normalizeOrigin(url), options)
+  const poolKey = buildTempContextPoolKey(normalizeOrigin(url), options)
+  // Full-load callers must not reuse a tab admitted early by another operation.
+  const origin = options.allowInteractive ? `interactive:${poolKey}` : poolKey
   let finalDecision: ProtectionBypassPolicyDecision | undefined
   let reused = false
 
@@ -329,6 +381,9 @@ async function acquireTempContext(
             requestId,
             origin,
             signal: options.signal,
+            interactiveUrl: options.allowInteractive
+              ? acquiredContext.currentUrl
+              : undefined,
           }))
         ) {
           // No operation has been dispatched to this tab. Retire the dead receiver
@@ -457,9 +512,7 @@ export const tempWindowBackgroundRuntime = {
     url: string,
     requestId: string,
     suppressMinimize?: boolean,
-    options: ApiTransportBrowserFetchContext & {
-      signal?: AbortSignal
-    } = {},
+    options: TempContextAcquireOptions = {},
     authorizeAtAcquire?: AuthorizeTempContextAtAcquire,
   ) {
     const context = await acquireTempContext(
@@ -475,7 +528,11 @@ export const tempWindowBackgroundRuntime = {
       navigate: (
         targetUrl: string,
         meta: { requestId: string; origin: string; signal?: AbortSignal },
-      ) => navigateTempContextToPage(context, targetUrl, meta),
+      ) =>
+        navigateTempContextToPage(context, targetUrl, {
+          ...meta,
+          allowInteractive: options.allowInteractive,
+        }),
       inspect: () => getTempContextTabSnapshot(context.tabId),
       release: (releaseOptions: TempContextReleaseOptions = {}) =>
         releaseTempContext(requestId, releaseOptions),

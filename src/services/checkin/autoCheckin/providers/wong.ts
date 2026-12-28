@@ -13,13 +13,14 @@ import {
   CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES,
   CHECK_IN_METHOD_STATUS_OUTCOMES,
   CHECK_IN_METHOD_TODAY_STATUSES,
-  CHECK_IN_PROVIDER_READINESS_REASONS,
 } from "~/constants/checkIn"
 import { newApiFamilyRequests } from "~/services/apiService/newApiFamily/request"
 import type {
   WongCheckinApiResponse,
   WongCheckinStatusData,
 } from "~/services/apiService/wong"
+import { bindApiTransportRequest } from "~/services/apiTransport/recovery"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import type {
   AutoCheckinProvider,
   AutoCheckinProviderContext,
@@ -29,15 +30,16 @@ import {
   AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS,
   AUTO_CHECKIN_USER_CHECKIN_ENDPOINT,
   createUpstreamFailureResult,
+  getAccountIdentityCheckinReadiness,
   getEffectiveAuthType,
   isAlreadyCheckedMessage,
   normalizeCheckinMessage,
-  readQuotaReward,
+  readQuotaAwards,
   resolveProviderErrorResult,
 } from "~/services/checkin/autoCheckin/providers/shared"
 import type { AutoCheckinProviderOutcome } from "~/services/checkin/autoCheckin/providers/types"
+import { createConfirmedCheckInResult } from "~/services/checkin/autoCheckin/resultReconciliation"
 import type { SiteAccount } from "~/types"
-import { AuthTypeEnum } from "~/types"
 import {
   AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RESULT_STATUS,
@@ -68,19 +70,22 @@ async function performCheckin(
   const { site_url, account_info } = account
 
   return await newApiFamilyRequests.envelope<WongCheckinStatusData | undefined>(
-    {
-      baseUrl: site_url,
-      accountId: account.id,
-      cookieAuthSessionCookie: account.cookieAuth?.sessionCookie,
-      auth: {
-        authType: getEffectiveAuthType(account),
-        userId: account_info.id,
-        accessToken: account_info.access_token,
+    bindApiTransportRequest(
+      {
+        baseUrl: site_url,
+        accountId: account.id,
+        cookieAuthSessionCookie: account.cookieAuth?.sessionCookie,
+        auth: {
+          authType: getEffectiveAuthType(account),
+          userId: account_info.id,
+          accessToken: account_info.access_token,
+        },
+        tempWindowRequestSource,
+        ...(protectionBypassExecution ? { protectionBypassExecution } : {}),
+        ...(mutationLifecycle ? { observer: mutationLifecycle } : {}),
       },
-      tempWindowRequestSource,
-      ...(protectionBypassExecution ? { protectionBypassExecution } : {}),
-      ...(mutationLifecycle ? { observer: mutationLifecycle } : {}),
-    },
+      API_DIRECT_REQUEST_REASONS.CallerManaged,
+    ),
     {
       endpoint: ENDPOINT,
       options: {
@@ -123,18 +128,21 @@ async function checkinWongGongyi(
     const hasStructuredCheckedIn =
       typeof checkinResponse.data?.checked_in === "boolean"
 
+    if (checkinResponse.data?.checked_in === true) {
+      return createConfirmedCheckInResult({
+        status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
+        data: checkinResponse.data,
+      })
+    }
+
     if (
-      checkinResponse.data?.checked_in === true ||
-      (!hasStructuredCheckedIn &&
-        responseMessage &&
-        isAlreadyCheckedMessage(responseMessage))
+      !hasStructuredCheckedIn &&
+      responseMessage &&
+      isAlreadyCheckedMessage(responseMessage)
     ) {
       return {
         status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
-        rawMessage: responseMessage || undefined,
-        messageKey: responseMessage
-          ? undefined
-          : AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.alreadyCheckedToday,
+        rawMessage: responseMessage,
         data: checkinResponse.data,
       }
     }
@@ -148,7 +156,10 @@ async function checkinWongGongyi(
           : AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.checkinSuccessful,
         // The deployment answers with the day's awarded quota; its own console
         // renders it as "恭喜获得额度：{quota}".
-        reward: readQuotaReward(checkinResponse.data?.quota),
+        awards: readQuotaAwards(account, checkinResponse.data?.quota, {
+          operation: ENDPOINT,
+          field: "quota",
+        }),
         data: checkinResponse.data,
       }
     }
@@ -166,31 +177,6 @@ async function checkinWongGongyi(
 }
 
 /**
- * Determine whether this account has the required configuration for WONG check-in.
- */
-function getReadiness(account: SiteAccount) {
-  if (!account.account_info?.id) {
-    return {
-      ready: false,
-      reason: CHECK_IN_PROVIDER_READINESS_REASONS.AccountDataMissing,
-    } as const
-  }
-
-  const authType = getEffectiveAuthType(account)
-
-  if (authType === AuthTypeEnum.AccessToken) {
-    return account.account_info?.access_token
-      ? ({ ready: true } as const)
-      : ({
-          ready: false,
-          reason: CHECK_IN_PROVIDER_READINESS_REASONS.CredentialsMissing,
-        } as const)
-  }
-
-  return { ready: true } as const
-}
-
-/**
  * Exported provider implementation for `site_type = wong-gongyi`.
  */
 const getStatus: NonNullable<AutoCheckinProvider["getStatus"]> = async ({
@@ -203,6 +189,7 @@ const getStatus: NonNullable<AutoCheckinProvider["getStatus"]> = async ({
     request ??
     (account
       ? {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: account.site_url,
           accountId: account.id,
           cookieAuthSessionCookie: account.cookieAuth?.sessionCookie,
@@ -243,7 +230,7 @@ const getStatus: NonNullable<AutoCheckinProvider["getStatus"]> = async ({
 }
 
 export const wongGongyiProvider: AutoCheckinProvider = {
-  getReadiness,
+  getReadiness: getAccountIdentityCheckinReadiness,
   detect: (context) => detectWithStatusReadback(context, getStatus),
   getStatus,
   checkIn: checkinWongGongyi,

@@ -9,8 +9,8 @@ import {
 import { resolveCdpPort } from "./dev-profile.mjs"
 
 /**
- * Resolve the CDP URL at call time so a `--isolate` flag parsed later in the
- * process (e.g. in a runner's argument loop) still picks the right port.
+ * Resolve the CDP URL at call time so profile-mode flags parsed later in the
+ * process still select the matching port.
  */
 export function defaultCdpUrl() {
   return `http://127.0.0.1:${resolveCdpPort()}`
@@ -47,6 +47,7 @@ export async function connectDevBrowser({
     await browser?.close().catch(() => {})
     throw new Error(
       `无法连接到 CDP (${cdpUrl})。请先确认调试浏览器已启动 (pnpm browser:cdp)。\n底层错误: ${err.message}`,
+      { cause: err },
     )
   }
 

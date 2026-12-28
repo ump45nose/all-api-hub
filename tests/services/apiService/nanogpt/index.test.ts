@@ -1,7 +1,9 @@
 import { http, HttpResponse } from "msw"
 import { beforeEach, describe, expect, it } from "vitest"
 
-import { QUOTA_PER_USD } from "~/constants/money"
+import { ACCOUNT_USAGE_SCOPES } from "~/constants/accountUsage"
+import { accountAllowanceEntryKey } from "~/services/accounts/allowances"
+import { acceptBalanceRefresh } from "~/services/accounts/refresh/balanceAcceptance"
 import {
   fetchAccountData,
   fetchNanoGptBalance,
@@ -14,6 +16,7 @@ import {
   parseNanoGptSubscription,
   parseNanoGptUsageAggregate,
 } from "~/services/apiService/nanogpt/parsing"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 import { server } from "~~/tests/msw/server"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
@@ -23,6 +26,7 @@ const CONSOLE_ORIGIN = "https://nano-gpt.com"
 const DEPOSIT_ADDRESS = "nano_fixture_deposit_address"
 
 const tokenRequest = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: CONSOLE_ORIGIN,
   auth: {
     authType: AuthTypeEnum.AccessToken,
@@ -36,27 +40,121 @@ const balanceBody = {
   nanoDepositAddress: DEPOSIT_ADDRESS,
 }
 
-it.each([
-  { totals: { totalTokens: 1, costUsd: 1 } },
-  { totals: { requests: 1, costUsd: 1 } },
-  { totals: { requests: 1, totalTokens: 1 } },
-])("rejects incomplete usage totals %j", (body) => {
-  expect(() => parseNanoGptUsageAggregate(body, "/usage")).toThrow()
+it("retains exact wallet amounts and preserves malformed XNO as last known", async () => {
+  server.use(
+    http.get(`${API_ORIGIN}/api/v1/usage`, () =>
+      HttpResponse.json({
+        totals: { requests: 0, totalTokens: 0, costUsd: 0 },
+      }),
+    ),
+    http.get(`${API_ORIGIN}/api/subscription/v1/usage`, () =>
+      HttpResponse.json({ active: false }),
+    ),
+  )
+  server.use(
+    http.post(`${API_ORIGIN}/api/check-balance`, () =>
+      HttpResponse.json({
+        ...balanceBody,
+        usd_balance: "2.000000000000000001",
+        nano_balance: "1.000000000000000001",
+      }),
+    ),
+  )
+  const first = await fetchAccountData({
+    ...tokenRequest,
+    checkIn: buildCheckInConfig(),
+  })
+  expect(
+    first.balance?.positions.find((p) => p.id === "nano_balance")?.amount,
+  ).toMatchObject({ status: "known", value: "1.000000000000000001" })
+  expect(
+    first.balance?.positions.find((p) => p.id === "usd_balance")?.amount,
+  ).toMatchObject({ status: "known", value: "2.000000000000000001" })
+  server.use(
+    http.post(`${API_ORIGIN}/api/check-balance`, () =>
+      HttpResponse.json({
+        ...balanceBody,
+        usd_balance: "3",
+        nano_balance: "pending",
+      }),
+    ),
+  )
+  const next = await fetchAccountData({
+    ...tokenRequest,
+    checkIn: buildCheckInConfig(),
+  })
+  const merged = acceptBalanceRefresh(
+    first.balance,
+    next.balanceRefreshParts!,
+    next.balance!.subject,
+    Date.now(),
+  )
+  expect(
+    merged.positions.find((p) => p.id === "nano_balance")?.amount,
+  ).toMatchObject({ status: "stale", value: "1.000000000000000001" })
+  expect(
+    merged.positions.find((p) => p.id === "usd_balance")?.amount,
+  ).toMatchObject({ status: "known", value: "3" })
 })
+
+it.each([
+  {
+    totals: { totalTokens: 1, costUsd: 1 },
+    expected: { totalTokens: 1, costUsd: "1" },
+  },
+  {
+    totals: { requests: 1, costUsd: 1 },
+    expected: { requests: 1, costUsd: "1" },
+  },
+  {
+    totals: { requests: 1, totalTokens: 1 },
+    expected: { requests: 1, totalTokens: 1 },
+  },
+  {
+    totals: { requests: 0, totalTokens: 0, costUsd: 0 },
+    expected: { requests: 0, totalTokens: 0, costUsd: "0" },
+  },
+  {
+    totals: { requests: "invalid", totalTokens: 1, costUsd: "3.5" },
+    expected: { totalTokens: 1, costUsd: "3.5" },
+  },
+  {
+    totals: { requests: 1, totalTokens: null, costUsd: "3.5" },
+    expected: { requests: 1, costUsd: "3.5" },
+  },
+  {
+    totals: { requests: 1, totalTokens: 1, costUsd: "invalid" },
+    expected: { requests: 1, totalTokens: 1 },
+  },
+  { totals: {}, expected: {} },
+])("preserves independent usage totals $totals", ({ totals, expected }) => {
+  expect(parseNanoGptUsageAggregate({ totals }, "/usage")).toEqual(expected)
+})
+
+it.each([null, {}, { totals: null }, { totals: [] }])(
+  "rejects malformed usage envelopes %j",
+  (body) => {
+    expect(() => parseNanoGptUsageAggregate(body, "/usage")).toThrow()
+  },
+)
 
 it.each([0, 1e20, -1, null])(
   "drops unusable subscription reset timestamp %s",
   (resetAt) => {
     expect(
       parseNanoGptSubscription(
-        { active: true, dailyInputTokens: { used: 0, remaining: 1, resetAt } },
+        {
+          active: true,
+          dailyInputTokens: { used: "0", remaining: "1", resetAt },
+        },
         "/subscription",
       ).dailyInputTokens,
-    ).toEqual({ used: 0, remaining: 1 })
+    ).toEqual({ used: "0", remaining: "1" })
   },
 )
 
-it("falls back to inference subscription after management scope refusal", async () => {
+it("uses the same allowance identity across management and inference reads", async () => {
+  let managementAvailable = true
   server.use(
     http.post(`${API_ORIGIN}/api/check-balance`, () =>
       HttpResponse.json(balanceBody),
@@ -67,7 +165,12 @@ it("falls back to inference subscription after management scope refusal", async 
       }),
     ),
     http.get(`${CONSOLE_ORIGIN}/api/management/v1/subscription/usage`, () =>
-      HttpResponse.json({ error: "denied" }, { status: 403 }),
+      managementAvailable
+        ? HttpResponse.json({
+            active: true,
+            dailyInputTokens: { remaining: 6, resetAt: 1700000000000 },
+          })
+        : HttpResponse.json({ error: "denied" }, { status: 403 }),
     ),
     http.get(`${API_ORIGIN}/api/subscription/v1/usage`, () =>
       HttpResponse.json({
@@ -77,7 +180,7 @@ it("falls back to inference subscription after management scope refusal", async 
       }),
     ),
   )
-  const data = await fetchAccountData({
+  const request = {
     ...tokenRequest,
     auth: {
       ...tokenRequest.auth,
@@ -85,22 +188,67 @@ it("falls back to inference subscription after management scope refusal", async 
         'nanogpt-credentials:{"apiKey":"sk-nano-fixture","managementToken":"sk-nano-mgmt-fixture"}',
     },
     checkIn: buildCheckInConfig(),
+  }
+  const initial = await fetchAccountData(request)
+  managementAvailable = false
+  const data = await fetchAccountData(request)
+  expect(initial.subscription?.activation).toMatchObject({
+    status: "known",
+    source: { operation: "/api/management/v1/subscription/usage" },
+    observedAt: expect.any(Number),
+  })
+  expect(data.subscription?.activation).toMatchObject({
+    status: "known",
+    source: { operation: "/api/subscription/v1/usage" },
+    observedAt: expect.any(Number),
+  })
+  expect(initial.allowances?.entries[0]?.constraint.remaining).toMatchObject({
+    value: "6",
+  })
+  expect(accountAllowanceEntryKey(data.allowances!.entries[0]!)).toBe(
+    accountAllowanceEntryKey(initial.allowances!.entries[0]!),
+  )
+  expect(data.allowances?.entries[0]?.constraint).toMatchObject({
+    remaining: { value: "4" },
+    window: { period: "day", resetsAt: 1700000000000 },
   })
   expect(data.subscription).toMatchObject({
     status: "grace",
-    remainingTokens: 4,
-    period: "day",
-    periodResetTime: "2023-11-14T22:13:20.000Z",
   })
 })
 
 beforeEach(() => server.resetHandlers())
-it.each(["0x10", "0b10", "0o10"])(
-  "rejects non-decimal balance %s",
+it.each([".", " . "])(
+  "keeps a digit-free Nano amount unavailable (%j)",
   (amount) => {
-    expect(() =>
-      parseNanoGptBalance({ ...balanceBody, usd_balance: amount }, "/balance"),
-    ).toThrow()
+    const parsed = parseNanoGptBalance(
+      { ...balanceBody, nano_balance: amount },
+      "/balance",
+    )
+    expect(parsed.nanoBalance).toBeUndefined()
+  },
+)
+
+it.each([
+  [".5", "0.5"],
+  ["1.", "1"],
+] as const)(
+  "preserves valid abbreviated Nano decimal %s",
+  (amount, expected) => {
+    expect(
+      parseNanoGptBalance({ ...balanceBody, nano_balance: amount }, "/balance")
+        .nanoBalance,
+    ).toBe(expected)
+  },
+)
+
+it.each(["0x10", "0b10", "0o10"])(
+  "keeps non-decimal balance unavailable: %s",
+  (amount) => {
+    expect(
+      parseNanoGptBalance({ ...balanceBody, usd_balance: amount }, "/balance")
+        .usdBalance,
+    ).toBeUndefined()
   },
 )
 it.each([null, {}, { active: "true" }])(
@@ -112,10 +260,10 @@ it.each([null, {}, { active: "true" }])(
 it("retains independently reported image allowance without requiring token windows", () => {
   expect(
     parseNanoGptSubscription(
-      { active: false, dailyImages: { remaining: 2 } },
+      { active: false, dailyImages: { remaining: "2" } },
       "/subscription",
     ),
-  ).toEqual({ active: false, dailyImages: { remaining: 2 } })
+  ).toEqual({ active: false, dailyImages: { remaining: "2" } })
 })
 it("omits unreported optional Nano amounts", () => {
   expect(
@@ -123,7 +271,7 @@ it("omits unreported optional Nano amounts", () => {
       { usd_balance: 2, nanoDepositAddress: DEPOSIT_ADDRESS },
       "/balance",
     ),
-  ).toEqual({ usdBalance: 2, depositAddress: DEPOSIT_ADDRESS })
+  ).toEqual({ usdBalance: "2", depositAddress: DEPOSIT_ADDRESS })
 })
 
 it("preserves management-only accounts without inventing a cash balance when only key-read is permitted", async () => {
@@ -140,7 +288,7 @@ it("preserves management-only accounts without inventing a cash balance when onl
     auth: { ...tokenRequest.auth, accessToken: "sk-nano-mgmt-fixture" },
     checkIn: buildCheckInConfig(),
   })
-  expect(result.balanceUnavailable).toBe(true)
+  expect(result.balance?.positions[0]?.amount.status).toBe("unavailable")
   expect(result.subscription).toEqual({ status: "unavailable" })
 })
 
@@ -232,15 +380,17 @@ it.each(["2.5", "0", undefined, "invalid"])(
       ...tokenRequest,
       checkIn: buildCheckInConfig(),
     })
-    expect(data.quota).toBe(0)
+    expect(data.balance?.positions[0]?.amount).toMatchObject({
+      status: "known",
+      value: "0",
+    })
     if (nanoBalance === "2.5" || nanoBalance === "0") {
-      expect(data.nativeBalance).toEqual({
-        unit: "USD_XNO",
-        total: 0,
-        nanoBalance: nanoBalance === "2.5" ? 2.5 : 0,
+      expect(data.balance?.positions[1]).toMatchObject({
+        asset: { kind: "crypto", id: "XNO" },
+        amount: { status: "known", value: nanoBalance },
       })
     } else {
-      expect(data.nativeBalance).toBeUndefined()
+      expect(data.balance?.positions[1]?.amount.status).toBe("unavailable")
     }
   },
 )
@@ -248,16 +398,16 @@ it.each(["2.5", "0", undefined, "invalid"])(
 describe("NanoGPT response parsing", () => {
   it("reads documented string amounts and the deposit address", () => {
     expect(parseNanoGptBalance(balanceBody, "endpoint")).toEqual({
-      usdBalance: 129.46956147,
-      nanoBalance: 26.71801147,
+      usdBalance: "129.46956147",
+      nanoBalance: "26.71801147",
       depositAddress: DEPOSIT_ADDRESS,
     })
   })
 
-  it("rejects a missing amount instead of inventing zero", () => {
-    expect(() =>
+  it("retains identity with a missing amount instead of inventing zero", () => {
+    expect(
       parseNanoGptBalance({ nanoDepositAddress: DEPOSIT_ADDRESS }, "endpoint"),
-    ).toThrow(/Invalid NanoGPT response/)
+    ).toMatchObject({ usdBalance: undefined, depositAddress: DEPOSIT_ADDRESS })
     expect(() =>
       parseNanoGptBalance({ usd_balance: "n/a" }, "endpoint"),
     ).toThrow(/Invalid NanoGPT response/)
@@ -276,19 +426,19 @@ describe("NanoGPT response parsing", () => {
           totals: {
             requests: 3,
             totalTokens: 100,
-            costUsd: 0.5,
+            costUsd: "0.5",
             netCostUsd: 0.25,
           },
         },
         "endpoint",
       ),
-    ).toEqual({ requests: 3, totalTokens: 100, costUsd: 0.25 })
+    ).toEqual({ requests: 3, totalTokens: 100, costUsd: "0.25" })
     expect(
       parseNanoGptUsageAggregate(
-        { totals: { requests: 3, totalTokens: 100, costUsd: 0.5 } },
+        { totals: { requests: 3, totalTokens: 100, costUsd: "0.5" } },
         "endpoint",
       ),
-    ).toEqual({ requests: 3, totalTokens: 100, costUsd: 0.5 })
+    ).toEqual({ requests: 3, totalTokens: 100, costUsd: "0.5" })
   })
 
   it("keeps null subscription counters unknown rather than full", () => {
@@ -304,6 +454,27 @@ describe("NanoGPT response parsing", () => {
     ).toEqual({ active: true, state: "active" })
   })
 
+  it("drops negative allowance counters while keeping independently reported zero and reset time", () => {
+    expect(
+      parseNanoGptSubscription(
+        {
+          active: true,
+          dailyInputTokens: { used: "-1", remaining: 0 },
+          weeklyInputTokens: {
+            used: "-3",
+            remaining: "-5",
+            resetAt: 1900000000000,
+          },
+        },
+        "/subscription",
+      ),
+    ).toEqual({
+      active: true,
+      dailyInputTokens: { remaining: "0" },
+      weeklyInputTokens: { resetAt: "2030-03-17T17:46:40.000Z" },
+    })
+  })
+
   it("keeps the weekly quota even when the daily one is unconfigured", () => {
     // Live contract (probe-20): the weekly window is always present and the
     // daily one may be null, so dropping weekly would report no allowance.
@@ -314,8 +485,8 @@ describe("NanoGPT response parsing", () => {
           limits: { weeklyInputTokens: 60_000_000, dailyInputTokens: null },
           dailyInputTokens: null,
           weeklyInputTokens: {
-            used: 0,
-            remaining: 60_000_000,
+            used: "0",
+            remaining: "60000000",
             percentUsed: 0,
             resetAt: 1_792_972_800_000,
           },
@@ -325,8 +496,8 @@ describe("NanoGPT response parsing", () => {
     ).toEqual({
       active: true,
       weeklyInputTokens: {
-        used: 0,
-        remaining: 60_000_000,
+        used: "0",
+        remaining: "60000000",
         resetAt: "2026-10-26T00:00:00.000Z",
       },
     })
@@ -338,27 +509,27 @@ describe("NanoGPT response parsing", () => {
         {
           active: true,
           dailyInputTokens: {
-            used: 100,
-            remaining: 900,
+            used: "100",
+            remaining: "900",
             resetAt: 1_790_000_000_000,
           },
         },
         "endpoint",
       ).dailyInputTokens,
     ).toEqual({
-      used: 100,
-      remaining: 900,
+      used: "100",
+      remaining: "900",
       resetAt: "2026-09-21T14:13:20.000Z",
     })
     expect(
       parseNanoGptSubscription(
         {
           active: true,
-          dailyInputTokens: { used: 100, remaining: 900, resetAt: 0 },
+          dailyInputTokens: { used: "100", remaining: "900", resetAt: 0 },
         },
         "endpoint",
       ).dailyInputTokens,
-    ).toEqual({ used: 100, remaining: 900 })
+    ).toEqual({ used: "100", remaining: "900" })
   })
 })
 
@@ -366,6 +537,7 @@ describe("NanoGPT account reads", () => {
   it("requires an inference key rather than the console session", async () => {
     await expect(
       fetchUserInfo({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: CONSOLE_ORIGIN,
         auth: { authType: AuthTypeEnum.Cookie },
       }),
@@ -447,7 +619,7 @@ describe("NanoGPT account reads", () => {
     await expect(fetchNanoGptUsage(tokenRequest)).resolves.toEqual({
       requests: 1284,
       totalTokens: 1_691_356,
-      costUsd: 40.93,
+      costUsd: "40.93",
     })
   })
 
@@ -469,7 +641,7 @@ describe("NanoGPT account reads", () => {
     await expect(fetchNanoGptSubscription(tokenRequest)).resolves.toMatchObject(
       {
         active: true,
-        dailyInputTokens: { remaining: 9000 },
+        dailyInputTokens: { remaining: "9000" },
       },
     )
   })
@@ -502,20 +674,30 @@ describe("NanoGPT account reads", () => {
       checkIn: buildCheckInConfig(),
     })
 
-    expect(data.quota).toBe(Math.round(129.46956147 * QUOTA_PER_USD))
-    expect(data.usage).toEqual({
-      scope: "rolling_window",
+    expect(data.balance?.positions[0]?.amount).toMatchObject({
+      value: "129.46956147",
+    })
+    expect(data.usage).toMatchObject({
+      scope: ACCOUNT_USAGE_SCOPES.RollingWindow,
       totalRequests: 4,
       totalTokens: 2048,
-      totalCost: 0.5,
+      cost: {
+        asset: { kind: "currency", code: "USD" },
+        amount: { value: "0.5" },
+      },
     })
     expect(data.subscription).toEqual({
       isActive: true,
+      activation: expect.objectContaining({
+        value: true,
+        status: "known",
+        observedAt: expect.any(Number),
+      }),
       status: "active",
-      billingType: "tokens",
-      remainingTokens: 90,
-      period: "day",
-      periodResetTime: "2026-09-21T14:13:20.000Z",
+    })
+    expect(data.allowances?.entries[0]?.constraint).toMatchObject({
+      remaining: { value: "90" },
+      window: { period: "day", resetsAt: 1790000000000 },
     })
     expect(data.todayStatsAvailability).toMatchObject({
       consumption: { status: "unavailable", reason: "unsupported" },
@@ -547,12 +729,13 @@ describe("NanoGPT account reads", () => {
       checkIn: buildCheckInConfig(),
     })
 
-    expect(data.quota).toBeGreaterThan(0)
-    expect(data.nativeBalance).toMatchObject({
-      unit: "USD_XNO",
-      total: 129.46956147,
-      nanoBalance: 26.71801147,
-    })
+    expect(data.balance?.positions).toMatchObject([
+      { amount: { value: "129.46956147" } },
+      {
+        asset: { kind: "crypto", id: "XNO" },
+        amount: { value: "26.71801147" },
+      },
+    ])
     expect(data.subscription).toEqual({ status: "unavailable" })
   })
 
@@ -586,13 +769,18 @@ describe("NanoGPT account reads", () => {
       checkIn: buildCheckInConfig(),
     })
 
+    expect(data.allowances?.entries[0]?.constraint).toMatchObject({
+      remaining: { value: "59999000" },
+      window: { period: "week", resetsAt: 1792972800000 },
+    })
     expect(data.subscription).toEqual({
       isActive: true,
+      activation: expect.objectContaining({
+        value: true,
+        status: "known",
+        observedAt: expect.any(Number),
+      }),
       status: "active",
-      billingType: "tokens",
-      remainingTokens: 59_999_000,
-      period: "week",
-      periodResetTime: "2026-10-26T00:00:00.000Z",
     })
   })
 
@@ -617,7 +805,15 @@ describe("NanoGPT account reads", () => {
       checkIn: buildCheckInConfig(),
     })
 
-    expect(data.subscription).toEqual({ isActive: false, status: "inactive" })
+    expect(data.subscription).toMatchObject({
+      isActive: false,
+      status: "inactive",
+      activation: {
+        value: false,
+        status: "known",
+        observedAt: expect.any(Number),
+      },
+    })
   })
 })
 
@@ -662,6 +858,11 @@ it("refreshes management-only subscription without presenting unavailable cash a
       HttpResponse.json({
         active: true,
         dailyInputTokens: { used: 1, remaining: 500, resetAt: 1893456000000 },
+        weeklyInputTokens: {
+          used: null,
+          remaining: null,
+          resetAt: 1893456000000,
+        },
       }),
     ),
   )
@@ -671,8 +872,21 @@ it("refreshes management-only subscription without presenting unavailable cash a
     checkIn: buildCheckInConfig(),
   })
   expect(data).toMatchObject({
-    balanceUnavailable: true,
-    subscription: { isActive: true, status: "active", remainingTokens: 500 },
+    balance: { positions: [{ amount: { status: "unavailable" } }] },
+    subscription: { isActive: true, status: "active" },
+  })
+  expect(data.allowances?.entries[0]?.constraint.remaining).toMatchObject({
+    value: "500",
+  })
+  expect(
+    data.allowances?.entries.find(({ id }) => id === "weeklyInputTokens"),
+  ).toMatchObject({
+    constraint: {
+      limitState: "unknown",
+      used: { status: "unknown" },
+      remaining: { status: "unknown" },
+      window: { kind: "periodic", period: "week", resetsAt: 1893456000000 },
+    },
   })
   expect(data.usage).toBeUndefined()
 })

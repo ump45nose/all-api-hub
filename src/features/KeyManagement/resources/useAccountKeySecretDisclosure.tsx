@@ -5,7 +5,11 @@ import { useTranslation } from "react-i18next"
 import { IconButton } from "~/components/ui"
 import { useRuntimeKeyDisclosure } from "~/features/KeyManagement/components/RuntimeKeyActions/useRuntimeKeyDisclosure"
 import toast from "~/lib/notify"
-import type { AccountRuntimeKey } from "~/services/accounts/keys/accountRuntimeKeys"
+import {
+  hasLinkedRuntimeKeySecret,
+  isAccountKeyResourceRuntimeKey,
+  type AccountRuntimeKey,
+} from "~/services/accounts/keys/accountRuntimeKeys"
 import type { DisplaySiteData } from "~/types"
 import type { ApiCredentialProfile } from "~/types/apiCredentialProfiles"
 import {
@@ -37,7 +41,12 @@ export function useAccountKeySecretDisclosure({
     accountId: string
     runtimeKeyId: string
   } | null>(null)
-  const associatedProfileWithSecret = associatedProfile?.apiKey.trim()
+  const associatedProfileWithSecret = hasLinkedRuntimeKeySecret(
+    associatedProfile?.apiKey,
+    isAccountKeyResourceRuntimeKey(runtimeKey)
+      ? runtimeKey.providerSecretAvailable
+      : undefined,
+  )
     ? associatedProfile
     : undefined
   const isSecretVisible =
@@ -61,12 +70,12 @@ export function useAccountKeySecretDisclosure({
     ? normalizeSecretMaskForDisplay(maskedLabel)
     : undefined
   const secret = recoverable
-    ? disclosure.secret ?? maskedDisplay
+    ? (disclosure.secret ?? maskedDisplay)
     : associatedProfileWithSecret
       ? isSecretVisible
         ? associatedProfileWithSecret.apiKey
-        : maskedDisplay ??
-          maskSecretForDisplay(associatedProfileWithSecret.apiKey)
+        : (maskedDisplay ??
+          maskSecretForDisplay(associatedProfileWithSecret.apiKey))
       : maskedDisplay
   const copyAssociatedSecret = async () => {
     if (!associatedProfileWithSecret) return
@@ -78,7 +87,7 @@ export function useAccountKeySecretDisclosure({
         }),
       )
     } catch {
-      toast.error(t("keyManagement:messages.copyFailed"))
+      toast.error(t("common:feedback.copyFailed"))
     }
   }
   const secretControls = recoverable ? (
@@ -154,6 +163,7 @@ export function useAccountKeySecretDisclosure({
     secretControls,
     associatedProfileWithSecret,
     hasAssociatedSecret,
+    resolving: disclosure.resolving,
     copy: disclosure.copy,
   }
 }

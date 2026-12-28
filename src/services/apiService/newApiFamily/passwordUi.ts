@@ -10,78 +10,162 @@ import {
   isAgentRouterLoginUrl,
   isAgentRouterSystemName,
 } from "~/services/accountLogin/providers/agentrouter/config"
-import { parseNewApiDashboardAuthBundleResponse } from "~/services/apiService/newApi/dashboardAuth"
+import { QULINK_USER_ID_KEY } from "~/services/accountSiteDefinitions/identifiers"
+import {
+  parseNewApiDashboardAuthBundleResponse,
+  type NewApiDashboardAuthBundle,
+} from "~/services/apiService/newApi/dashboardAuth"
+import { NEW_API_DASHBOARD_AUTH_UNAVAILABLE_STATUSES } from "~/services/apiService/newApiFamily/dashboardAuth"
+import {
+  isQulinkBaseUrl,
+  resolveNewApiFamilyEndpoint,
+} from "~/services/apiService/newApiFamily/dialect"
+import { readBrowserLoginJson } from "~/services/browserLogin/contentResponse"
 import { fetchBrowserOAuthRequest } from "~/services/browserOAuth/contentRequest"
 import { isRecord } from "~/utils/core/object"
 
-let bundle: { token: string; sid: string; identity: string } | undefined
+let bundle: NewApiDashboardAuthBundle | undefined
+let verified = false
+
+const resolveBrowserEndpoint = (path: string, method = "GET") =>
+  resolveNewApiFamilyEndpoint(location.origin, path, method)
+
+/** Retains only a bearer whose identity was independently confirmed by self. */
+export function rememberVerifiedNewApiDashboardSession(
+  auth: NewApiDashboardAuthBundle,
+) {
+  bundle = auth
+  verified = true
+}
+
+/** Read-only, document-local handoff to work inside the owned login context. */
+export function readNewApiDashboardSessionAuth(expectedOrigin: string) {
+  if (
+    expectedOrigin !== location.origin ||
+    !verified ||
+    !bundle ||
+    bundle.expiresAt <= Date.now() / 1000
+  )
+    return null
+  return {
+    success: true,
+    data: {
+      access_token: bundle.token,
+      token_type: "Bearer",
+      access_expires_at: bundle.expiresAt,
+      session: { sid: bundle.sessionId, current: true },
+      user: bundle.user,
+    },
+  }
+}
 /** Verify the current website session; auth material stays in this document. */
-async function readSession(): Promise<PasswordUiSession | null> {
+async function readSession(options?: {
+  canResetSession: boolean
+}): Promise<PasswordUiSession | null> {
+  if (bundle && bundle.expiresAt <= Date.now() / 1000) {
+    bundle = undefined
+    verified = false
+  }
   const cached = JSON.parse(localStorage.getItem("user") || "null")
+  const cachedIdentity = isQulinkBaseUrl(location.origin)
+    ? localStorage.getItem(QULINK_USER_ID_KEY)
+    : cached?.id != null
+      ? String(cached.id)
+      : undefined
+  // AgentRouter persists native login identity in localStorage. Only an owned
+  // private login context may skip probing an empty session; shared sessions
+  // and post-submission identity verification still require the server.
+  if (
+    options?.canResetSession &&
+    !bundle &&
+    !cachedIdentity &&
+    isAgentRouterLoginUrl(location.href) &&
+    location.pathname === "/login"
+  )
+    return null
   const headers: Record<string, string> = bundle
     ? { Authorization: `Bearer ${bundle.token}` }
-    : cached?.id != null
-      ? { "New-Api-User": String(cached.id) }
+    : cachedIdentity
+      ? { "New-Api-User": cachedIdentity }
       : {}
-  const response = await fetchBrowserOAuthRequest("/api/user/self", { headers })
+  const response = await fetchBrowserOAuthRequest(
+    resolveBrowserEndpoint("/api/user/self"),
+    { headers },
+  )
   if (response.ok) {
-    const self = await response.json()
-    if (self.success === true && isRecord(self.data) && self.data.id != null)
+    const self = await readBrowserLoginJson(response)
+    if (!isRecord(self)) throw new Error("Invalid session")
+    if (self.success === true && isRecord(self.data) && self.data.id != null) {
+      if (bundle) verified = String(self.data.id) === String(bundle.user.id)
       return {
         identity: String(self.data.id),
         ...(typeof self.data.checked_in === "boolean"
           ? { checkedIn: self.data.checked_in }
-          : String(cached?.id) === String(self.data.id) &&
+          : String(cachedIdentity) === String(self.data.id) &&
               typeof cached?.checked_in === "boolean"
             ? { checkedIn: cached.checked_in }
             : {}),
       }
+    }
     if (self.success === false && !cached?.id) return null
     throw new Error("Invalid session")
   }
-  if (response.status !== 401) throw new Error("Session unavailable")
+  if (response.status !== 401) {
+    // WAF responses can use either a successful or rejected HTTP status.
+    await readBrowserLoginJson(response)
+    throw new Error("Session unavailable")
+  }
   if (bundle) return null
   // Modern New API holds the bearer in the page's memory. Adopt its cookie
   // session once per document and keep all auth material inside this context.
   const refresh = await fetchBrowserOAuthRequest(
-    "/api/user/auth/refresh",
+    resolveBrowserEndpoint("/api/user/auth/refresh", "POST"),
     { method: "POST" },
     { mutationRisk: true },
   )
-  if ([401, 404, 405].includes(refresh.status)) return null
+  if (NEW_API_DASHBOARD_AUTH_UNAVAILABLE_STATUSES.includes(refresh.status))
+    return null
   if (!refresh.ok) throw new Error("Session unavailable")
   const parsed = parseNewApiDashboardAuthBundleResponse(await refresh.json())
   if (parsed.kind !== "valid") throw new Error("Invalid session")
-  bundle = {
-    token: parsed.bundle.token,
-    sid: parsed.bundle.sessionId,
-    identity: String(parsed.bundle.user.id),
-  }
+  bundle = parsed.bundle
+  verified = false
   return readSession()
 }
 /** Revoke the observed site session without clearing a newer local identity. */
 async function logout() {
-  const previousUser = localStorage.getItem("user")
+  const qulink = isQulinkBaseUrl(location.origin)
+  const userKey = qulink ? QULINK_USER_ID_KEY : "user"
+  const previousUser = localStorage.getItem(userKey)
   if (bundle) {
     const result = await passwordLoginRequest(
       "/api/user/auth/logout",
       {},
-      { "X-Auth-Session": bundle.sid },
+      { "X-Auth-Session": bundle.sessionId },
     )
     if (result.success !== true) throw new Error("Logout failed")
   } else {
     const response = await fetchBrowserOAuthRequest(
-      "/api/user/logout",
-      {},
+      resolveBrowserEndpoint("/api/user/logout"),
+      {
+        method: qulink ? "POST" : "GET",
+        ...(qulink
+          ? {
+              headers: { "Content-Type": "application/json" },
+              body: "{}",
+            }
+          : {}),
+      },
       { mutationRisk: true },
     )
     if (!response.ok || (await response.json()).success !== true)
       throw new Error("Logout failed")
   }
   bundle = undefined
-  if (localStorage.getItem("user") !== previousUser)
-    throw new Error("Session changed")
-  localStorage.removeItem("user")
+  verified = false
+  const currentUser = localStorage.getItem(userKey)
+  if (currentUser !== previousUser) throw new Error("Session changed")
+  localStorage.removeItem(userKey)
 }
 /** Runs native New API forms, including the canonical AgentRouter deployment. */
 export function handleNewApiPasswordUi(

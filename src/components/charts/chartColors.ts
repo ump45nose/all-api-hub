@@ -2,6 +2,7 @@ import type { EChartsOption } from "./echarts"
 
 /** Symbols keep chart builders pure; the renderer resolves CSS for Canvas. */
 export const CHART_COLORS = {
+  warning: "var(--warning)",
   shadow: "var(--chart-shadow)",
   axis: "var(--chart-axis)",
   grid: "var(--chart-grid)",
@@ -13,6 +14,11 @@ export const CHART_COLORS = {
 } as const
 
 const SERIES_COLORS = [1, 2, 3, 4, 5].map((index) => `var(--chart-${index})`)
+
+/** Match a custom legend to the palette used by the chart renderer. */
+export function chartSeriesColor(index: number) {
+  return SERIES_COLORS[index % SERIES_COLORS.length]!
+}
 
 const COLOR_PROPERTIES = new Set([
   "color",
@@ -54,7 +60,7 @@ export function applyChartColors(
 ): EChartsOption {
   const resolve = (value: unknown, isColor = false): unknown => {
     if (typeof value === "string")
-      return isColor ? colors[value] ?? value : value
+      return isColor ? (colors[value] ?? value) : value
     if (Array.isArray(value)) return value.map((item) => resolve(item, isColor))
     if (
       !value ||

@@ -7,17 +7,30 @@ import {
 } from "~/features/BasicSettings/components/tabs/Notifications/Notifications.search"
 
 describe("notifications settings search definitions", () => {
+  it("keeps the verification reminder bookmark searchable independently of scheduled tasks", () => {
+    expect(notificationsSearchSections).toContainEqual(
+      expect.objectContaining({
+        targetId: SETTINGS_ANCHORS.SHIELD_TURNSTILE_ASSIST,
+        tabId: "notifications",
+        keywordKeys: expect.arrayContaining([
+          "settings:refresh.shieldTurnstileAssistNotify",
+        ]),
+      }),
+    )
+  })
+
   it("registers notification sections on the notifications tab", () => {
     expect(
       notificationsSearchSections.map((section) => [section.id, section.tabId]),
     ).toEqual([
       ["section:ai-resource-center", "notifications"],
+      ["section:verification-reminders", "notifications"],
       ["section:task-notifications", "notifications"],
       ["section:task-notification-channels", "notifications"],
       ["section:task-notification-events", "notifications"],
     ])
     expect(notificationsSearchSections.map((section) => section.order)).toEqual(
-      [306, 303, 304, 305],
+      [306, 302, 303, 304, 305],
     )
   })
 
@@ -53,12 +66,13 @@ describe("notifications settings search definitions", () => {
       SETTINGS_ANCHORS.TASK_NOTIFICATIONS_MANAGED_SITE_MODEL_SYNC,
       SETTINGS_ANCHORS.TASK_NOTIFICATIONS_USAGE_HISTORY_SYNC,
       SETTINGS_ANCHORS.TASK_NOTIFICATIONS_BALANCE_HISTORY_CAPTURE,
+      SETTINGS_ANCHORS.TASK_NOTIFICATIONS_CREDENTIAL_ALLOWANCE,
       SETTINGS_ANCHORS.TASK_NOTIFICATIONS_SITE_ANNOUNCEMENTS,
     ])
     expect(notificationsSearchControls.map((control) => control.order)).toEqual(
       [
         607, 608, 609, 610, 611, 612, 613, 614, 615, 616, 617, 618, 619, 620,
-        621, 622, 623, 624, 625, 626, 627, 628, 629, 630,
+        621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631,
       ],
     )
   })

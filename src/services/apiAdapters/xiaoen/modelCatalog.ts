@@ -8,7 +8,11 @@ import {
   invalidXiaoenResponse,
   withXiaoenSession,
 } from "~/services/apiService/xiaoen/transport"
-import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
+import {
+  MODEL_GROUP_ACCESS_EVIDENCE_KINDS,
+  type ModelCatalogSnapshot,
+} from "~/services/modelCatalog/snapshot"
+import { MODEL_UNAVAILABLE_PRICE_REASONS } from "~/services/modelList/pricingModel"
 import type { ModelDescriptor } from "~/services/models/modelDescriptor"
 import { normalizeModelDescriptors } from "~/services/models/modelDescriptor"
 import { isRecord } from "~/utils/core/object"
@@ -17,48 +21,59 @@ import { isRecord } from "~/utils/core/object"
 const publicPricing: ModelPricingCapability = {
   async fetchPricing(request) {
     const body = await fetchPublicEnvelope(request, XIAOEN_ENDPOINTS.Models)
-    if (!isRecord(body.data) || !Array.isArray(body.data.models))
-      throw invalidXiaoenResponse(XIAOEN_ENDPOINTS.Models)
-    return {
-      success: true,
-      groupAccess: { kind: "not-applicable" },
-      groupRatios: {},
-      data: body.data.models.map((value) => {
-        if (
-          !isRecord(value) ||
-          typeof value.name !== "string" ||
-          !value.name.trim() ||
-          typeof value.priceLabel !== "string"
-        )
-          throw invalidXiaoenResponse(XIAOEN_ENDPOINTS.Models)
-        return {
-          model_name: value.name,
-          model_description: [
-            typeof value.description === "string" ? value.description : "",
-            value.priceLabel,
-          ]
-            .filter(Boolean)
-            .join(" · "),
-          quota_type: value.priceType === "call" ? 1 : 0,
-          model_ratio: 0,
-          model_price: 0,
-          completion_ratio: 1,
-          enable_groups: [],
-          supported_endpoint_types: ["openai"],
-          price_metadata: {
-            source: "provider-catalog" as const,
-            precision: "unavailable" as const,
-            unavailable_reason: "official-price-missing" as const,
-            source_url: `${request.baseUrl}/dashboard/models`,
-          },
-        }
-      }),
-    }
+    return parseXiaoenPricing(body, request.baseUrl)
   },
 }
 
+/** Preserve native price labels verbatim without assigning monetary rates. */
+export function parseXiaoenPricing(
+  body: { data?: unknown },
+  baseUrl: string,
+): ModelCatalogSnapshot {
+  if (!isRecord(body.data) || !Array.isArray(body.data.models))
+    throw invalidXiaoenResponse(XIAOEN_ENDPOINTS.Models)
+  return {
+    success: true,
+    groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.NOT_APPLICABLE },
+    groupRatios: {},
+    data: body.data.models.map((value) => {
+      if (
+        !isRecord(value) ||
+        typeof value.name !== "string" ||
+        !value.name.trim() ||
+        typeof value.priceLabel !== "string"
+      )
+        throw invalidXiaoenResponse(XIAOEN_ENDPOINTS.Models)
+      const priceLabel = value.priceLabel.trim()
+      return {
+        model_name: value.name,
+        model_description: [
+          typeof value.description === "string" ? value.description : "",
+          priceLabel,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        quota_type: value.priceType === "call" ? 1 : 0,
+        model_ratio: 0,
+        model_price: 0,
+        completion_ratio: 1,
+        enable_groups: [],
+        supported_endpoint_types: ["openai"],
+        price_metadata: {
+          source: "provider-catalog" as const,
+          precision: "unavailable" as const,
+          unavailable_reason: priceLabel
+            ? MODEL_UNAVAILABLE_PRICE_REASONS.NATIVE_QUOTA_ONLY
+            : MODEL_UNAVAILABLE_PRICE_REASONS.OFFICIAL_PRICE_MISSING,
+          source_url: `${baseUrl}/dashboard/models`,
+        },
+      }
+    }),
+  }
+}
+
 /** Public prices enrich runtime-visible IDs; absent prices never remove a usable model. */
-function retainRuntimeModels(
+export function retainRuntimeModels(
   snapshot: ModelCatalogSnapshot,
   models: readonly ModelDescriptor[],
 ): ModelCatalogSnapshot {
@@ -89,6 +104,7 @@ function retainRuntimeModels(
 
 /** Account Model List loads pricing directly, so visibility must be bounded here too. */
 export const xiaoenModelPricing: ModelPricingCapability = {
+  cacheVersion: "native-quota-description-v1",
   fetchPricing: (request) =>
     withXiaoenSession(request, async (scoped) => {
       const { data } = await fetchIdentity(scoped)

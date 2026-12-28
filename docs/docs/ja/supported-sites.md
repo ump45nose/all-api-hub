@@ -13,16 +13,21 @@
 | サイト / システム             | サイト紹介                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 公式リンク                                                                                                                                                   |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | New API                       | 統一された AI モデル集約および配布センター。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | [公式サイト](https://www.newapi.ai/) / [GitHub](https://github.com/QuantumNous/new-api)                                                                      |
-| Sub2API                       | Sub2API-CRS2 ワンストップオープンソースプロキシサービス。Claude、OpenAI、Gemini、Antigravity のサブスクリプションを統一的に接続し、共同利用による効率的なコスト分担とネイティブツールのシームレスな利用に対応します。 | [GitHub](https://github.com/Wei-Shaw/sub2api)                                                                                                                |
+| Sub2API                       | Sub2API-CRS2 ワンストップオープンソースプロキシサービス。Claude、OpenAI、Gemini、Antigravity のサブスクリプションを統一的に接続し、共同利用による効率的なコスト分担とネイティブツールのシームレスな利用に対応します。AI-ROUTER も Sub2API をベースにしています。 | [GitHub](https://github.com/Wei-Shaw/sub2api)                                                                                                                |
 | One API                       | LLM API 管理および配布システム。OpenAI、Azure、Anthropic Claude、Google Gemini、DeepSeek などの主要モデルをサポートし、API を統一的にアダプトします。キー管理および二次配布に使用できます。                                                                                                                                                                                                                                                                                                                                                                                           | [GitHub](https://github.com/songquanpeng/one-api)                                                                                                            |
 | one-hub                       | OpenAI インターフェース管理および配布システム。songquanpeng/one-api から改変され、より多くのモデルをサポートし、統計ページを追加し、OpenAI 以外のモデルの関数呼び出しを改善しました。                                                                                                                                                                                                                                      | [公式サイト](https://one-hub.xiao5.info/) / [GitHub](https://github.com/MartialBE/one-hub)                                                                   |
 | Veloera                       | このプロジェクトはメンテナンスを停止しました。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | [GitHub](https://github.com/Veloera/Veloera)                                                                                                                 |
 | VoAPI / VoAPI v2              | 新版 VoAPI は、従来の VoAPI をベースに再開発された新世代の AI モデル管理・配信システムで、旧バージョンのデプロイとも互換性を維持しています。                                                                                                                                                                                                                                                                                                                                                                                                          | [GitHub](https://github.com/VoAPI/VoAPI)                                                                                                                     |
 | DoneHub                       | このプロジェクトは one-hub をベースに二次開発されました。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | [GitHub](https://github.com/deanxv/done-hub)                                                                                                                 |
+| Shell API | One API をベースに開発された AI モデル API の管理・配信システム。 | [公開リポジトリ](https://github.com/akl7777777/shell-api) |
 | Super-API                     | Super-Api 新しい AI モデルインターフェース管理および配布系统。NewAPI をベースに開発されています。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | [GitHub](https://github.com/SuperAI-Api/Super-API)                                                                                                           |
-| API易                         | New API アーキテクチャをベースに二次開発された商用 AI モデル中継サービス。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | —                                                                                                                                                            |
+| PM-Plan | ゼロから実装されたオープンソースの Token Plan 配信プラットフォーム。プランのランクとチャネルの許可に基づいてモデルへのアクセスを管理します。 | [リポジトリ](https://github.com/gh7mk2l2/pm-plan) · [サイト](https://plan.pmcat.top/) |
+| API易 | Shell API 互換プロトコルを採用する商用 AI モデル中継サービス。 | — |
 | ModelFlare                    | New API から派生した高機能な AI モデル中継プラットフォーム。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | —                                                                                                                                                            |
 | v-api                         | one-api をベースにした、高機能なプロキシプラットフォーム。                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 該当なし                                                                                                                                                     |
+| Qulink | New API 互換のアカウントを使用するポイント制のモデル中継サービス。 | — |
+| Weiwan | モデルの呼び出しごとにポイントを消費する AI 中継サービス。Mujian と Manliao も同じ仕組みを採用しています。 | — |
+| Luna AI | Sub2API をベースに、モデルカタログとポイント制度を備えた AI モデル中継サービス。 | — |
 
 ### 独立したプラットフォームおよび商用プロキシサービス
 
@@ -55,6 +60,15 @@
 | Novita AI | 開発者とエージェント向けの AI モデル API クラウド。OpenAI/Anthropic 互換エンドポイントとキー管理を提供します。 | [公式サイト](https://novita.ai/) / [ドキュメント](https://docs.novita.ai/) |
 | AI/ML API | 統合モデル API、アカウントコンソール、キー管理を提供する独立系 AI モデル集約ゲートウェイ。 | [サイト](https://aimlapi.com/) / [ドキュメント](https://docs.aimlapi.com/) |
 | NanoGPT | 複数のプロバイダーのモデルを集約する独立系 AI モデルプラットフォーム。統一 API とアカウントコンソールを提供します。 | — |
+| BananaRouter | Gemini 画像モデルを中心とした統合 API ゲートウェイ。残高、利用状況、トークン、グループ別価格の管理を提供します。 | [公式サイト](https://bananarouter.com/) |
+| TeamoRouter | コーディングクライアントとエージェント向けの独立系 AI モデルルーティングゲートウェイ。前払い残高、利用状況レポート、キー管理を提供します。 | [公式サイト](https://teamorouter.com/) / [ドキュメント](https://teamorouter.com/docs/api-integration) |
+| Refable AI | 複数プロトコル互換のエンドポイント、アカウント残高、ネイティブなキー管理を提供するホスト型 AI モデル中継サービスです。 | — |
+| MidCode | 独立系 AI API アグリゲーションゲートウェイ。マルチプロトコルのモデルアクセス、クレジット課金、グループルーティング、キー管理を提供します。 | [公式サイト](https://midcode.cc/) |
+| Router Park | AI モデル API と開発者向けフォーラムを提供する独立系中継サービス。 | [公式サイト](https://routerpark.com/) |
+| GPT-GOD | 複数のモデルでのチャットと OpenAI・Anthropic 互換 API を提供する独立系プラットフォーム。 | [公式サイト](https://gptgod.online/) |
+| NofxOne | ポイント制の AI モデル API と開発者向けの連携ツールを提供するプラットフォーム。 | [公式サイト](https://nofxone.com/) |
+| WorkBuddy | 文書作成、データ分析、日常業務を支援する Tencent の AI アシスタント。 | [公式サイト](https://www.workbuddy.cn/) |
+| APIONE | チャット、画像、動画モデルの統合 API。ブラウザーで個人ワークスペースにログインし、検出または更新してください。一時タブでプラン枠とチーム残高を除いた個人の米ドル残高を取得します。個人用 API キーの管理、モデルの参考価格の確認、招待リンクのコピー、お知らせの閲覧に対応します。キーの全文は作成時に保存してください。 | [公式サイト](https://apione.ai/) |
 
 ## ❤️ 推奨スポンサーサイト
 
@@ -62,22 +76,11 @@
 
 <div class="sponsor-list">
   <section class="sponsor-item">
-    <a class="sponsor-logo" href="https://s.qiniu.com/qE3eai">
-      <img src="../../../resources/partners/qiniu.png" alt="Qiniu Cloud AI">
+    <a class="sponsor-logo" href="https://apinebula.cc/ref/97b659cbbcbd035f">
+      <img src="../../../resources/partners/apinebula.png" alt="APINEBULA">
     </a>
     <p>
-      <strong>Qiniu Cloud AI</strong> は Qiniu Cloud のエンタープライズ向け MaaS プラットフォームで、世界の主要 150 以上のモデルへワンストップでアクセスでき、主要モデルプロバイダーのプロトコルと互換性があります。テキスト、画像、音声、動画、ファイル処理まで対応します。エンタープライズユーザーは <a href="https://s.qiniu.com/qE3eai">こちらのリンク</a> から <strong>1,200 万 Token</strong> を無料で受け取れ、紹介特典では最大で百億 Token 規模の報酬を獲得できます。
-    </p>
-  </section>
-
-  <hr>
-
-  <section class="sponsor-item">
-    <a class="sponsor-logo" href="https://api.fenno.ai/s/DCGC">
-      <img src="../../../resources/partners/fennoai.jpg" alt="FennoAI">
-    </a>
-    <p>
-      <strong>FennoAI</strong> は、Codex 中継サービスを中心に提供する安定性と効率性に優れた API 中継サービスプロバイダーです。OpenAI と Anthropic のプロトコルに対応し、Codex、Claude Code、OpenCode などの主要なコーディングツールへ接続できます。1 日あたり 1,000 億 Token 規模の企業利用を安定して支え、中国国内および海外法人との企業間決済と請求書発行にも対応しています。<a href="https://api.fenno.ai/s/DCGC">専用リンク</a>からわずか <strong>1.99 ドル</strong>で、50 ドル相当の Coding Plan クレジットを購入できます。友人の購入に対して最大 20% の紹介報酬を受け取ることができ、紹介人数に応じて報酬も増えます（<a href="./service-guides/fenno.md">設定ガイド</a>）。
+      <strong>APINEBULA</strong> は、银河录像局が運営する企業向け AI プラットフォームです。1 つの API で Claude、GPT、Gemini などを利用でき、多数の同時リクエスト、正式な契約、法人名義の振り込み、請求書の発行に対応しています。モデル料金は通常価格の 6% からで、6.3 Astra は期間限定で通常価格の 4.7% です。<a href="https://apinebula.cc/ref/97b659cbbcbd035f">こちらから登録</a>し、チャージ時にクーポンコード <code>AIHUB</code> を入力すると 10% オフになります。
     </p>
   </section>
 
@@ -95,11 +98,11 @@
   <hr>
 
   <section class="sponsor-item">
-    <a class="sponsor-logo sponsor-logo-small" href="https://ai.centos.hk">
-      <img src="../../../resources/partners/xingchen.png" alt="Xingchen AI">
+    <a class="sponsor-logo" href="https://apione.ai/?source=all-api-hub">
+      <img src="../../../resources/partners/apione.png" alt="APIONE">
     </a>
     <p>
-      <strong>Xingchen AI</strong> は、Claude Code、Codex、Gemini などに対応した安定性と効率性の高い API 中継サービスプロバイダーです。1:1 のチャージ比率に対応し、請求書も発行でき、Claude は通常価格の 40% 程度から利用できます。詳細と利用開始は <a href="https://ai.centos.hk">こちらのリンク</a>をご覧ください（<a href="./sponsor-guides/xingchen.md">設定ガイド</a>）。
+      本プロジェクトをご支援いただいた <strong><a href="https://apione.ai/?source=all-api-hub">APIONE</a></strong> に感謝します！モデルのすり替えやプロンプトインジェクション、上流サービスの不安定さにお悩みですか？APIONE はモデルのすり替えゼロ、プロンプト注入ゼロを掲げ、Claude、GPT、Gemini などの主要モデルに対応。Claude Code や Codex などの AI コーディングツールでも利用できます。API 中継サービスの運営者も個人の方も歓迎します。代理店向けの特別料金や大口割引もご用意しています。
     </p>
   </section>
 
@@ -117,22 +120,33 @@
   <hr>
 
   <section class="sponsor-item">
-    <a class="sponsor-logo" href="https://88api.ai/register?aff=XcTj">
+    <a class="sponsor-logo" href="https://88api.net/sign-up?aff=XcTj">
       <img src="../../../resources/partners/88api.jpg" alt="88API Token集約プラットフォーム">
     </a>
     <p>
-      <strong>88API Token集約プラットフォーム</strong> 香港企業が運営する、開発者・クリエイター・AI アプリユーザー向けのマルチモデル API プラットフォームです。統一 API でテキスト・画像・音声・動画モデルに接続し、AI コーディング、翻訳、コンテンツ制作、ナレーション、画像生成、動画生成に対応します。CC Switch で直接 Provider を追加・切り替えでき、主要な国際決済、請求書発行、安定した企業向けサービスにも対応します。 <a href="https://88api.ai/register?aff=XcTj">専用リンクから登録すると、特典クレジットを受け取れます！</a>
+      <strong>88API Token集約プラットフォーム</strong> 香港企業が運営する、開発者・クリエイター・AI アプリユーザー向けのマルチモデル API プラットフォームです。統一 API でテキスト・画像・音声・動画モデルに接続し、AI コーディング、翻訳、コンテンツ制作、ナレーション、画像生成、動画生成に対応します。CC Switch で直接 Provider を追加・切り替えでき、主要な国際決済、請求書発行、安定した企業向けサービスにも対応します。 <a href="https://88api.net/sign-up?aff=XcTj">専用リンクから登録すると、特典クレジットを受け取れます！</a>
     </p>
   </section>
 
   <hr>
 
   <section class="sponsor-item">
-    <a class="sponsor-logo sponsor-logo-small" href="https://dzhsmartai.com/">
-      <img src="../../../resources/partners/ccccccapi.jpg" alt="ccccccapi">
+    <a class="sponsor-logo" href="https://noonoo.ai/login?aff=Y3u6">
+      <img src="../../../resources/partners/noonoo-ai.jpg" alt="noonoo.ai">
     </a>
     <p>
-      <strong>ccccccapi</strong> ChatGPT、Claude、Gemini、Deepseek などに対応。ネット最安値で、お財布にもやさしい。<a href="https://dzhsmartai.com/">仲間なら、お得に使い倒そう！</a>
+      noonoo.ai は開発者と企業向けのワンストップ AI API サービスプラットフォームです。Claude、GPT、Gemini などの主要モデルを提供し、OpenAI と Anthropic の API プロトコルに対応しています。低価格、安定性、導入のしやすさを重視し、複数の Claude モデルは公式定価の約 7.5% から、一部の GPT モデルの入力または出力単価は公式定価の約 7% から利用できます。API 利用コストを抑え、AI コーディング、AI アプリ、自動化ワークフローに安定した信頼性の高いモデルサービスを提供します。詳しくは <a href="https://noonoo.ai/login?aff=Y3u6">noonoo.ai</a> をご覧ください。
+    </p>
+  </section>
+
+  <hr>
+
+  <section class="sponsor-item">
+    <a class="sponsor-logo" href="https://kejicode.com/register?aff=ALLAPIHUB26">
+      <img class="sponsor-logo-small" src="../../../resources/partners/kejicode.png" alt="KejiCode">
+    </a>
+    <p>
+      <a href="https://kejicode.com/register?aff=ALLAPIHUB26">KejiCode</a> — モデルの品質を維持し、料金倍率を明示。チャージ比率は 1:1 です。GPT は特価 0.12 倍、標準 0.22 倍、高速フラッグシップ 0.32 倍、独自の「破甲」専用回線 0.35 倍、Ultrafst「破甲」0.50 倍。Claude は特価 0.12 倍から、kiro 企業版は 0.60 倍、フル性能の ccmax は 1.50 倍です。Kimi と DeepSeek はそれぞれ 0.28 倍から、公式 API 経由の K3.2 Flash は 0.60 倍、GLM は特価 0.15 倍、Gemini Ultra は 0.80 倍。ネイティブ 4K 画像生成は 1 枚 0.03 元です。Alipay・WeChat Pay に対応し、請求書も発行できます。
     </p>
   </section>
 
@@ -167,11 +181,11 @@
 
 | バックエンドシステム                              | サイト紹介                                                                                                                                                                                          | 公式リンク                                                                                           |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| [OmniRoute](./omniroute-integration.md)           | セルフホストの AI ゲートウェイ。多数の provider を内蔵し、スコープ付きアクセストークンと接続単位の上流アドレス上書きに対応します。                                                                | [GitHub](https://github.com/diegosouzapw/OmniRoute)                                                  |
+| [OmniRoute](./omniroute-integration.md)           | セルフホストの AI ゲートウェイ。多数の provider を内蔵し、スコープ付きアクセストークンと接続単位の上流アドレス上書きに対応します。                                                                | [GitHub](https://github.com/cheaper-inference/OmniRoute)                                                  |
 | [CLIProxyAPI](./cliproxyapi-integration.md)       | Gemini CLI、Antigravity、ChatGPT Codex、Claude Code、Qwen Code、iFlow を OpenAI / Gemini / Claude / Codex と互換性のある API サービスにラップします。                                             | [ドキュメント](https://help.router-for.me/) / [GitHub](https://github.com/router-for-me/CLIProxyAPI) |
 | New API                                           | 統一された AI モデル集約および配布センター。                                                                                                                                                      | [公式サイト](https://www.newapi.ai/) / [GitHub](https://github.com/QuantumNous/new-api)              |
-| Sub2API                                           | Sub2API-CRS2 ワンストップオープンソースプロキシサービス。Claude、OpenAI、Gemini、Antigravity のサブスクリプションを統一的に接続し、共同利用とネイティブツールに対応します。                       | [GitHub](https://github.com/Wei-Shaw/sub2api)                                                        |
 | Magpie | Codex や Claude Code などの AI コーディングツール向けに、メニューバーからモデルを切り替えられるモデルゲートウェイ。 | [GitHub](https://github.com/yetone/magpie)                                                           |
+| Sub2API                                           | Sub2API-CRS2 ワンストップオープンソースプロキシサービス。Claude、OpenAI、Gemini、Antigravity のサブスクリプションを統一的に接続し、共同利用とネイティブツールに対応します。                       | [GitHub](https://github.com/Wei-Shaw/sub2api)                                                        |
 | [gpt-load](./gpt-load-integration.md)             | 軽量なセルフホスト AI ゲートウェイ（Go 製）。グループはチャンネルドライバとキープールで構成されます。                                                                                             | [GitHub](https://github.com/tbphp/gpt-load)                                                          |
 | AxonHub                                           | オープンソース AI Gateway。任意の SDK を通じて 100 以上の LLM を呼び出すことができ、フェイルオーバー、ロードバランシング、コスト管理、およびエンドツーエンドの追跡が組み込まれています。          | [公式サイト](https://axonhub.onrender.com/) / [GitHub](https://github.com/looplj/axonhub)            |
 | Claude Code Hub                                   | チーム向けのマルチベンダー AI API プロキシおよび運用プラットフォーム。Claude、OpenAI Compatible、Codex、Gemini を統一的に統合し、弾力的なスケジューリング、監視、および価格管理をサポートします。 | [GitHub](https://github.com/ding113/claude-code-hub)                                                 |

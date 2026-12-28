@@ -1,15 +1,23 @@
-import { PriceView } from "~/features/ModelList/presentation/ModelItem/ModelItemPicingView"
-import type { PerCallPrice } from "~/services/modelList/pricingModel"
+import { useTranslation } from "react-i18next"
+
+import { CURRENCIES } from "~/constants/money"
 import {
-  formatPriceCompact,
-  resolvePriceAmount,
-} from "~/services/models/utils/modelPricing"
+  PriceRateView,
+  PriceView,
+} from "~/features/ModelList/presentation/ModelItem/ModelItemPicingView"
+import {
+  formatProjectedPrice,
+  projectPrice,
+  type PriceDisplay,
+} from "~/features/ModelList/presentation/priceDisplay"
+import type { PerCallPrice } from "~/services/modelList/pricingModel"
+import { formatPriceCompact } from "~/services/models/utils/modelPricing"
 
 interface ModelItemPerCallPricingViewProps {
   perCallPrice: PerCallPrice
   isAvailableForUser: boolean
-  exchangeRate: number
-  showRealPrice: boolean
+  exchangeRate?: number
+  priceDisplay?: PriceDisplay
   tokenBillingType: boolean
 }
 
@@ -17,30 +25,40 @@ export const ModelItemPerCallPricingView = ({
   perCallPrice,
   isAvailableForUser,
   exchangeRate,
-  showRealPrice,
+  priceDisplay,
   tokenBillingType,
 }: ModelItemPerCallPricingViewProps) => {
+  const { t } = useTranslation("modelList")
   if (typeof perCallPrice === "number") {
+    if (tokenBillingType && perCallPrice === 0) return null
     return (
-      <span
-        className={`text-sm ${
-          isAvailableForUser ? "text-pricing-per-call" : "text-muted-foreground"
-        }`}
-      >
-        {showRealPrice
-          ? formatPriceCompact(
-              resolvePriceAmount(perCallPrice, "CNY", exchangeRate),
-              "CNY",
-            )
-          : formatPriceCompact(perCallPrice, "USD")}
-      </span>
+      <PriceRateView
+        isAvailableForUser={isAvailableForUser}
+        items={[
+          {
+            key: "request",
+            label: t("scenario.rateItems.request"),
+            ...formatProjectedPrice(
+              t,
+              projectPrice(
+                { amount: perCallPrice, currency: CURRENCIES.USD },
+                priceDisplay ?? {},
+                exchangeRate,
+              ),
+              formatPriceCompact,
+            ),
+            suffix: ` / ${t("scenario.requestUnit")}`,
+            className: "text-pricing-per-call",
+          },
+        ]}
+      />
     )
   } else {
     return (
       <PriceView
         prices={perCallPrice}
         exchangeRate={exchangeRate}
-        showRealPrice={showRealPrice}
+        priceDisplay={priceDisplay}
         tokenBillingType={tokenBillingType}
         isAvailableForUser={isAvailableForUser}
         formatPriceCompact={formatPriceCompact}

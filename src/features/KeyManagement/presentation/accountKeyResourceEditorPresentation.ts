@@ -1,6 +1,9 @@
 import type { TFunction } from "i18next"
 
-import type { ResourceFieldRenderOverride } from "~/features/ResourceEditor/model/nativeResourceEditorContracts"
+import type {
+  NativeResourceEditorBodyProps,
+  ResourceFieldRenderOverride,
+} from "~/features/ResourceEditor/model/nativeResourceEditorContracts"
 import type { ResourceEditorFieldPolicy } from "~/features/ResourceEditor/model/resourceFieldPolicy"
 import type {
   EditableResourceProjection,
@@ -21,6 +24,7 @@ export type AccountKeyAutomaticNamePolicy =
       readonly kind: typeof ACCOUNT_KEY_AUTOMATIC_NAME_KINDS.Group
       readonly fieldId: string
       readonly useOptionLabels: boolean
+      readonly staticOptions?: readonly ResourceFieldOption[]
       readonly unselectedName: string
     }
 
@@ -28,7 +32,7 @@ export type AccountKeyAutomaticNamePolicy =
 export type AccountKeyResourceEditorPresentation = {
   policy: ResourceEditorFieldPolicy
   sectionOrder: Readonly<Record<string, number>>
-  sectionLabelResolvers: Readonly<Record<string, (t: TFunction) => string>>
+  sectionLabelResolvers: NativeResourceEditorBodyProps<string>["sectionLabelResolvers"]
   title?: (t: TFunction, values: EditableResourceProjection) => string
   submitLabel?: (t: TFunction, values: EditableResourceProjection) => string
   canSubmit?: (values: EditableResourceProjection) => boolean
@@ -59,8 +63,14 @@ export type AccountKeyResourceEditorPresentation = {
       language: string,
     ) => string
   }
-  collapsibleSection?: {
-    id: string
-    initiallyOpen: (values: EditableResourceProjection) => boolean
-  }
 }
+
+/** Provider field rules assembled with the shared native editor sections. */
+export type AccountKeyResourceFieldConfiguration = Pick<
+  ResourceEditorFieldPolicy,
+  "fields" | "sections"
+> &
+  Pick<
+    AccountKeyResourceEditorPresentation,
+    "automaticName" | "requireFreshOptions"
+  >

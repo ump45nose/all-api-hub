@@ -5,9 +5,26 @@
 
 import type { TFunction } from "i18next"
 
-import { type RuntimeActionIds } from "~/constants/runtimeActions"
+import type { RuntimeActionIds } from "~/constants/runtimeActions"
 import type { AccountSiteType } from "~/constants/siteType"
+import type { ConfirmedAward } from "~/services/amounts/awards"
 import type { QuotaAsset } from "~/services/quotaAssets/quotaAsset"
+import type {
+  CheckInAvailabilityMessage,
+  CheckInCampaignEnd,
+} from "~/types/checkIn"
+
+export const CHECK_IN_RESULT_MESSAGE_KEYS = {
+  ManualRewardUnconfirmed: "autoCheckin:snapshot.manualRewardUnconfirmed",
+  RulesConfirmation: "autoCheckin:providerFallback.checkinRulesConfirmation",
+  SessionUnconfirmed: "autoCheckin:providerFallback.checkinSessionUnconfirmed",
+  DailyLoginRequired: "autoCheckin:providerFallback.dailyLoginRequired",
+  DashboardSessionRequired:
+    "autoCheckin:providerFallback.dashboardSessionRequired",
+  MutationOutcomeUnknown: "autoCheckin:skipReasons.mutation_outcome_unknown",
+  KakouAiAssistanceOff: "autoCheckin:methods.kakouAi.assistanceOff",
+  DeviceClaimedToday: "autoCheckin:skipReasons.device_claimed_today",
+} as const
 
 /**
  * Check-in result status
@@ -47,6 +64,8 @@ export type CheckinAccountStateDurability =
 export const AUTO_CHECKIN_SKIP_REASON = {
   ACCOUNT_DISABLED: "account_disabled",
   DETECTION_DISABLED: "detection_disabled",
+  DAILY_BALANCE_FULL: "daily_balance_full",
+  DEVICE_CLAIMED_TODAY: "device_claimed_today",
   METHOD_DISABLED: "method_disabled",
   AUTO_CHECKIN_DISABLED: "auto_checkin_disabled",
   CENTER_ARCHIVED: "center_archived",
@@ -55,6 +74,8 @@ export const AUTO_CHECKIN_SKIP_REASON = {
   ALREADY_CHECKED_TODAY: "already_checked_today",
   STATUS_UNAVAILABLE: "status_unavailable",
   NO_PROVIDER: "no_provider",
+  /** An execution request failed at its route; this does not disprove the provider match. */
+  ENDPOINT_UNAVAILABLE: "endpoint_unavailable",
   NO_SELECTED_METHOD: "no_selected_method",
   NO_AVAILABLE_METHOD: "no_available_method",
   METHOD_UNAVAILABLE: "method_unavailable",
@@ -64,14 +85,17 @@ export const AUTO_CHECKIN_SKIP_REASON = {
   ACCOUNT_STATE_WRITE_FAILED: "account_state_write_failed",
   AUTHENTICATION_REQUIRED: "authentication_required",
   CREDENTIALS_MISSING: "credentials_missing",
+  MANUAL_CHECKIN_REQUIRED: "manual_checkin_required",
   MANUAL_VERIFICATION_REQUIRED: "manual_verification_required",
   NETWORK_ERROR: "network_error",
   SOURCE_UNAVAILABLE: "source_unavailable",
   PERMISSION_DENIED: "permission_denied",
+  ORIGIN_REJECTED: "origin_rejected",
   TIMEOUT: "timeout",
   ACCOUNT_UNAVAILABLE: "account_unavailable",
   EXECUTION_CONTEXT_INVALID: "execution_context_invalid",
   CHECKIN_UNCONFIRMED: "checkin_unconfirmed",
+  MUTATION_OUTCOME_UNKNOWN: "mutation_outcome_unknown",
   CHECKIN_PAGE_UNAVAILABLE: "checkin_page_unavailable",
   SESSION_BUSY: "session_busy",
   UPSTREAM_ERROR: "upstream_error",
@@ -100,7 +124,6 @@ export const AUTO_CHECKIN_SKIP_REASONS = Object.values(
 const SITE_TYPE_RELATED_SKIP_REASONS: readonly AutoCheckinSkipReason[] = [
   AUTO_CHECKIN_SKIP_REASON.NO_PROVIDER,
   AUTO_CHECKIN_SKIP_REASON.NO_SELECTED_METHOD,
-  AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE,
   AUTO_CHECKIN_SKIP_REASON.METHOD_NOT_MATCHED,
   AUTO_CHECKIN_SKIP_REASON.METHOD_UNSUPPORTED,
   AUTO_CHECKIN_SKIP_REASON.METHOD_UNAVAILABLE,
@@ -146,6 +169,8 @@ const SKIP_REASON_TRANSLATION_KEYS: Record<AutoCheckinSkipReason, string> = {
     "autoCheckin:skipReasons.checkin_page_unavailable",
   [AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED]:
     "autoCheckin:skipReasons.checkin_unconfirmed",
+  [AUTO_CHECKIN_SKIP_REASON.MUTATION_OUTCOME_UNKNOWN]:
+    CHECK_IN_RESULT_MESSAGE_KEYS.MutationOutcomeUnknown,
   [AUTO_CHECKIN_SKIP_REASON.LOGIN_PROVIDER_IN_USE]:
     "autoCheckin:skipReasons.login_provider_in_use",
   [AUTO_CHECKIN_SKIP_REASON.LOGIN_PROVIDER_REQUIRED]:
@@ -154,8 +179,14 @@ const SKIP_REASON_TRANSLATION_KEYS: Record<AutoCheckinSkipReason, string> = {
     "autoCheckin:skipReasons.execution_context_invalid",
   [AUTO_CHECKIN_SKIP_REASON.SESSION_BUSY]:
     "autoCheckin:skipReasons.session_busy",
+  [AUTO_CHECKIN_SKIP_REASON.MANUAL_CHECKIN_REQUIRED]:
+    "autoCheckin:skipReasons.manual_checkin_required",
   [AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED]:
     "autoCheckin:skipReasons.manual_verification_required",
+  [AUTO_CHECKIN_SKIP_REASON.DAILY_BALANCE_FULL]:
+    "autoCheckin:providerFallback.openMindsFull",
+  [AUTO_CHECKIN_SKIP_REASON.DEVICE_CLAIMED_TODAY]:
+    CHECK_IN_RESULT_MESSAGE_KEYS.DeviceClaimedToday,
   [AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED]:
     "autoCheckin:skipReasons.method_disabled",
   [AUTO_CHECKIN_SKIP_REASON.METHOD_NOT_MATCHED]:
@@ -167,12 +198,16 @@ const SKIP_REASON_TRANSLATION_KEYS: Record<AutoCheckinSkipReason, string> = {
   [AUTO_CHECKIN_SKIP_REASON.NETWORK_ERROR]:
     "autoCheckin:skipReasons.network_error",
   [AUTO_CHECKIN_SKIP_REASON.NO_PROVIDER]: "autoCheckin:skipReasons.no_provider",
+  [AUTO_CHECKIN_SKIP_REASON.ENDPOINT_UNAVAILABLE]:
+    "autoCheckin:skipReasons.endpoint_unavailable",
   [AUTO_CHECKIN_SKIP_REASON.NO_SELECTED_METHOD]:
     "autoCheckin:skipReasons.no_selected_method",
   [AUTO_CHECKIN_SKIP_REASON.NO_AVAILABLE_METHOD]:
     "autoCheckin:skipReasons.no_available_method",
   [AUTO_CHECKIN_SKIP_REASON.PERMISSION_DENIED]:
     "autoCheckin:skipReasons.permission_denied",
+  [AUTO_CHECKIN_SKIP_REASON.ORIGIN_REJECTED]:
+    "autoCheckin:skipReasons.origin_rejected",
   [AUTO_CHECKIN_SKIP_REASON.SOURCE_UNAVAILABLE]:
     "autoCheckin:skipReasons.source_unavailable",
   [AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE]:
@@ -205,20 +240,56 @@ export function translateAutoCheckinSkipReason(
   return t(getAutoCheckinSkipReasonTranslationKey(reason))
 }
 
+/** Project a method restriction into the normal result message fields. */
+export function getCheckInAvailabilityResultMessage(
+  message: CheckInSkipMessage,
+) {
+  return typeof message === "string"
+    ? { rawMessage: message }
+    : { messageKey: message.messageKey }
+}
+
+export const CHECKIN_REQUEST_FAILURE_STAGE = {
+  AUTH_PREFLIGHT: "auth_preflight",
+  CLAIM: "claim",
+  READBACK: "readback",
+  UNKNOWN: "unknown",
+} as const
+
+/** Safe endpoint-failure evidence; never includes request or response payloads. */
+export interface CheckinRequestFailure {
+  httpStatus: 404 | 405
+  /** The request phase that produced the response. */
+  stage: (typeof CHECKIN_REQUEST_FAILURE_STAGE)[keyof typeof CHECKIN_REQUEST_FAILURE_STAGE]
+}
+
 interface CheckinAccountResultBase {
   deliveryWarning?: string
   accountId: string
   accountName: string
   methodId?: string
+  /** Local attempt identity, shared by admission waiters; not an upstream grant ID. */
+  executionReceiptId?: string
+  /** Normalized site and user of an unresolved claim that cannot be repeated. */
+  pendingClaimIdentity?: string
+  /** Local executions whose confirmed awards are retained in this result. */
+  awardExecutionReceiptIds?: string[]
   message?: string
   messageKey?: string
   messageParams?: Record<string, any>
   rawMessage?: string
+  /** Optional additive evidence; legacy rows have no request facts. */
+  requestFailure?: CheckinRequestFailure
   reasonCode?: AutoCheckinSkipReason
   retryable?: boolean
   reconciliation?: CheckinReconciliationOutcome
   accountStateDurability?: CheckinAccountStateDurability
   reward?: CheckInReward
+  awards?: ConfirmedAward[]
+  /** Site calendar day. Null means explicitly unknown, while legacy rows may omit it. */
+  siteDay?: string | null
+  /** Verified reset calendar used to compare older results without stored day attribution. */
+  resetTimeZone?: string
   timestamp: number
 }
 
@@ -279,6 +350,15 @@ export type CheckinAccountResult = CheckinAccountResultBase &
         reward?: never
       }
   )
+
+/** A non-repeatable admission always has a verified site day, owner and receipt. */
+export type PendingCheckinClaim = CheckinAccountResult & {
+  status: typeof CHECKIN_RESULT_STATUS.UNCERTAIN
+  methodId: string
+  executionReceiptId: string
+  pendingClaimIdentity: string
+  siteDay: string
+}
 
 /**
  * Overall auto check-in execution result
@@ -414,6 +494,12 @@ export interface AutoCheckinRetryState {
   attemptsByAccount: Record<string, number>
 }
 
+export type CheckInReadinessMessageKey =
+  typeof CHECK_IN_RESULT_MESSAGE_KEYS.DashboardSessionRequired
+
+export type CheckInSkipMessage =
+  CheckInAvailabilityMessage | { messageKey: CheckInReadinessMessageKey }
+
 /**
  * Auto check-in account snapshot
  */
@@ -427,6 +513,14 @@ export interface AutoCheckinAccountSnapshot {
   isCheckedInToday?: boolean
   lastCheckInDate?: string
   skipReason?: AutoCheckinSkipReason
+  /** Selected disabled or read-only method, independent of switch state and history. */
+  disabledMethodId?: string
+  /** Reward observations follow the selected method's day even while enabled. */
+  rewardMethodId?: string
+  rewardObservedAt?: number
+  /** Native eligibility or local credential guidance for the current skip. */
+  skipMessage?: CheckInSkipMessage
+  campaignEnd?: CheckInCampaignEnd
   lastResult?: CheckinAccountResult
 }
 
@@ -434,9 +528,12 @@ export interface AutoCheckinAccountSnapshot {
  * Auto check-in status stored in local storage
  */
 export interface AutoCheckinStatus {
+  schemaVersion?: 2
   lastRunAt?: string // ISO timestamp
   lastRunResult?: AutoCheckinRunResult
   perAccount?: Record<string, CheckinAccountResult>
+  /** Unresolved admissions survive replacement of the displayed account history. */
+  pendingClaims?: PendingCheckinClaim[]
   summary?: AutoCheckinRunSummary
   accountsSnapshot?: AutoCheckinAccountSnapshot[]
 
@@ -512,12 +609,8 @@ export interface AutoCheckinPreferences {
   notifyUiOnCompletion: boolean
 
   /**
-   * When enabled, a check-in whose site asks for its own human verification
-   * still runs instead of stopping at the refusal: the site's check-in page is
-   * opened through the existing page assistance and the account is reported in
-   * the verification reminders, so every gated account can be finished in one
-   * pass. The extension never solves the verification, and the result is only
-   * accepted after reading the account's own check-in state. Off by default.
+   * Wait for the user when check-in needs manual verification. Off by default.
+   * Automatic verification still runs under the temporary page policy.
    *
    * This is the user-level default; `CheckInConfig.continueWhenVerificationRequired`
    * lets one account override it.

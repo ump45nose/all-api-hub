@@ -19,6 +19,7 @@ import {
   autoDetectAccountFromAddDialog,
   openAccountManagementPage,
 } from "~~/e2e/utils/realSite/accountAdd"
+import { verifyRealSiteCookieThroughUi } from "~~/e2e/utils/realSite/cookieValidation"
 import { collectCleanupError } from "~~/e2e/utils/scenarioErrors"
 
 type DetectionCleanup = {
@@ -33,7 +34,7 @@ const test = extensionTest.extend<{ detectionCleanup: DetectionCleanup }>({
   trace: "off",
   video: "off",
   detectionCleanup: [
-    async ({ context }, use) => {
+    async ({ context }, useFixture) => {
       // Depend on context so cleanup runs before browser teardown, including
       // after the test body times out. Never revoke another run's login.
       void context
@@ -53,7 +54,7 @@ const test = extensionTest.extend<{ detectionCleanup: DetectionCleanup }>({
         if (failure) throw failure
       }
       try {
-        await use(owned)
+        await useFixture(owned)
       } finally {
         await cleanup()
       }
@@ -86,6 +87,46 @@ export function registerRealSiteAccountDetectionTests<
 >(target: RealSiteAccountDetectionTarget<C>) {
   test.describe(`${target.label} real detection sources`, () => {
     test.describe.configure({ retries: 0 })
+    if (target.cookieBootstrap) {
+      test("verifies and restores a real Cookie without borrowing browser authentication", async ({
+        context,
+        page,
+        extensionId,
+        detectionCleanup,
+      }, testInfo) => {
+        test.setTimeout(180_000)
+        const resolution = target.resolve()
+        test.skip(
+          !resolution.config,
+          `Missing real-site configuration: ${resolution.missingEnvKeys.join(", ")}`,
+        )
+        const config = resolution.config!
+        const worker = await getServiceWorker(context)
+        await forceExtensionLanguage(page, "en")
+        await stubLlmMetadataIndex(context)
+        await seedUserPreferences(worker, {
+          autoFillCurrentSiteUrlOnAccountAdd: false,
+          autoProvisionKeyOnAccountAdd: false,
+          openChangelogOnUpdate: false,
+        })
+        const sitePage = await context.newPage()
+        detectionCleanup.pages.push(sitePage)
+        const login = await target.login(sitePage, config)
+        detectionCleanup.finish = login.cleanup
+        await verifyRealSiteCookieThroughUi({
+          context,
+          page,
+          sitePage,
+          worker,
+          extensionId,
+          baseUrl: config.baseUrl,
+          siteType: target.siteType,
+          userId: login.userId,
+          cookieIdentityHeader: target.cookieIdentityHeader,
+          testInfo,
+        })
+      })
+    }
     test("identifies the same real user through each applicable detection source", async ({
       context,
       page,
@@ -193,8 +234,7 @@ export function registerRealSiteAccountDetectionTests<
           pending.push(
             (async () => {
               const details = (await message.args()[1]?.jsonValue()) as
-                | Record<string, unknown>
-                | undefined
+                Record<string, unknown> | undefined
               if (!details) return
               const label = (await message.args()[0]?.jsonValue()) as string
               const safeKeys = [
@@ -224,13 +264,34 @@ export function registerRealSiteAccountDetectionTests<
           (url) => window.startAccountDetectionUiObservation(url),
           config.baseUrl,
         )
-        let contexts: { windowType: string | undefined }[] = []
+        let contexts: { windowType: string | undefined }[]
         try {
           const dialog = await autoDetectAccountFromAddDialog(
             uiPage,
             config.baseUrl,
             beforeDetect,
           )
+          // Scoped-token sites can finish identification in the compact token
+          // guide. Expand its normal UI before inspecting the identity fields.
+          await expect
+            .poll(
+              () =>
+                dialog.autoDetectButton.evaluateAll((buttons) =>
+                  buttons.every(
+                    (button) => button.getAttribute("aria-busy") !== "true",
+                  ),
+                ),
+              { timeout: 30_000 },
+            )
+            .toBe(true)
+          const openFullForm = dialog.dialog.getByRole("button", {
+            name: "Open full form",
+            exact: true,
+          })
+          await expect(dialog.userIdInput.or(openFullForm)).toBeVisible({
+            timeout: 30_000,
+          })
+          if (await openFullForm.isVisible()) await openFullForm.click()
           await expect(dialog.userIdInput).toHaveValue(expectedId, {
             timeout: 30_000,
           })
@@ -349,8 +410,8 @@ export function registerRealSiteAccountDetectionTests<
                   userId: body.data?.id,
                   identityHeaderRequired: Boolean(
                     identityHeader &&
-                      typeof body.message === "string" &&
-                      body.message.includes(identityHeader),
+                    typeof body.message === "string" &&
+                    body.message.includes(identityHeader),
                   ),
                 }
               },

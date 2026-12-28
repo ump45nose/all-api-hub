@@ -3,11 +3,16 @@ import {
   OPENROUTER_BOOTSTRAP_MUTATION_STATES,
 } from "~/constants/openRouterBootstrap"
 import {
+  isQulinkBaseUrl,
+  isQulinkSiteType,
+} from "~/services/accountSiteDefinitions/deployments"
+import {
   createRequestyManagementKeyFailure,
   REQUESTY_PROVISIONING_FAILURE_REASONS,
   REQUESTY_PROVISIONING_STATES,
 } from "~/services/apiAdapters/requesty/keys/managementKeyPageContract"
 import { executeTempCheckinFeedbackScan } from "~/services/browsingContext/tempPage/checkinFeedbackScan"
+import { executeTempCheckinPageDiscovery } from "~/services/browsingContext/tempPage/checkinPageDiscovery"
 import { handleTempWindowOpenRouterManagementKeyAction } from "~/services/browsingContext/tempPage/openrouterManagementKeyAction"
 import { handleTempWindowRequestyManagementKeyAction } from "~/services/browsingContext/tempPage/requestyManagementKeyAction"
 import {
@@ -15,6 +20,7 @@ import {
   type ProtectionBypassSurface,
   type TempContextTask,
 } from "~/services/protectionBypass/contracts"
+import { AuthTypeEnum } from "~/types"
 import {
   TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS,
   TEMP_WINDOW_TURNSTILE_STATUSES,
@@ -29,6 +35,7 @@ import { executeTempWindowCheckinPageAction } from "./checkinTask"
 import {
   type AuthorizeTempContextAtAcquire,
   type ReportAuthorizedTempContextOutcome,
+  type TempContextTaskLocalHooks,
 } from "./contracts"
 import { reportAuthorizedTempContextOutcome } from "./failures"
 import {
@@ -117,6 +124,30 @@ function buildPresentationFailure(task: TempContextTask, error: string) {
   return { success: false, error }
 }
 
+/** Avoid booting Qulink's marketplace and its provider probes for points key requests. */
+function getPointsKeyContextPage(task: TempContextTask) {
+  if (task.kind !== TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch) return undefined
+  const { siteType, originUrl, fetchUrl, fetchOptions, authType } = task.params
+  if (
+    !siteType ||
+    !isQulinkSiteType(siteType) ||
+    !isQulinkBaseUrl(originUrl) ||
+    authType !== AuthTypeEnum.Cookie ||
+    fetchOptions?.method !== "POST"
+  )
+    return undefined
+  const url = new URL(fetchUrl)
+  if (
+    ![
+      "/api/points/keys",
+      "/api/points/key-secret",
+      "/api/points/key-status",
+    ].includes(url.pathname)
+  )
+    return undefined
+  return new URL("/api/dist/site/info", originUrl).href
+}
+
 /** Resolves presentation once, then dispatches one authorized temp-context task. */
 export async function executeAuthorizedTempContextTask(
   task: TempContextTask,
@@ -124,6 +155,7 @@ export async function executeAuthorizedTempContextTask(
   authorizeAtAcquire: AuthorizeTempContextAtAcquire,
   sendResponse: (response?: any) => void,
   reportOutcome?: ReportAuthorizedTempContextOutcome,
+  localHooks?: TempContextTaskLocalHooks,
 ) {
   authorizeAtAcquire.reportOutcome = reportOutcome
   const presentation = resolveAuthorizedTaskPresentation(
@@ -154,6 +186,15 @@ export async function executeAuthorizedTempContextTask(
     )
     return
   }
+  if (task.kind === TEMP_CONTEXT_TASK_KINDS.CheckinPageDiscovery) {
+    await executeTempCheckinPageDiscovery(
+      task.params,
+      suppressMinimize,
+      authorizeAtAcquire,
+      sendResponse,
+    )
+    return
+  }
   if (task.kind === TEMP_CONTEXT_TASK_KINDS.OpenRouterManagementKeyAction) {
     await handleTempWindowOpenRouterManagementKeyAction(
       task.params,
@@ -172,8 +213,10 @@ export async function executeAuthorizedTempContextTask(
     )
     return
   }
+  const contextPageUrl = getPointsKeyContextPage(task)
   const url =
-    task.kind === TEMP_CONTEXT_TASK_KINDS.OctopusApiFetch
+    contextPageUrl ??
+    (task.kind === TEMP_CONTEXT_TASK_KINDS.OctopusApiFetch
       ? getOctopusCookieContextPageUrl(task.params.originUrl)
       : task.kind === TEMP_CONTEXT_TASK_KINDS.NewApiSessionRead
         ? task.params.origin
@@ -183,7 +226,7 @@ export async function executeAuthorizedTempContextTask(
           : task.kind === TEMP_CONTEXT_TASK_KINDS.TurnstileFetch ||
               task.kind === TEMP_CONTEXT_TASK_KINDS.NativePageAction
             ? task.params.pageUrl || task.params.originUrl
-            : task.params.originUrl
+            : task.params.originUrl)
   const incognito =
     "useIncognito" in task.params && Boolean(task.params.useIncognito)
 
@@ -193,10 +236,12 @@ export async function executeAuthorizedTempContextTask(
       case TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch:
       case TEMP_CONTEXT_TASK_KINDS.ProfileIsolatedFetch:
         await executeTempWindowFetch(
-          task.params,
+          // The authorized task owns the mode, even when the optional hint is absent.
+          { ...task.params, tempContextTaskKind: task.kind },
           suppressMinimize,
           sendResponse,
           authorizeAtAcquire,
+          { contextPageUrl, beforeDispatch: localHooks?.beforeFetchDispatch },
         )
         return
       case TEMP_CONTEXT_TASK_KINDS.OctopusApiFetch:
@@ -214,6 +259,7 @@ export async function executeAuthorizedTempContextTask(
           suppressMinimize,
           sendResponse,
           authorizeAtAcquire,
+          localHooks,
         )
         return
       case TEMP_CONTEXT_TASK_KINDS.NativePageAction:
@@ -222,6 +268,7 @@ export async function executeAuthorizedTempContextTask(
           suppressMinimize,
           sendResponse,
           authorizeAtAcquire,
+          localHooks,
         )
         return
       case TEMP_CONTEXT_TASK_KINDS.CredentialPageInspect:

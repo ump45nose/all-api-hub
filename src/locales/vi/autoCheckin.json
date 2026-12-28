@@ -2,7 +2,10 @@
   "description": "Điểm danh theo lịch cho tài khoản đủ điều kiện, xem lịch sử thực thi và thử lại tác vụ thất bại.",
   "execution": {
     "actions": {
+      "checkOnSite": "Check on site",
+      "continueOnPage": "Tiếp tục trên trang điểm danh",
       "devModeHint": "Chế độ phát triển: Để thuận tiện cho việc kiểm tra, các nút thao tác sẽ luôn hiển thị.",
+      "openAccountCheckInPage": "Mở trang điểm danh của tài khoản",
       "openExternal": "Điểm danh bên ngoài",
       "openFailedManual": "Mở trang điểm danh của tất cả tài khoản thất bại",
       "openManual": "Điểm danh thủ công",
@@ -10,6 +13,29 @@
       "retryAccount": "Thử lại",
       "verifyStatus": "Xác minh trạng thái"
     },
+    "awards": {
+      "amountUnknown": "Chưa rõ số lượng · {{asset}}",
+      "credited": "Đã ghi có",
+      "details": "Chi tiết phần thưởng",
+      "entitlement": "Phần thưởng quyền sử dụng",
+      "exchangedFrom": "Quy đổi từ {{event}}",
+      "fulfillmentUnknown": "Chưa rõ trạng thái nhận",
+      "giftCredit": "Số dư quà tặng",
+      "noExpiry": "Không hết hạn",
+      "observedAt": "Ghi nhận lúc {{date}}",
+      "pendingRedemption": "Chờ quy đổi",
+      "redeemed": "Đã quy đổi",
+      "restrictions": {
+        "eligibleGroupsOnly": "Chỉ dùng cho các nhóm đủ điều kiện",
+        "nonTransferable": "Không thể chuyển nhượng",
+        "nonWithdrawable": "Không thể rút"
+      },
+      "targetUnknown": "Chưa rõ nơi nhận phần thưởng",
+      "title": "Phần thưởng đã xác nhận",
+      "unknownAsset": "Tài sản chưa rõ",
+      "wallet": "Phần thưởng vào ví"
+    },
+    "browserSessionReconnect": "Không thể xác minh phiên trình duyệt. Để kết nối lại, hãy chỉnh sửa tài khoản này và chọn “{{action}}”. {{message}}",
     "debug": {
       "evaluateUiOpenPretrigger": "Phát triển: Giải thích xem \"Kích hoạt sớm điểm danh hôm nay khi mở giao diện\" có đáp ứng điều kiện không",
       "resetLastDailyRunDay": "Phát triển: Xóa dấu \"Đã thực hiện điểm danh hàng ngày hôm nay\"",
@@ -45,9 +71,7 @@
       "reasonLabel": "Lọc theo lý do",
       "searchLabel": "Tìm kiếm kết quả thực hiện",
       "searchPlaceholder": "Tìm theo tên tài khoản, ID hoặc tin nhắn...",
-      "selectedReasons_one": "Đã chọn {{count}} lý do",
       "selectedReasons_other": "Đã chọn {{count}} lý do",
-      "selectedStatuses_one": "Đã chọn {{count}} trạng thái",
       "selectedStatuses_other": "Đã chọn {{count}} trạng thái",
       "skipCategoryAccountDisabled": "Tài khoản bị vô hiệu hóa",
       "skipCategoryActionRequired": "Cần bạn xử lý",
@@ -62,13 +86,16 @@
       "uncertain": "Đang chờ xác nhận"
     },
     "hints": {
+      "authorizationVerification": "Chọn “Thử lại” rồi hoàn tất xác minh trong cửa sổ {{provider}} để tiếp tục điểm danh.",
       "invalidAccessToken": "Giải pháp: Access Token có thể đã hết hạn. Vui lòng đăng nhập lại trang web này, sau đó tự động nhận diện/làm mới lại Access Token trong \"Quản lý tài khoản → Chỉnh sửa tài khoản\"; nếu sự cố này vẫn xảy ra sau khi nhận diện tự động, vui lòng lấy và sửa đổi Access Token theo cách thủ công.",
-      "manualVerificationRequired": "Trước tiên hãy nhấp vào \"Mở trang web\", hoàn tất đăng nhập, Turnstile/PoW hoặc các bước xác minh cơ bản khác trên trang web để trình duyệt có phiên hợp lệ, rồi thử lại điểm danh tự động. Nếu sau khi xác minh vẫn thất bại nhiều lần, quy trình điểm danh tự động hiện tại có thể chưa phù hợp với trang web này, vui lòng tạm thời dùng điểm danh thủ công.",
+      "manualVerificationRequired": "Mở trang web và đợi quá trình kiểm tra tự động hoàn tất. Nếu được yêu cầu, hãy tự xác minh thủ công. Nếu hôm nay bạn đã điểm danh, không cần gửi thêm lần nữa.",
       "noTabWithId": "Mẹo: Vui lòng không đóng thẻ/cửa sổ do tiện ích mở rộng tự động tạo, tiện ích mở rộng sẽ tự động đóng sau một khoảng thời gian. Nếu bạn cần đóng thủ công, vui lòng đợi ít nhất 1 phút trước khi đóng.",
+      "oauthVerification": "Lần điểm danh tới, hãy hoàn tất xác minh trong cửa sổ {{provider}}.",
       "openExternalCheckIn": "Mặc định chỉ mở điểm danh bên ngoài chưa mở hôm nay. Ctrl/Cmd mở tất cả; Shift mở trong cửa sổ mới.",
       "openFailedManualNewWindow": "Mở trang điểm danh trên trang web cho mọi tài khoản có lần điểm danh tự động gần nhất thất bại. Nhấn giữ Shift khi nhấp để mở trong cửa sổ mới.",
       "siteTypeCheckinUnsupported": "Giải pháp: Trước tiên hãy kiểm tra trong \"Quản lý tài khoản → Chỉnh sửa tài khoản\" xem \"Loại trang web\" có khớp với trang web thực tế hay không. Tiêu đề trang có thể chỉ là phần vỏ chung (ví dụ \"New API\") trong khi trang thực tế chạy backend khác, nên nhận diện tự động có thể chọn sai loại. Nếu đây là kết quả nhận diện tự động, hãy đăng nhập lại vào trang đích và nhận diện lại, hoặc tự chọn đúng loại rồi chạy lại. Nếu loại trang web đã đúng mà vẫn thất bại, trang web này có thể chưa được điều chỉnh cho điểm danh tự động, vui lòng chuyển sang sử dụng \"Mở trang web\" hoặc \"Điểm danh thủ công\" để xử lý.",
-      "siteTypeMismatch": "Trang này tương ứng với {{suggestedType}}, khác với Loại trang web đang chọn là {{storedType}}. Hãy đổi Loại trang web trong \"Chỉnh sửa tài khoản\" thành {{suggestedType}} rồi chạy lại."
+      "siteTypeMismatch": "Trang này tương ứng với {{suggestedType}}, khác với Loại trang web đang chọn là {{storedType}}. Hãy đổi Loại trang web trong \"Chỉnh sửa tài khoản\" thành {{suggestedType}} rồi chạy lại.",
+      "uncertainReconciliationUnavailable": "The request was sent, confirmation is unavailable, and no retry was performed. Check the site before trying again."
     },
     "manualTitle": "Điểm danh hàng loạt",
     "pagination": {
@@ -77,10 +104,7 @@
       "rowsPerPage": "Số hàng mỗi trang",
       "summary": "Hiển thị {{start}}–{{end}} / {{total}}"
     },
-    "refresh": "Làm mới",
-    "reward": {
-      "title": "Phần thưởng của lần điểm danh này"
-    },
+    "retryStatusLoad": "Tải lại kết quả",
     "runNow": "Thực hiện ngay",
     "statistics": {
       "result": "Kết quả thực hiện"
@@ -92,6 +116,7 @@
       "success": "Điểm danh trong lần này",
       "uncertain": "Đang chờ xác nhận"
     },
+    "statusLoadError": "Không thể tải kết quả điểm danh. Hãy thử lại; kết quả đang hiển thị là từ lần tải thành công gần nhất.",
     "table": {
       "accountName": "Tên tài khoản",
       "actions": "Thao tác",
@@ -99,7 +124,9 @@
       "status": "Trạng thái",
       "time": "Thời gian"
     },
-    "title": "Điểm danh tự động"
+    "title": "Điểm danh tự động",
+    "uncertainUnavailable": "Request sent, but confirmation is unavailable. No retry was performed to avoid a duplicate.",
+    "uncertainUnknown": "Request sent, but the result is still uncertain. Verify the status or open the site before trying again."
   },
   "manualDescription": "Điểm danh thủ công hàng loạt cho tài khoản đủ điều kiện, xem lịch sử thực thi và thử lại tác vụ thất bại.",
   "messages": {
@@ -121,6 +148,7 @@
       "retryFailed": "Thử lại thất bại: {{error}}",
       "runFailed": "Thực hiện điểm danh tự động thất bại: {{error}}",
       "statusVerificationFailed": "Không thể xác minh trạng thái điểm danh đã chọn. Hãy thử lại hoặc mở trang tài khoản.",
+      "statusVerificationMethodChanged": "Phương thức điểm danh đã thay đổi. Kết quả này thuộc về phương thức trước đó.",
       "statusVerificationNotSaved": "Đã đọc trạng thái điểm danh nhưng không lưu được",
       "statusVerificationUnsupported": "Phương thức điểm danh này không đọc được trạng thái hôm nay",
       "uiOpenPretriggerDidNotStart": "Kích hoạt trước khi mở giao diện chưa bắt đầu: {{reason}}",
@@ -130,7 +158,6 @@
     },
     "loading": {
       "evaluatingUiOpenPretrigger": "Đang đánh giá kích hoạt trước khi mở giao diện...",
-      "openingFailedManual_one": "Đang mở trang điểm danh trên trang web cho {{count}} tài khoản thất bại...",
       "openingFailedManual_other": "Đang mở trang điểm danh trên trang web cho {{count}} tài khoản thất bại...",
       "resettingLastDailyRunDay": "Đang đặt lại dấu thực hiện hàng ngày...",
       "running": "Đang thực hiện điểm danh tự động...",
@@ -143,7 +170,6 @@
       "dailyAlarmScheduledForToday": "Đã lên lịch báo thức hàng ngày cho hôm nay.",
       "dailyAlarmTriggered": "Đã kích hoạt thực hiện báo thức hàng ngày.",
       "lastDailyRunDayReset": "Đã đặt lại dấu thực hiện hàng ngày.",
-      "openFailedManualCompleted_one": "Đã mở trang điểm danh trên trang web cho {{count}} tài khoản thất bại.",
       "openFailedManualCompleted_other": "Đã mở trang điểm danh trên trang web cho {{count}} tài khoản thất bại.",
       "pretriggerStarted": "Đã kích hoạt điểm danh tự động sớm.",
       "retryAlarmTriggered": "Đã kích hoạt thực hiện báo thức thử lại.",
@@ -152,6 +178,119 @@
       "settingsSaved": "Đã lưu cài đặt điểm danh tự động.",
       "statusVerified": "Đã xác minh trạng thái điểm danh đã chọn.",
       "uiOpenPretriggerEligible": "Điều kiện kích hoạt trước khi mở giao diện đã được đáp ứng."
+    },
+    "warning": {
+      "quickWebsiteCheckIn": "Điểm danh trên trang web. Vào {{page}} → {{results}}, rồi chọn {{more}} → {{verify}} ở hàng của tài khoản này.",
+      "runCompletedPendingConfirmation": "Một số lượt điểm danh đang chờ xác nhận. Hãy xem kết quả để biết chi tiết.",
+      "runCompletedWithFailures": "Điểm danh tự động đã kết thúc và có tài khoản thất bại. Hãy xem kết quả để biết chi tiết.",
+      "websiteCheckInPending": "Chưa có ghi nhận điểm danh hôm nay."
+    }
+  },
+  "methods": {
+    "a6ApiFreeToken": {
+      "description": "Nhận điểm danh Free Tokens hằng ngày để mở khóa các mô hình miễn phí hôm nay. Xác minh trượt của trang được tự động hoàn tất và kết quả được xác nhận bằng cách đọc trạng thái trang.",
+      "name": "Điểm danh Free Tokens hằng ngày của {{source}}"
+    },
+    "bizDecipherFreeGift": {
+      "description": "Chỉ nhận quà miễn phí hằng ngày. Hãy vào trang web để tham gia lượt quay tốn điểm hoặc số dư.",
+      "name": "Quà miễn phí hằng ngày của {{source}}"
+    },
+    "daily": {
+      "description": "Phương thức này dùng giao thức điểm danh của bên thứ ba {{source}} và chỉ hoạt động trên các bản triển khai có hỗ trợ giao thức đó.",
+      "name": "Điểm danh hằng ngày qua {{source}}"
+    },
+    "freeGgAllowance": {
+      "description": "Nhận hạn mức hằng ngày, đặt lại lúc nửa đêm UTC+8. Truy cập trang hoặc làm mới tài khoản cũng có thể kích hoạt việc nhận. Nhật ký được kiểm tra trước để tránh nhận lại.",
+      "name": "Hạn mức hằng ngày từ {{source}}"
+    },
+    "generic": {
+      "name": "Điểm danh hằng ngày"
+    },
+    "hanhegufei": {
+      "hold": "Trang web đang kiểm tra lần điểm danh trước. Hãy thử lại sau khi có xác nhận.",
+      "ineligible": "Tài khoản này hiện chưa đủ điều kiện điểm danh. Hãy liên hệ với quản trị viên trang web để biết thêm chi tiết.",
+      "migration": "Bạn có thể điểm danh sau khi trang web chuyển xong dữ liệu điểm danh cũ."
+    },
+    "infistar": {
+      "blocked": "Tài khoản này hiện không thể nhận phần thưởng.",
+      "checked": "Lần kiểm tra gần nhất cho thấy đã điểm danh trong ngày.",
+      "description": "Tiện ích đọc trạng thái trung tâm phần thưởng và tự động nhận phần thưởng hằng ngày khi đủ điều kiện. Sau khi lưu, biểu tượng điểm danh trong danh sách tài khoản mặc định mở trung tâm phần thưởng. Trang điểm danh tùy chỉnh được ưu tiên.",
+      "exhausted": "Quỹ thưởng tháng này đã hết và sẽ được bổ sung vào ngày đầu tháng sau.",
+      "manual": "Có thể điểm danh hằng ngày.",
+      "paymentRequired": "Cần có thanh toán hợp lệ trên trang chính thức. Mã đổi thưởng và tín dụng khuyến mãi không được tính."
+    },
+    "kakouAi": {
+      "assistanceOff": "Điểm danh trên trang phần thưởng hoặc chọn “Chờ tôi xác minh” cho tài khoản này.",
+      "description": "Đăng nhập Kakou AI trong trình duyệt này. Khi bật hỗ trợ trên web, tiện ích sẽ nhấn nút điểm danh trên trang phần thưởng. Nhận trên web sẽ dùng hết lượt hôm nay. Ứng dụng máy tính có thể thưởng nhiều hơn."
+    },
+    "login": {
+      "description": "Đăng nhập {{source}} và xác nhận kết quả điểm danh.",
+      "name": "Điểm danh bằng đăng nhập vào {{source}}"
+    },
+    "sources": {
+      "a6Api": "A6API",
+      "agentRouter": "Agent Router",
+      "aiRouter": "AI-ROUTER",
+      "apiKeyCasa": "ApiKey Casa",
+      "baiApi": "Bai API",
+      "bizDecipher": "BizDecipher",
+      "chatflows": "ChatflowsAI",
+      "clawhud": "Clawhud",
+      "daigua": "DaiGua",
+      "denxio": "Denxio",
+      "freeApi": "Luna",
+      "freeGg": "FreeGG",
+      "geniusProgrammer": "Trạm chuyển tiếp Lập trình viên Thiên tài",
+      "gogogo": "Qingxiang AI",
+      "guguga": "GuGuGa API",
+      "hanhegufei": "Hanhegufei",
+      "hiyo": "Hiyo Free",
+      "hqb": "Huaqiangbei AI",
+      "hubway": "HUBWAY",
+      "huihui": "Huihui Cloud",
+      "infistar": "Infistar",
+      "jarvisAi": "JarvisAI",
+      "kakouAi": "Kakou AI",
+      "linxi": "100xLabs",
+      "loxo": "Loxo",
+      "nbapi": "NBAPI",
+      "nexavlinks": "NexaVlinks",
+      "omniAi": "OmniAi",
+      "openMinds": "OpenMinds",
+      "sidrune": "Sidrune",
+      "sub2apiPro": "Sub2API Pro",
+      "suixiang": "Suixiang",
+      "tokenFuture": "TokenFuture",
+      "toolcode": "ToolCode",
+      "vc": "VC",
+      "wuxiankeneng": "Wuxiankeneng",
+      "xiaobaiCode": "Xiaobai Code",
+      "xingchi": "Xingchi",
+      "xingya": "Xingya",
+      "xishuApi": "Xishu API",
+      "xmiaom": "Xmiaom",
+      "ybo": "YBO",
+      "zdxjl": "ZDXJL"
+    },
+    "stellaisle": {
+      "monthlyRecharge": "Trang này yêu cầu nạp một khoản bất kỳ trong tháng này để mở khóa điểm danh hằng ngày."
+    },
+    "vcGift": {
+      "description": "Phần thưởng được cộng vào ví quà tặng, chỉ dùng cho các nhóm được phép và không thể rút hoặc chuyển. Nếu cần xác minh bảo mật, hãy điểm danh trên bảng điều khiển của trang web."
+    },
+    "websiteCheckIn": {
+      "description": "Tiện ích chỉ kiểm tra trạng thái. Hãy tự điểm danh trên {{source}}."
+    },
+    "wuxiankeneng": {
+      "alreadyCheckedOn": "Đã thử điểm danh vào {{day}}. Trang web báo đã điểm danh.",
+      "completed": "Bạn đã nhận đủ phần thưởng của 7 ngày.",
+      "creditLabel": "Tín dụng {{source}} (CNY)",
+      "creditUnit": "CNY tín dụng",
+      "description": "Lần điểm danh đầu tiên bắt đầu chuỗi 7 ngày, mỗi tài khoản chỉ được tham gia một lần. Ngày mới bắt đầu lúc 0 giờ Bắc Kinh. Bỏ lỡ một ngày sẽ kết thúc chuỗi. Chọn khung giờ điểm danh tự động không kéo dài qua 0 giờ Bắc Kinh.",
+      "ended": "Đợt điểm danh đã kết thúc. Tài khoản này sẽ không tự động điểm danh nữa.",
+      "missed": "Bạn đã bỏ lỡ một ngày nên đợt điểm danh này đã kết thúc.",
+      "unconfirmed": "{{reason}} Không thể xác nhận lượt điểm danh hôm nay.",
+      "unconfirmedOn": "{{reason}} Không thể xác nhận lượt điểm danh ngày {{day}}."
     }
   },
   "personalGroup": {
@@ -170,16 +309,36 @@
   },
   "providerFallback": {
     "alreadyCheckedToday": "Hôm nay đã điểm danh",
+    "authorizationVerification": "Xác minh trên {{provider}} đã chặn đăng nhập vào AgentRouter.",
+    "checkinAppRequired": "Trang web từ chối điểm danh. Hãy kiểm tra điều kiện nhận thưởng trong ứng dụng chính thức.",
     "checkinFailed": "Điểm danh thất bại và trang không nêu lý do. Hãy thử lại sau hoặc điểm danh thủ công.",
+    "checkinRulesConfirmation": "Hãy đọc quy định điểm danh trên trang web. Nếu đồng ý, hãy xác nhận và điểm danh tại đó, sau đó làm mới tài khoản trong tiện ích. {{checkInUrl}}",
+    "checkinSessionUnconfirmed": "Chưa thể xác nhận kết quả điểm danh. Hãy đăng nhập vào trang web bằng tài khoản này và kiểm tra lịch sử của ngày bạn đã điểm danh trước khi thử lại.",
     "checkinSuccessful": "Điểm danh thành công",
-    "endpointNotSupported": "Trang này không có phương thức điểm danh mà tiện ích dùng được; thường là do \"Loại trang web\" của tài khoản không khớp với trang thực tế.",
+    "checkinVerificationLimited": "Trang web tạm thời giới hạn số lần xác minh{{cooldown}}. Hãy thử lại sau trên trang điểm danh. {{checkInUrl}}",
+    "checkinVerificationMinutes": " ({{cooldown}} phút)",
+    "checkinVerificationRequired": "Hoàn tất xác minh trên trang điểm danh. Kiểm tra lịch sử điểm danh hôm nay rồi làm mới tài khoản trong tiện ích. {{checkInUrl}}",
+    "checkinVerificationSeconds": " ({{cooldown}} giây)",
+    "creditDelayed": "Điểm danh thành công. Điểm sẽ được cộng sau.",
+    "dailyLoginCookie": "Hãy đăng nhập lại vào trang web hôm nay bằng cùng tài khoản này. Trong phần chỉnh sửa tài khoản, hãy nhập phiên hiện tại. Lưu rồi thử điểm danh lại.",
+    "dailyLoginRequired": "Hãy đăng nhập lại vào trang web hôm nay bằng cùng tài khoản này. Trong phần chỉnh sửa tài khoản, hãy nhập phiên hiện tại nếu dùng Cookie hoặc thiết lập cách đăng nhập nếu dùng mã thông báo. Lưu rồi thử điểm danh lại.",
+    "dailyLoginToken": "Hãy đăng nhập lại vào trang web hôm nay bằng cùng tài khoản này. Trong phần chỉnh sửa tài khoản, hãy thiết lập cách đăng nhập. Lưu rồi thử điểm danh lại.",
+    "dashboardSessionRequired": "Để điểm danh, bạn cần phiên đăng nhập trên trang web bằng đúng tài khoản này. Hãy sửa tài khoản để dùng Xác thực Cookie hoặc thiết lập đăng nhập.",
+    "endpointNotSupported": "Điểm cuối được yêu cầu trong quá trình điểm danh không khả dụng hoặc không được hỗ trợ. Hãy mở trang web để kiểm tra đăng nhập và quy trình điểm danh; nếu vẫn lỗi, hãy cung cấp báo cáo thực thi mới.",
+    "linuxDoLogin": "Quá trình đăng nhập AgentRouter dừng ở trang đăng nhập Linux DO. Hãy đăng nhập Linux DO trên trình duyệt này rồi thử lại.",
+    "linuxDoTimeout": "Đã hết thời gian đăng nhập AgentRouter qua Linux DO. Hãy kiểm tra phiên Linux DO và kết quả điểm danh hôm nay trước khi thử lại.",
     "loginProviderRequired": "Chưa cấu hình đăng nhập. Hãy sửa tài khoản và hoàn tất cấu hình đăng nhập.",
+    "nativePageClickUnconfirmed": "Tiện ích không thể xác nhận đã bấm nút điểm danh hay chưa. Hãy kiểm tra bản ghi hôm nay trên trang điểm danh để tránh gửi yêu cầu hai lần. {{checkInUrl}}",
     "nativePageIdentityMismatch": "Trang điểm danh mở cho site này đang đăng nhập bằng tài khoản khác, không phải tài khoản bạn đang điểm danh. Hãy đăng nhập site này bằng tài khoản đó rồi thử lại: {{checkInUrl}}",
     "nativePageIdentityMissing": "Tiện ích đã mở trang điểm danh của site này nhưng không xác định được tài khoản nào đang đăng nhập. Hãy đăng nhập site này bằng tài khoản bạn đang điểm danh rồi thử lại; nếu vẫn tiếp diễn, hãy phát hiện lại tài khoản trong \"Chỉnh sửa tài khoản\": {{checkInUrl}}",
     "nativePageStatusUnconfirmed": "Chưa xác nhận điểm danh thành công. Tiện ích đã bấm nút nhưng không tìm thấy bản ghi hôm nay. Hãy mở trang điểm danh và hoàn tất tại đó nếu vẫn chưa điểm danh: {{checkInUrl}}",
     "nativePageTargetNotFound": "Không tìm thấy nút điểm danh trên trang điểm danh của site này (trang có thể đang tải hoặc site đã thay đổi). Hãy mở trang đó và điểm danh thủ công: {{checkInUrl}}",
     "nativePageTriggerFailed": "Tiện ích không bấm được nút điểm danh trên trang của site này (trang có thể chậm hoặc thao tác bị giới hạn tạm thời). Hãy mở trang đó và điểm danh thủ công: {{checkInUrl}}",
-    "nativePageVerificationRequired": "Xác minh con người đã chặn điểm danh và chưa được ghi nhận hoàn tất trong thời gian chờ. Mở trang, hoàn thành captcha và xác nhận điểm danh hôm nay. Nếu trạng thái tiện ích chưa cập nhật, hãy thử lại: {{checkInUrl}}",
+    "nativePageVerificationRequired": "Đã hết thời gian chờ mà chưa xác nhận được bạn đã hoàn tất bước xác minh con người. Tiếp tục điểm danh trên trang web và kiểm tra kết quả hôm nay tại đó. {{checkInUrl}}",
+    "oauthPreparationFailed": "Điểm danh đã dừng trước khi bắt đầu xác thực qua bên thứ ba. Hãy thử lại sau hoặc mở trang web để điểm danh thủ công.",
+    "oauthVerification": "Đăng nhập bị chặn vì bạn chưa hoàn tất bước xác minh con người trong cửa sổ {{provider}}.",
+    "openMindsFull": "Hạn mức ngày đã đầy khi điểm danh.",
+    "openMindsFullHint": "Hạn mức ngày đã đầy. Bạn có thể nhận thêm trong hôm nay sau khi dùng bớt.",
     "relayForBenefits": "Quyền lợi đã nhận: {{details}}",
     "relayForMakeup": "Hôm nay không có phần thưởng. Chọn ngày nhận bù trên lịch chính thức: {{url}}",
     "relayForPartial": "Đã nhận {{completed}} / {{total}} chương trình. Kết quả còn lại: {{error}}",
@@ -189,7 +348,14 @@
     "turnstileBrowserRelayUnavailable": "Xác minh Turnstile tự động cần dịch vụ Browser Relay cục bộ, hiện không thể kết nối. Lần điểm danh này chưa được xác nhận: {{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "Site này đã có tài khoản khác đăng nhập, nên tiện ích cần cửa sổ ẩn danh để mở trang điểm danh của tài khoản này, nhưng tiện ích chưa được phép chạy ở chế độ ẩn danh. Hãy cho phép tiện ích chạy ẩn danh trong phần cài đặt tiện ích của trình duyệt rồi thử lại, hoặc tự mở trang điểm danh để hoàn tất xác minh: {{checkInUrl}}",
     "turnstileManualRequired": "Tiện ích đã thử xác minh Cloudflare Turnstile trên trang đang đăng nhập nhưng site không trả về kết quả hợp lệ. Lần điểm danh này chưa được xác nhận: {{checkInUrl}}",
-    "unknownError": "Đã xảy ra lỗi không xác định. Hãy thử lại sau."
+    "unknownError": "Đã xảy ra lỗi không xác định. Hãy thử lại sau.",
+    "verificationAssistanceDisabled": "Cần xác minh con người. Hãy mở trang điểm danh để hoàn tất: {{checkInUrl}}"
+  },
+  "providerJarvisAi": {
+    "capped": "Điểm danh thành công. Bạn đã đạt giới hạn tín dụng điểm danh. Chuỗi ngày vẫn được tính.",
+    "disabled": "JarvisAI đã vô hiệu hóa tài khoản này.",
+    "noCredit": "Không cộng thêm tín dụng",
+    "partial": "Điểm danh thành công. Do giới hạn tín dụng, bạn chỉ nhận được một phần của phần thưởng. Chuỗi ngày vẫn được tính."
   },
   "providerWong": {
     "checkinDisabled": "Trang web này chưa bật chức năng điểm danh"
@@ -199,8 +365,8 @@
     "label": "Lưu ý rủi ro khi tự động điểm danh"
   },
   "settings": {
-    "continueWhenVerificationRequired": "Thử trên trang khi xác minh chặn điểm danh",
-    "continueWhenVerificationRequiredDesc": "Mặc định tắt. Khi bật, tiện ích chỉ thử mở trang và nhấp nút điểm danh. Thông thường bạn vẫn cần tự hoàn tất CAPTCHA; không bảo đảm thành công. Hãy bật lời nhắc tại “Hỗ trợ xác minh trang web → Khi cần bạn xác minh”. Khi tắt, lần điểm danh này kết thúc mà không mở trang. Mỗi tài khoản có thể thay đổi cài đặt này.",
+    "continueWhenVerificationRequired": "Tiếp tục điểm danh khi cần xác minh thủ công",
+    "continueWhenVerificationRequiredDesc": "Mặc định tắt. Có thể thay đổi cho từng tài khoản. Khi bật, trang điểm danh sẽ được mở và chờ bạn xác minh. Khi tắt, tiện ích vẫn thử xác minh tự động.",
     "deterministicTimeDesc": "Khi bật chế độ cố định, hãy chọn thời gian cụ thể (HH:mm) để bắt đầu điểm danh.",
     "deterministicTimeTitle": "Thời gian cố định",
     "enable": "Bật điểm danh tự động",
@@ -242,18 +408,23 @@
     "checkin_unconfirmed": "Chưa xác nhận điểm danh. Hãy kiểm tra bản ghi hôm nay trên trang.",
     "credentials_missing": "Thiếu thông tin đăng nhập. Hãy cập nhật hoặc phát hiện lại tài khoản trong \"Chỉnh sửa tài khoản\".",
     "detection_disabled": "Tính năng phát hiện điểm danh đang tắt cho tài khoản này.",
+    "device_claimed_today": "Thiết bị này đã nhận phần thưởng hôm nay. Tài khoản này chưa điểm danh.",
+    "endpoint_unavailable": "Điểm cuối yêu cầu điểm danh không khả dụng",
     "execution_context_invalid": "Lần chạy này không lấy được phiên đăng nhập dùng được. Hãy bắt đầu điểm danh lại.",
     "login_provider_in_use": "Phương thức đăng nhập này đã được một tài khoản AgentRouter khác dùng. Hãy chọn cách khác.",
     "login_provider_required": "Chưa cấu hình đăng nhập. Hãy sửa tài khoản và hoàn tất cấu hình đăng nhập.",
+    "manual_checkin_required": "Hãy điểm danh trên trang web rồi chọn Thêm → Xác minh trạng thái.",
     "manual_verification_required": "Cần bạn hoàn thành xác minh con người trên trang.",
     "method_disabled": "Site này hiện đang tắt chức năng điểm danh.",
     "method_not_matched": "Phương thức điểm danh không còn khớp với site này. Hãy phát hiện lại.",
     "method_unavailable": "Phương thức điểm danh đã chọn không khả dụng. Hãy phát hiện lại.",
     "method_unsupported": "Site này không hỗ trợ phương thức điểm danh đã chọn. Hãy phát hiện lại hoặc chọn cách khác.",
+    "mutation_outcome_unknown": "Điểm danh chưa được xác nhận. Hãy kiểm tra bản ghi của ngày đã điểm danh trước khi thử lại.",
     "network_error": "Kết nối mạng thất bại, điểm danh chưa xong. Hãy kiểm tra mạng rồi thử lại.",
     "no_available_method": "Không có phương thức điểm danh tích hợp khả dụng. Dùng URL bên ngoài hoặc yêu cầu hỗ trợ.",
     "no_provider": "Loại trang web của tài khoản này chưa hỗ trợ điểm danh tự động.",
     "no_selected_method": "Chưa chọn phương thức điểm danh. Hãy phát hiện lại hoặc chọn trong \"Chỉnh sửa tài khoản\".",
+    "origin_rejected": "Trang web từ chối nguồn yêu cầu. Xem trạng thái hôm nay trên trang và điểm danh thủ công nếu cần.",
     "permission_denied": "Site đã từ chối yêu cầu điểm danh. Hãy đăng nhập lại rồi thử lại.",
     "session_busy": "Một phiên đăng nhập khác đang diễn ra. Hãy thử lại sau.",
     "site_ineligible": "Chưa đáp ứng điều kiện điểm danh của trang",
@@ -271,7 +442,8 @@
       "methodSelected": "Đã chọn",
       "pending": "Chờ thực hiện",
       "providerAvailable": "Có sẵn",
-      "providerUnavailable": "Không có sẵn"
+      "providerUnavailable": "Không có sẵn",
+      "statusOnly": "Chỉ kiểm tra trạng thái"
     },
     "description": "Hiển thị trạng thái sẵn sàng của tài khoản được ghi nhận trong lần chạy gần nhất. Các tài khoản đang chờ sẽ tham gia điểm danh khi bạn nhấp vào \"Thực hiện ngay\" hoặc đến thời gian đã lên lịch.",
     "filters": {
@@ -292,6 +464,7 @@
       "statusAll": "Tất cả trạng thái gần nhất",
       "statusLabel": "Lọc theo trạng thái gần nhất"
     },
+    "manualRewardUnconfirmed": "Chưa xác nhận được điều kiện nhận thưởng. Hãy dò lại phương thức điểm danh.",
     "table": {
       "autoCheckin": "Điểm danh tự động",
       "lastResult": "Thời gian cập nhật",
@@ -326,7 +499,6 @@
     }
   },
   "uiOpenPretrigger": {
-    "close": "Đóng",
     "completedToast": "Điểm danh tự động: {{success}} vừa điểm danh · {{alreadyChecked}} đã điểm danh trước đó · {{skipped}} bỏ qua.",
     "dialogDescription": "Đã kích hoạt điểm danh tự động được lên lịch hôm nay khi mở giao diện tiện ích mở rộng.",
     "dialogTitle": "Điểm danh tự động đã hoàn tất",

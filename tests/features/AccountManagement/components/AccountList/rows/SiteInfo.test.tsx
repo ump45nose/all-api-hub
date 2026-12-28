@@ -17,10 +17,12 @@ import {
 import type { CheckInMethodStatus } from "~/types/checkIn"
 import { formatLocaleDateTime } from "~/utils/core/formatters"
 import { buildDisplaySiteData } from "~~/tests/test-utils/factories"
+import { infistarCheckIn } from "~~/tests/test-utils/infistar"
 import { render, screen, waitFor } from "~~/tests/test-utils/render"
 
 vi.mock("~/features/AccountManagement/dialogs/useDialogStateContext", () => ({
   useDialogStateContext: () => ({ openEditAccount: mockOpenEditAccount }),
+  useAccountDialogActions: () => ({ openEditAccount: mockOpenEditAccount }),
 }))
 vi.mock("~/features/CheckIn/useCheckInRedetection", () => ({
   useCheckInRedetection: () => ({
@@ -229,6 +231,38 @@ const buildSite = (overrides: Partial<DisplaySiteData> = {}) =>
   })
 
 describe("SiteInfo", () => {
+  it("distinguishes matching Xiaoen identities without changing their labels", () => {
+    const common = {
+      siteType: SITE_TYPES.XIAOEN,
+      name: "My Xiaoen",
+      username: "member",
+      userId: "123",
+    }
+    render(
+      <>
+        <SiteInfo
+          site={buildSite({
+            ...common,
+            id: "free",
+            baseUrl: "https://free.supxh.xin/dashboard",
+          })}
+        />
+        <SiteInfo
+          site={buildSite({
+            ...common,
+            id: "go",
+            baseUrl: "https://go.toter.me",
+          })}
+        />
+      </>,
+    )
+    expect(screen.getAllByText("My Xiaoen")).toHaveLength(2)
+    expect(screen.getByTitle(/My Xiaoen.*free\.supxh\.xin/)).toBeVisible()
+    expect(screen.queryByText("free.supxh.xin")).toBeNull()
+    expect(screen.getByTitle(/My Xiaoen.*go\.toter\.me/)).toBeVisible()
+    expect(screen.queryByText("go.toter.me")).toBeNull()
+  })
+
   it("offers a refresh for a stale migrated check-in", async () => {
     const user = userEvent.setup()
     const checkIn = createCheckIn({ checked: true, observedAt: 1 })
@@ -408,6 +442,23 @@ describe("SiteInfo", () => {
     )
   })
 
+  it.each([
+    [false, "warning"],
+    [true, "secondary"],
+  ] as const)(
+    "opens the type field from an unrecognized badge (disabled %s)",
+    async (disabled, variant) => {
+      const site = buildSite({ siteType: SITE_TYPES.UNKNOWN, disabled })
+      render(<SiteInfo site={site} />)
+      const badge = screen.getByRole("button", { name: /unrecognized/i })
+      expect(badge).toHaveAttribute("data-variant", variant)
+      await userEvent.setup().click(badge)
+      expect(mockOpenEditAccount).toHaveBeenCalledWith(site, {
+        focusSection: "site-info",
+      })
+    },
+  )
+
   it("shows the raw site type in the account row", () => {
     render(<SiteInfo site={buildSite({ siteType: SITE_TYPES.SUB2API })} />)
 
@@ -448,7 +499,7 @@ describe("SiteInfo", () => {
   })
 
   it("renders a formatted created-time row", () => {
-    const createdAt = new Date(2026, 0, 2, 3, 4, 5).getTime()
+    const createdAt = Date.now() - 300_000
     const expected = formatLocaleDateTime(
       createdAt,
       "common:labels.notAvailable",
@@ -458,9 +509,7 @@ describe("SiteInfo", () => {
       <SiteInfo site={buildSite({ created_at: createdAt })} showCreatedAt />,
     )
 
-    expect(
-      screen.getByText(`account:list.header.createdAt: ${expected}`),
-    ).toBeInTheDocument()
+    expect(screen.getByRole("time")).toHaveTextContent("5 minutes ago")
     expect(
       screen.getByTitle(`account:list.header.createdAt: ${expected}`),
     ).toBeInTheDocument()
@@ -470,10 +519,12 @@ describe("SiteInfo", () => {
     render(<SiteInfo site={buildSite({ created_at: 0 })} showCreatedAt />)
 
     expect(
-      screen.getByText(
+      screen.getByTitle(
         "account:list.header.createdAt: common:labels.notAvailable",
       ),
-    ).toBeInTheDocument()
+    ).toHaveTextContent(
+      "account:list.header.createdAt: common:labels.notAvailable",
+    )
   })
 
   it("hides created time when created-time sorting is not active", () => {
@@ -551,12 +602,23 @@ describe("SiteInfo", () => {
     },
     {
       scenario: "disabled check-in with a not-checked status",
-      expectedLabel: "account:list.site.notCheckedInToday",
+      expectedLabel: "account:list.site.checkInSiteDisabled",
       supported: true,
       status: {
         outcome: "known",
         availability: "disabled",
         today: "not_checked",
+        evidence: { source: "probe", observedAt: Date.now() },
+      },
+    },
+    {
+      scenario: "disabled check-in after checking in today",
+      expectedLabel: "account:list.site.checkedInToday",
+      supported: true,
+      status: {
+        outcome: "known",
+        availability: "disabled",
+        today: "checked",
         evidence: { source: "probe", observedAt: Date.now() },
       },
     },
@@ -591,6 +653,44 @@ describe("SiteInfo", () => {
       expect(screen.getByRole("button", { name: expectedLabel })).toBeVisible()
     },
   )
+
+  it.each([
+    ["autoCheckin:methods.infistar.blocked", false],
+    ["autoCheckin:methods.infistar.paymentRequired", true],
+  ] as const)("explains %s in the account row", (message, custom) => {
+    const checkIn = infistarCheckIn(message)
+    if (custom) checkIn.nativePagePath = "/custom"
+    render(
+      <SiteInfo
+        site={buildSite({ baseUrl: "https://infistar.cc", checkIn })}
+      />,
+    )
+    const hint = custom ? "openCustomCheckInPage" : "openCheckInPage"
+    expect(
+      screen.getByRole("button", {
+        name: message + " · account:list.site." + hint,
+      }),
+    ).toBeVisible()
+  })
+
+  it("uses the reward fallback when Infistar supplies no eligibility explanation", () => {
+    const checkIn = infistarCheckIn()
+    const status =
+      checkIn.methodKnowledge.methods[
+        AUTO_CHECKIN_METHOD_IDS.InfistarDailyCheckIn
+      ]?.status
+    if (status?.outcome === "known") delete status.availabilityMessage
+    render(
+      <SiteInfo
+        site={buildSite({ baseUrl: "https://infistar.cc", checkIn })}
+      />,
+    )
+    expect(
+      screen.getByRole("button", {
+        name: /account:filter.checkIn.reward-unavailable/,
+      }),
+    ).toBeVisible()
+  })
 
   it.each(["checked", "not_checked"] as const)(
     "explains a failed query with a last confirmed %s result",
@@ -641,6 +741,28 @@ describe("SiteInfo", () => {
       expect.objectContaining({ id: "acc-1" }),
       true,
     )
+  })
+
+  it("offers the manual task page for an enabled NofxOne account", () => {
+    render(<SiteInfo site={buildSite({ siteType: SITE_TYPES.NOFXONE })} />)
+    expect(
+      screen.getByRole("button", {
+        name: "accountDialog:form.checkIn.status.manualOnly",
+      }),
+    ).toBeEnabled()
+  })
+
+  it("explains how to reach the manual task page after enabling a disabled NofxOne account", () => {
+    render(
+      <SiteInfo
+        site={buildSite({ siteType: SITE_TYPES.NOFXONE, disabled: true })}
+      />,
+    )
+    const action = screen.getByRole("button", {
+      name: "account:list.site.checkInManualOnlyDisabled",
+    })
+    expect(action).toBeDisabled()
+    expect(action).not.toHaveAttribute("aria-description")
   })
 
   it("opens the site instead of offering a futile refresh for methods without status readback", async () => {
@@ -756,6 +878,42 @@ describe("SiteInfo", () => {
     expect(
       screen.getByRole("button", {
         name: "account:list.site.checkInStatusPending",
+      }),
+    ).toBeVisible()
+  })
+
+  it("labels a device limit without claiming the account checked in", () => {
+    const methodId = AUTO_CHECKIN_METHOD_IDS.KakouAiDailyCheckIn
+    const evidence = { source: "probe" as const, observedAt: Date.now() }
+    render(
+      <SiteInfo
+        site={buildSite({
+          siteType: SITE_TYPES.SUB2API,
+          baseUrl: "https://kakouai.com",
+          checkIn: {
+            automaticExecutionEnabled: true,
+            selection: { mode: "automatic", methodId },
+            methodKnowledge: {
+              methods: {
+                [methodId]: {
+                  detection: { outcome: "matched", evidence },
+                  status: {
+                    outcome: "known",
+                    today: "not_checked",
+                    availability: "enabled",
+                    deviceClaimedToday: true,
+                    evidence,
+                  },
+                },
+              },
+            },
+          },
+        })}
+      />,
+    )
+    expect(
+      screen.getByRole("button", {
+        name: "autoCheckin:skipReasons.device_claimed_today",
       }),
     ).toBeVisible()
   })

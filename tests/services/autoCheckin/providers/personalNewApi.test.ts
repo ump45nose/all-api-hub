@@ -93,7 +93,6 @@ vi.mock("~/services/accountBrowserSession/identityReader", () => ({
   readAccountBrowserIdentityFromTab: vi.fn(),
 }))
 
-
 vi.mock("~/services/protectionBypass/browserRelayTurnstile", () => ({
   clickTurnstileWithBrowserRelay: vi.fn(),
 }))
@@ -196,7 +195,8 @@ describe("newApiProvider", () => {
       site_url: origin,
     })
     expect(getTrustedTaskTabId(201)).toBe("trusted-201")
-    if (url) vi.mocked(getTab).mockResolvedValueOnce({ url } as browser.tabs.Tab)
+    if (url)
+      vi.mocked(getTab).mockResolvedValueOnce({ url } as browser.tabs.Tab)
     else vi.mocked(getTab).mockRejectedValueOnce(new Error("Tab closed"))
     await scope!.release()
     expect(getTrustedTaskTabId(201)).toBeUndefined()
@@ -488,9 +488,8 @@ describe("newApiProvider", () => {
           .mocked(sendTabMessageWithRetry)
           .mock.calls.map(([, message]) => message as any)
           .filter((message) => message.fetchUrl)
-        // A completed attempt re-reads the same page once more before the
-        // result is accepted. That read is GET-only.
-        expect(fetchMessages).toHaveLength(alreadyChecked ? 2 : 7)
+        // The shared reconciler accepts the provider's confirmed readback.
+        expect(fetchMessages).toHaveLength(alreadyChecked ? 2 : 5)
         for (const message of fetchMessages)
           expect(message).toMatchObject({
             expectedOrigin: origin,
@@ -811,7 +810,7 @@ describe("newApiProvider", () => {
           checkInForTest(routedSeekaiAccount),
         ).resolves.toMatchObject({
           status: "success",
-          reward: { quota: 500_000 },
+          awards: [{ amount: { status: "known", value: "1" } }],
         })
         expect(
           vi.mocked(newApiFamilyRequests.envelope).mock.calls[0]?.[1],
@@ -858,7 +857,7 @@ describe("newApiProvider", () => {
 
         await expect(checkInForTest(seekaiAccount)).resolves.toMatchObject({
           status: "already_checked",
-          reward: { quota: 250_000 },
+          awards: [{ amount: { status: "known", value: "0.5" } }],
         })
       })
 
@@ -968,7 +967,7 @@ describe("newApiProvider", () => {
         await vi.runAllTimersAsync()
         await expect(pending).resolves.toMatchObject({
           status: "success",
-          reward: { quota: 500_000 },
+          awards: [{ amount: { status: "known", value: "1" } }],
         })
         const submission = vi
           .mocked(sendTabMessageWithRetry)
@@ -1015,8 +1014,8 @@ describe("newApiProvider", () => {
       } as any)
 
       await expect(checkInForTest(account)).resolves.toMatchObject({
-        status: "already_checked",
-        reward: { quota: 500_000 },
+        status: "success",
+        awards: [{ amount: { status: "known", value: "1" } }],
       })
       expect(tempWindowTriggerCheckinPageAction).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1053,9 +1052,19 @@ describe("newApiProvider", () => {
         turnstile: { status: "token_obtained", hasTurnstile: true },
       } as any)
 
-      const result = await checkInForTest(mockAccount)
+      const result = await checkInForTest({
+        ...mockAccount,
+        checkIn: {
+          ...mockAccount.checkIn,
+          customCheckIn: {
+            ...mockAccount.checkIn.customCheckIn,
+            turnstilePreTrigger: { kind: "none" },
+          },
+        },
+      })
 
       expect(result).toEqual({
+        confirmation: expect.objectContaining({ kind: "unavailable" }),
         status: "failed",
         reasonCode: "upstream_error",
         rawMessage: "daily quota exhausted",
@@ -1066,10 +1075,12 @@ describe("newApiProvider", () => {
           data: null,
         },
       })
-      expect(newApiFamilyRequests.data).toHaveBeenCalledTimes(1)
+      expect(newApiFamilyRequests.data).toHaveBeenCalledTimes(2)
+      expect(newApiFamilyRequests.envelope).toHaveBeenCalledOnce()
+      expect(tempWindowTurnstileFetch).toHaveBeenCalledOnce()
     })
 
-    it("falls back to the generic failure key when assisted replay returns no usable payload", async () => {
+    it("keeps an assisted submission uncertain when the response has no usable payload", async () => {
       vi.mocked(newApiFamilyRequests.envelope).mockResolvedValueOnce({
         success: false,
         message: "Turnstile verify failed",
@@ -1084,16 +1095,28 @@ describe("newApiProvider", () => {
         turnstile: { status: "token_obtained", hasTurnstile: true },
       } as any)
 
-      const result = await checkInForTest(mockAccount)
+      const result = await checkInForTest({
+        ...mockAccount,
+        checkIn: {
+          ...mockAccount.checkIn,
+          customCheckIn: {
+            ...mockAccount.checkIn.customCheckIn,
+            turnstilePreTrigger: { kind: "none" },
+          },
+        },
+      })
 
       expect(result).toEqual({
-        status: "failed",
+        confirmation: expect.objectContaining({ kind: "unavailable" }),
+        status: "uncertain",
         reasonCode: "upstream_error",
         rawMessage: undefined,
-        messageKey: "autoCheckin:providerFallback.checkinFailed",
+        messageKey: "autoCheckin:skipReasons.upstream_error",
         data: undefined,
       })
-      expect(newApiFamilyRequests.data).toHaveBeenCalledTimes(1)
+      expect(newApiFamilyRequests.data).toHaveBeenCalledTimes(2)
+      expect(newApiFamilyRequests.envelope).toHaveBeenCalledOnce()
+      expect(tempWindowTurnstileFetch).toHaveBeenCalledOnce()
     })
   })
 })

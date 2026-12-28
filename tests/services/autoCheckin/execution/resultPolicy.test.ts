@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import {
   canAutomaticallyRetryCheckinResult,
+  canManuallyRetryCheckinResult,
   isRetryableCheckinResult,
 } from "~/services/checkin/autoCheckin/execution/resultPolicy"
 import { NON_REPEAT_SAFE_CHECKIN_METHOD_IDS } from "~/services/checkin/autoCheckin/providers/registry"
@@ -81,7 +82,53 @@ describe("isRetryableCheckinResult", () => {
   )
 })
 
+describe("manual retry after Xishu status failure", () => {
+  const unavailable = {
+    accountId: "xishu",
+    accountName: "Xishu",
+    methodId: AUTO_CHECKIN_METHOD_IDS.XishuApiDailyCheckIn,
+    status: CHECKIN_RESULT_STATUS.FAILED,
+    reasonCode: AUTO_CHECKIN_SKIP_REASON.SOURCE_UNAVAILABLE,
+    retryable: true,
+    timestamp: 1,
+  } as const
+
+  it.each([
+    AUTO_CHECKIN_SKIP_REASON.SOURCE_UNAVAILABLE,
+    AUTO_CHECKIN_SKIP_REASON.TIMEOUT,
+    AUTO_CHECKIN_SKIP_REASON.NETWORK_ERROR,
+  ])("only offers manual retry for a retryable pre-claim %s", (reasonCode) => {
+    const result = { ...unavailable, reasonCode }
+    expect(canManuallyRetryCheckinResult(result)).toBe(true)
+    expect(canAutomaticallyRetryCheckinResult(result, result.methodId)).toBe(
+      false,
+    )
+    for (const change of [
+      { executionReceiptId: "attempt" },
+      { retryable: false },
+      { retryable: undefined },
+      { reasonCode: AUTO_CHECKIN_SKIP_REASON.PERMISSION_DENIED },
+      { methodId: AUTO_CHECKIN_METHOD_IDS.GogogoDailyCheckIn },
+    ]) {
+      expect(canManuallyRetryCheckinResult({ ...result, ...change })).toBe(
+        false,
+      )
+    }
+  })
+})
+
 describe("canAutomaticallyRetryCheckinResult", () => {
+  it("does not queue an unconfirmed Xingya claim for another mutation", () => {
+    expect(
+      canAutomaticallyRetryCheckinResult(
+        {
+          status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+          reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+        },
+        AUTO_CHECKIN_METHOD_IDS.XingyaDailyCheckIn,
+      ),
+    ).toBe(false)
+  })
   it("classifies confirmed absence as unsupported without retrying or requesting selection", () => {
     expect(
       CHECKIN_SKIP_REASON_CATEGORIES[
@@ -123,6 +170,8 @@ describe("canAutomaticallyRetryCheckinResult", () => {
     AUTO_CHECKIN_SKIP_REASON.EXECUTION_CONTEXT_INVALID,
     AUTO_CHECKIN_SKIP_REASON.CREDENTIALS_MISSING,
     AUTO_CHECKIN_SKIP_REASON.ACCOUNT_STATE_WRITE_FAILED,
+    AUTO_CHECKIN_SKIP_REASON.ENDPOINT_UNAVAILABLE,
+    AUTO_CHECKIN_SKIP_REASON.NO_PROVIDER,
   ])("refuses to retry %s", (reasonCode) => {
     expect(
       canAutomaticallyRetryCheckinResult({

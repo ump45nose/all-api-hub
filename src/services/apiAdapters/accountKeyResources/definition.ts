@@ -6,11 +6,11 @@ import type {
   AccountKeyEditorSubmitResult,
   AccountKeyProvisionedResource,
   AccountKeyProvisioningSnapshot,
-  AccountKeyResourceCapability,
   AccountKeyResourceEditIntent,
   AccountKeyResourceEditor,
   AccountKeyResourceFacts,
   AccountKeyResourceOpenInput,
+  AccountKeyResourcePolicy,
   AccountKeyResourceRef,
   AccountKeyScope,
   AccountKeyScopeInventory,
@@ -21,6 +21,7 @@ import type {
   ResourceOperationOptions,
   ResourceValidationResult,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
+import type { AccountPersistenceCapability } from "~/services/apiAdapters/contracts/accountPersistence"
 import { type NativeResourceMutationResult } from "~/services/apiAdapters/nativeResources/factory"
 
 export type AccountKeyResourcePage<TItem> = {
@@ -34,6 +35,12 @@ export type AccountKeyResourceProviderFacts = Omit<
   AccountKeyResourceFacts,
   "actions"
 > & {
+  /**
+   * Native key mask eligible for comparison with this account's API credential.
+   * Display labels, resource IDs and synthetic suffixes are not credential evidence.
+   * The factory consumes this hint without granting plaintext access.
+   */
+  readonly credentialMaskedKey?: string
   readonly actions: Omit<
     AccountKeyResourceFacts["actions"],
     "canEnable" | "canDisable"
@@ -63,6 +70,12 @@ export type AccountKeyCreateMutation<TDetail> = {
   createdSecret?: AccountKeyEditorSubmitResult["createdSecret"]
 }
 
+export type AccountKeyFactContext = {
+  authority: string
+  observedAt: number
+  readOnly?: boolean
+}
+
 export type AccountKeyResourceDefinition<
   TConfig,
   TLocator,
@@ -71,13 +84,12 @@ export type AccountKeyResourceDefinition<
   TCreateCommand,
   TUpdateCommand,
   TFailure,
-> = {
+> = AccountKeyResourcePolicy & {
   siteType: AccountSiteType
+  /** Selects the API key from a compound account credential for mask comparison. */
+  getKeyAuthenticationSecret?: AccountPersistenceCapability["getKeyAuthenticationSecret"]
   /** Providers select fresh detail for replacement writes or concurrent-edit protection. */
   requiresFreshUpdateDetail(command: TUpdateCommand, baseline: TDetail): boolean
-  inventorySecretAvailability?: AccountKeyResourceCapability["inventorySecretAvailability"]
-  defaultCreation?: AccountKeyResourceCapability["defaultCreation"]
-  operations?: AccountKeyResourceCapability["operations"]
   /** Register execution once; the factory derives availability and zero-field editors. */
   statusActions?: Partial<
     Record<
@@ -152,10 +164,12 @@ export type AccountKeyResourceDefinition<
   toListFacts(
     item: TListItem,
     ref: AccountKeyResourceRef,
+    context: AccountKeyFactContext,
   ): AccountKeyResourceProviderFacts
   toDetailFacts(
     detail: TDetail,
     ref: AccountKeyResourceRef,
+    context: AccountKeyFactContext,
   ): AccountKeyResourceProviderFacts
   createEditor(
     config: TConfig,

@@ -210,7 +210,9 @@ describe("WebDAVSettings Gist", () => {
 
     fireEvent.focus(help)
     expect(await screen.findByText(description)).toBeInTheDocument()
-    expect(help).toHaveAccessibleDescription(description)
+    expect(help).toHaveAccessibleDescription(
+      description + " common:secret.guide",
+    )
     expect(help).toHaveAttribute("aria-controls", screen.getByRole("dialog").id)
     fireEvent.blur(help, { relatedTarget: document.body })
     await waitFor(() => {
@@ -575,7 +577,7 @@ describe("WebDAVSettings Gist", () => {
 
     fireEvent.click(
       screen.getByRole("button", {
-        name: "importExport:webdav.manual.confirmCancel",
+        name: "common:actions.cancel",
       }),
     )
     await waitFor(() => {

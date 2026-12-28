@@ -14,9 +14,37 @@ Confirmed source-available targets in this suite:
 
 Provider compatibility checks:
 
-- WebDAV providers: verify the live provider's UI-driven save, connection test, upload overwrite, and download/import flow. Nutstore is included as a regression target for existing-file `MOVE` compatibility and non-ASCII `Destination` header paths. CTFile is included as a regression target for providers that reject hidden temporary upload names. OpenCloud is included as a live compatibility target for asynchronous upload post-processing; the deterministic `425 Too Early` retry contract is covered by the WebDAV service tests rather than by replacing a live provider response.
+- WebDAV providers: verify the live provider's UI-driven save, connection test, upload overwrite, and download/import flow. Nutstore is included as a regression target for existing-file `MOVE` compatibility and non-ASCII `Destination` header paths. A [local gateway test](../../tests/services/webdav/backup/webdavBackupTransport.test.ts) covers servers that reject hidden temporary upload names. OpenCloud is included as a live compatibility target for asynchronous upload post-processing; the deterministic `425 Too Early` retry contract is covered by the WebDAV service tests rather than by replacing a live provider response.
 
 For current coverage details, inspect the specs in this directory and the shared helpers under `e2e/scenarios/`.
+
+## Native balance display regression
+
+New API, DoneHub, Veloera and Sub2API account specs register the shared [default balance comparison](../scenarios/balanceDefaultDisplay.ts). It uses the site's supported login flow, reads the authenticated dashboard response and asserts the settled native display, then renders the same amount in a controlled extension account row. It creates no API keys and closes its own page/profile. This checks native formatting and extension presentation; account detection, saving and refresh remain separate tests. Zero accounts establish zero display only; nonzero scale examples also belong in the owning adapter tests. New API defaults use quota/500000 USD; Sub2API balance is already USD. Display currency does not change either source unit.
+
+The Sub2API comparison also checks Popup, Side Panel and Options in USD/CNY: the summary follows the controlled account's configured exchange rate while details retain the exact native USD amount. Ordinary details omit absent metadata and the debug entry; after developer unlock, technical details start collapsed and reveal the adapter source only on expansion. Optional screenshots cover both themes.
+
+Run just the four configured comparisons using the existing shared env loader:
+
+```bash
+pnpm exec playwright test e2e/realSite --grep "CI console default balance" --workers=1 --retries=0
+```
+
+Missing deployment configuration or a reusable profile selected through `AAH_E2E_USER_DATA_DIR` skips these comparisons. Optional `AAH_BALANCE_NATIVE_EVIDENCE_DIR` saves only allowlisted amount fields and focused native images; `AAH_VISUAL_CAPTURE_DIR` saves extension images/build metadata. Use a new directory per run, outside Playwright's cleaned output directory. Screenshots are opt-in local evidence for review; keep authenticated captures outside Git. Never export Cookies, browser storage, login response bodies or credentials. Wait for the authenticated response and its actual displayed amount; a zero loading placeholder is insufficient.
+
+The dev panel's **Add native site balance scenarios** covers every registered account type with its default asset shape. **Add native zero, missing and stale scenarios** adds those three states per type plus SharedChat's separate request-count mode. These saved fixtures can be inspected in Options, Popup and Side Panel, then removed with **Clear fixture accounts**, which preserves unregistered accounts. Example amounts and snapshot source scopes are controlled data, not live-provider evidence. Browser fixture tests disable automatic refresh; do the same for manual offline previews, since provider URL normalization can select a real origin.
+
+```bash
+pnpm test tests/features/DevPanel/fixtureSiteBalances.test.ts tests/features/DevPanel/fixtureAccounts.test.ts
+pnpm exec playwright test e2e/devFinancialFixtures.spec.ts e2e/devFinancialDisplay.spec.ts e2e/devFinancialTypography.spec.ts --workers=1 --retries=0
+pnpm exec playwright test e2e/balanceOfficialComparison.spec.ts --workers=1 --retries=0
+```
+
+[Native display expectations](../scenarios/nativeBalanceExpectations.ts) are independent of the fixture generator and formatters: adding an account type must supply both a fixture and an expected display. Default examples include wallet/component/allocation relationships, independent token/image assets, subscription periods, authoritative available credit, pending charges and debt. They deliberately exclude rare custom currency symbols and custom New API quota ratios. Parser tests own backend version compatibility and account/organization/team scope.
+
+For three-way review, capture the recorded old build and current build with matching source amounts, then pair the images with `pnpm visual:compare` and include the native evidence in the gallery. Map inputs through each revision's actual adapters; do not modify the current DOM to simulate an old renderer. `AAH_BALANCE_FIXTURE_EVIDENCE_DIR` optionally writes default scenario balance/allowance JSON for matching inputs; it omits credentials. Label controlled fixtures, native observations and missing live variants separately. Reuse unchanged captures and retained source evidence instead of redoing the whole investigation.
+
+The financial specs were split into fixture, display and typography files. Custom `visual:capture` workflow IDs include the spec path and grep, so a baseline recorded under the old path cannot be passed directly to `--baseline` under a new path. Capture the moved case without `--baseline`, then pair matching old/new checkpoint PNGs with `pnpm visual:compare`. Keep source amounts, fixture labels, view/theme settings and build provenance comparable; the spec move does not make mismatched captures a valid baseline.
 
 Account auto-detection and existing-account feature checks are separate scenario helpers. Real-site specs compose them by saving an account from a live site, passing the returned account fixture into reusable usage scenarios, then cleaning up through the fixture owner.
 
@@ -52,6 +80,10 @@ The URL preserves any reverse-proxy prefix. Both the extension and gateway backe
 CI runs targets in a single parallel matrix. The local managed-site category uses one Playwright process and its bounded worker pool (four workers by default, overridable with `--workers` or `AAH_E2E_WORKERS`), building the extension once. Each test uses its own browser profile and cleans only its own resource names/IDs. Account detection/login/token lifecycle tests still use their own account credentials and retain their account-specific scheduling.
 
 Managed-site coverage includes New API, AxonHub, and Octopus multi-key persistence in `managedSiteChannels.spec.ts`, so the existing managed-site matrix runs it. The tests create a uniquely named temporary channel with nonfunctional keys and an `.invalid` upstream, edit keys through the UI, reopen and inspect native responses, verify preserved metadata and Octopus model grants, then delete the run-owned channel and query again to confirm cleanup. Cleanup errors remain test failures. A deployment exposing Octopus's single-key protocol is explicitly skipped before creating a channel. Authenticated screenshots, traces, and videos are disabled; assertions do not print native credentials. The New API multi-key scenario verifies append-before-delete replacement without reading saved keys, including selection mode, per-key status, unchanged channel fields, and cleanup. Its additional secret-disclosure and in-place editing checks require `AAH_E2E_NEW_API_ADMIN_USERNAME`, `AAH_E2E_NEW_API_ADMIN_PASSWORD`, and `AAH_E2E_NEW_API_ADMIN_TOTP_SECRET` for its secure key-read verification. These must belong to `AAH_E2E_NEW_API_ADMIN_USER_ID`; ordinary account-test login credentials are not reused. When those login credentials are absent, native save/readback still runs and the untested disclosure checks are recorded in a `disclosure-not-tested` annotation.
+
+The New API multi-key scenario also tests the settings page's login and two-factor verification entry with automatic TOTP and manual codes when administrator login and TOTP credentials are configured. Its temporary channel remains available during these checks. Native inventory and verification responses must confirm that modern verification binds an existing channel and receives a scoped proof; the settings check must not read any channel secret. Legacy Cookie verification is reported separately. Without administrator login/TOTP credentials, these settings checks are not exercised. The existing channel and owned-session teardown still runs after failures. Empty inventories and retry after channel creation are covered by `e2e/newApiSessionVerification.spec.ts` with a local protocol fixture.
+
+Use a test-only browser profile for this scenario. When `AAH_E2E_USER_DATA_DIR` selects a reusable profile, reserve it exclusively for the test run and keep other extension views closed. The scenario temporarily changes the TOTP setting and restores its prior value after success or failure. Value comparison cannot distinguish another view's intentional clear from the scenario's own clear, so concurrent use of this profile is unsupported.
 
 Run only these persistence checks with the existing `.env.local` configuration:
 
@@ -157,23 +189,21 @@ Run one real-site category locally:
 pnpm e2e:real-site:account
 pnpm e2e:real-site:cloud-sync
 pnpm e2e:real-site:managed-site
-pnpm e2e:real-site:webdav
 ```
 
-Run one shared WebDAV provider flow locally:
+For WebDAV, select a provider that permits backup testing. Manual and local `all` and `webdav` selections still include CTFile. Avoid those selections with CTFile credentials configured. See [CTFile WebDAV](#ctfile-webdav).
 
 ```bash
 pnpm e2e:real-site:nutstore
-pnpm e2e:real-site:ctfile
 pnpm e2e:real-site:opencloud
 pnpm e2e:real-site:webdav-provider
 ```
 
 `pnpm e2e:real-site:webdav` runs every WebDAV real-site matrix entry. `pnpm e2e:real-site:webdav-provider` keeps the provider-focused behavior and defaults to Nutstore unless a provider prefix is passed. Category scripts run each matching matrix entry separately and reuse the first extension build for the remaining entries.
 
-The GitHub Actions workflow has a `category` input with `all`, `account`, `cloud-sync`, `managed-site`, and `webdav`. Scheduled runs still use `all`; manual runs can select a single category so the CI job list and artifacts are visibly grouped as `Account / ...`, `Cloud Sync / ...`, `Managed Site / ...`, or `WebDAV / ...`.
+The GitHub Actions workflow has a `category` input with `all`, `account`, `cloud-sync`, `managed-site`, and `webdav`. Scheduled runs use `all` except `ctfile-webdav`. Manual runs can select a single category so the CI job list and artifacts are visibly grouped as `Account / ...`, `Cloud Sync / ...`, `Managed Site / ...`, or `WebDAV / ...`.
 
-Playwright loads shared defaults from the primary worktree's `.env.local`, then this checkout's `.env` and `.env.local`. Shell or CI environment variables take precedence; CI never reads another worktree's env files. See [local tooling environment configuration](../../CONTRIBUTING.md#local-tooling-environment-configuration) for shared-source overrides and `pnpm env:diagnostics`. Each block is optional; specs skip when that site's required variables are missing. Use dedicated low-privilege test accounts.
+See [local tooling environment configuration](../../docs/development/setup.md#local-tooling-environment-configuration) for Playwright's shared environment loading and `pnpm env:diagnostics`. Each block is optional; specs skip when that site's required variables are missing. Use dedicated low-privilege test accounts.
 
 ## GitHub Secret Gist Cloud Sync
 
@@ -354,6 +384,10 @@ AAH_E2E_SUB2API_ADMIN_TOKEN=replace-with-admin-api-key
 
 The managed-site Sub2API target uses the Admin API Key to create temporary `type=apikey` accounts with an `AAH E2E Sub2API` prefix. It verifies that token status checks inventory accounts without sending the imported URL through the upstream name-search parameter, then reopens Key Management to confirm the matching candidate key is read through the raw-data endpoint. Temporary accounts are removed afterward.
 
+## WebDAV connection diagnostics
+
+The shared WebDAV flow probes the configured file with `GET` or the collection with `PROPFIND` before the first upload. A `WebDAV connection probe rejected` message identifies the request method and HTTP status without logging the configured URL. For 401 or 403, verify the dedicated account, its access to the configured path and any provider restrictions on the runner. Keep access denials failing until the real probe and backup round trip both pass.
+
 ## Nutstore WebDAV
 
 Use a dedicated low-value Nutstore app password and a test-only JSON file URL. Keep the test file under a clearly named non-ASCII child directory, such as `all-api-hub-e2e/中文目录测试`, so the live run also covers percent-encoded WebDAV `MOVE` `Destination` headers while reusing the existing test root collection. The spec deletes this exact file before and after the run. The local WebDAV runner selects these variables by default.
@@ -366,13 +400,7 @@ AAH_E2E_NUTSTORE_WEBDAV_PASSWORD=replace-with-nutstore-app-password
 
 ## CTFile WebDAV
 
-Use a dedicated low-value CTFile test file URL. The shared provider flow uploads through the extension UI, overwrites the same JSON file, imports it back, and deletes the exact test file before and after the run. This provider covers WebDAV servers that reject hidden `PUT` target names.
-
-```env
-AAH_E2E_CTFILE_WEBDAV_URL=https://dav.ctfile.com/test-space/all-api-hub-e2e/all-api-hub-ctfile.json
-AAH_E2E_CTFILE_WEBDAV_USERNAME=test-user
-AAH_E2E_CTFILE_WEBDAV_PASSWORD=replace-with-ctfile-password
-```
+Scheduled runs omit `ctfile-webdav`. [CTFile’s terms, section 2.7](https://www.ctfile.com/terms) prohibit WebDAV backups and synchronization, including for members. Do not run the backup flow against CTFile. To verify compatibility locally, run `pnpm exec vitest run tests/services/webdav/backup/webdavBackupTransport.test.ts`. The simulated gateway rejects hidden `PUT` targets and verifies that an overwrite succeeds through a visible temporary file.
 
 ## OpenCloud WebDAV
 

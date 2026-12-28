@@ -1,9 +1,8 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import React from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
-import { DEFAULT_USD_TO_CNY_RATE } from "~/constants/money"
+import { CURRENCIES } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
 import {
   createAccountSource,
@@ -16,14 +15,21 @@ import {
 } from "~/features/ModelList/groups/groupContext"
 import { ModelDisplay } from "~/features/ModelList/presentation/ModelDisplay"
 import type { CalculatedModelItem } from "~/features/ModelList/presentation/modelListItems"
-import type { ModelPricing } from "~/services/modelList/pricingModel"
+import { ScenarioOfferSummary } from "~/features/ModelList/pricing/ScenarioOfferSummary"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
+import type {
+  ModelPricing,
+  PublishedUnitPrice,
+} from "~/services/modelList/pricingModel"
 import {
   CALCULATED_PRICE_KINDS,
   PRICE_RATE_UNITS,
   PRICING_GROUP_MULTIPLIERS,
+  PRICING_METERS,
   PRICING_PURPOSES,
   PRICING_SOURCE_KINDS,
   PRICING_USAGE_MODES,
+  QUOTE_UNITS,
   TOKENS_PER_MILLION,
 } from "~/services/modelPricing/pricingConstants"
 import { quoteModelPrice } from "~/services/modelPricing/quoteModelPrice"
@@ -39,20 +45,16 @@ import { AuthTypeEnum, SiteHealthStatus, type DisplaySiteData } from "~/types"
 import type { ApiCredentialProfile } from "~/types/apiCredentialProfiles"
 import { buildCompleteTodayStatsAvailability } from "~~/tests/test-utils/accountTodayStats"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
+import { act, screen, waitFor, within } from "~~/tests/test-utils/render"
+import { renderModelList as render } from "~~/tests/test-utils/renderModelList"
 
-const {
-  mockTotalListHeightChanged,
-  modelItemSpy,
-  virtualWindow,
-  scrollIntoViewSpy,
-} = vi.hoisted(() => ({
-  mockTotalListHeightChanged: {
-    current: undefined as undefined | ((height: number) => void),
-  },
-  modelItemSpy: vi.fn(),
-  virtualWindow: { enabled: false },
-  scrollIntoViewSpy: vi.fn(),
-}))
+const { modelItemSpy, virtualWindow, scrollIntoViewSpy, pendingModelRender } =
+  vi.hoisted(() => ({
+    modelItemSpy: vi.fn(),
+    virtualWindow: { enabled: false },
+    scrollIntoViewSpy: vi.fn(),
+    pendingModelRender: { current: null as Promise<void> | null },
+  }))
 
 const TEST_IDS = vi.hoisted(() => ({
   emptyState: "empty-state",
@@ -77,8 +79,33 @@ vi.mock("~/components/ui", () => ({
   Badge: ({ children }: { children: React.ReactNode }) => (
     <span>{children}</span>
   ),
-  EmptyState: ({ title }: { title: string }) => (
-    <div data-testid={TEST_IDS.emptyState}>{title}</div>
+  EmptyState: ({
+    title,
+    description,
+    action,
+    actions,
+  }: {
+    title: string
+    description?: string
+    action?: { label: string; onClick: () => void }
+    actions?: { label: string; className?: string; onClick: () => void }[]
+  }) => (
+    <div data-testid={TEST_IDS.emptyState}>
+      {title}
+      {description}
+      {action && <button onClick={action.onClick}>{action.label}</button>}
+      <div>
+        {actions?.map((item) => (
+          <button
+            key={item.label}
+            className={item.className}
+            onClick={item.onClick}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+    </div>
   ),
 }))
 
@@ -91,7 +118,7 @@ vi.mock("react-virtuoso", () => ({
       computeItemKey,
       components,
       style,
-      totalListHeightChanged,
+      useWindowScroll,
     }: {
       className?: string
       data: any[]
@@ -102,7 +129,7 @@ vi.mock("react-virtuoso", () => ({
         List?: React.ComponentType<any>
       }
       style?: React.CSSProperties
-      totalListHeightChanged?: (height: number) => void
+      useWindowScroll?: boolean
     },
     ref: React.ForwardedRef<unknown>,
   ) {
@@ -127,10 +154,14 @@ vi.mock("react-virtuoso", () => ({
       : data
     const Item = components?.Item ?? ((props: any) => <div {...props} />)
     const List = components?.List ?? ((props: any) => <div {...props} />)
-    mockTotalListHeightChanged.current = totalListHeightChanged
 
     return (
-      <div data-testid={TEST_IDS.virtuoso} className={className} style={style}>
+      <div
+        data-testid={TEST_IDS.virtuoso}
+        data-window-scroll={useWindowScroll}
+        className={className}
+        style={style}
+      >
         <List data-testid={TEST_IDS.virtuosoList}>
           {visibleData.map((item, visibleIndex) => {
             const index = virtualWindow.enabled
@@ -156,6 +187,11 @@ vi.mock("react-virtuoso", () => ({
 
 vi.mock("~/features/ModelList/presentation/ModelItem", () => ({
   default: (props: any) => {
+    if (
+      props.model.model_name === "incoming-model" &&
+      pendingModelRender.current
+    )
+      throw pendingModelRender.current
     modelItemSpy(props)
 
     return (
@@ -223,6 +259,7 @@ const ACCOUNT_FIXTURE: DisplaySiteData = {
   name: "Account One",
   username: "example-user",
   balance: { USD: 10, CNY: 80 },
+  exchangeRate: 8,
   todayConsumption: { USD: 0, CNY: 0 },
   todayIncome: { USD: 0, CNY: 0 },
   todayTokens: { upload: 0, download: 0 },
@@ -253,7 +290,11 @@ const PROFILE_SOURCE = createProfileSource(PROFILE_FIXTURE)
 
 type CalculatedModelOverrides = {
   model?: Partial<ModelPricing>
-  calculatedPrice?: Partial<{ input: number; output: number }>
+  calculatedPrice?: {
+    input?: number
+    output?: number
+    quote?: Extract<CalculatedPrice, { kind: "token" }>["quote"]
+  }
   source?: CalculatedModelItem["source"]
   effectiveGroup?: string
   resolvedVendor?: CalculatedModelItem["resolvedVendor"]
@@ -290,6 +331,7 @@ const createCalculatedModel = (
 
   const calculatedPrice: CalculatedPrice = {
     kind: CALCULATED_PRICE_KINDS.TOKEN,
+    quote: overrides.calculatedPrice?.quote,
     usdPerMillionTokens: {
       input: overrides.calculatedPrice?.input ?? 1,
       output: overrides.calculatedPrice?.output ?? 2,
@@ -302,7 +344,10 @@ const createCalculatedModel = (
   )
   const groupContext = createModelGroupResolver({
     groupSemantics: source.groupSemantics,
-    groupAccess: { kind: "authoritative", usableGroups: model.enable_groups },
+    groupAccess: {
+      kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+      usableGroups: model.enable_groups,
+    },
     groupRatios,
   })(model)
   const activeGroupContext = resolveActiveModelGroupContext({
@@ -349,7 +394,357 @@ function getRenderedModelItem(modelId: string) {
   return item
 }
 
+describe("ScenarioOfferSummary", () => {
+  it("keeps the request unit when showing a per-call account quote", () => {
+    const row = createCalculatedModel({
+      isPriceComparable: true,
+      calculatedPrice: {
+        quote: {
+          status: "complete",
+          amount: 2,
+          currency: CURRENCIES.USD,
+          unit: QUOTE_UNITS.REQUEST,
+          schedule: [],
+          lines: [],
+          matchedRules: [],
+          issues: [],
+          source: { kind: PRICING_SOURCE_KINDS.ACCOUNT },
+        },
+      },
+    })
+    render(
+      <ScenarioOfferSummary
+        models={[row]}
+        duplicateAccountNames={new Set()}
+        priceDisplay={{ target: CURRENCIES.USD }}
+      />,
+    )
+    expect(screen.getByText(/\$2.*request/i)).toBeVisible()
+  })
+
+  it("identifies a missing cache rate without ranking the subtotal and hides ambiguous comparisons", () => {
+    const quote = quoteModelPrice(
+      {
+        rates: {
+          input: {
+            amount: 1,
+            currency: CURRENCIES.USD,
+            unit: PRICE_RATE_UNITS.TOKEN,
+            per: TOKENS_PER_MILLION,
+          },
+        },
+        rules: [],
+        source: { kind: PRICING_SOURCE_KINDS.ACCOUNT },
+        groupMultiplier: PRICING_GROUP_MULTIPLIERS.INCLUDED,
+        issues: [],
+      },
+      {
+        purpose: PRICING_PURPOSES.TOKEN_INDEX,
+        usage: { input: 1, cacheRead: 1 },
+      },
+    )
+    const row = createCalculatedModel({
+      calculatedPrice: { quote },
+      isPriceComparable: false,
+    })
+    const summary = (models: CalculatedModelItem[]) => (
+      <ScenarioOfferSummary
+        models={models}
+        duplicateAccountNames={new Set()}
+        priceDisplay={{ target: CURRENCIES.USD }}
+      />
+    )
+    const { rerender } = render(summary([row]))
+    const warning = screen.getByText(/scenario.notComparable/)
+    expect(warning).toHaveTextContent("scenario.meters.cacheRead")
+    expect(screen.queryByText(/\$/)).toBeNull()
+    rerender(
+      summary([
+        row,
+        createCalculatedModel({
+          model: { model_name: "other" },
+          calculatedPrice: { quote },
+        }),
+      ]),
+    )
+    expect(screen.queryByText(row.model.model_name)).toBeNull()
+    rerender(summary([createCalculatedModel({})]))
+    expect(screen.queryByText(row.model.model_name)).toBeNull()
+  })
+
+  it("keeps catalog scope, runtime keys and same-name site hosts on the corresponding prices", () => {
+    const row = createCalculatedModel({
+      calculatedPrice: {
+        input: 1,
+        output: 2,
+        quote: {
+          status: "complete",
+          amount: 1,
+          currency: "USD",
+          unit: QUOTE_UNITS.MILLION_SELECTED_TOKENS,
+          schedule: [],
+          lines: [],
+          matchedRules: [],
+          issues: [],
+          source: { kind: "account" },
+        },
+      },
+      isPriceComparable: true,
+    })
+    const models: CalculatedModelItem[] = [
+      {
+        ...row,
+        sourceIdentity: {
+          id: "public",
+          kind: "provider-catalog",
+          provider: SITE_TYPES.OPENROUTER,
+          providerName: "OpenRouter",
+        },
+      },
+      {
+        ...row,
+        sourceIdentity: {
+          id: "personal",
+          kind: "personalized-catalog",
+          accountId: "account-1",
+        },
+      },
+      ...["K1", "K2"].map((runtimeKeyId) => ({
+        ...row,
+        sourceIdentity: {
+          id: runtimeKeyId,
+          kind: "account-runtime-key" as const,
+          runtimeKeyId,
+        },
+      })),
+      row,
+      {
+        ...row,
+        source: createAccountSource({
+          ...ACCOUNT_FIXTURE,
+          id: "account-2",
+          baseUrl: "https://other.example.invalid",
+        }),
+      },
+    ]
+    const { rerender } = render(
+      <ScenarioOfferSummary
+        duplicateAccountNames={new Set(["Account One"])}
+        models={models}
+        priceDisplay={{ target: CURRENCIES.USD }}
+      />,
+    )
+    expect(
+      screen.getByText("modelList:sourceLabels.providerCatalogBadge"),
+    ).toBeVisible()
+    expect(
+      screen.getByText("modelList:sourceLabels.personalizedCatalogBadge"),
+    ).toBeVisible()
+    expect(screen.getByText(/Account One \/ K1/)).toBeVisible()
+    expect(screen.getByText(/Account One \/ K2/)).toBeVisible()
+    expect(
+      screen.getByText("Account One · account.example.invalid"),
+    ).toBeVisible()
+    expect(
+      screen.getByText("Account One · other.example.invalid"),
+    ).toBeVisible()
+    rerender(
+      <ScenarioOfferSummary
+        duplicateAccountNames={new Set(["Account One"])}
+        models={[
+          row,
+          {
+            ...row,
+            source: createAccountSource({
+              ...ACCOUNT_FIXTURE,
+              id: "same-host",
+            }),
+          },
+        ]}
+        priceDisplay={{ target: CURRENCIES.USD }}
+      />,
+    )
+    expect(screen.queryByText("gpt-4o-mini")).toBeNull()
+  })
+})
+
 describe("ModelDisplay", () => {
+  it.each([
+    [PRICING_METERS.INPUT, PRICE_RATE_UNITS.TOKEN, "perMillionTokens"],
+    [PRICING_METERS.REQUEST, PRICE_RATE_UNITS.REQUEST, "requestUnit"],
+    [PRICING_METERS.IMAGE, PRICE_RATE_UNITS.IMAGE, "image"],
+    [PRICING_METERS.VIDEO_SECONDS, PRICE_RATE_UNITS.SECOND, "second"],
+    [PRICING_METERS.CHARACTERS, PRICE_RATE_UNITS.CHARACTER, "character"],
+    [PRICING_METERS.PAGES, PRICE_RATE_UNITS.PAGE, "page"],
+    [PRICING_METERS.OUTPUT_MEGAPIXELS, PRICE_RATE_UNITS.MEGAPIXEL, "megapixel"],
+    [PRICING_METERS.SEARCH_UNITS, PRICE_RATE_UNITS.SEARCH_UNIT, "searchUnit"],
+    [PRICING_METERS.SEARCH, PRICE_RATE_UNITS.SEARCH, "searchRateUnit"],
+    [PRICING_METERS.IMAGE, PRICE_RATE_UNITS.TOKEN, "unrecognizedRateUnit"],
+    [PRICING_METERS.IMAGE, "fortnight", "unrecognizedRateUnit"],
+  ])(
+    "labels a published-only comparison group for the %s meter and %s unit",
+    (meter, unit, label) => {
+      const item = createCalculatedModel({
+        model: {
+          publishedUnitPrices: [
+            {
+              asset: { kind: "currency", code: "USD" },
+              meter,
+              unit,
+              amount: 1,
+              per: 1,
+            } as PublishedUnitPrice,
+          ],
+        },
+      })
+      item.calculatedPrice = { kind: "unavailable", billingMode: "token" }
+      render(
+        <ModelDisplay
+          models={[item]}
+          verificationSummariesByKey={{}}
+          priceDisplay={{ target: CURRENCIES.USD }}
+          showEndpointTypes={false}
+          showPriceComparisonGroups
+          handleGroupClick={vi.fn()}
+        />,
+      )
+
+      const region = screen.getByRole("region", {
+        name: `gpt-4o-mini modelList:scenario.${label}`,
+      })
+      expect(within(region).getByRole("note")).toHaveTextContent(
+        "modelList:priceComparison.results.publishedUnitPricesHint",
+      )
+      expect(within(region).queryByText("ui:billing.tokenBased")).toBeNull()
+    },
+  )
+
+  it("marks the selected account row while leaving other accounts unselected", () => {
+    const model = createCalculatedModel({})
+    render(
+      <ModelDisplay
+        models={[model]}
+        verificationSummariesByKey={{}}
+        priceDisplay={{ target: CURRENCIES.USD }}
+        showEndpointTypes={false}
+        handleGroupClick={vi.fn()}
+        selectedAccountId={ACCOUNT_FIXTURE.id}
+      />,
+    )
+
+    expect(modelItemSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ isSelectedAccountRow: true }),
+    )
+  })
+
+  it("maps selected all-account groups to the other groups excluded from each card", () => {
+    const model = createCalculatedModel({
+      model: { enable_groups: ["default", "vip"] },
+    })
+    render(
+      <ModelDisplay
+        models={[model]}
+        verificationSummariesByKey={{}}
+        priceDisplay={{ target: CURRENCIES.USD }}
+        showEndpointTypes={false}
+        handleGroupClick={vi.fn()}
+        selectedGroups={["vip"]}
+      />,
+    )
+
+    expect(modelItemSpy).toHaveBeenLastCalledWith(
+      expect.objectContaining({ excludedAccountGroups: ["default"] }),
+    )
+  })
+
+  it("uses the native quota asset label for grouped price comparisons", () => {
+    const model = createCalculatedModel({
+      model: {
+        quotaPricing: {
+          unit: {
+            id: "native-credit",
+            label: "Native credits",
+            displayScale: 1,
+            displayLabel: "credits",
+          },
+          rates: { input: { amount: 1, per: 1_000_000 } },
+          adjustments: [],
+          comparisonScope: "source",
+          rounding: "floor",
+          sourceUrl: "https://example.com/pricing",
+        },
+      },
+    })
+    render(
+      <ModelDisplay
+        models={[model]}
+        verificationSummariesByKey={{}}
+        priceDisplay={{ target: CURRENCIES.USD }}
+        showEndpointTypes={false}
+        showPriceComparisonGroups
+        handleGroupClick={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText("Native credits")).toBeVisible()
+  })
+
+  it("labels grouped comparisons by their quoted usage unit", () => {
+    const unitCases = [
+      [QUOTE_UNITS.PAGE, "modelList:scenario.page"],
+      [QUOTE_UNITS.MEGAPIXEL, "modelList:scenario.megapixel"],
+      [QUOTE_UNITS.VIDEO_SECOND, "modelList:scenario.second"],
+      [QUOTE_UNITS.AUDIO_SECOND, "modelList:scenario.second"],
+      [
+        QUOTE_UNITS.THOUSAND_CHARACTERS,
+        "modelList:scenario.thousandCharacters",
+      ],
+      [QUOTE_UNITS.SEARCH_UNIT, "modelList:scenario.searchUnit"],
+      [QUOTE_UNITS.IMAGE, "modelList:scenario.image"],
+      [
+        QUOTE_UNITS.MILLION_VIDEO_OUTPUT_TOKENS,
+        "modelList:scenario.perMillionVideoTokens",
+      ],
+      [QUOTE_UNITS.UNRESOLVED, "modelList:scenario.sitePricingDescription"],
+    ] as const
+    const models = unitCases.map(([unit], index) =>
+      createCalculatedModel({
+        model: { model_name: `unit-${index}` },
+        calculatedPrice: {
+          input: 0,
+          output: 0,
+          quote: {
+            status: "complete",
+            amount: 1,
+            currency: "USD",
+            unit,
+            schedule: [],
+            lines: [],
+            matchedRules: [],
+            issues: [],
+            source: { kind: "account" },
+          },
+        },
+        isPriceComparable: true,
+      }),
+    )
+
+    render(
+      <ModelDisplay
+        models={models}
+        verificationSummariesByKey={{}}
+        priceDisplay={{ target: CURRENCIES.USD }}
+        showEndpointTypes={false}
+        showPriceComparisonGroups
+        handleGroupClick={vi.fn()}
+      />,
+    )
+
+    for (const [, label] of unitCases) {
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0)
+    }
+  })
+
   it.each([false, true])(
     "reveals a reordered offer after its old virtual row is unmounted (grouped: %s)",
     async (showPriceComparisonGroups) => {
@@ -364,7 +759,7 @@ describe("ModelDisplay", () => {
       })
       const props = {
         verificationSummariesByKey: {},
-        showRealPrice: true,
+        priceDisplay: { target: CURRENCIES.CNY },
         showEndpointTypes: true,
         handleGroupClick: vi.fn(),
         onModelGroupChange: vi.fn(),
@@ -388,6 +783,26 @@ describe("ModelDisplay", () => {
           expect.objectContaining({ index: 1 }),
         ),
       )
+      const locate = scrollIntoViewSpy.mock.lastCall?.[0].calculateViewLocation
+      if (showPriceComparisonGroups) {
+        const viewport = {
+          viewportTop: 100,
+          viewportBottom: 600,
+          locationParams: { index: 1, behavior: "auto" },
+        }
+        // Mount groups beyond either edge without moving a group that spans the viewport.
+        expect(locate({ ...viewport, itemTop: 0, itemBottom: 100 })).toEqual({
+          ...viewport.locationParams,
+          align: "start",
+        })
+        expect(locate({ ...viewport, itemTop: 600, itemBottom: 800 })).toEqual({
+          ...viewport.locationParams,
+          align: "end",
+        })
+        expect(locate({ ...viewport, itemTop: 0, itemBottom: 800 })).toBeNull()
+      } else {
+        expect(locate).toBeUndefined()
+      }
       expect(
         screen
           .getByRole("button", { name: "change-group-first" })
@@ -396,9 +811,107 @@ describe("ModelDisplay", () => {
       view.unmount()
     },
   )
-  it.each([false, true])(
-    "identifies the operated card after group selection reorders matching models (grouped: %s)",
-    async (showPriceComparisonGroups) => {
+
+  it.each<{
+    grouped: boolean
+    toolbarBottom: number
+    previewBottom?: number
+    previewPosition?: "sticky" | "static"
+    rowHeight?: number
+    rowTop: number
+    offset: number
+    settledTop?: number
+    input?: Event
+    inputTarget?: EventTarget
+    userScrolled?: boolean
+  }>([
+    { grouped: false, toolbarBottom: 132, rowTop: 123, offset: 0 },
+    { grouped: true, toolbarBottom: 132, rowTop: 123, offset: -9 },
+    {
+      grouped: true,
+      toolbarBottom: 132,
+      previewBottom: 174,
+      rowTop: 208,
+      rowHeight: window.innerHeight,
+      offset: 34,
+    },
+    {
+      grouped: true,
+      toolbarBottom: 132,
+      previewBottom: 292,
+      rowTop: 132,
+      rowHeight: window.innerHeight,
+      offset: -160,
+    },
+    {
+      grouped: true,
+      toolbarBottom: 132,
+      previewBottom: 292,
+      previewPosition: "static",
+      rowTop: 208,
+      rowHeight: window.innerHeight,
+      offset: 76,
+    },
+    { grouped: true, toolbarBottom: -6, rowTop: 54, offset: -6 },
+    { grouped: true, toolbarBottom: -6, rowTop: 78, offset: 0 },
+    {
+      grouped: true,
+      toolbarBottom: -6,
+      rowTop: window.innerHeight - 50,
+      offset: 150,
+    },
+    ...[
+      {},
+      { input: new KeyboardEvent("keydown", { key: "Shift", bubbles: true }) },
+      { input: new PointerEvent("pointerdown", { bubbles: true }) },
+      { input: new Event("scroll"), inputTarget: document },
+    ].map((scenario) => ({
+      grouped: true,
+      toolbarBottom: -6,
+      rowTop: 60,
+      offset: 0,
+      settledTop: 39,
+      ...scenario,
+    })),
+    ...[
+      { input: new WheelEvent("wheel", { deltaY: 100, bubbles: true }) },
+      { input: new Event("touchmove", { bubbles: true }) },
+      {
+        input: new KeyboardEvent("keydown", { key: "PageDown", bubbles: true }),
+      },
+      {
+        input: new PointerEvent("pointerdown", {
+          bubbles: true,
+          clientX: 1272,
+        }),
+        inputTarget: document.documentElement,
+      },
+    ].map((scenario) => ({
+      grouped: true,
+      toolbarBottom: 132,
+      previewBottom: 174,
+      rowTop: 174,
+      rowHeight: window.innerHeight,
+      offset: 0,
+      settledTop: 74,
+      ...scenario,
+      userScrolled: true,
+    })),
+  ])(
+    "reveals the reordered card at $rowTop with toolbar bottom $toolbarBottom and scroll offset $offset (grouped: $grouped, input: $input.type)",
+    async ({
+      grouped: showPriceComparisonGroups,
+      toolbarBottom,
+      previewBottom,
+      previewPosition = "sticky",
+      rowHeight = 200,
+      rowTop,
+      offset,
+      settledTop,
+      input,
+      inputTarget,
+      userScrolled,
+    }) => {
       const user = userEvent.setup()
       const onModelGroupChange = vi.fn()
       const first = createCalculatedModel({
@@ -409,30 +922,95 @@ describe("ModelDisplay", () => {
       })
       const props = {
         verificationSummariesByKey: {},
-        showRealPrice: true,
+        priceDisplay: { target: CURRENCIES.CNY },
         showEndpointTypes: true,
         handleGroupClick: vi.fn(),
         onModelGroupChange,
         showPriceComparisonGroups,
       }
-      const view = render(<ModelDisplay {...props} models={[first, second]} />)
-      await user.click(
-        screen.getByRole("button", { name: "change-group-first" }),
+      const list = (models: CalculatedModelItem[]) => (
+        <div data-model-source="first">
+          <header data-options-header="">Options</header>
+          <div data-model-toolbar="">Filters</div>
+          {previewBottom && (
+            <section
+              data-model-price-preview=""
+              style={{ position: previewPosition }}
+            >
+              Preview
+            </section>
+          )}
+          <ModelDisplay {...props} models={models} />
+        </div>
       )
+      const view = render(list([first, second]))
+      const trigger = screen.getByRole("button", { name: "change-group-first" })
+      const row = trigger.closest<HTMLElement>("[data-model-row-key]")!
+      const scrollBy = vi.spyOn(window, "scrollBy").mockImplementation(() => {})
+      onTestFinished(() => scrollBy.mockRestore())
+      vi.spyOn(
+        screen.getByText("Options"),
+        "getBoundingClientRect",
+      ).mockReturnValue(new DOMRect(0, 0, 568, 60))
+      vi.spyOn(
+        screen.getByText("Filters"),
+        "getBoundingClientRect",
+      ).mockReturnValue(new DOMRect(0, toolbarBottom - 72, 568, 72))
+      if (previewBottom) {
+        vi.spyOn(
+          screen.getByText("Preview"),
+          "getBoundingClientRect",
+        ).mockReturnValue(
+          new DOMRect(0, toolbarBottom, 568, previewBottom - toolbarBottom),
+        )
+      }
+      const rowBounds = vi
+        .spyOn(row, "getBoundingClientRect")
+        .mockReturnValue(new DOMRect(0, rowTop, 568, rowHeight))
+      row.scrollIntoView = vi.fn()
+      await user.click(trigger)
       expect(onModelGroupChange).toHaveBeenCalledWith(
         "account:first:gpt-4o-mini",
         "vip",
       )
-      view.rerender(
-        <ModelDisplay
-          {...props}
-          models={[second, { ...first, effectiveGroup: "vip" }]}
-        />,
-      )
+      vi.useFakeTimers({
+        toFake: ["requestAnimationFrame", "cancelAnimationFrame"],
+      })
+      onTestFinished(() => {
+        vi.useRealTimers()
+      })
+      view.rerender(list([second, { ...first, effectiveGroup: "vip" }]))
       const changedRow = screen
         .getByRole("button", { name: "change-group-first" })
         .closest("[data-model-row-key]")
       expect(changedRow).toHaveAttribute("data-group-change-highlight")
+      if (offset === 0) expect(scrollBy).not.toHaveBeenCalled()
+      else
+        expect(scrollBy).toHaveBeenCalledExactlyOnceWith({
+          top: offset,
+          behavior: "instant",
+        })
+      if (settledTop !== undefined) {
+        vi.advanceTimersToNextFrame()
+        if (input) (inputTarget ?? row).dispatchEvent(input)
+        rowBounds.mockReturnValue(new DOMRect(0, settledTop, 568, rowHeight))
+        vi.advanceTimersToNextFrame()
+        if (userScrolled) {
+          expect(scrollBy).not.toHaveBeenCalled()
+          expect(changedRow).toHaveAttribute("data-group-change-highlight")
+        } else {
+          // Without input, compensate when a preceding offer loses one line.
+          expect(scrollBy).toHaveBeenCalledExactlyOnceWith({
+            top: -21,
+            behavior: "instant",
+          })
+        }
+      }
+      expect(row.scrollIntoView).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          behavior: showPriceComparisonGroups ? "instant" : "smooth",
+        }),
+      )
       expect(
         screen
           .getByRole("button", { name: "change-group-second" })
@@ -440,12 +1018,51 @@ describe("ModelDisplay", () => {
       ).not.toHaveAttribute("data-group-change-highlight")
       view.unmount()
       expect(changedRow).not.toHaveAttribute("data-group-change-highlight")
+      scrollBy.mockClear()
+      vi.advanceTimersToNextFrame()
+      vi.advanceTimersToNextFrame()
+      expect(scrollBy).not.toHaveBeenCalled()
     },
   )
   beforeEach(() => {
     vi.clearAllMocks()
-    mockTotalListHeightChanged.current = undefined
     virtualWindow.enabled = false
+    pendingModelRender.current = null
+  })
+
+  it("keeps the current offers visible while rendering an incoming catalog update", async () => {
+    const current = createCalculatedModel({})
+    const incoming = createCalculatedModel({
+      model: { model_name: "incoming-model" },
+    })
+    const props = {
+      verificationSummariesByKey: {},
+      priceDisplay: { target: CURRENCIES.CNY },
+      showEndpointTypes: true,
+      handleGroupClick: vi.fn(),
+    }
+    const view = (models: CalculatedModelItem[]) => (
+      <React.Suspense fallback={<div>Replacing offers</div>}>
+        <ModelDisplay {...props} models={models} />
+      </React.Suspense>
+    )
+    const { rerender } = render(view([current]))
+    let finishRendering!: () => void
+    pendingModelRender.current = new Promise<void>((resolve) => {
+      finishRendering = resolve
+    })
+
+    rerender(view([current, incoming]))
+
+    expect(getRenderedModelItem(current.model.model_name)).toBeVisible()
+    expect(screen.queryByText("Replacing offers")).not.toBeInTheDocument()
+
+    await act(async () => {
+      pendingModelRender.current = null
+      finishRendering()
+    })
+    expect(getRenderedModelItem(incoming.model.model_name)).toBeVisible()
+    expect(screen.getAllByTestId(TEST_IDS.modelItem)).toHaveLength(2)
   })
 
   it("passes each calculated row's resolved vendor to ModelItem unchanged", () => {
@@ -466,7 +1083,7 @@ describe("ModelDisplay", () => {
       <ModelDisplay
         models={[item]}
         verificationSummariesByKey={{}}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={false}
         handleGroupClick={vi.fn()}
       />,
@@ -494,7 +1111,7 @@ describe("ModelDisplay", () => {
         verificationSummariesByKey={{
           [summaryKey]: { status: "success" } as any,
         }}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={false}
         handleGroupClick={vi.fn()}
       />,
@@ -521,7 +1138,7 @@ describe("ModelDisplay", () => {
         verificationSummariesByKey={{
           [summaryKey]: { status: "success" } as any,
         }}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={false}
         handleGroupClick={vi.fn()}
       />,
@@ -538,7 +1155,7 @@ describe("ModelDisplay", () => {
     const models = [createCalculatedModel({}), survivor]
     const props = {
       verificationSummariesByKey: {},
-      showRealPrice: false,
+      priceDisplay: { target: CURRENCIES.USD },
       showEndpointTypes: false,
       handleGroupClick: vi.fn(),
       onModelGroupChange: vi.fn(),
@@ -564,49 +1181,38 @@ describe("ModelDisplay", () => {
     ).toBeNull()
   })
 
-  it("shows an empty state when no filtered models are available", () => {
-    render(
-      <ModelDisplay
-        models={[]}
-        verificationSummariesByKey={{}}
-        showRealPrice={true}
-        showEndpointTypes={true}
-        handleGroupClick={vi.fn()}
-      />,
-    )
+  it.each([
+    [{ hasHiddenUnavailableModels: true }, "noAvailableModelsTitle"],
+    [{ isEmptyCatalog: true }, "emptyCatalogTitle"],
+    [{}, "noMatchingModels"],
+    [{ emptyState: { hasSourceModels: false } }, "emptySource.title"],
+    [{ emptyState: { hasSourceModels: true } }, "noMatchingModels"],
+    [
+      { emptyState: { hasSourceModels: true, recoverableFreeConflict: true } },
+      "emptySource.freeConflict",
+    ],
+  ] as const)(
+    "leaves recovery outside the empty state for %o",
+    (props, title) => {
+      render(
+        <ModelDisplay
+          models={[]}
+          verificationSummariesByKey={{}}
+          priceDisplay={{ target: CURRENCIES.CNY }}
+          showEndpointTypes
+          handleGroupClick={vi.fn()}
+          {...props}
+        />,
+      )
+      expect(screen.getByTestId(TEST_IDS.emptyState)).toHaveTextContent(
+        `modelList:${title}`,
+      )
+      expect(screen.queryByRole("button")).toBeNull()
+      expect(screen.queryByTestId(TEST_IDS.virtuoso)).toBeNull()
+    },
+  )
 
-    expect(screen.getByTestId(TEST_IDS.emptyState)).toHaveTextContent(
-      "modelList:noMatchingModels",
-    )
-    expect(screen.queryByTestId(TEST_IDS.virtuoso)).not.toBeInTheDocument()
-  })
-
-  it("shrinks the virtual model list container to measured content height", async () => {
-    render(
-      <ModelDisplay
-        models={[
-          createCalculatedModel({
-            model: { model_name: "gpt-4o-mini" },
-          }),
-        ]}
-        verificationSummariesByKey={{}}
-        showRealPrice={true}
-        showEndpointTypes={true}
-        handleGroupClick={vi.fn()}
-      />,
-    )
-
-    const virtualList = screen.getByTestId(TEST_IDS.virtuoso)
-    const listContainer = virtualList.parentElement
-
-    act(() => {
-      mockTotalListHeightChanged.current?.(144)
-    })
-
-    await waitFor(() => expect(listContainer).toHaveStyle({ height: "144px" }))
-  })
-
-  it("caps the virtual model list container with responsive CSS max-height", async () => {
+  it("virtualizes the results using the page scroll", () => {
     render(
       <ModelDisplay
         models={[
@@ -618,23 +1224,14 @@ describe("ModelDisplay", () => {
           }),
         ]}
         verificationSummariesByKey={{}}
-        showRealPrice={true}
+        priceDisplay={{ target: CURRENCIES.CNY }}
         showEndpointTypes={true}
         handleGroupClick={vi.fn()}
       />,
     )
 
     const virtualList = screen.getByTestId(TEST_IDS.virtuoso)
-    const listContainer = virtualList.parentElement
-
-    act(() => {
-      mockTotalListHeightChanged.current?.(10_000)
-    })
-
-    await waitFor(() =>
-      expect(listContainer).toHaveStyle({ height: "10000px" }),
-    )
-    expect(listContainer).toHaveClass("max-h-[70vh]")
+    expect(virtualList).toHaveAttribute("data-window-scroll", "true")
   })
 
   it("uses consistent virtual row spacing without adding row margin", () => {
@@ -649,7 +1246,7 @@ describe("ModelDisplay", () => {
           }),
         ]}
         verificationSummariesByKey={{}}
-        showRealPrice={true}
+        priceDisplay={{ target: CURRENCIES.CNY }}
         showEndpointTypes={true}
         handleGroupClick={vi.fn()}
       />,
@@ -679,7 +1276,7 @@ describe("ModelDisplay", () => {
         rates: {
           videoOutput: {
             amount: 1,
-            currency: "USD",
+            currency: CURRENCIES.USD,
             unit: PRICE_RATE_UNITS.TOKEN,
             per: TOKENS_PER_MILLION,
           },
@@ -695,7 +1292,7 @@ describe("ModelDisplay", () => {
       <ModelDisplay
         models={[textModel, videoModel]}
         verificationSummariesByKey={{}}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={true}
         showPriceComparisonGroups={true}
         handleGroupClick={vi.fn()}
@@ -750,7 +1347,7 @@ describe("ModelDisplay", () => {
           }),
         ]}
         verificationSummariesByKey={{}}
-        showRealPrice={true}
+        priceDisplay={{ target: CURRENCIES.CNY }}
         showEndpointTypes={true}
         showPriceComparisonGroups={true}
         handleGroupClick={vi.fn()}
@@ -764,6 +1361,12 @@ describe("ModelDisplay", () => {
     const tokenGroup = screen.getByRole("region", {
       name: "shared-model ui:billing.tokenBased",
     })
+    expect(
+      within(tokenGroup).getByRole("heading", {
+        name: "shared-model",
+        level: 2,
+      }),
+    ).not.toHaveClass("sr-only")
     const perCallGroup = screen.getByRole("region", {
       name: "shared-model ui:billing.perCall",
     })
@@ -821,7 +1424,7 @@ describe("ModelDisplay", () => {
           }),
         ]}
         verificationSummariesByKey={{}}
-        showRealPrice={true}
+        priceDisplay={{ target: CURRENCIES.CNY }}
         showEndpointTypes={true}
         showPriceComparisonGroups={true}
         handleGroupClick={vi.fn()}
@@ -867,6 +1470,7 @@ describe("ModelDisplay", () => {
                 ...ACCOUNT_SOURCE.account,
                 id: "account-2",
                 balance: { USD: 0, CNY: 60 },
+                exchangeRate: undefined,
               },
             },
           }),
@@ -877,7 +1481,7 @@ describe("ModelDisplay", () => {
         onVerifyModel={onVerifyModel}
         onVerifyCliSupport={onVerifyCliSupport}
         onOpenModelKeyDialog={onOpenModelKeyDialog}
-        showRealPrice={true}
+        priceDisplay={{ target: CURRENCIES.CNY }}
         showEndpointTypes={true}
         handleGroupClick={handleGroupClick}
         displayCapabilities={{ canVerify: true } as any}
@@ -906,10 +1510,7 @@ describe("ModelDisplay", () => {
       actionGroups: ["vip"],
     })
 
-    expect(defaultRateItem).toHaveAttribute(
-      "data-exchange-rate",
-      String(DEFAULT_USD_TO_CNY_RATE),
-    )
+    expect(defaultRateItem).toHaveAttribute("data-exchange-rate", "undefined")
     expect(defaultRateItem).toHaveAttribute("data-summary-status", "none")
 
     await user.click(screen.getByRole("button", { name: "verify-gpt-4o-mini" }))
@@ -948,7 +1549,7 @@ describe("ModelDisplay", () => {
           }),
         ]}
         verificationSummariesByKey={{}}
-        showRealPrice={true}
+        priceDisplay={{ target: CURRENCIES.CNY }}
         showEndpointTypes={true}
         showPriceComparisonGroups={true}
         handleGroupClick={vi.fn()}
@@ -982,7 +1583,7 @@ describe("ModelDisplay", () => {
         verificationSummariesByKey={{
           [profileSummaryKey]: { status: "failed" } as any,
         }}
-        showRealPrice={false}
+        priceDisplay={{ target: CURRENCIES.USD }}
         showEndpointTypes={false}
         handleGroupClick={vi.fn()}
       />,
@@ -1037,7 +1638,7 @@ describe("ModelDisplay", () => {
       <ModelDisplay
         models={initialModels}
         verificationSummariesByKey={{}}
-        showRealPrice={true}
+        priceDisplay={{ target: CURRENCIES.CNY }}
         showEndpointTypes={true}
         handleGroupClick={vi.fn()}
       />,
@@ -1054,7 +1655,7 @@ describe("ModelDisplay", () => {
       <ModelDisplay
         models={refreshedModels}
         verificationSummariesByKey={{}}
-        showRealPrice={true}
+        priceDisplay={{ target: CURRENCIES.CNY }}
         showEndpointTypes={true}
         handleGroupClick={vi.fn()}
       />,
@@ -1106,7 +1707,7 @@ describe("ModelDisplay", () => {
       <ModelDisplay
         models={initialModels}
         verificationSummariesByKey={{}}
-        showRealPrice={true}
+        priceDisplay={{ target: CURRENCIES.CNY }}
         showEndpointTypes={true}
         handleGroupClick={vi.fn()}
       />,
@@ -1123,7 +1724,7 @@ describe("ModelDisplay", () => {
       <ModelDisplay
         models={modelsWithoutExpandedRow}
         verificationSummariesByKey={{}}
-        showRealPrice={true}
+        priceDisplay={{ target: CURRENCIES.CNY }}
         showEndpointTypes={true}
         handleGroupClick={vi.fn()}
       />,
@@ -1133,7 +1734,7 @@ describe("ModelDisplay", () => {
       <ModelDisplay
         models={readdedModels}
         verificationSummariesByKey={{}}
-        showRealPrice={true}
+        priceDisplay={{ target: CURRENCIES.CNY }}
         showEndpointTypes={true}
         handleGroupClick={vi.fn()}
       />,

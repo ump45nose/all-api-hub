@@ -14,9 +14,12 @@ import {
 
 const origin = "https://sub2api.example"
 const flowKey = "all-api-hub:sub2api-oauth"
-const settingsPath = "/api/v1/settings/public"
-const logoutPath = "/api/v1/auth/logout"
-const mePath = "/api/v1/auth/me"
+const settingsUrl = "https://sub2api.example/api/v1/settings/public"
+const logoutUrl = "https://sub2api.example/api/v1/auth/logout"
+const meUrl = "https://sub2api.example/api/v1/auth/me"
+const geniusOrigin = "https://codexcli.club"
+const geniusSettingsUrl = geniusOrigin + "/api/v1/settings/public"
+const geniusLogoutUrl = geniusOrigin + "/api/v1/auth/logout"
 const request = { origin, requestId: "login-1", loginProvider: "linuxdo" }
 const providers = [
   "github",
@@ -68,20 +71,131 @@ async function reachCompletion() {
 }
 
 describe("Sub2API OAuth protocol", () => {
+  it("preserves a challenge during a logout mutation without repeating it", async () => {
+    fetchMock
+      .mockReset()
+      .mockResolvedValueOnce(json(enabledSettings))
+      .mockResolvedValueOnce(new Response('<meta name="aliyun_waf_bb">'))
+    expect(await invoke(handlePrepareSub2ApiOAuth)).toEqual({
+      success: false,
+      reason: "verification_required",
+      mutationRisk: true,
+    })
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      settingsUrl,
+      logoutUrl,
+    ])
+  })
   beforeEach(() => {
     vi.stubGlobal("fetch", fetchMock)
     fetchMock.mockReset()
     fetchMock.mockImplementation(async (path) => {
-      if (path === settingsPath) return json(enabledSettings)
-      if (path === logoutPath) return json({})
-      if (path === mePath) return json({ id: "17" })
+      if (path === settingsUrl || path === geniusSettingsUrl)
+        return json(enabledSettings)
+      if (path === logoutUrl || path === geniusLogoutUrl) return json({})
+      if (path === meUrl) return json({ id: "17" })
       throw new Error("Unexpected protocol request")
     })
     localStorage.clear()
     sessionStorage.clear()
+    document.body.innerHTML = ""
     history.replaceState(null, "", "/login")
   })
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it("automatically confirms the native region prompt before preparing OAuth", async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal("location", new URL("/login/", geniusOrigin))
+    document.body.innerHTML = `
+      <form action="${geniusOrigin}/login/">
+        <input type="email">
+        <input type="password">
+        <button type="submit">Sign in</button>
+      </form>
+      <section role="dialog" aria-labelledby="service-region-restriction-title">
+        <h2 id="service-region-restriction-title">Service region restrictions</h2>
+        <input type="checkbox" data-testid="service-region-restriction-checkbox">
+        <button type="button" data-testid="service-region-restriction-confirm">Confirm and continue</button>
+      </section>
+    `
+    const confirm = document.querySelector<HTMLButtonElement>("section button")!
+    const accepted = vi.fn(() => confirm.closest("section")!.remove())
+    confirm.addEventListener("click", accepted)
+    const preparation = invoke(handlePrepareSub2ApiOAuth, {
+      origin: geniusOrigin,
+    })
+    await vi.runAllTimersAsync()
+    await expect(preparation).resolves.toMatchObject({
+      success: true,
+      authorizationUrl: expect.stringContaining("/auth/oauth/linuxdo/start"),
+    })
+    expect(accepted).toHaveBeenCalledOnce()
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      geniusSettingsUrl,
+      geniusLogoutUrl,
+    ])
+  })
+
+  it("stops before OAuth logout if a late region prompt cannot be confirmed", async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal("location", new URL("/login", geniusOrigin))
+    const preparation = invoke(handlePrepareSub2ApiOAuth, {
+      origin: geniusOrigin,
+    })
+    await vi.advanceTimersByTimeAsync(100)
+    document.body.innerHTML = `
+      <section role="dialog" aria-labelledby="service-region-restriction-title">
+        <input type="checkbox" data-testid="service-region-restriction-checkbox" disabled>
+        <button type="button" data-testid="service-region-restriction-confirm">Confirm</button>
+      </section>
+    `
+    const confirm = vi.fn()
+    document.querySelector("button")!.addEventListener("click", confirm)
+    await vi.runAllTimersAsync()
+    await expect(preparation).resolves.toEqual({
+      success: false,
+      reason: "interaction_required",
+    })
+    expect(confirm).not.toHaveBeenCalled()
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      geniusSettingsUrl,
+    ])
+  })
+
+  it("prepares OAuth from the dashboard without requiring a stored declaration", async () => {
+    vi.stubGlobal("location", new URL("/dashboard", geniusOrigin))
+    storeSession()
+    await expect(
+      invoke(handlePrepareSub2ApiOAuth, {
+        origin: geniusOrigin,
+        loginProvider: "oidc",
+      }),
+    ).resolves.toMatchObject({
+      success: true,
+      authorizationUrl: expect.stringContaining("/auth/oauth/oidc/start"),
+    })
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
+      geniusSettingsUrl,
+      geniusLogoutUrl,
+    ])
+  })
+
+  it("does not click a similar prompt outside the console", async () => {
+    document.body.innerHTML = `
+      <section role="dialog" aria-labelledby="service-region-restriction-title">
+        <input type="checkbox" data-testid="service-region-restriction-checkbox">
+        <button type="button" data-testid="service-region-restriction-confirm">Confirm</button>
+      </section>
+    `
+    const clicked = vi.fn()
+    document.querySelector("section")!.addEventListener("click", clicked)
+    const preparation = invoke(handlePrepareSub2ApiOAuth)
+    await expect(preparation).resolves.toMatchObject({ success: true })
+    expect(clicked).not.toHaveBeenCalled()
+  })
 
   it("discovers native flags and the configured OIDC label without client IDs", () => {
     expect(discoverSub2ApiOAuthMethods(enabledSettings, providers)).toEqual([
@@ -148,11 +262,11 @@ describe("Sub2API OAuth protocol", () => {
         "/dashboard?all_api_hub_login=login-1",
       )
       expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([
-        settingsPath,
-        logoutPath,
+        settingsUrl,
+        logoutUrl,
       ])
       expect(fetchMock).toHaveBeenLastCalledWith(
-        logoutPath,
+        logoutUrl,
         expect.objectContaining({
           method: "POST",
           body: JSON.stringify({ refresh_token: "website-refresh" }),
@@ -178,7 +292,7 @@ describe("Sub2API OAuth protocol", () => {
   it("clears pending server cookies via logout even without a refresh token", async () => {
     await invoke(handlePrepareSub2ApiOAuth)
     expect(fetchMock).toHaveBeenLastCalledWith(
-      logoutPath,
+      logoutUrl,
       expect.objectContaining({
         method: "POST",
         body: "{}",
@@ -309,7 +423,7 @@ describe("Sub2API OAuth protocol", () => {
       identity: "17",
     })
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      mePath,
+      meUrl,
       expect.objectContaining({
         credentials: "include",
         redirect: "error",
@@ -377,6 +491,19 @@ describe("Sub2API OAuth protocol", () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it.each([0, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects invalid cached numeric identity %j before querying the server",
+    async (id) => {
+      await reachCompletion()
+      storeSession("fresh-access", id)
+      expect(await invoke(handleCompleteSub2ApiOAuth)).toEqual({
+        success: false,
+        reason: "identity_mismatch",
+      })
+      expect(fetchMock).not.toHaveBeenCalled()
+    },
+  )
+
   it.each([18, "", null, {}, "not-a-user-id"])(
     "rejects server identity %j instead of trusting cached auth_user",
     async (id) => {
@@ -420,7 +547,7 @@ describe("Sub2API OAuth protocol", () => {
       success: false,
       reason: "request_failed",
     })
-    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([mePath])
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([meUrl])
   })
 
   it("cleans up only the failed flow and the session it actually observed", async () => {

@@ -2,7 +2,10 @@
   "description": "Realiza el registro diario programado de cuentas elegibles, revisa ejecuciones completadas y reintenta tareas fallidas.",
   "execution": {
     "actions": {
+      "checkOnSite": "Check on site",
+      "continueOnPage": "Continuar en la página de check-in",
       "devModeHint": "Modo dev: los botones de acción siempre se muestran para pruebas.",
+      "openAccountCheckInPage": "Abrir página de check-in de la cuenta",
       "openExternal": "Check-in externo",
       "openFailedManual": "Abrir páginas de check-in de todas las cuentas con error",
       "openManual": "Inicio de sesión manual",
@@ -10,6 +13,29 @@
       "retryAccount": "Reintentar",
       "verifyStatus": "Verificar estado"
     },
+    "awards": {
+      "amountUnknown": "Monto desconocido · {{asset}}",
+      "credited": "Acreditada",
+      "details": "Detalles de la recompensa",
+      "entitlement": "Recompensa de derechos de uso",
+      "exchangedFrom": "Canjeada a partir de {{event}}",
+      "fulfillmentUnknown": "Estado de entrega desconocido",
+      "giftCredit": "Saldo de regalo",
+      "noExpiry": "Sin vencimiento",
+      "observedAt": "Observado el {{date}}",
+      "pendingRedemption": "Pendiente de canje",
+      "redeemed": "Canjeada",
+      "restrictions": {
+        "eligibleGroupsOnly": "Solo para grupos habilitados",
+        "nonTransferable": "No se puede transferir",
+        "nonWithdrawable": "No se puede retirar"
+      },
+      "targetUnknown": "Destino de la recompensa desconocido",
+      "title": "Recompensas confirmadas",
+      "unknownAsset": "Activo desconocido",
+      "wallet": "Recompensa en billetera"
+    },
+    "browserSessionReconnect": "No se pudo verificar la sesión del navegador. Para volver a conectarte, edita esta cuenta y selecciona «{{action}}». {{message}}",
     "debug": {
       "evaluateUiOpenPretrigger": "Dev: Evaluar si se cumplen las condiciones de 'Preactivar el check-in de hoy al abrir la UI'",
       "resetLastDailyRunDay": "Dev: Borrar marca de 'El check-in diario ya se ejecutó hoy'",
@@ -64,13 +90,16 @@
       "uncertain": "Confirmación pendiente"
     },
     "hints": {
+      "authorizationVerification": "Selecciona «Reintentar» y completa la verificación en la ventana de {{provider}} para continuar con el registro diario.",
       "invalidAccessToken": "Solución: es posible que el Access Token haya vencido. Vuelve a iniciar sesión en el sitio y luego, en 'Administración de cuentas → Editar cuenta', vuelve a identificar/actualizar automáticamente el Access Token. Si el problema continúa después de la identificación automática, obtén y modifica manualmente el Access Token.",
-      "manualVerificationRequired": "Intenta hacer clic primero en \"Abrir sitio\" y luego completa el inicio de sesión, Turnstile, PoW u otra verificación básica en el sitio para que el navegador tenga una sesión válida antes de reintentar el check-in automático. Si sigue fallando repetidamente después de la verificación, es posible que el flujo actual de check-in automático aún no admita este sitio, así que usa el inicio de sesión manual por ahora.",
+      "manualVerificationRequired": "Abre el sitio y espera a que terminen las comprobaciones automáticas. Si se solicita una verificación manual, complétala tú. Si ya hiciste el check-in de hoy, no lo envíes de nuevo.",
       "noTabWithId": "Consejo: no cierres ninguna pestaña/ventana abierta automáticamente por la extensión. La extensión las cerrará después de poco tiempo. Si debes cerrarlas manualmente, espera al menos 1 minuto antes de hacerlo.",
+      "oauthVerification": "La próxima vez que hagas el registro diario, completa la verificación en la ventana de {{provider}}.",
       "openExternalCheckIn": "Abrir de forma predeterminada los check-ins externos pendientes. Ctrl/Cmd abre todos; Shift abre en una ventana nueva.",
       "openFailedManualNewWindow": "Abre la página de check-in del sitio para cada cuenta cuyo último check-in automático falló. Usa Mayús+clic para abrirlas en una ventana nueva.",
       "siteTypeCheckinUnsupported": "Solución: en 'Administración de cuentas → Editar cuenta', confirma que el tipo de sitio coincida con el sitio real. El título de la página puede ser una carcasa genérica (por ejemplo 'New API') mientras la instancia usa otro backend, así que la detección automática puede elegir el tipo equivocado. Si el tipo se detectó automáticamente, vuelve a iniciar sesión en el sitio de destino y detecta otra vez, o elige tú el tipo correcto y ejecuta de nuevo. Si el tipo es correcto y el check-in sigue fallando, probablemente el sitio aún no admita check-in automático: usa 'Abrir sitio' o 'Inicio de sesión manual'.",
-      "siteTypeMismatch": "Este sitio corresponde a {{suggestedType}}, que difiere del Tipo de sitio seleccionado {{storedType}}. Cambia el Tipo de sitio en 'Editar cuenta' a {{suggestedType}} y vuelve a ejecutar."
+      "siteTypeMismatch": "Este sitio corresponde a {{suggestedType}}, que difiere del Tipo de sitio seleccionado {{storedType}}. Cambia el Tipo de sitio en 'Editar cuenta' a {{suggestedType}} y vuelve a ejecutar.",
+      "uncertainReconciliationUnavailable": "The request was sent, confirmation is unavailable, and no retry was performed. Check the site before trying again."
     },
     "manualTitle": "Check-in por lotes",
     "pagination": {
@@ -79,10 +108,7 @@
       "rowsPerPage": "Filas por página",
       "summary": "Mostrando {{start}}–{{end}} de {{total}}"
     },
-    "refresh": "Actualizar",
-    "reward": {
-      "title": "Recompensa de este check-in"
-    },
+    "retryStatusLoad": "Volver a cargar resultados",
     "runNow": "Ejecutar ahora",
     "statistics": {
       "result": "Resultado"
@@ -94,6 +120,7 @@
       "success": "Registro en esta ejecución",
       "uncertain": "Confirmación pendiente"
     },
+    "statusLoadError": "No se pudieron cargar los resultados del registro. Vuelve a intentarlo; los resultados que se muestran son de la última carga exitosa.",
     "table": {
       "accountName": "Nombre de cuenta",
       "actions": "Acciones",
@@ -101,7 +128,9 @@
       "status": "Estado",
       "time": "Hora"
     },
-    "title": "Check-in automático"
+    "title": "Check-in automático",
+    "uncertainUnavailable": "Request sent, but confirmation is unavailable. No retry was performed to avoid a duplicate.",
+    "uncertainUnknown": "Request sent, but the result is still uncertain. Verify the status or open the site before trying again."
   },
   "manualDescription": "Realiza manualmente el registro diario de cuentas elegibles en lote, revisa ejecuciones completadas y reintenta tareas fallidas.",
   "messages": {
@@ -123,6 +152,7 @@
       "retryFailed": "Falló el reintento: {{error}}",
       "runFailed": "No se pudo ejecutar el check-in automático: {{error}}",
       "statusVerificationFailed": "No pudimos verificar el estado de check-in seleccionado. Inténtalo de nuevo o abre el sitio de la cuenta.",
+      "statusVerificationMethodChanged": "El método de check-in cambió. Este resultado corresponde al método anterior.",
       "statusVerificationNotSaved": "Se leyó el estado del check-in, pero no se pudo guardar",
       "statusVerificationUnsupported": "Este método de check-in no puede leer el estado de hoy",
       "uiOpenPretriggerDidNotStart": "La preactivación al abrir la UI no inició: {{reason}}",
@@ -156,6 +186,119 @@
       "settingsSaved": "La configuración de check-in automático se guardó.",
       "statusVerified": "Se verificó el estado de check-in seleccionado.",
       "uiOpenPretriggerEligible": "La preactivación al abrir la UI es elegible."
+    },
+    "warning": {
+      "quickWebsiteCheckIn": "Haz el check-in en el sitio. En {{page}} → {{results}}, selecciona {{more}} → {{verify}} en la fila de esta cuenta.",
+      "runCompletedPendingConfirmation": "Algunos registros están pendientes de confirmación. Consulta los resultados para ver los detalles.",
+      "runCompletedWithFailures": "El check-in automático terminó con errores. Consulta los resultados para ver los detalles.",
+      "websiteCheckInPending": "Aún no hay un check-in registrado para hoy."
+    }
+  },
+  "methods": {
+    "a6ApiFreeToken": {
+      "description": "Reclama el check-in diario de Free Tokens que desbloquea los modelos gratuitos de hoy. La verificación deslizante del sitio se resuelve automáticamente y el resultado se confirma leyendo el estado del sitio.",
+      "name": "Check-in diario de Free Tokens de {{source}}"
+    },
+    "bizDecipherFreeGift": {
+      "description": "Solo reclama el regalo diario gratis. Participa en el sitio en los sorteos que cuestan puntos o saldo.",
+      "name": "Regalo diario gratis de {{source}}"
+    },
+    "daily": {
+      "description": "Este método usa el protocolo de check-in de terceros de {{source}} y solo funciona en instalaciones compatibles.",
+      "name": "Check-in diario de {{source}}"
+    },
+    "freeGgAllowance": {
+      "description": "Reclama el saldo diario, que se restablece a medianoche UTC+8. Visitar el sitio o actualizar la cuenta también puede reclamarlo. Primero se revisa el registro para evitar repetir la operación.",
+      "name": "Saldo diario de {{source}}"
+    },
+    "generic": {
+      "name": "Check-in diario"
+    },
+    "hanhegufei": {
+      "hold": "El sitio está revisando tu check-in anterior. Vuelve a intentarlo cuando lo confirme.",
+      "ineligible": "Esta cuenta no cumple actualmente los requisitos para el check-in. Consulta al administrador del sitio para obtener más información.",
+      "migration": "El sitio está migrando los registros de check-in anteriores. Podrás hacer el check-in cuando termine la migración."
+    },
+    "infistar": {
+      "blocked": "Esta cuenta no puede reclamar la recompensa por ahora.",
+      "checked": "La última consulta indicó que ya se había hecho el registro del día.",
+      "description": "La extensión consulta el estado del centro de recompensas y reclama automáticamente la recompensa diaria cuando la cuenta es elegible. Al guardar, el ícono de registro de la lista de cuentas abre el centro de recompensas de forma predeterminada. Una página de registro personalizada tiene prioridad.",
+      "exhausted": "El fondo mensual se agotó. Se renueva el primer día del próximo mes.",
+      "manual": "El registro diario está disponible.",
+      "paymentRequired": "Se requiere un pago válido en el sitio oficial. Los códigos de canje y créditos promocionales no cuentan."
+    },
+    "kakouAi": {
+      "assistanceOff": "Haz el check-in en la página de recompensas o elige «Esperar mi verificación» en esta cuenta.",
+      "description": "Inicia sesión en Kakou AI en este navegador. Con la asistencia web activada, la extensión pulsa el botón de check-in en la página de recompensas. Al cobrar en la web agotas la oportunidad de hoy. La aplicación de escritorio puede ofrecer más."
+    },
+    "login": {
+      "description": "Inicia sesión en {{source}} y verifica el resultado del registro diario.",
+      "name": "Check-in por inicio de sesión en {{source}}"
+    },
+    "sources": {
+      "a6Api": "A6API",
+      "agentRouter": "Agent Router",
+      "aiRouter": "AI-ROUTER",
+      "apiKeyCasa": "ApiKey Casa",
+      "baiApi": "Bai API",
+      "bizDecipher": "BizDecipher",
+      "chatflows": "ChatflowsAI",
+      "clawhud": "Clawhud",
+      "daigua": "DaiGua",
+      "denxio": "Denxio",
+      "freeApi": "Luna",
+      "freeGg": "FreeGG",
+      "geniusProgrammer": "Genius Programmer Relay",
+      "gogogo": "Qingxiang AI",
+      "guguga": "GuGuGa API",
+      "hanhegufei": "Hanhegufei",
+      "hiyo": "Hiyo Free",
+      "hqb": "Huaqiangbei AI",
+      "hubway": "HUBWAY",
+      "huihui": "Huihui Cloud",
+      "infistar": "Infistar",
+      "jarvisAi": "JarvisAI",
+      "kakouAi": "Kakou AI",
+      "linxi": "100xLabs",
+      "loxo": "Loxo",
+      "nbapi": "NBAPI",
+      "nexavlinks": "NexaVlinks",
+      "omniAi": "OmniAi",
+      "openMinds": "OpenMinds",
+      "sidrune": "Sidrune",
+      "sub2apiPro": "Sub2API Pro",
+      "suixiang": "Suixiang",
+      "tokenFuture": "TokenFuture",
+      "toolcode": "ToolCode",
+      "vc": "VC",
+      "wuxiankeneng": "Wuxiankeneng",
+      "xiaobaiCode": "Xiaobai Code",
+      "xingchi": "Xingchi",
+      "xingya": "Xingya",
+      "xishuApi": "Xishu API",
+      "xmiaom": "Xmiaom",
+      "ybo": "YBO",
+      "zdxjl": "ZDXJL"
+    },
+    "stellaisle": {
+      "monthlyRecharge": "Este sitio requiere una recarga de cualquier monto este mes para habilitar el registro diario."
+    },
+    "vcGift": {
+      "description": "Las recompensas se acreditan al saldo de regalo y solo se pueden usar en grupos permitidos. No se pueden retirar ni transferir. Si se requiere verificación de seguridad, realiza el registro diario en el panel del sitio."
+    },
+    "websiteCheckIn": {
+      "description": "La extensión solo consulta el estado. Registra tu asistencia en {{source}}."
+    },
+    "wuxiankeneng": {
+      "alreadyCheckedOn": "Intento del {{day}}. El sitio indicó que ya te habías registrado.",
+      "completed": "Ya recibiste las recompensas de los 7 días.",
+      "creditLabel": "Crédito de {{source}} (CNY)",
+      "creditUnit": "CNY de crédito",
+      "description": "El primer registro inicia una racha de 7 días, una sola vez por cuenta. El día cambia a medianoche, hora de Pekín. Si omites un día, termina tu participación. Elige un horario de registro automático que no cruce la medianoche de Pekín.",
+      "ended": "La campaña terminó. No se realizarán más registros automáticos en esta cuenta.",
+      "missed": "Tu participación terminó porque omitiste un día de registro.",
+      "unconfirmed": "{{reason}} No se pudo confirmar el registro de hoy.",
+      "unconfirmedOn": "{{reason}} No se pudo confirmar el registro del {{day}}."
     }
   },
   "personalGroup": {
@@ -174,16 +317,36 @@
   },
   "providerFallback": {
     "alreadyCheckedToday": "Ya hizo check-in hoy",
+    "authorizationVerification": "La verificación de {{provider}} impidió el inicio de sesión en AgentRouter.",
+    "checkinAppRequired": "El sitio rechazó el registro diario. Revisa en la aplicación oficial si cumples los requisitos.",
     "checkinFailed": "El check-in falló y el sitio no indicó el motivo. Inténtalo de nuevo más tarde o haz el check-in manualmente.",
+    "checkinRulesConfirmation": "Revisa las reglas del check-in en el sitio. Si estás de acuerdo, confírmalas y haz el check-in allí. Luego actualiza tu cuenta en la extensión. {{checkInUrl}}",
+    "checkinSessionUnconfirmed": "No se pudo confirmar el registro. Inicia sesión en el sitio con esta cuenta y revisa el historial de la fecha del intento antes de volver a intentarlo.",
     "checkinSuccessful": "Check-in correcto",
-    "endpointNotSupported": "Este sitio no tiene un método de check-in que la extensión pueda usar; normalmente el \"Tipo de sitio\" de la cuenta no coincide con el sitio real.",
+    "checkinVerificationLimited": "El sitio limitó temporalmente los intentos de verificación{{cooldown}}. Vuelve a intentarlo más tarde en la página de check-in. {{checkInUrl}}",
+    "checkinVerificationMinutes": " ({{cooldown}} min)",
+    "checkinVerificationRequired": "Completa la verificación en la página de check-in. Revisa el registro de hoy y actualiza la cuenta en la extensión. {{checkInUrl}}",
+    "checkinVerificationSeconds": " ({{cooldown}} s)",
+    "creditDelayed": "Registro diario completado. Los créditos se añadirán más tarde.",
+    "dailyLoginCookie": "Vuelve a iniciar sesión hoy en el sitio con la misma cuenta. En Editar cuenta, importa la sesión actual. Guarda los cambios y vuelve a intentar el registro.",
+    "dailyLoginRequired": "Vuelve a iniciar sesión hoy en el sitio con la misma cuenta. En Editar cuenta, importa la sesión actual si usas cookies o configura el inicio de sesión si usas un token. Guarda los cambios y vuelve a intentar el registro.",
+    "dailyLoginToken": "Vuelve a iniciar sesión hoy en el sitio con la misma cuenta. En Editar cuenta, configura un método de inicio de sesión. Guarda los cambios y vuelve a intentar el registro.",
+    "dashboardSessionRequired": "Para el registro diario necesitas una sesión en el sitio con esta cuenta. Edita la cuenta para usar la autenticación con Cookie o configurar el inicio de sesión.",
+    "endpointNotSupported": "Un endpoint solicitado durante el check-in no está disponible o no es compatible. Abre el sitio para revisar el inicio de sesión y el proceso de check-in; si el problema persiste, incluye un nuevo informe de ejecución.",
+    "linuxDoLogin": "El acceso a AgentRouter se detuvo en la página de inicio de sesión de Linux DO. Inicia sesión en Linux DO en este navegador y vuelve a intentarlo.",
+    "linuxDoTimeout": "Se agotó el tiempo de acceso a AgentRouter mediante Linux DO. Revisa tu sesión de Linux DO y el registro de hoy antes de volver a intentarlo.",
     "loginProviderRequired": "Inicio de sesión sin configurar. Edita la cuenta y configura el inicio de sesión.",
+    "nativePageClickUnconfirmed": "La extensión no pudo confirmar si hizo clic en el botón de check-in. Revisa el registro de hoy en la página de check-in para evitar enviar la solicitud dos veces. {{checkInUrl}}",
     "nativePageIdentityMismatch": "La página de check-in abierta para este sitio tenía la sesión de otra cuenta, no la que quieres registrar. Inicia sesión en este sitio con esa cuenta y vuelve a intentarlo: {{checkInUrl}}",
     "nativePageIdentityMissing": "La extensión abrió la página de check-in de este sitio, pero no pudo saber qué cuenta tenía la sesión. Inicia sesión en este sitio con la cuenta que quieres registrar y vuelve a intentarlo; si sigue pasando, vuelve a detectar la cuenta en \"Editar cuenta\": {{checkInUrl}}",
     "nativePageStatusUnconfirmed": "El check-in aún no está confirmado. La extensión pulsó el botón, pero no encontró un registro de hoy. Abre la página y completa el check-in si sigue pendiente: {{checkInUrl}}",
     "nativePageTargetNotFound": "No se encontró el botón de check-in en la página de check-in de este sitio (puede que aún esté cargando o que el sitio haya cambiado). Abre esa página y haz el check-in manualmente: {{checkInUrl}}",
     "nativePageTriggerFailed": "La extensión no pudo pulsar el botón de check-in en la página de este sitio (quizá la página va lenta o la acción se limitó temporalmente). Abre esa página y haz el check-in manualmente: {{checkInUrl}}",
-    "nativePageVerificationRequired": "Una verificación humana bloqueó el check-in y no se detectó su finalización durante la espera. Abre la página, resuelve el captcha y confirma el check-in de hoy. Si el estado de la extensión no se actualiza, vuelve a intentarlo: {{checkInUrl}}",
+    "nativePageVerificationRequired": "Terminó el tiempo de espera sin que se confirmara la verificación humana. Continúa el check-in en el sitio y confirma allí el registro de hoy. {{checkInUrl}}",
+    "oauthPreparationFailed": "El check-in se detuvo antes de iniciar la autorización con el proveedor externo. Inténtalo más tarde o abre el sitio y haz el check-in manualmente.",
+    "oauthVerification": "La verificación humana en la ventana de {{provider}} impidió el inicio de sesión.",
+    "openMindsFull": "El saldo diario estaba completo al momento del registro.",
+    "openMindsFullHint": "Tu saldo diario está completo. Usa una parte y vuelve a solicitar la recarga hoy.",
     "relayForBenefits": "Beneficios recibidos: {{details}}",
     "relayForMakeup": "No hay recompensa de hoy. Elige fechas pendientes en el calendario oficial: {{url}}",
     "relayForPartial": "Recibidas {{completed}} de {{total}} campañas. Resultado restante: {{error}}",
@@ -193,7 +356,14 @@
     "turnstileBrowserRelayUnavailable": "La verificación automática de Turnstile requiere el servicio local Browser Relay, que no está disponible. Este check-in no está confirmado: {{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "Ya hay otra cuenta con sesión en este sitio, así que la extensión necesita una ventana de incógnito para abrir la página de check-in de esta cuenta, pero no tiene permiso para ejecutarse en incógnito. Permite la extensión en incógnito desde los ajustes de extensiones del navegador y vuelve a intentarlo, o completa tú la verificación en la página de check-in: {{checkInUrl}}",
     "turnstileManualRequired": "La extensión intentó completar Cloudflare Turnstile en la página con sesión iniciada, pero el sitio no devolvió un resultado válido. Este check-in no está confirmado: {{checkInUrl}}",
-    "unknownError": "Ocurrió un error desconocido. Vuelve a intentarlo más tarde."
+    "unknownError": "Ocurrió un error desconocido. Vuelve a intentarlo más tarde.",
+    "verificationAssistanceDisabled": "Se requiere una verificación humana. Abre la página de check-in para completarla: {{checkInUrl}}"
+  },
+  "providerJarvisAi": {
+    "capped": "Check-in completado. Alcanzaste el límite de crédito por check-ins. Tu racha continúa.",
+    "disabled": "JarvisAI desactivó esta cuenta.",
+    "noCredit": "Sin crédito adicional",
+    "partial": "Check-in completado. Solo se acreditó una parte de la recompensa hasta alcanzar el límite. Tu racha continúa."
   },
   "providerWong": {
     "checkinDisabled": "La función de check-in está deshabilitada"
@@ -203,8 +373,8 @@
     "label": "Aviso de riesgos del registro diario automático"
   },
   "settings": {
-    "continueWhenVerificationRequired": "Intentar desde la página si la verificación bloquea el check-in",
-    "continueWhenVerificationRequiredDesc": "Desactivado por defecto. Al activarlo, solo se intenta abrir la página y pulsar el botón de check-in. Normalmente aún tendrás que resolver un CAPTCHA; el éxito no está garantizado. Activa los recordatorios en «Asistencia para verificar el sitio → Cuando la verificación te necesita». Al desactivarlo, este intento termina sin abrir la página. Cada cuenta puede cambiar este ajuste.",
+    "continueWhenVerificationRequired": "Continuar el check-in si se requiere verificación manual",
+    "continueWhenVerificationRequiredDesc": "Desactivado de forma predeterminada. Puedes cambiarlo por cuenta. Al activarlo, la página de check-in se mantiene abierta mientras verificas. La verificación automática se intenta aunque esté desactivado.",
     "deterministicTimeDesc": "Elige la hora exacta (HH:mm) para iniciar el check-in cuando el modo determinista esté habilitado.",
     "deterministicTimeTitle": "Hora determinista",
     "enable": "Habilitar check-in automático",
@@ -246,18 +416,23 @@
     "checkin_unconfirmed": "Check-in sin confirmar. Revisa el registro de hoy en el sitio.",
     "credentials_missing": "Faltan credenciales. Actualízalas o vuelve a detectar la cuenta en \"Editar cuenta\".",
     "detection_disabled": "La detección de check-in está desactivada para esta cuenta.",
+    "device_claimed_today": "Este dispositivo ya recibió la recompensa de hoy. Esta cuenta aún no ha hecho el check-in de hoy.",
+    "endpoint_unavailable": "Endpoint de la solicitud de check-in no disponible",
     "execution_context_invalid": "Esta ejecución no pudo obtener una sesión utilizable. Vuelve a iniciar el check-in.",
     "login_provider_in_use": "Ya hay otra cuenta de AgentRouter usando este método de inicio de sesión. Elige otro o ajústalo allí.",
     "login_provider_required": "Inicio de sesión sin configurar. Edita la cuenta y configura el inicio de sesión.",
+    "manual_checkin_required": "Registra tu asistencia en el sitio y elige Más → Verificar estado.",
     "manual_verification_required": "Verificación humana pendiente. Complétala en el sitio.",
     "method_disabled": "Este sitio tiene el check-in desactivado ahora mismo.",
     "method_not_matched": "El método de check-in ya no coincide con este sitio. Vuelve a detectarlo.",
     "method_unavailable": "El método de check-in seleccionado no está disponible. Vuelve a detectarlo.",
     "method_unsupported": "Este sitio no admite el método de check-in seleccionado. Vuelve a detectarlo o elige otro.",
+    "mutation_outcome_unknown": "Check-in sin confirmar. Revisa el registro de la fecha del intento antes de reintentar.",
     "network_error": "La conexión de red falló y el check-in no terminó. Revisa tu conexión y vuelve a intentarlo.",
     "no_available_method": "No hay un método de registro integrado disponible. Usa una URL externa o solicita soporte.",
     "no_provider": "El tipo de sitio de esta cuenta aún no admite check-in automático.",
     "no_selected_method": "No hay método de check-in seleccionado. Vuelve a detectarlo o elígelo en \"Editar cuenta\".",
+    "origin_rejected": "Origen de la solicitud de check-in rechazado. Revisa el estado de hoy en el sitio y hazlo manualmente si hace falta.",
     "permission_denied": "El sitio rechazó el check-in. Inicia sesión otra vez y vuelve a intentarlo.",
     "session_busy": "Ya hay otro inicio de sesión en curso. Inténtalo de nuevo más tarde.",
     "site_ineligible": "No se cumplen los requisitos de registro del sitio",
@@ -275,7 +450,8 @@
       "methodSelected": "Seleccionado",
       "pending": "Pendiente",
       "providerAvailable": "Disponible",
-      "providerUnavailable": "No disponible"
+      "providerUnavailable": "No disponible",
+      "statusOnly": "Solo consulta de estado"
     },
     "description": "Muestra la preparación de las cuentas registrada en la última ejecución. Las cuentas pendientes entran al check-in cuando haces clic en \"Ejecutar ahora\" o cuando llega la hora programada.",
     "filters": {
@@ -296,6 +472,7 @@
       "statusAll": "Todos los estados recientes",
       "statusLabel": "Filtrar por estado reciente"
     },
+    "manualRewardUnconfirmed": "No se confirmó si puedes recibir la recompensa. Vuelve a detectar el método de registro.",
     "table": {
       "autoCheckin": "Check-in automático",
       "lastResult": "Actualizado",
@@ -330,7 +507,6 @@
     }
   },
   "uiOpenPretrigger": {
-    "close": "Cerrar",
     "completedToast": "Registro automático: {{success}} registrados · {{alreadyChecked}} ya registrados · {{skipped}} omitidos.",
     "dialogDescription": "La ejecución diaria programada de hoy se activó antes al abrir la UI.",
     "dialogTitle": "Check-in automático terminado",

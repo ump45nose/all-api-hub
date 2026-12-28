@@ -1,12 +1,22 @@
 {
   "actions": {
+    "accounts": "Gerenciar contas",
+    "addAccount": "Adicionar conta",
+    "adjust": "Ajustar filtros",
     "applySettings": "Aplicar configurações",
-    "prune": "Remover dados antigos",
-    "refreshNow": "Atualizar agora"
+    "extend": "Ver últimos 90 dias",
+    "prune": "Limpar registros vencidos",
+    "pruneHint": "Remover registros de todas as contas com mais de {{days}} dias",
+    "refreshNow": "Atualizar todas as contas",
+    "refreshSelected_one": "Atualizar {{count}} conta selecionada",
+    "refreshSelected_many": "Atualizar {{count}} contas selecionadas",
+    "refreshSelected_other": "Atualizar {{count}} contas selecionadas",
+    "reload": "Recarregar histórico",
+    "reset": "Redefinir filtros"
   },
   "breakdown": {
     "chartTypes": {
-      "histogram": "Histograma",
+      "bars": "Barras",
       "pie": "Pizza"
     },
     "controls": {
@@ -16,26 +26,79 @@
     "coverage": "Contas com dados: {{covered}}/{{total}}",
     "empty": "Não há dados para exibir para este detalhamento.",
     "hints": {
-      "pieDisabledForNegative": "Os gráficos de pizza não estão disponíveis para valores negativos."
+      "pieAbsoluteValues": "A participação de cada conta é calculada com valores absolutos.",
+      "pieDisabledForZero": "O gráfico de pizza não está disponível quando todos os valores são zero.",
+      "pieNotSummable": "Não é possível somar esta métrica para gerar um gráfico de pizza.",
+      "switchedToBars": "Exibindo o gráfico de barras."
     },
     "title": "Detalhamento da conta"
   },
-  "description": "Consulte tendências diárias de saldo, receitas e despesas para acompanhar os fundos das contas.",
+  "charts": {
+    "view": "Visualização do gráfico"
+  },
+  "dashboard": {
+    "active": "Com uso",
+    "all": "Todos",
+    "archive": "Último registro",
+    "conflict": "Conflito · excluído",
+    "currency": "Moeda original",
+    "excludedCount": "Exclusões por conflito · {{total}}",
+    "explanation": "É usado o último saldo válido de cada conta no período. As datas podem variar entre as contas. Contas que podem compartilhar uma carteira ficam fora dos totais de saldo e fluxo na moeda original, mesmo após a atualização.",
+    "extras": "Outras cotas",
+    "latestSnapshot": "Último registro",
+    "noBillingDay": "Última leitura · dia de cobrança ausente",
+    "noFlow": "Sem movimentação · Saiba por quê",
+    "noFlowHint": "Não há receitas ou despesas nas contas incluídas. Amplie o período ou verifique as configurações de captura.",
+    "noWallet": "Sem saldos em USD ou CNY para somar",
+    "paused": "Registro pausado. O histórico salvo continua disponível.",
+    "pending": "Pendentes",
+    "pendingCount_one": "{{count}} pendente",
+    "pendingCount_many": "{{count}} pendentes",
+    "pendingCount_other": "{{count}} pendentes",
+    "reference": "Referência",
+    "retryMissing_one": "Atualizar apenas {{count}} conta pendente",
+    "retryMissing_many": "Atualizar apenas {{count}} contas pendentes",
+    "retryMissing_other": "Atualizar apenas {{count}} contas pendentes",
+    "sharedWallet": "Possível carteira compartilhada · fora do total",
+    "singleDay": "A tendência requer dados de dois dias. Amplie o período ou atualize em outro dia.",
+    "updated": "Atualizadas hoje {{updated}}/{{total}}",
+    "version": "Formato de histórico incompatível. Atualize a extensão e tente novamente. Os dados foram preservados.",
+    "zero": "Sem uso"
+  },
+  "description": "Veja como os saldos e as cotas das suas contas mudam.",
   "empty": {
-    "description": "Ative o histórico de saldo e atualize uma conta para registrar o primeiro instantâneo.",
-    "title": "Nenhum instantâneo ainda"
+    "addHint": "Adicione uma conta de um site. Uma atualização bem-sucedida registrará os saldos e as cotas do dia.",
+    "allDisabled": "Nenhuma conta ativa",
+    "description": "Ao atualizar as contas com sucesso, os saldos e as cotas do dia são registrados.",
+    "disabled_one": "Sua {{count}} conta está desativada. Ative-a ou adicione outra para registrar saldos ao atualizar.",
+    "disabled_many": "As {{count}} contas estão desativadas. Ative uma ou adicione outra para registrar saldos ao atualizar.",
+    "disabled_other": "As {{count}} contas estão desativadas. Ative uma ou adicione outra para registrar saldos ao atualizar.",
+    "noAccounts": "Ainda não há contas",
+    "savedDisabled_one": "Sua {{count}} conta está desativada. Ative-a para ver o histórico salvo.",
+    "savedDisabled_many": "As {{count}} contas estão desativadas. Ative uma para ver o histórico salvo.",
+    "savedDisabled_other": "As {{count}} contas estão desativadas. Ative uma para ver o histórico salvo.",
+    "title": "Ainda não há saldos registrados"
   },
   "emptyRange": {
-    "description": "Existem instantâneos, mas nenhum se enquadra no intervalo de datas selecionado. Tente ampliar o alcance ou atualizar uma conta.",
-    "title": "Nenhum instantâneo neste intervalo"
+    "description": "Há registros em outras datas. Tente ampliar o período.",
+    "enableHint": "Se você desativou uma conta, reative-a para ver o histórico salvo.",
+    "filtered": "Nenhum registro corresponde aos filtros",
+    "filterHint": "Redefina os filtros ou altere as contas, a moeda ou as datas.",
+    "noEnabledHistory": "Nenhum registro nas contas ativas",
+    "title": "Nenhum registro neste período"
   },
   "filters": {
+    "accountCount_one": "{{count}} conta",
+    "accountCount_many": "{{count}} contas",
+    "accountCount_other": "{{count}} contas",
     "accounts": "Contas",
     "accountsHint": "Selecione as contas a serem incluídas nos gráficos.",
     "allAccounts": "Todas as contas",
     "allTags": "Todas as tags",
+    "description": "Filtre por etiquetas, contas, moeda e período. As alterações são aplicadas imediatamente.",
     "endDay": "Data de término",
     "noDataInRange": "Nenhum dado neste intervalo",
+    "noResults": "Nenhum resultado correspondente",
     "quickRanges": {
       "180d": "180 dias",
       "30d": "30 dias",
@@ -45,16 +108,32 @@
     },
     "range": "Período",
     "rangeHint": "Delimitado pela janela de retenção ({{days}} dias).",
+    "searchAccounts": "Pesquisar contas",
+    "searchTags": "Pesquisar etiquetas",
     "startDay": "Data de início",
     "tags": "Tags",
-    "tagsHint": "Filtre contas por tags."
+    "tagScope": "As etiquetas filtram apenas o relatório. Todas as contas ativas serão atualizadas.",
+    "tagsHint": "Filtre contas por tags.",
+    "title": "Filtros"
+  },
+  "help": {
+    "automatic": "Registro automático",
+    "automaticText": "O histórico vem ativado. Atualizações manuais ou automáticas de uma ou de todas as contas atualizam o registro do dia quando bem-sucedidas. Os saldos, as cotas e as movimentações dependem dos dados de cada site.",
+    "description": "Saiba o que é registrado a cada atualização e quando as tendências aparecem.",
+    "night": "Atualização automática no fim do dia (desativada por padrão)",
+    "nightText": "Ative nas configurações para tentar uma atualização extra perto das {{time}} e registrar as movimentações do dia. É preciso que o navegador permita agendar tarefas e a tentativa pode falhar. As atualizações normais são independentes.",
+    "refresh": "O que o botão de atualização faz?",
+    "refreshText": "Busca os dados mais recentes e atualiza o registro de hoje. Atualiza apenas as contas marcadas ou, se nenhuma estiver marcada, todas as ativas. Datas, moeda original e etiquetas filtram apenas o relatório.",
+    "title": "Como os saldos são registrados?",
+    "trend": "Por que não vejo a tendência?",
+    "trendText": "Atualizações no mesmo dia alteram o mesmo registro. São necessários pelo menos dois dias de dados. Não é possível recuperar saldos anteriores."
   },
   "hints": {
     "disabled": {
       "actions": {
-        "openSettings": "Abrir configurações"
+        "openSettings": "Ir para configurações"
       },
-      "description": "Ative Histórico de saldo nas configurações para começar a gravar instantâneos.",
+      "description": "Ative “Registrar histórico de saldo” para salvar saldos e cotas do dia após uma atualização bem-sucedida.",
       "title": "Histórico de saldo desativado"
     },
     "incompleteSelection": {
@@ -62,8 +141,26 @@
       "title": "O total pode estar incompleto"
     }
   },
+  "legacy": {
+    "accountDetails": "Valores convertidos da conta",
+    "columnsHint": "Os valores usam a moeda de referência de Filtros. Selecione o cabeçalho de uma coluna para ordenar as contas.",
+    "coverage": "Dias com valores de referência",
+    "currency": "Moeda de referência",
+    "currencyHint": "Os valores em CNY usam a taxa de câmbio atual da conta.",
+    "missingEnd": "Nenhum saldo antigo registrado no último dia do período ({{day}}). Os últimos registros abaixo servem de referência e ficam fora dos totais na moeda original.",
+    "referenceRate": "{{account}} · Referência em {{date}}: 1 USD = {{rate}} CNY",
+    "referenceRates": "Taxas de câmbio de referência",
+    "showColumns": "Mostrar colunas de valores convertidos",
+    "title": "Registros anteriores convertidos",
+    "totalsHint": "Os registros antigos usam a moeda de referência selecionada."
+  },
   "messages": {
     "error": {
+      "captureResultUnavailable": "Resultado da captura indisponível.",
+      "firstRefresh": "Falha na atualização. Verifique sua conexão e tente novamente.",
+      "lastLoadedDescription": "Exibindo o último histórico carregado. A recarga falhou; tente novamente para atualizá-lo.",
+      "loadDescription": "O histórico salvo não foi substituído. Tente novamente ou use uma versão compatível do aplicativo.",
+      "loadTitle": "Não foi possível carregar o histórico",
       "pruneFailed": "Falha na remoção: {{error}}",
       "refreshFailed": "Falha na atualização: {{error}}",
       "settingsSaveFailed": "Falha ao salvar configurações: {{error}}"
@@ -78,14 +175,76 @@
       "pruneCompleted": "Dados antigos removidos",
       "refreshCompleted": "Atualização concluída",
       "settingsSaved": "Configurações salvas"
+    },
+    "warning": {
+      "missingObservations": "Algumas contas ainda estão sem dados de saldo ou cota de hoje.",
+      "refreshIncomplete": "Contas registradas: {{captured}}. Sem registro: {{uncaptured}}."
     }
+  },
+  "metricHelp": {
+    "allowanceHint": "Cota restante informada pelo provedor, que define seu uso e sua validade.",
+    "bonusHint": "Créditos concedidos pelo provedor, às vezes chamados de Bonus credits. O provedor define as despesas cobertas e a validade.",
+    "convertedHint": "Saldo histórico na moeda de referência selecionada nos filtros, convertido pela taxa de câmbio atual da conta.",
+    "estimatedHint": "Estimativa de referência baseada em dois saldos arquivados e no consumo registrado no dia. Os períodos podem ser diferentes.",
+    "incomeHint": "Créditos na conta registrados pelo provedor.",
+    "ledgerHint": "Saldo da conta informado pelo provedor, exibido na unidade original.",
+    "nativeHint": "Valor informado pelo provedor, exibido na unidade original.",
+    "netHint": "Receitas registradas menos despesas registradas.",
+    "outcomeHint": "Despesas registradas pelo provedor.",
+    "quotaHint": "Saldo ou cota restante em {{unit}}. O provedor define as regras de desconto.",
+    "title": "Guia de métricas",
+    "trigger": "Guia de métricas de {{chart}}"
+  },
+  "metricMenu": {
+    "allowances": "Cotas",
+    "balances": "Saldos",
+    "cashflow": "Receitas e despesas",
+    "convertedBalance": "Saldo convertido"
   },
   "metrics": {
     "balance": "Saldo",
-    "estimatedIncome": "Renda estimada",
+    "estimatedIncome": "Entrada líquida estimada",
     "income": "Renda",
     "net": "Variação líquida",
     "outcome": "Gastos"
+  },
+  "native": {
+    "activityCoverage": "{{covered}}/{{total}} dias com registros",
+    "activityHint": "Receitas e gastos na moeda original usam as datas de registro do provedor.",
+    "activityTitle": "Resumo do período",
+    "amountsTitle": "Saldos e cotas",
+    "coverage": "{{covered}} de {{total}} contas têm registros",
+    "dimensions": {
+      "groups": "Grupos",
+      "keys": "Chaves",
+      "models": "Modelos",
+      "projects": "Projetos",
+      "routes": "Rotas"
+    },
+    "ended": "Encerrado",
+    "expired": "Expirado",
+    "firstRecord": "Primeiro registro",
+    "gaps": "Lacuna = sem valor",
+    "latest": "Último registro",
+    "netInflow": "Entrada líquida estimada",
+    "netInflowHint": "— indica que faltam dados para estimar a entrada líquida.",
+    "originalObservation": "Valor de {{date}}",
+    "recordedIncome": "Receitas registradas",
+    "recordedRange": "Datas com registros: {{range}}",
+    "recordedSpending": "Despesas registradas",
+    "reset": "Redefinido",
+    "restrictions": "{{dimension}}: {{value}}",
+    "scope": "Site · organização · carteira",
+    "sources": {
+      "console": "Console",
+      "inference": "API de inferência",
+      "numbered": "Fonte {{number}}"
+    },
+    "status": "Estado",
+    "time": "Horário",
+    "unknown": "Desconhecido",
+    "unknownAsset": "Ativo desconhecido",
+    "unsupported": "Não compatível"
   },
   "overview": {
     "kpis": {
@@ -103,16 +262,16 @@
         "label": "Variação líquida no período"
       }
     },
-    "title": "Visão geral"
+    "viewTrend": "Ver tendência: {{metric}}, {{amount}}"
   },
   "settings": {
-    "alarmUnsupported": "A API de alarmes não está disponível neste navegador; não é possível habilitar a captura de fim de dia.",
-    "enabled": "Habilitar histórico de saldo",
-    "enabledHint": "Quando desativado, nenhum instantâneo é gravado e a captura agendada é desativada.",
-    "endOfDayCapture": "Captura de fim de dia",
-    "endOfDayCaptureHint": "Tenta fazer uma captura diária por volta de {{time}} (requer a API de alarmes).",
-    "estimatedTodayIncome": "Mostrar renda estimada hoje",
-    "estimatedTodayIncomeHint": "Usa o histórico de saldo para estimar recompensas que não aparecem nos registros de receitas do site. Indisponível quando falta a linha de base do dia anterior.",
+    "alarmUnsupported": "Este navegador não permite agendar a atualização automática no fim do dia.",
+    "enabled": "Registrar histórico de saldo",
+    "enabledHint": "Registra os dados ao atualizar com sucesso. Desativar mantém o histórico e interrompe o registro e a atualização no fim do dia.",
+    "endOfDayCapture": "Atualização automática no fim do dia",
+    "endOfDayCaptureHint": "Tentar uma atualização extra perto das {{time}} para registrar as movimentações do dia.",
+    "estimatedTodayIncome": "Mostrar entrada líquida estimada",
+    "estimatedTodayIncomeHint": "Estima o fluxo líquido com saldos comparáveis próximos ao início do dia e uso liquidado em um período semelhante.",
     "retentionDays": "Retenção (dias)"
   },
   "summary": {
@@ -123,7 +282,7 @@
       "account": "Conta",
       "cashflowCoverage": "Cobertura de fluxo de caixa",
       "endBalance": "Saldo final",
-      "estimatedIncomeTotal": "Renda total estimada",
+      "estimatedIncomeTotal": "Entrada líquida estimada",
       "incomeTotal": "Renda total",
       "outcomeTotal": "Gastos totais",
       "rangeNet": "Variação líquida no período",
@@ -137,6 +296,8 @@
   },
   "title": "Histórico de saldo",
   "trend": {
+    "archive": "Histórico",
+    "archiveRate": "Somente os valores históricos são convertidos em CNY pela taxa de câmbio atual de cada conta.",
     "chartTypes": {
       "bar": "Barra",
       "line": "Linha"
@@ -146,18 +307,24 @@
       "scope": "Ver"
     },
     "emptyMetric": "Não há dados {{metric}} neste intervalo.",
+    "gapBridge": "Sem registros",
+    "independentScales": "Escalas independentes. Os valores não são somados.",
+    "leftArchive": "Esquerda · Saldos antigos convertidos ({{unit}})",
+    "noRecordForDay": "Sem registro nesse dia",
+    "rightWallet": "Direita · Saldo da carteira ({{unit}})",
     "scopes": {
       "accounts": "Por conta",
       "total": "Total"
     },
+    "sharedScale": "Mesma escala. Os valores não são somados.",
     "subtitle": "Série por conta com intervalos para dias faltantes.",
     "subtitleTotal": "Total (soma) das contas selecionadas; os valores podem ser subestimados em dias com cobertura incompleta.",
-    "title": "Tendência"
+    "title": "Tendência",
+    "wallet": "Carteira"
   },
   "warnings": {
     "cashflowDisabled": {
-      "description": "A busca de fluxo de caixa de hoje está desativada e a captura de final do dia está desativada. Ative \"Mostrar fluxo de caixa de hoje\" ou \"Captura de final do dia\" para registrar valores de receitas/gastos.",
-      "title": "O histórico de receitas/gastos estará vazio"
+      "description": "Os saldos continuam sendo registrados. Para registrar movimentações, ative “Mostrar o fluxo de caixa de hoje” ou “Atualização automática no fim do dia”."
     }
   }
 }

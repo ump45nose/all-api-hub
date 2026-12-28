@@ -13,8 +13,10 @@ import { buildAttentionItems } from "~/features/OptionsOverview/attention/attent
 import {
   OPTIONS_OVERVIEW_ATTENTION_CATEGORIES,
   OPTIONS_OVERVIEW_ATTENTION_KINDS,
+  OPTIONS_OVERVIEW_SEVERITIES,
 } from "~/features/OptionsOverview/ids"
 import {
+  AuthTypeEnum,
   SiteHealthStatus,
   TEMP_WINDOW_HEALTH_STATUS_CODES,
   type DisplaySiteData,
@@ -57,6 +59,33 @@ const skippedResult = (
 })
 
 describe("overview attention items", () => {
+  it("takes a recoverable authentication warning directly to that account's login settings", () => {
+    const account = buildDisplaySiteData({
+      id: "expired-cookie",
+      siteType: SITE_TYPES.ANYROUTER,
+      authType: AuthTypeEnum.Cookie,
+      health: {
+        status: SiteHealthStatus.Warning,
+        code: "authentication_required",
+        reason: "login rejected",
+      },
+    })
+    const items = buildAttentionItems({
+      enabledAccountCount: 1,
+      profileCount: 1,
+      problemAccounts: [account],
+    })
+    expect(items[0]?.target).toEqual({
+      menuItemId: MENU_ITEM_IDS.ACCOUNT,
+      params: {
+        action: "edit",
+        accountId: account.id,
+        focusSection: "account-login",
+      },
+    })
+    expect(items[0]?.descriptionOptions?.reason).toBe("login rejected")
+  })
+
   it("turns unhealthy accounts into sorted actionable attention items", () => {
     expect(
       buildAttentionItems({
@@ -73,7 +102,7 @@ describe("overview attention items", () => {
         id: "account:error-a:error",
         kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.accountUnhealthy,
         category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
-        severity: "error",
+        severity: OPTIONS_OVERVIEW_SEVERITIES.Error,
         titleOptions: { name: "Relay error-a" },
         descriptionOptions: { reason: "token expired" },
         target: {
@@ -85,7 +114,7 @@ describe("overview attention items", () => {
         id: "account:error-b:error",
         kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.accountUnhealthy,
         category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
-        severity: "error",
+        severity: OPTIONS_OVERVIEW_SEVERITIES.Error,
         titleOptions: { name: "Relay error-b" },
         descriptionOptions: { reason: "sync failed" },
         target: {
@@ -97,7 +126,7 @@ describe("overview attention items", () => {
         id: "account:warning-account:warning",
         kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.accountUnhealthy,
         category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
-        severity: "warning",
+        severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
         titleOptions: { name: "Relay warning-account" },
         descriptionOptions: { reason: undefined },
         target: {
@@ -120,7 +149,7 @@ describe("overview attention items", () => {
         id: "setup:add-account",
         kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.addAccount,
         category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
-        severity: "info",
+        severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
         target: {
           menuItemId: MENU_ITEM_IDS.ACCOUNT,
           params: undefined,
@@ -130,7 +159,7 @@ describe("overview attention items", () => {
         id: "setup:add-profile",
         kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.addProfile,
         category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.credentials,
-        severity: "info",
+        severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
         target: {
           menuItemId: MENU_ITEM_IDS.API_CREDENTIAL_PROFILES,
         },
@@ -174,13 +203,84 @@ describe("overview attention items", () => {
       id: "checkin:unknown-account:site-type-unknown",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.siteTypeUnknown,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
-      severity: "warning",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
       titleOptions: { name: "Unknown Relay" },
       target: {
         menuItemId: MENU_ITEM_IDS.ACCOUNT,
-        params: { search: "unknown-account" },
+        params: {
+          action: "edit",
+          accountId: "unknown-account",
+          focusSection: "site-info",
+        },
       },
     })
+  })
+
+  it("groups only enabled unrecognized accounts not already blocked on check-in", () => {
+    const account = (
+      id: string,
+      automaticExecutionEnabled = false,
+      disabled = false,
+    ) =>
+      buildDisplaySiteData({
+        id,
+        name: id,
+        siteType: SITE_TYPES.UNKNOWN,
+        disabled,
+        checkIn: buildCheckInConfig({ automaticExecutionEnabled }),
+      })
+    const options = {
+      enabledAccountCount: 2,
+      profileCount: 1,
+      problemAccounts: [],
+      accounts: [
+        account("manual"),
+        account("auto", true),
+        account("hidden", false, true),
+      ],
+    }
+    expect(
+      buildAttentionItems({
+        ...options,
+        globalAutomaticExecutionEnabled: true,
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
+        titleOptions: { name: "auto" },
+      }),
+      expect.objectContaining({
+        severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
+        titleOptions: { name: "manual" },
+        target: {
+          menuItemId: MENU_ITEM_IDS.ACCOUNT,
+          params: {
+            action: "edit",
+            accountId: "manual",
+            focusSection: "site-info",
+          },
+        },
+      }),
+    ])
+    const off = buildAttentionItems({
+      ...options,
+      globalAutomaticExecutionEnabled: false,
+    })
+    expect(
+      off.filter(
+        (item) =>
+          item.category === OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
+        titleOptions: { total: 2 },
+        target: {
+          menuItemId: MENU_ITEM_IDS.ACCOUNT,
+          params: { siteTypeFilter: "unknown" },
+        },
+      }),
+    ])
   })
 
   it("flags known site types whose automatic check-in method is unresolved", () => {
@@ -203,7 +303,7 @@ describe("overview attention items", () => {
       id: "checkin:new-api-account:method-unresolved",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.checkInMethodUnresolved,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.automation,
-      severity: "warning",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
       titleOptions: { name: "New API Relay" },
       target: {
         menuItemId: MENU_ITEM_IDS.ACCOUNT,
@@ -221,6 +321,15 @@ describe("overview attention items", () => {
         automaticExecutionEnabled: true,
         methodKnowledge: {
           methods: {
+            [AUTO_CHECKIN_METHOD_IDS.XingyaDailyCheckIn]: {
+              detection: {
+                outcome: CHECK_IN_METHOD_DETECTION_OUTCOMES.Unsupported,
+                evidence: {
+                  source: CHECK_IN_METHOD_DETECTION_EVIDENCE_SOURCES.Probe,
+                  observedAt: 1,
+                },
+              },
+            },
             [AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn]: {
               detection: {
                 outcome: CHECK_IN_METHOD_DETECTION_OUTCOMES.Unsupported,
@@ -289,7 +398,7 @@ describe("overview attention items", () => {
       id: `checkin:${account.id}:site-type-mismatch`,
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.siteTypeMismatch,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
-      severity: "warning",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
       titleOptions: { name: account.name },
       descriptionOptions: {
         storedType: SITE_TYPES.NEW_API,
@@ -347,7 +456,7 @@ describe("overview attention items", () => {
       id: "auto-checkin:needs-attention",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.autoCheckinNeedsAttention,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.automation,
-      severity: "error",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Error,
       titleOptions: { total: 2 },
       target: { menuItemId: MENU_ITEM_IDS.AUTO_CHECKIN },
     })
@@ -365,7 +474,7 @@ describe("overview attention items", () => {
       id: "usage:pending-refresh",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.usageRefreshPending,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.data,
-      severity: "info",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
       titleOptions: { total: 2 },
       target: { menuItemId: MENU_ITEM_IDS.ACCOUNT, params: undefined },
     })
@@ -408,7 +517,7 @@ describe("overview attention items", () => {
       id: "auto-checkin:globally-disabled",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.autoCheckinGloballyDisabled,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.automation,
-      severity: "warning",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
       descriptionOptions: { total: 2 },
       target: {
         menuItemId: MENU_ITEM_IDS.BASIC,
@@ -452,7 +561,7 @@ describe("overview attention items", () => {
       id: "announcements:unread",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.unreadSiteAnnouncements,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.automation,
-      severity: "info",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
       titleOptions: { total: 3 },
       target: { menuItemId: MENU_ITEM_IDS.SITE_ANNOUNCEMENTS },
     })
@@ -512,7 +621,7 @@ describe("overview attention items", () => {
       id: "auto-checkin:relogin-required",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.checkInReloginRequired,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.automation,
-      severity: "warning",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
       titleOptions: { total: 1 },
       target: { menuItemId: MENU_ITEM_IDS.AUTO_CHECKIN },
     })
@@ -520,7 +629,7 @@ describe("overview attention items", () => {
       id: "auto-checkin:account-data-missing",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.checkInAccountDataMissing,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.automation,
-      severity: "warning",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
       titleOptions: { total: 2 },
       target: { menuItemId: MENU_ITEM_IDS.AUTO_CHECKIN },
     })
@@ -528,7 +637,7 @@ describe("overview attention items", () => {
       id: "auto-checkin:permission-denied",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.checkInPermissionDenied,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.automation,
-      severity: "warning",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
       titleOptions: { total: 1 },
       target: { menuItemId: MENU_ITEM_IDS.AUTO_CHECKIN },
     })
@@ -555,7 +664,7 @@ describe("overview attention items", () => {
       id: "accounts:all-disabled",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.accountsAllDisabled,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
-      severity: "info",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
       titleOptions: { total: 2 },
       target: { menuItemId: MENU_ITEM_IDS.ACCOUNT, params: undefined },
     })
@@ -592,7 +701,7 @@ describe("overview attention items", () => {
       id: "account:permission-account:temp-window",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.accountTempWindowIssue,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
-      severity: "warning",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
       titleOptions: { name: "Permission Account" },
       descriptionOptions: { reason: "Permission required" },
       target: {
@@ -608,7 +717,7 @@ describe("overview attention items", () => {
       id: "account:disabled-window-account:temp-window",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.accountTempWindowIssue,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
-      severity: "warning",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
       titleOptions: { name: "Disabled Window Account" },
       descriptionOptions: { reason: "Temporary window disabled" },
       target: {

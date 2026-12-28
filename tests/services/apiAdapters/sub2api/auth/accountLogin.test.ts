@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ACCOUNT_PASSWORD_IDENTITIES } from "~/constants/accountLogin"
 import { BROWSER_LOGIN_SESSION_KEYS } from "~/constants/browserLogin"
+import {
+  BROWSER_OAUTH_CONTENT_FAILURE_REASONS,
+  BROWSER_OAUTH_REQUEST_FAILURE_REASONS,
+} from "~/constants/browserOAuth"
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { SITE_TYPES } from "~/constants/siteType"
 import {
@@ -13,12 +17,18 @@ import { getAccountLoginCapability } from "~/services/apiAdapters/registry"
 import { sub2ApiAccountLogin } from "~/services/apiAdapters/sub2api/auth/accountLogin"
 import { createSub2ApiOAuthFlow } from "~/services/apiAdapters/sub2api/auth/browserOAuth"
 import { buildSub2ApiOAuthStartUrl } from "~/services/apiService/sub2api/oauth/protocol"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types/auth"
 
 const dependencies = vi.hoisted(() => ({
   request: vi.fn(),
   createBrowser: vi.fn(),
   authenticate: vi.fn(),
+  readSession: vi.fn(),
+}))
+vi.mock("~/services/accountBrowserSession", async (original) => ({
+  ...(await original<typeof import("~/services/accountBrowserSession")>()),
+  readAccountBrowserSessionFromTab: dependencies.readSession,
 }))
 vi.mock("~/services/apiTransport/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/services/apiTransport/request")>()),
@@ -58,6 +68,90 @@ describe("Sub2API adapter-owned OAuth login", () => {
     })
   })
   afterEach(() => vi.restoreAllMocks())
+
+  it("uses the deployment, username and check-in intent in an OAuth reminder", async () => {
+    await loginAccount({
+      account: { ...account, site_name: "  Gateway  " },
+      methodId: "google",
+      requestId: "check-in",
+      checkIn: true,
+    })
+    expect(
+      dependencies.createBrowser.mock.calls[0]?.[0].authorizationGuard,
+    ).toMatchObject({
+      provider: "Google",
+      reminder: { site: "Gateway", account: "display-name", checkIn: true },
+    })
+  })
+
+  it("exports the full renewable credential from the verified login context", async () => {
+    const credential = {
+      accessToken: "new-access",
+      sub2apiAuth: {
+        refreshToken: "new-refresh",
+        tokenExpiresAt: 2000000000000,
+      },
+    }
+    dependencies.authenticate.mockResolvedValue({
+      status: "authenticated",
+      identity: "17",
+      credential,
+    })
+    await expect(
+      loginAccount({
+        account,
+        methodId: "google",
+        requestId: "recover",
+        captureCredential: true,
+      }),
+    ).resolves.toMatchObject({ credential })
+    expect(dependencies.authenticate).toHaveBeenCalledWith(
+      expect.objectContaining({ captureCredential: true }),
+    )
+    expect(dependencies.createBrowser).toHaveBeenCalledWith(
+      expect.objectContaining({ captureCredential: expect.any(Function) }),
+    )
+  })
+
+  it.each(["renewable", "access-only", "absent"])(
+    "captures %s credentials from the verified OAuth tab",
+    async (kind) => {
+      const sub2apiAuth = {
+        refreshToken: "refresh",
+        tokenExpiresAt: 2000000000000,
+      }
+      dependencies.readSession.mockResolvedValue(
+        kind === "absent"
+          ? null
+          : {
+              accessToken: "captured",
+              ...(kind === "renewable" ? { sub2apiAuth } : {}),
+            },
+      )
+      await loginAccount({
+        account,
+        methodId: "google",
+        requestId: "capture",
+        captureCredential: true,
+      })
+      const flow = dependencies.createBrowser.mock.calls[0]![0]
+      expect(await flow.captureCredential(42, origin)).toEqual(
+        kind === "absent"
+          ? null
+          : {
+              accessToken: "captured",
+              ...(kind === "renewable" ? { sub2apiAuth } : {}),
+            },
+      )
+      expect(dependencies.readSession).toHaveBeenCalledWith({
+        tabId: 42,
+        baseUrl: origin,
+        expectedOrigin: origin,
+        siteType: SITE_TYPES.SUB2API,
+        source: "current_tab",
+      })
+    },
+  )
 
   it("does not offer OAuth on a split-origin deployment whose content flow needs same-origin API routes", async () => {
     const target = { ...account, site_url: "https://ai-router.dev/dashboard" }
@@ -100,6 +194,7 @@ describe("Sub2API adapter-owned OAuth login", () => {
         ?.accountLogin,
     ).toEqual({
       passwordIdentity: ACCOUNT_PASSWORD_IDENTITIES.Email,
+      supportsCredentialRecovery: true,
       methods: [
         "github",
         "google",
@@ -120,7 +215,11 @@ describe("Sub2API adapter-owned OAuth login", () => {
       { id: "password", label: "Password" },
     ])
     expect(dependencies.request).toHaveBeenCalledExactlyOnceWith(
-      { baseUrl: origin, auth: { authType: AuthTypeEnum.None } },
+      {
+        baseUrl: origin,
+        auth: { authType: AuthTypeEnum.None },
+        directRequestReason: API_DIRECT_REQUEST_REASONS.ProviderProtocol,
+      },
       expect.objectContaining({
         endpoint: "/api/v1/settings/public",
         options: { method: "GET", cache: "no-store" },
@@ -158,6 +257,53 @@ describe("Sub2API adapter-owned OAuth login", () => {
       expect(dependencies.request).not.toHaveBeenCalled()
     },
   )
+
+  it("binds configured Genius Programmer OAuth recovery to the saved UUID", async () => {
+    const userId = "c3e487b6-1ae9-4359-be15-2afdbef70e18"
+    dependencies.authenticate.mockResolvedValue({
+      status: "authenticated",
+      identity: userId,
+    })
+    await expect(
+      loginAccount({
+        account: {
+          ...account,
+          site_url: "https://codexcli.club",
+          account_info: { id: userId, username: "display-name" },
+        },
+        methodId: "oidc",
+        requestId: "genius-oauth",
+      }),
+    ).resolves.toEqual({ status: "authenticated", identity: userId })
+    expect(dependencies.authenticate).toHaveBeenCalledExactlyOnceWith({
+      origin: "https://codexcli.club",
+      expectedIdentity: userId,
+      requestId: "genius-oauth",
+    })
+  })
+
+  it("binds OAuth recovery to a supported UUID on other Sub2API origins", async () => {
+    const userId = "c3e487b6-1ae9-4359-be15-2afdbef70e18"
+    dependencies.authenticate.mockResolvedValue({
+      status: "authenticated",
+      identity: userId,
+    })
+    await expect(
+      loginAccount({
+        account: {
+          ...account,
+          account_info: { id: userId },
+        },
+        methodId: "oidc",
+        requestId: "unregistered-uuid",
+      }),
+    ).resolves.toEqual({ status: "authenticated", identity: userId })
+    expect(dependencies.authenticate).toHaveBeenCalledExactlyOnceWith({
+      origin,
+      expectedIdentity: userId,
+      requestId: "unregistered-uuid",
+    })
+  })
 
   it("honors the site definition's adopted methods and login route", async () => {
     const definition = siteDefinitions.getAccountSiteDefinition(
@@ -314,19 +460,37 @@ describe("Sub2API adapter-owned OAuth login", () => {
     ).toEqual({ authorizationUrl: "https://idp.example/start" })
     expect(flow.parsePreparation({ success: true })).toBeNull()
     expect(
-      flow.parsePreparation({ reason: "interaction_required" }),
+      flow.parsePreparation({
+        reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.InteractionRequired,
+      }),
     ).toMatchObject({ status: "interaction_required" })
-    expect(flow.parsePreparation({ reason: "unsupported" })).toEqual({
+    expect(
+      flow.parsePreparation({
+        reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.Unsupported,
+      }),
+    ).toEqual({
       status: "unsupported",
     })
-    expect(flow.parsePreparation({ reason: "uncertain" })).toMatchObject({
+    expect(
+      flow.parsePreparation({
+        reason: BROWSER_OAUTH_REQUEST_FAILURE_REASONS.Uncertain,
+      }),
+    ).toMatchObject({
       status: "uncertain",
     })
     expect(flow.parsePreparation({ success: false })).toBeNull()
-    expect(flow.parseCompletion({ reason: "identity_mismatch" })).toEqual({
+    expect(
+      flow.parseCompletion({
+        reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.IdentityMismatch,
+      }),
+    ).toEqual({
       status: "identity_mismatch",
     })
-    expect(flow.parseCompletion({ reason: "interaction_required" })).toEqual({
+    expect(
+      flow.parseCompletion({
+        reason: BROWSER_OAUTH_CONTENT_FAILURE_REASONS.InteractionRequired,
+      }),
+    ).toEqual({
       status: "interaction_required",
     })
     expect(
@@ -338,4 +502,17 @@ describe("Sub2API adapter-owned OAuth login", () => {
       evidence: undefined,
     })
   })
+})
+
+it("exposes OAuth and password configuration for the account editor", () => {
+  const methods = sub2ApiAccountLogin.methods
+  expect(methods.find((method) => method.id === "password")).toMatchObject({
+    configuration: { kind: "password" },
+  })
+  expect(
+    methods.filter((method) => method.id !== "password").length,
+  ).toBeGreaterThan(0)
+  for (const method of methods.filter((method) => method.id !== "password")) {
+    expect(method.configuration).toEqual({ kind: "none" })
+  }
 })

@@ -1,39 +1,37 @@
 import {
-  ACCOUNT_USER_FEATURE_IDS,
-  resolveAccountUserFeatureAvailability,
-} from "~/services/apiAdapters/accountCapabilitySupport"
-import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
+  getStaticAccountSiteRouteUrl,
+  SITE_ROUTE_KINDS,
+} from "~/services/accounts/utils/siteRouteResolver"
+import { resolveAutomaticRedemptionAvailability } from "~/services/redemption/accountSupport"
 import type { DisplaySiteData } from "~/types"
+import { tryParseHttpUrl } from "~/utils/core/urlParsing"
 
-export const REDEMPTION_ACCOUNT_SUPPORT_STATUSES = {
-  Supported: "supported",
-  Unsupported: "unsupported",
-} as const
-
-type RedemptionAccountSupportStatus =
-  (typeof REDEMPTION_ACCOUNT_SUPPORT_STATUSES)[keyof typeof REDEMPTION_ACCOUNT_SUPPORT_STATUSES]
-
-export interface RedemptionAccountCandidate extends DisplaySiteData {
-  automaticRedemptionSupport: {
-    status: RedemptionAccountSupportStatus
-    reason?: "capability-missing"
-  }
-}
+import {
+  REDEMPTION_ACCOUNT_SUPPORT_STATUSES,
+  type RedemptionAccountCandidate,
+} from "./contracts"
 
 /** Adds serializable product support metadata for the content-script picker. */
 export function toRedemptionAccountCandidate(
   account: DisplaySiteData,
 ): RedemptionAccountCandidate {
-  const availability = resolveAccountUserFeatureAvailability(
-    account.siteType,
-    ACCOUNT_USER_FEATURE_IDS.AutomaticRedemption,
-    getSiteTypeCapabilities(account.siteType),
-  )
+  const availability = resolveAutomaticRedemptionAvailability(account)
+  const manualRedemptionUrl =
+    availability.status === REDEMPTION_ACCOUNT_SUPPORT_STATUSES.Unsupported
+      ? tryParseHttpUrl(
+          getStaticAccountSiteRouteUrl(
+            account,
+            SITE_ROUTE_KINDS.Redeem,
+            account.checkIn?.customCheckIn?.redeemUrl,
+          ) ?? "",
+        )?.href
+      : undefined
 
   return {
     ...account,
+    ...(manualRedemptionUrl ? { manualRedemptionUrl } : {}),
     automaticRedemptionSupport:
-      availability.status === "supported"
+      availability.status === REDEMPTION_ACCOUNT_SUPPORT_STATUSES.Supported
         ? { status: REDEMPTION_ACCOUNT_SUPPORT_STATUSES.Supported }
         : {
             status: REDEMPTION_ACCOUNT_SUPPORT_STATUSES.Unsupported,

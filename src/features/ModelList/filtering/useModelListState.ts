@@ -1,10 +1,12 @@
 import { useState } from "react"
 
+import { useUserPreferencesContext } from "~/contexts/UserPreferencesContext"
 import type { ModelCapabilitySelectionValue } from "~/features/ModelList/filtering/modelCapabilityFilters"
 import {
   MODEL_LIST_SORT_MODES,
   type ModelListSortMode,
 } from "~/features/ModelList/filtering/sortModes"
+import { resolvePriceCurrencies } from "~/features/ModelList/presentation/priceDisplay"
 import {
   MODEL_LIST_BILLING_MODES,
   type ModelListBillingMode,
@@ -27,6 +29,7 @@ import {
   MODEL_VENDOR_FILTER_VALUES,
   type ModelVendorFilterValue,
 } from "~/services/models/modelVendor"
+import type { CurrencyDisplay } from "~/types"
 
 /**
  * Manages view state for the model list page.
@@ -57,6 +60,7 @@ export function useModelListState() {
     }))
   const [selectedBillingMode, setSelectedBillingMode] =
     useState<ModelListBillingMode>(MODEL_LIST_BILLING_MODES.ALL)
+  const [showFreeModelsOnly, setShowFreeModelsOnly] = useState(false)
   const [selectedGroups, setSelectedGroups] = useState<string[]>([]) // 当前选中的候选分组；空数组表示所有分组
   const [
     allAccountsExcludedGroupsByAccountId,
@@ -76,7 +80,13 @@ export function useModelListState() {
 
   // 显示选项
   const [showUnavailableModels, setShowUnavailableModels] = useState(false)
-  const [showRealPrice, setShowRealPrice] = useState(false) // 是否显示真实价格
+  const preferences = useUserPreferencesContext()
+  const [override, setCurrencyDisplay] = useState<CurrencyDisplay>()
+  const defaultCurrency =
+    preferences.currencyDisplay ?? preferences.currencyType
+  const currencyDisplay = override ?? defaultCurrency
+  const { target, comparisonCurrency } = resolvePriceCurrencies(currencyDisplay)
+  const [showConvertedPrice, setShowConvertedPrice] = useState(true)
   const [showEndpointTypes, setShowEndpointTypes] = useState(true) // 是否显示端点类型
 
   return {
@@ -104,6 +114,8 @@ export function useModelListState() {
     setPriceComparisonWeights,
     selectedBillingMode,
     setSelectedBillingMode,
+    showFreeModelsOnly,
+    setShowFreeModelsOnly,
     selectedGroups,
     setSelectedGroups,
     allAccountsExcludedGroupsByAccountId,
@@ -112,8 +124,13 @@ export function useModelListState() {
     setAllAccountsFilterAccountIds,
     selectedVerificationResults,
     setSelectedVerificationResults,
-    showRealPrice,
-    setShowRealPrice,
+    defaultCurrency,
+    currencyDisplay,
+    setCurrencyDisplay,
+    target,
+    comparisonCurrency,
+    showConvertedPrice,
+    setShowConvertedPrice,
     showEndpointTypes,
     setShowEndpointTypes,
   }

@@ -1,3 +1,5 @@
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import type { BrowserContext, Page } from "@playwright/test"
 
 import { OPTIONS_PAGE_PATH } from "~/constants/extensionPages"
@@ -16,8 +18,9 @@ import {
   AUTO_CHECKIN_RUN_RESULT,
   AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RESULT_STATUS,
+  type AutoCheckinSkipReason,
 } from "~/types/autoCheckin"
-import { expect, test } from "~~/e2e/fixtures/extensionTest"
+import { test as base, expect } from "~~/e2e/fixtures/extensionTest"
 import {
   createStoredAccount,
   forceExtensionLanguage,
@@ -37,7 +40,56 @@ const ACCOUNT_ID = "site-type-mismatch-account"
 const SITE_URL = "https://site-type-mismatch.example.invalid"
 const CHECK_IN_FEEDBACK_ID = "#account-check-in-feedback"
 const ACCOUNT_REDETECT_LABEL = "Re-detect"
-const CHECK_IN_REDETECT_LABEL = "Detect check-in method"
+const CHECK_IN_REDETECT_LABEL = "Detect method"
+
+const test = base.extend<{ brandedSiteUrl: string }>({
+  brandedSiteUrl: async ({ extensionId }, runFixture) => {
+    void extensionId
+    // Extension-created inspection pages and worker fetches can bypass routes.
+    // Serve the re-detection fixture to both through the same loopback origin.
+    const server = createServer((request, response) => {
+      const path = new URL(request.url ?? "/", "http://localhost").pathname
+      if (path === "/") {
+        response.setHeader("Content-Type", "text/html")
+        response.end("<title>New API</title><body>Veloera</body>")
+        return
+      }
+      response.setHeader("Content-Type", "application/json")
+      if (path === "/api/status") {
+        response.end(JSON.stringify(brandedSiteStatus(SITE_TYPES.VELOERA)))
+      } else if (path === "/api/user/self") {
+        response.end(
+          JSON.stringify({
+            success: true,
+            data: { id: 1, username: "e2e-user", quota: 1000 },
+          }),
+        )
+      } else {
+        response.writeHead(404)
+        response.end(JSON.stringify({ success: false }))
+      }
+    })
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    try {
+      await runFixture(
+        `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      )
+    } finally {
+      server.closeAllConnections()
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      )
+    }
+  },
+})
+
+function brandedSiteStatus(brand: string) {
+  return {
+    success: true,
+    message: "",
+    data: { system_name: brand, checkin_enabled: true },
+  }
+}
 
 /**
  * Serves a site that brands itself through the public status name while its shell
@@ -57,11 +109,7 @@ async function stubBrandedSite(context: BrowserContext, brand: string) {
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({
-        success: true,
-        message: "",
-        data: { system_name: brand, checkin_enabled: true },
-      }),
+      body: JSON.stringify(brandedSiteStatus(brand)),
     }),
   )
   await context.route(`${SITE_URL}/api/user/checkin*`, (route) =>
@@ -78,7 +126,11 @@ async function stubBrandedSite(context: BrowserContext, brand: string) {
 }
 
 /** Seeds the account state an older detection would have stored for this site. */
-async function seedStaleTypeAccount(context: BrowserContext) {
+async function seedStaleTypeAccount(
+  context: BrowserContext,
+  siteUrl = SITE_URL,
+  omitAccessToken = false,
+) {
   const worker = await getServiceWorker(context)
   await seedUserPreferences(worker, {
     autoCheckin: { globalEnabled: false, pretriggerDailyOnUiOpen: false },
@@ -87,8 +139,9 @@ async function seedStaleTypeAccount(context: BrowserContext) {
     createStoredAccount({
       id: ACCOUNT_ID,
       site_name: "Branded site",
-      site_url: SITE_URL,
+      site_url: siteUrl,
       site_type: SITE_TYPES.NEW_API,
+      ...(omitAccessToken ? { account_info: { access_token: undefined } } : {}),
     }),
   ])
 }
@@ -110,7 +163,10 @@ async function seedSiteTypeObservation(
 }
 
 /** Seeds one skipped run result whose reason a wrong site type explains. */
-async function seedSiteTypeSkippedRun(context: BrowserContext) {
+async function seedSiteTypeSkippedRun(
+  context: BrowserContext,
+  reasonCode: AutoCheckinSkipReason = AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE,
+) {
   await seedAutoCheckinStatus(await getServiceWorker(context), {
     lastRunAt: new Date().toISOString(),
     lastRunResult: AUTO_CHECKIN_RUN_RESULT.PARTIAL,
@@ -119,7 +175,7 @@ async function seedSiteTypeSkippedRun(context: BrowserContext) {
         accountId: ACCOUNT_ID,
         accountName: "Branded site",
         status: CHECKIN_RESULT_STATUS.SKIPPED,
-        reasonCode: AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE,
+        reasonCode,
         timestamp: Date.now(),
       },
     },
@@ -193,14 +249,14 @@ test("stays silent when the site resolves to the stored type", async ({
 })
 
 test("repairs a stale stored type through the account re-detect action", async ({
+  brandedSiteUrl,
   context,
   extensionId,
   page,
 }) => {
   await forceExtensionLanguage(page, "en")
   await stubLlmMetadataIndex(context)
-  await stubBrandedSite(context, SITE_TYPES.VELOERA)
-  await seedStaleTypeAccount(context)
+  await seedStaleTypeAccount(context, brandedSiteUrl)
 
   const dialog = await openStoredAccountDialog(page, extensionId)
   const siteTypeTrigger = dialog.getByTestId(ids.siteTypeTrigger)
@@ -213,11 +269,51 @@ test("repairs a stale stored type through the account re-detect action", async (
     .getByRole("button", { name: ACCOUNT_REDETECT_LABEL, exact: true })
     .click()
 
-  // Saving this repaired form is how an account stored before the fix is healed.
+  const transition = page.getByTestId("account-dialog-protocol-transition")
+  await expect(transition).toContainText("Review the site protocol change")
+  await transition
+    .getByRole("button", { name: "Apply migration setup" })
+    .click()
+
   await expect(siteTypeTrigger).toHaveAttribute(
     "data-site-type",
     SITE_TYPES.VELOERA,
   )
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  )
+  await expect(page.getByTestId("account-dialog-redetect-button")).toBeFocused()
+})
+
+test("keeps focus in the token field while typing after migration", async ({
+  brandedSiteUrl,
+  context,
+  extensionId,
+  page,
+}) => {
+  await forceExtensionLanguage(page, "en")
+  await stubLlmMetadataIndex(context)
+  await seedStaleTypeAccount(context, brandedSiteUrl, true)
+
+  const dialog = await openStoredAccountDialog(page, extensionId)
+  await dialog
+    .getByRole("button", { name: ACCOUNT_REDETECT_LABEL, exact: true })
+    .click()
+
+  const transition = page.getByTestId("account-dialog-protocol-transition")
+  await expect(transition).toContainText("Review the site protocol change")
+  await transition
+    .getByRole("button", { name: "Apply migration setup" })
+    .click()
+
+  const accessToken = page.getByTestId("account-management-access-token-input")
+  await expect(accessToken).toBeFocused()
+  await accessToken.pressSequentially("new-token-value")
+  await expect(accessToken).toHaveValue("new-token-value")
+  await expect(accessToken).toBeFocused()
 })
 
 test("shows the recorded observation on the options overview", async ({
@@ -286,7 +382,10 @@ test("keeps a run result generic once the account left the recorded type", async
   await forceExtensionLanguage(page, "en")
   await stubLlmMetadataIndex(context)
   await seedStaleTypeAccount(context)
-  await seedSiteTypeSkippedRun(context)
+  await seedSiteTypeSkippedRun(
+    context,
+    AUTO_CHECKIN_SKIP_REASON.METHOD_UNSUPPORTED,
+  )
   // Recorded for a type this account no longer carries, so naming it would point
   // the user at a type they already moved away from.
   await seedSiteTypeObservation(context, {

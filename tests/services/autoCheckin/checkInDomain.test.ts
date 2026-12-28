@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 import {
   AUTO_CHECKIN_METHOD_IDS,
   AUTOMATIC_CHECK_IN_DISCOVERY_COOLDOWN_MS,
+  CHECK_IN_AVAILABILITY_MESSAGE_KEYS,
   CHECK_IN_SELECTION_MODES,
 } from "~/constants/checkIn"
 import { normalizeCheckInConfigV7 } from "~/services/checkin/autoCheckin/configuration/configCodec"
@@ -18,12 +19,31 @@ import type {
   CheckInMethodDetection,
   CheckInMethodId,
 } from "~/types/checkIn"
+import { TURNSTILE_PRE_TRIGGER_KINDS } from "~/types/turnstile"
 
 const NEW_API_METHOD_ID = AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn
 const VELOERA_METHOD_ID = AUTO_CHECKIN_METHOD_IDS.VeloeraDailyCheckIn
 const ANYROUTER_METHOD_ID = AUTO_CHECKIN_METHOD_IDS.AnyrouterDailyCheckIn
+const XINGYA_METHOD_ID = AUTO_CHECKIN_METHOD_IDS.XingyaDailyCheckIn
 
 describe("check-in selection policy", () => {
+  it("retains a native page path independently of API routes and external bookmarks", () => {
+    const config = normalizeCheckInConfigV7({
+      ...createConfig({}),
+      nativePagePath: "/rewards?tab=daily#/claim",
+      customCheckIn: { url: "https://welfare.example/" },
+      routeOverrides: {
+        [NEW_API_METHOD_ID]: {
+          path: "/api/daily",
+          source: "manual",
+          observedAt: 1,
+        },
+      },
+    })
+    expect(config.nativePagePath).toBe("/rewards?tab=daily#/claim")
+    expect(config.customCheckIn?.url).toBe("https://welfare.example/")
+    expect(config.routeOverrides?.[NEW_API_METHOD_ID]?.path).toBe("/api/daily")
+  })
   it.each([
     CHECK_IN_SELECTION_MODES.Manual,
     CHECK_IN_SELECTION_MODES.Automatic,
@@ -67,6 +87,50 @@ function createConfig(
 }
 
 describe("inconclusive selected-method detection", () => {
+  it.each(["matched", "unsupported"] as const)(
+    "uses a later %s probe when inspecting an old record without normalizing it",
+    (outcome) => {
+      const config = createConfig({
+        [NEW_API_METHOD_ID]: {
+          outcome,
+          evidence: { source: "probe", observedAt: 200 },
+          lastUnknownAttempt: { reason: "timeout", attemptedAt: 100 },
+        },
+      })
+      config.methodKnowledge.lastFullDiscoveryAt = 200
+      const state = inspectCheckInMethods({
+        config,
+        candidateMethodIds: [NEW_API_METHOD_ID],
+      })
+
+      expect(state.choices[0]?.detectionOutcome).toBe(outcome)
+      expect(state.rediscoveryRecommended).toBe(false)
+    },
+  )
+
+  it.each(["legacy_migration", "compatibility_registration"] as const)(
+    "retains a timeout alongside undated %s evidence",
+    (source) => {
+      const detection = {
+        outcome: "matched",
+        evidence: { source },
+        lastUnknownAttempt: { reason: "timeout", attemptedAt: 100 },
+      } as const
+      const config = normalizeCheckInConfigV7(
+        createConfig({ [NEW_API_METHOD_ID]: detection }),
+      )
+      expect(
+        config.methodKnowledge.methods[NEW_API_METHOD_ID]?.detection,
+      ).toEqual(detection)
+      expect(
+        inspectCheckInMethods({
+          config,
+          candidateMethodIds: [NEW_API_METHOD_ID],
+        }).choices[0]?.detectionOutcome,
+      ).toBe("unknown")
+    },
+  )
+
   it("reports timeout as waiting and allows a later automatic rediscovery", () => {
     const config = createConfig({
       [NEW_API_METHOD_ID]: {
@@ -109,6 +173,65 @@ const unknown: CheckInMethodDetection = {
   reason: "network",
   attemptedAt: 100,
 }
+
+describe("check-in reset timezone of imported status", () => {
+  it.each([
+    {
+      methodId: AUTO_CHECKIN_METHOD_IDS.WuxiankenengDailyCheckIn,
+      importedZone: "UTC",
+      eligible: true,
+    },
+    {
+      methodId: AUTO_CHECKIN_METHOD_IDS.ApiKeyCasaDailyCheckIn,
+      importedZone: "UTC",
+      eligible: true,
+    },
+    {
+      methodId: NEW_API_METHOD_ID,
+      importedZone: "Asia/Shanghai",
+      eligible: false,
+    },
+    {
+      methodId: AUTO_CHECKIN_METHOD_IDS.LinxiDailyCheckIn,
+      importedZone: undefined,
+      eligible: true,
+    },
+  ])("preserves the existing calendar for $methodId", (scenario) => {
+    const { methodId, importedZone, eligible } = scenario
+    const config = normalizeCheckInConfigV7({
+      automaticExecutionEnabled: true,
+      selection: { mode: "automatic", methodId },
+      methodKnowledge: {
+        methods: {
+          [methodId]: {
+            detection: matched,
+            status: {
+              outcome: "known",
+              availability: "enabled",
+              today: "checked",
+              resetTimeZone: importedZone,
+              evidence: {
+                source: "probe",
+                observedAt: Date.parse("2026-11-24T15:59:00Z"),
+              },
+            },
+          },
+        },
+      },
+    })
+
+    const state = inspectCheckInMethods({
+      config,
+      candidateMethodIds: [methodId],
+      now: Date.parse("2026-11-24T16:01:00Z"),
+      timeZone: "UTC",
+    })
+    expect(state.executionEligibility.eligible).toBe(eligible)
+    expect(config.methodKnowledge.methods[methodId]?.status).not.toHaveProperty(
+      "resetTimeZone",
+    )
+  })
+})
 
 describe("automatic check-in discovery policy", () => {
   it.each([
@@ -198,6 +321,64 @@ describe("automatic check-in discovery policy", () => {
         candidateMethodIds: testCase.candidateMethodIds ?? [NEW_API_METHOD_ID],
       }),
     ).toBe(false)
+  })
+
+  it("probes an unseen registered replacement after cooldown without disturbing existing choices", () => {
+    const config = createConfig({ [NEW_API_METHOD_ID]: matched })
+    config.selection = { mode: "automatic", methodId: NEW_API_METHOD_ID }
+    const replacement = AUTO_CHECKIN_METHOD_IDS.XmiaomDailyCheckIn
+    const now = 100 + AUTOMATIC_CHECK_IN_DISCOVERY_COOLDOWN_MS
+    const input = {
+      config,
+      candidateMethodIds: [NEW_API_METHOD_ID, replacement, XINGYA_METHOD_ID],
+      now,
+    }
+    config.methodKnowledge.lastFullDiscoveryAt = 100
+    expect(shouldAutomaticallyDiscoverCheckIn(input)).toBe(true)
+    expect(shouldAutomaticallyDiscoverCheckIn({ ...input, now: now - 1 })).toBe(
+      false,
+    )
+    expect(
+      shouldAutomaticallyDiscoverCheckIn({ ...input, accountDisabled: true }),
+    ).toBe(false)
+    expect(
+      shouldAutomaticallyDiscoverCheckIn({
+        ...input,
+        globalAutomaticExecutionEnabled: false,
+      }),
+    ).toBe(false)
+    expect(
+      shouldAutomaticallyDiscoverCheckIn({
+        ...input,
+        candidateMethodIds: [NEW_API_METHOD_ID, XINGYA_METHOD_ID],
+      }),
+    ).toBe(false)
+    config.automaticExecutionEnabled = false
+    expect(shouldAutomaticallyDiscoverCheckIn(input)).toBe(false)
+    config.automaticExecutionEnabled = true
+    config.selection = { mode: "manual", methodId: NEW_API_METHOD_ID }
+    expect(shouldAutomaticallyDiscoverCheckIn(input)).toBe(false)
+    config.selection = { mode: "automatic", methodId: NEW_API_METHOD_ID }
+    config.routeOverrides = {
+      [NEW_API_METHOD_ID]: {
+        path: "/my-route",
+        source: "manual",
+        observedAt: 1,
+      },
+    }
+    expect(shouldAutomaticallyDiscoverCheckIn(input)).toBe(false)
+    delete config.routeOverrides
+    const selected = config.methodKnowledge.methods[NEW_API_METHOD_ID]!
+    selected.status = {
+      outcome: "known",
+      availability: "enabled",
+      today: "checked",
+      evidence: { source: "probe", observedAt: now },
+    }
+    expect(shouldAutomaticallyDiscoverCheckIn(input)).toBe(false)
+    delete selected.status
+    config.methodKnowledge.methods[replacement] = { detection: unsupported }
+    expect(shouldAutomaticallyDiscoverCheckIn(input)).toBe(false)
   })
 
   it.each(["lastFullDiscoveryAt", "lastAutomaticDiscoveryAttemptAt"] as const)(
@@ -300,10 +481,10 @@ describe("inspectCheckInMethods", () => {
       expected: "resolved",
     },
     {
-      name: "multiple candidates are matched",
-      candidates: [NEW_API_METHOD_ID, VELOERA_METHOD_ID],
+      name: "multiple specific candidates are matched",
+      candidates: [XINGYA_METHOD_ID, VELOERA_METHOD_ID],
       detections: {
-        [NEW_API_METHOD_ID]: matched,
+        [XINGYA_METHOD_ID]: matched,
         [VELOERA_METHOD_ID]: matched,
       },
       expected: "ambiguous",
@@ -336,9 +517,9 @@ describe("inspectCheckInMethods", () => {
     },
     {
       name: "multiple matches remain ambiguous when another candidate is unknown",
-      candidates: [NEW_API_METHOD_ID, VELOERA_METHOD_ID, ANYROUTER_METHOD_ID],
+      candidates: [XINGYA_METHOD_ID, VELOERA_METHOD_ID, ANYROUTER_METHOD_ID],
       detections: {
-        [NEW_API_METHOD_ID]: matched,
+        [XINGYA_METHOD_ID]: matched,
         [VELOERA_METHOD_ID]: matched,
         [ANYROUTER_METHOD_ID]: unknown,
       },
@@ -526,6 +707,61 @@ describe("inspectCheckInMethods", () => {
     },
   )
 
+  it.each(["probe", "execution"] as const)(
+    "expires ChatflowsAI %s status at Beijing noon, independently of the local day",
+    (source) => {
+      const methodId = AUTO_CHECKIN_METHOD_IDS.ChatflowsDailyCheckIn
+      const config = createConfig({ [methodId]: matched })
+      config.selection = { mode: "automatic", methodId }
+      config.methodKnowledge.methods[methodId]!.status = {
+        outcome: "known",
+        today: "checked",
+        evidence: { source, observedAt: Date.parse("2026-11-24T03:59:00Z") },
+      }
+      const inspect = (now: string) =>
+        inspectCheckInMethods({
+          config,
+          candidateMethodIds: [methodId],
+          now: Date.parse(now),
+          timeZone: "Asia/Singapore",
+        }).executionEligibility
+      expect(inspect("2026-11-24T03:59:30Z")).toEqual({
+        eligible: false,
+        skipReason: "already_checked",
+      })
+      expect(inspect("2026-11-24T04:00:00Z")).toEqual({
+        eligible: true,
+        methodId,
+      })
+      expect(inspect("2026-11-24T04:01:00Z")).toEqual({
+        eligible: true,
+        methodId,
+      })
+    },
+  )
+
+  it("keeps a ChatflowsAI claim current across calendar midnight until noon", () => {
+    const methodId = AUTO_CHECKIN_METHOD_IDS.ChatflowsDailyCheckIn
+    const config = createConfig({ [methodId]: matched })
+    config.selection = { mode: "automatic", methodId }
+    config.methodKnowledge.methods[methodId]!.status = {
+      outcome: "known",
+      today: "checked",
+      evidence: {
+        source: "probe",
+        observedAt: Date.parse("2026-11-23T06:12:16Z"),
+      },
+    }
+    expect(
+      inspectCheckInMethods({
+        config,
+        candidateMethodIds: [methodId],
+        now: Date.parse("2026-11-24T03:59:00Z"),
+        timeZone: "Asia/Singapore",
+      }).executionEligibility,
+    ).toEqual({ eligible: false, skipReason: "already_checked" })
+  })
+
   it.each([
     {
       name: "account disabled",
@@ -699,7 +935,7 @@ describe("mergeCheckInDiscoveryResults", () => {
     expect(merged.methodKnowledge.lastFullDiscoveryAt).toBe(200)
   })
 
-  it("retains definitive facts for temporary and missing unknown results", () => {
+  it("retains definitive facts but pauses a generic fallback after unknown specific results", () => {
     const config = createConfig({
       [NEW_API_METHOD_ID]: matched,
       [VELOERA_METHOD_ID]: unsupported,
@@ -739,7 +975,6 @@ describe("mergeCheckInDiscoveryResults", () => {
     })
     expect(merged.selection).toEqual({
       mode: "automatic",
-      methodId: NEW_API_METHOD_ID,
     })
     expect(
       inspectCheckInMethods({
@@ -749,8 +984,8 @@ describe("mergeCheckInDiscoveryResults", () => {
     ).toMatchObject({
       decision: { outcome: "unknown" },
       executionEligibility: {
-        eligible: true,
-        methodId: NEW_API_METHOD_ID,
+        eligible: false,
+        skipReason: "no_selected_method",
       },
     })
   })
@@ -845,19 +1080,19 @@ describe("mergeCheckInDiscoveryResults", () => {
 
   it("does not revoke a still-matched automatic selection when discovery becomes ambiguous", () => {
     const config = createConfig({
-      [NEW_API_METHOD_ID]: matched,
+      [XINGYA_METHOD_ID]: matched,
       [VELOERA_METHOD_ID]: unsupported,
     })
     config.selection = {
       mode: "automatic",
-      methodId: NEW_API_METHOD_ID,
+      methodId: XINGYA_METHOD_ID,
     }
 
     const merged = mergeCheckInDiscoveryResults({
       config,
-      candidateMethodIds: [NEW_API_METHOD_ID, VELOERA_METHOD_ID],
+      candidateMethodIds: [XINGYA_METHOD_ID, VELOERA_METHOD_ID],
       detections: {
-        [NEW_API_METHOD_ID]: matched,
+        [XINGYA_METHOD_ID]: matched,
         [VELOERA_METHOD_ID]: matched,
       },
       completedAt: 500,
@@ -867,13 +1102,113 @@ describe("mergeCheckInDiscoveryResults", () => {
     expect(
       inspectCheckInMethods({
         config: merged,
-        candidateMethodIds: [NEW_API_METHOD_ID, VELOERA_METHOD_ID],
+        candidateMethodIds: [XINGYA_METHOD_ID, VELOERA_METHOD_ID],
       }).executionEligibility,
-    ).toEqual({ eligible: true, methodId: NEW_API_METHOD_ID })
+    ).toEqual({ eligible: true, methodId: XINGYA_METHOD_ID })
   })
 })
 
 describe("normalizeCheckInConfigV7", () => {
+  const hold = CHECK_IN_AVAILABILITY_MESSAGE_KEYS.HanhegufeiHold
+  it.each([
+    [{ messageKey: hold }, { messageKey: hold }],
+    [{ messageKey: "autoCheckin:unknown" }, undefined],
+    ["   ", undefined],
+    [hold, hold],
+  ])(
+    "keeps known restriction keys separate from literal notices (%j)",
+    (availabilityMessage, expected) => {
+      const methodId = AUTO_CHECKIN_METHOD_IDS.HanhegufeiDailyCheckIn
+      const config = normalizeCheckInConfigV7({
+        methodKnowledge: {
+          methods: {
+            [methodId]: {
+              detection: matched,
+              status: {
+                outcome: "known",
+                availability: "disabled",
+                availabilityMessage,
+                evidence: { source: "probe", observedAt: 100 },
+              },
+            },
+          },
+        },
+      })
+      const status = config.methodKnowledge.methods[methodId]?.status
+      expect(status).toMatchObject({
+        outcome: "known",
+        availability: "disabled",
+      })
+      if (expected === undefined)
+        expect(status).not.toHaveProperty("availabilityMessage")
+      else expect(status).toHaveProperty("availabilityMessage", expected)
+    },
+  )
+
+  it("keeps an imported disabled campaign with no recognized end reason undated", () => {
+    const methodId = AUTO_CHECKIN_METHOD_IDS.WuxiankenengDailyCheckIn
+    const config = normalizeCheckInConfigV7({
+      methodKnowledge: {
+        methods: {
+          [methodId]: {
+            detection: matched,
+            status: {
+              outcome: "known",
+              availability: "disabled",
+              campaignEnd: "unknown",
+              evidence: { source: "probe", observedAt: 100 },
+            },
+          },
+        },
+      },
+    })
+    const status = config.methodKnowledge.methods[methodId]?.status
+    expect(status).toMatchObject({ outcome: "known", availability: "disabled" })
+    expect(status).not.toHaveProperty("campaignEnd")
+    expect(status).not.toHaveProperty("today")
+  })
+
+  it.each([
+    [AUTO_CHECKIN_METHOD_IDS.JarvisAiDailyCheckIn, "2026-12-17", true],
+    [AUTO_CHECKIN_METHOD_IDS.A6ApiFreeTokenCheckIn, "2026-12-17", true],
+    [AUTO_CHECKIN_METHOD_IDS.GogogoDailyCheckIn, "2026-12-17", true],
+    [AUTO_CHECKIN_METHOD_IDS.GogogoDailyCheckIn, "2026-02-30", false],
+    [NEW_API_METHOD_ID, "2026-12-17", false],
+  ] as const)(
+    "keeps only verified date formats for the last known status of %s (%s)",
+    (methodId, periodKey, retain) => {
+      const normalized = normalizeCheckInConfigV7({
+        methodKnowledge: {
+          methods: {
+            [methodId]: {
+              detection: {
+                outcome: "matched",
+                evidence: { source: "probe", observedAt: 10 },
+              },
+              status: {
+                outcome: "unknown",
+                reason: "invalid_response",
+                attemptedAt: 20,
+                lastKnown: {
+                  outcome: "known",
+                  today: "checked",
+                  evidence: { source: "execution", observedAt: 15, periodKey },
+                },
+              },
+            },
+          },
+        },
+      })
+      expect(
+        normalized.methodKnowledge.methods[methodId]?.status,
+      ).toHaveProperty("lastKnown.evidence", {
+        source: "execution",
+        observedAt: 15,
+        ...(retain ? { periodKey } : {}),
+      })
+    },
+  )
+
   it("retains a storage-safe opaque selection ID but drops unknown knowledge keys", () => {
     const rawMethods = JSON.parse(`{
       "future-method:daily-checkin": {
@@ -994,19 +1329,19 @@ describe("normalizeCheckInConfigV7", () => {
 
   it.each([
     {
-      turnstilePreTrigger: { kind: "none" },
-      expected: { kind: "none" },
+      turnstilePreTrigger: { kind: TURNSTILE_PRE_TRIGGER_KINDS.None },
+      expected: { kind: TURNSTILE_PRE_TRIGGER_KINDS.None },
     },
     {
       turnstilePreTrigger: {
-        kind: "checkinButton",
+        kind: TURNSTILE_PRE_TRIGGER_KINDS.CheckinButton,
         positivePattern: "claim",
         negativePattern: "claimed",
         candidateSelector: "#claim",
         throttle: { maxAttempts: 2, minIntervalMs: 300 },
       },
       expected: {
-        kind: "checkinButton",
+        kind: TURNSTILE_PRE_TRIGGER_KINDS.CheckinButton,
         positivePattern: "claim",
         negativePattern: "claimed",
         candidateSelector: "#claim",
@@ -1015,14 +1350,14 @@ describe("normalizeCheckInConfigV7", () => {
     },
     {
       turnstilePreTrigger: {
-        kind: "clickText",
+        kind: TURNSTILE_PRE_TRIGGER_KINDS.ClickText,
         positivePattern: "check in",
         negativePattern: "checked in",
         candidateSelector: "button",
         label: "daily check-in",
       },
       expected: {
-        kind: "clickText",
+        kind: TURNSTILE_PRE_TRIGGER_KINDS.ClickText,
         positivePattern: "check in",
         negativePattern: "checked in",
         candidateSelector: "button",
@@ -1044,8 +1379,8 @@ describe("normalizeCheckInConfigV7", () => {
 
   it.each([
     { kind: "unknown" },
-    { kind: "clickSelector" },
-    { kind: "clickText", positivePattern: 12 },
+    { kind: TURNSTILE_PRE_TRIGGER_KINDS.ClickSelector },
+    { kind: TURNSTILE_PRE_TRIGGER_KINDS.ClickText, positivePattern: 12 },
   ])("rejects malformed custom Turnstile trigger %#", (turnstilePreTrigger) => {
     const normalized = normalizeCheckInConfigV7({
       methodKnowledge: { methods: {} },
@@ -1067,7 +1402,7 @@ describe("normalizeCheckInConfigV7", () => {
       selection: { mode: "automatic" as const },
       customCheckIn: {
         turnstilePreTrigger: {
-          kind: "clickSelector",
+          kind: TURNSTILE_PRE_TRIGGER_KINDS.ClickSelector,
           selector: "#check-in",
           label: 10,
           throttle: {
@@ -1079,7 +1414,7 @@ describe("normalizeCheckInConfigV7", () => {
     })
 
     expect(normalized.customCheckIn?.turnstilePreTrigger).toEqual({
-      kind: "clickSelector",
+      kind: TURNSTILE_PRE_TRIGGER_KINDS.ClickSelector,
       selector: "#check-in",
       throttle: { minIntervalMs: 250 },
     })
@@ -1208,7 +1543,7 @@ describe("normalizeCheckInConfigV7", () => {
     const normalized = normalizeCheckInConfigV7({
       customCheckIn: {
         turnstilePreTrigger: {
-          kind: "checkinButton",
+          kind: TURNSTILE_PRE_TRIGGER_KINDS.CheckinButton,
           throttle: {
             maxAttempts: -1,
             minIntervalMs: Number.POSITIVE_INFINITY,
@@ -1218,7 +1553,7 @@ describe("normalizeCheckInConfigV7", () => {
     })
 
     expect(normalized.customCheckIn?.turnstilePreTrigger).toEqual({
-      kind: "checkinButton",
+      kind: TURNSTILE_PRE_TRIGGER_KINDS.CheckinButton,
     })
   })
 

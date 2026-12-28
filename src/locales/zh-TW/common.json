@@ -22,11 +22,6 @@
     "retry": "重試",
     "save": "儲存"
   },
-  "currency": {
-    "clickToSwitch": "點擊切換到{{currency}}",
-    "cny": "人民幣",
-    "usd": "美元"
-  },
   "datePicker": {
     "in1Year": "+1 年",
     "in30Days": "+30 天",
@@ -40,7 +35,16 @@
       "preview": "將設定為：{{date}}"
     },
     "noExpiration": "不過期",
-    "placeholder": "選擇日期"
+    "outsideRange": "請選擇 {{min}} 至 {{max}} 之間的日期。",
+    "placeholder": "選擇日期",
+    "time": "時間"
+  },
+  "dialogErrorBoundary": {
+    "description": "此對話框無法顯示。你可以關閉它，繼續使用目前頁面。若要重新載入頁面後再試，請先儲存其他尚未完成的內容。"
+  },
+  "feedback": {
+    "copyFailed": "複製失敗",
+    "operationFailed": "操作失敗: {{error}}"
   },
   "labels": {
     "apiKey": "API Key",
@@ -59,6 +63,21 @@
     "requestLanguage": "請求支援新語言",
     "title": "頁面顯示失敗",
     "translationDescription": "如果你正在使用瀏覽器自動翻譯，請關閉此頁面的自動翻譯，或在擴充功能設定中切換到需要的語言。"
+  },
+  "secret": {
+    "copied": "已複製。",
+    "copy": "複製密碼",
+    "copyError": "複製失敗，請手動複製或重試。",
+    "generate": "產生",
+    "grouped": "易輸入 · 5 組 × 4 碼",
+    "groupedHelp": "適合手動輸入",
+    "guide": "使用指南",
+    "medium": "中等",
+    "random": "隨機字串 · 32 碼",
+    "randomHelp": "適合複製到密碼管理器",
+    "strong": "強",
+    "weak": "較弱 · 建議產生強密碼",
+    "weakShort": "較弱"
   },
   "status": {
     "applying": "套用中...",

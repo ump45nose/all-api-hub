@@ -63,6 +63,13 @@ export function canCloseCreatedCheckInTab(
   })
 }
 
+/** Preserve the redirect result after the owned tab has been released. */
+export class CheckInPageRedirectError extends Error {
+  constructor(readonly signedOut: boolean) {
+    super("checkin_page_redirected")
+  }
+}
+
 /** Prepare a regular-profile page without taking ownership of existing tabs. */
 export async function prepareNewApiBrowserPage(
   pageUrl: string,
@@ -135,7 +142,12 @@ export async function prepareNewApiBrowserPage(
           deadline = Date.now() + 10_000
           continue
         }
-        throw new Error("checkin_page_redirected")
+        // Preserve the exact signed-out redirect before release closes the created tab.
+        const destination = new URL(current.url)
+        throw new CheckInPageRedirectError(
+          destination.origin === expected.origin &&
+            destination.pathname === "/login",
+        )
       }
       await new Promise((resolve) => setTimeout(resolve, 250))
     }

@@ -128,7 +128,7 @@ export function createPersonalBrowserProvider(
         context.protectionBypassExecution,
         context.tempWindowRequestSource,
         "site_type" in account && account.site_type === SITE_TYPES.NEW_API
-          ? normalizeAccountIdentity(account.account_info?.id) ?? undefined
+          ? (normalizeAccountIdentity(account.account_info?.id) ?? undefined)
           : undefined,
         site === PERSONAL_CHECKIN_SITES.Keungliang && "site_type" in account
           ? account.account_info.username

@@ -12,6 +12,8 @@ import {
   fetchApiCredentialModelIds,
 } from "~/services/apiCredentialProfiles/modelCatalog"
 import { API_ERROR_CODES } from "~/services/apiTransport/errors"
+import type { ApiTransportRequest } from "~/services/apiTransport/type"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
 import {
   loadAccountRuntimeKeyFallbackPricingResponse,
   MODEL_LIST_ACCOUNT_SOURCE_ROUTES,
@@ -23,13 +25,17 @@ import {
   type ModelCatalogFailureCategory,
 } from "~/services/modelList/pricingModel"
 import { isValidProviderModelCatalogPricing } from "~/services/modelList/providerCatalogAdmission"
+import { notePricingCacheHit } from "~/services/modelPricing/audit/session"
 import { modelPricingCache } from "~/services/models/modelPricingCache"
 import { isAbortError } from "~/services/verification/aiApiVerification/utils"
 import type { DisplaySiteData } from "~/types"
 
-import { createAccountModelPricingRequest } from "./accountRequest"
+import {
+  createAccountModelPricingRequest,
+  modelListReadExecution,
+} from "./accountRequest"
 import { hasValidCatalogFacts } from "./admission"
-import { MODEL_LIST_DATA_ERROR_CODES } from "./errors"
+import { createInvalidFormatError, MODEL_LIST_DATA_ERROR_CODES } from "./errors"
 import type { ModelCatalogSnapshot } from "./snapshot"
 import {
   createAccountModelListSourceIdentity,
@@ -44,19 +50,33 @@ export async function loadAccountModelCatalog(params: {
   account: DisplaySiteData
   capability: ModelPricingCapability
   abortSignal?: AbortSignal
+  pricingObserver?: ApiTransportRequest["fetchObserver"]
+  bypassPricingCache?: boolean
 }): Promise<{ pricing: ModelCatalogSnapshot; cacheHit: boolean }> {
   throwIfCatalogLoadAborted(params.abortSignal)
   const cacheKey = createModelPricingCacheKey(params.account)
-  const cached = await modelPricingCache.get(cacheKey)
+  // A manual refresh must reach the site even if persisted eviction failed.
+  const cached = params.bypassPricingCache
+    ? null
+    : await modelPricingCache.get(cacheKey)
   throwIfCatalogLoadAborted(params.abortSignal)
-  if (cached && hasValidCatalogFacts(cached))
+  if (cached && hasValidCatalogFacts(cached)) {
+    if (
+      import.meta.env.MODE === "development" ||
+      import.meta.env.MODE === "test"
+    )
+      notePricingCacheHit(params.account.siteType)
     return { pricing: cached, cacheHit: true }
-  const pricing = await params.capability.fetchPricing(
-    createAccountModelPricingRequest(params.account, params.abortSignal),
+  }
+  const request = createAccountModelPricingRequest(
+    params.account,
+    params.abortSignal,
   )
+  if (params.pricingObserver) request.fetchObserver = params.pricingObserver
+  const pricing = await params.capability.fetchPricing(request)
   throwIfCatalogLoadAborted(params.abortSignal)
   if (!hasValidCatalogFacts(pricing)) throw createInvalidFormatError()
-  await modelPricingCache.set(cacheKey, pricing)
+  await modelPricingCache.set(cacheKey, pricing, params.abortSignal)
   throwIfCatalogLoadAborted(params.abortSignal)
   return { pricing, cacheHit: false }
 }
@@ -76,14 +96,6 @@ interface AccountPricingQueryResult {
 interface SettledContextResult {
   context?: AccountPricingContext
   error?: unknown
-}
-
-/** Creates the normalized invalid-format error used by pricing loaders. */
-function createInvalidFormatError() {
-  const error = new Error(MODEL_LIST_DATA_ERROR_CODES.INVALID_FORMAT)
-  ;(error as { code?: string }).code =
-    MODEL_LIST_DATA_ERROR_CODES.INVALID_FORMAT
-  return error
 }
 
 const MODEL_PRICING_UNSUPPORTED_ERROR = "model_pricing_unsupported"
@@ -144,6 +156,7 @@ function getPersonalizedCatalogFailureCategory(
   const code = (error as { code?: string } | null | undefined)?.code
   switch (code) {
     case API_ERROR_CODES.HTTP_401:
+    case API_ERROR_CODES.ACCOUNT_IDENTITY_MISMATCH:
       return MODEL_CATALOG_FAILURE_CATEGORIES.AUTH
     case API_ERROR_CODES.HTTP_403:
       return MODEL_CATALOG_FAILURE_CATEGORIES.PERMISSION
@@ -171,13 +184,20 @@ async function loadProviderModelCatalogPricing(params: {
     cacheKey,
     capability.source.cacheTtlMs,
   )
+  throwIfCatalogLoadAborted(abortSignal)
   if (
     cached &&
     isValidProviderModelCatalogPricing(cached, capability.source.provider)
   ) {
+    if (
+      import.meta.env.MODE === "development" ||
+      import.meta.env.MODE === "test"
+    )
+      notePricingCacheHit(capability.source.provider)
     return { pricing: cached, cacheHit: true }
   }
   if (cached) await modelPricingCache.invalidate(cacheKey)
+  throwIfCatalogLoadAborted(abortSignal)
 
   let pricing: ModelCatalogSnapshot
   try {
@@ -188,13 +208,15 @@ async function loadProviderModelCatalogPricing(params: {
     throw normalizeProviderModelCatalogError(error)
   }
 
+  throwIfCatalogLoadAborted(abortSignal)
   if (
     !isValidProviderModelCatalogPricing(pricing, capability.source.provider)
   ) {
     throw createInvalidFormatError()
   }
 
-  await modelPricingCache.set(cacheKey, pricing)
+  await modelPricingCache.set(cacheKey, pricing, abortSignal)
+  throwIfCatalogLoadAborted(abortSignal)
   return { pricing, cacheHit: false }
 }
 
@@ -272,18 +294,38 @@ async function loadPersonalizedProviderModelCatalogPricing(params: {
     })
   }
 
+  return loadCatalogWithPublicFallback({
+    provider: params.capability.source.provider,
+    abortSignal: params.abortSignal,
+    personalized: () =>
+      params.personalized.fetchPricing({
+        accountId: params.account.id,
+        userId: params.account.userId,
+        credential: params.account.token,
+        abortSignal: params.abortSignal,
+      }),
+    publicCatalog: () =>
+      loadSharedProviderModelCatalogFallback({
+        loadScope: params.loadScope,
+        capability: params.capability,
+        abortSignal: params.abortSignal,
+      }),
+  })
+}
+
+/** Keep failure classification and scope evidence independent of transport and cache. */
+export async function loadCatalogWithPublicFallback(params: {
+  provider: ProviderModelCatalogCapability["source"]["provider"]
+  abortSignal?: AbortSignal
+  personalized: () => Promise<ModelCatalogSnapshot>
+  publicCatalog: () => Promise<{
+    pricing: ModelCatalogSnapshot
+    cacheHit: boolean
+  }>
+}): Promise<PersonalizedProviderModelCatalogLoadResult> {
   try {
-    const pricing = await params.personalized.fetchPricing({
-      accountId: params.account.id,
-      credential: params.account.token,
-      abortSignal: params.abortSignal,
-    })
-    if (
-      !isValidProviderModelCatalogPricing(
-        pricing,
-        params.capability.source.provider,
-      )
-    ) {
+    const pricing = await params.personalized()
+    if (!isValidProviderModelCatalogPricing(pricing, params.provider)) {
       throw createInvalidFormatError()
     }
     return { pricing, cacheHit: false }
@@ -291,11 +333,7 @@ async function loadPersonalizedProviderModelCatalogPricing(params: {
     if (isAbortError(error, params.abortSignal)) throw error
 
     const category = getPersonalizedCatalogFailureCategory(error)
-    const { pricing, cacheHit } = await loadSharedProviderModelCatalogFallback({
-      loadScope: params.loadScope,
-      capability: params.capability,
-      abortSignal: params.abortSignal,
-    })
+    const { pricing, cacheHit } = await params.publicCatalog()
     if (!pricing.model_list_source) {
       throw createInvalidFormatError()
     }
@@ -319,9 +357,22 @@ async function loadPersonalizedProviderModelCatalogPricing(params: {
 }
 
 /** Native inventories may omit secrets; resolve a selectable active key on load. */
-export const isUsableCatalogRuntimeKey = (runtimeKey: AccountRuntimeKey) =>
+const isUsableCatalogRuntimeKey = (runtimeKey: AccountRuntimeKey) =>
   runtimeKey.status === ACCOUNT_RUNTIME_KEY_STATUSES.Active &&
+  runtimeKey.capabilities.fetchRuntimeModels !== false &&
   isSelectableAccountRuntimeKey(runtimeKey)
+
+/** Both selected-account and comparison fallback use the originating Model List policy. */
+export async function loadAccountCatalogRuntimeKeys(
+  account: DisplaySiteData,
+  signal?: AbortSignal,
+) {
+  const keys = await fetchDisplayAccountRuntimeKeys(account, {
+    signal,
+    protectionBypassExecution: modelListReadExecution,
+  })
+  return keys.filter(isUsableCatalogRuntimeKey)
+}
 
 const RUNTIME_KEY_SCOPED_CATALOG_CONCURRENCY = 4
 
@@ -390,9 +441,7 @@ async function fetchRuntimeKeyScopedCatalogPricingContexts(
 ): Promise<AccountPricingQueryResult> {
   throwIfCatalogLoadAborted(abortSignal)
 
-  const runtimeKeys = (await fetchDisplayAccountRuntimeKeys(account)).filter(
-    isUsableCatalogRuntimeKey,
-  )
+  const runtimeKeys = await loadAccountCatalogRuntimeKeys(account, abortSignal)
   throwIfCatalogLoadAborted(abortSignal)
   if (runtimeKeys.length === 0) {
     throw createUnsupportedModelPricingError()
@@ -447,7 +496,10 @@ export async function loadAccountCatalogSource(params: {
   account: DisplaySiteData
   loadScope: object
   abortSignal?: AbortSignal
+  pricingObserver?: ApiTransportRequest["fetchObserver"]
+  bypassPricingCache?: boolean
   includeRuntimeKeyCatalogs?: boolean
+  forSelectedAccount?: boolean
 }): Promise<AccountPricingQueryResult & { cacheHit?: boolean }> {
   const { account, abortSignal } = params
   const readiness = resolveModelListAccountSourceReadiness(account)
@@ -462,17 +514,37 @@ export async function loadAccountCatalogSource(params: {
           })
         : await loadProviderModelCatalogPricing({ capability, abortSignal })
     const failure = result.personalizedFailure
+    const source = result.pricing.model_list_source
+    const selectedAccountActions = params.forSelectedAccount
+      ? capability.selectedAccountActionPolicy
+      : undefined
     const sourceIdentity =
-      result.pricing.model_list_source?.catalogScope ===
-      MODEL_CATALOG_SCOPES.PERSONALIZED
+      source?.catalogScope === MODEL_CATALOG_SCOPES.PERSONALIZED
         ? createPersonalizedCatalogModelListSourceIdentity(account.id)
         : createProviderCatalogModelListSourceIdentity({
             sourceId: capability.source.id,
             provider: capability.source.provider,
             providerName: capability.source.displayName,
+            catalogUrl: capability.source.catalogUrl,
+            ...(capability.selectedAccountActionPolicy && {
+              hasSelectedAccount: Boolean(selectedAccountActions),
+            }),
           })
+    const pricing =
+      source && selectedAccountActions
+        ? {
+            ...result.pricing,
+            model_list_source: {
+              ...source,
+              actionPolicy: {
+                ...source.actionPolicy,
+                ...selectedAccountActions,
+              },
+            },
+          }
+        : result.pricing
     return {
-      contexts: [{ account, pricing: result.pricing, sourceIdentity }],
+      contexts: [{ account, pricing, sourceIdentity }],
       cacheHit: result.cacheHit,
       ...(failure
         ? { partialFailureCount: 1, partialFailureErrors: [failure.error] }
@@ -492,6 +564,8 @@ export async function loadAccountCatalogSource(params: {
     account,
     capability: readiness.modelPricing,
     abortSignal,
+    pricingObserver: params.pricingObserver,
+    bypassPricingCache: params.bypassPricingCache,
   })
   return {
     contexts: [
@@ -512,7 +586,10 @@ export async function loadProfileModelCatalog(
   const catalog = buildApiCredentialProfilePricingResponse(
     await fetchApiCredentialModelIds(params),
   )
-  return { ...catalog, groupAccess: { kind: "not-applicable" } }
+  return {
+    ...catalog,
+    groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.NOT_APPLICABLE },
+  }
 }
 
 type ModelListAccountSourceReadiness = ReturnType<

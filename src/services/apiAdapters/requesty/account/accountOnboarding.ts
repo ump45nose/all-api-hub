@@ -17,6 +17,7 @@ import {
   type RequestyProvisioningFailureReason,
 } from "~/services/apiAdapters/requesty/keys/managementKeyPageContract"
 import { fetchRequestySelfKeyInfo } from "~/services/apiService/requesty"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import type { ProtectionBypassExecution } from "~/services/protectionBypass/contracts"
 import { AuthTypeEnum } from "~/types"
 import type { AccountAutoDetectResponse } from "~/types/serviceResponse"
@@ -63,6 +64,8 @@ async function findStoredRequestyManageKey(): Promise<string | null> {
     }
     try {
       await fetchRequestySelfKeyInfo({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
+        protectionBypassExecution: undefined,
         baseUrl: REQUESTY_WEB_ORIGIN,
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -96,12 +99,12 @@ export async function onboardRequestyAccount(params: {
       reason === REQUESTY_PROVISIONING_FAILURE_REASONS.SessionUnavailable
     const message = t(
       accessToken
-        ? "accountDialog:form.requestyManageKeyValidationFailed"
+        ? "accountDialog:form.credentials.requesty.managementKey.validationFailed"
         : possiblyCreated
-          ? "accountDialog:form.autoCreateAccessTokenUnconfirmed"
+          ? "accountDialog:form.credentials.creation.unconfirmed"
           : reason === REQUESTY_PROVISIONING_FAILURE_REASONS.SessionUnavailable
-            ? "accountDialog:form.requestySignInRequired"
-            : "accountDialog:form.autoCreateAccessTokenFailed",
+            ? "accountDialog:form.credentials.requesty.signInRequired"
+            : "accountDialog:form.credentials.creation.failed",
     )
     return {
       kind: "detected",
@@ -163,7 +166,7 @@ export async function onboardRequestyAccount(params: {
       success: true,
       message: t(
         reusedStoredCredential
-          ? "accountDialog:form.requestyReusedManageKey"
+          ? "accountDialog:form.credentials.requesty.reusedManageKey"
           : "accountDialog:messages.autoDetectSuccess",
       ),
       data,

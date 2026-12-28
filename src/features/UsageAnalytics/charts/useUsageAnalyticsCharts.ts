@@ -1,109 +1,103 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import { DEFAULT_USD_TO_CNY_RATE, QUOTA_PER_USD } from "~/constants/money"
+import { ASSET_KINDS } from "~/services/amounts/financialConstants"
 import {
-  buildDailyOverviewOption,
-  buildHeatmapOption,
-  buildHorizontalBarOption,
-  buildLatencyHistogramOption,
-  buildLatencyTrendOption,
-  buildPieOption,
-} from "~/features/UsageAnalytics/charts/echartsOptions"
+  addToAggregate,
+  addToLatencyAggregate,
+  createEmptyUsageHistoryAggregate,
+  getOrCreateLatencyAggregate,
+} from "~/services/history/usageHistory/core"
+import type {
+  UsageHistoryAggregate,
+  UsageHistoryLatencyAggregate,
+} from "~/types/usageHistory"
+import { parseDayKey } from "~/utils/core/dayKey"
+import { getAssetLabel } from "~/utils/core/money"
+
+import { USAGE_RANGE_DAYS } from "../filtering/ranges"
 import {
+  formatUsageTokenLabel,
+  getAccountTotalsRows,
   resolveLatencyAggregateForSelection,
   resolveUsageSelection,
-  topNWithOther,
-} from "~/features/UsageAnalytics/filtering/usageSelection"
-import type { useUsageAnalyticsFilters } from "~/features/UsageAnalytics/filtering/useUsageAnalyticsFilters"
-import type {
-  UsageAnalyticsBreakdownChartKey,
-  UsageAnalyticsChartDisplayType,
-} from "~/features/UsageAnalytics/types"
-import type { CurrencyType, SiteAccount } from "~/types"
-import { parseDayKey } from "~/utils/core/dayKey"
+} from "../filtering/usageSelection"
+import type { useUsageAnalyticsFilters } from "../filtering/useUsageAnalyticsFilters"
+import {
+  buildHeatmapOption,
+  buildLatencyHistogramOption,
+  buildUsageTrend,
+  REFERENCE_COST_KEY,
+  settledCostTotals,
+} from "./echartsOptions"
+import { TREND_METRICS, type TrendMetric } from "./metrics"
+import {
+  approximateLatency,
+  groupUsagePeriods,
+  USAGE_WEEK_DAYS,
+  usageCost,
+} from "./periods"
+import { usageActivity } from "./usageActivity"
 
-interface UsageAnalyticsChartsInput {
-  enabledAccounts: SiteAccount[]
-  currencyType: CurrencyType
-  filters: Pick<
-    ReturnType<typeof useUsageAnalyticsFilters>,
-    | "exportPreview"
-    | "selectedTokenIds"
-    | "accountLabels"
-    | "dayKeysInRange"
-    | "minDay"
-    | "maxDay"
-    | "startDay"
-    | "endDay"
-    | "setStartDay"
-    | "setEndDay"
-  >
+type Filters = Pick<
+  ReturnType<typeof useUsageAnalyticsFilters>,
+  | "exportPreview"
+  | "selectedTokenIds"
+  | "accountLabels"
+  | "dayKeysInRange"
+  | "startDay"
+  | "endDay"
+> & { range?: number | null }
+
+/** Combine the selected daily records into a single total. */
+function combine(days: Record<string, UsageHistoryAggregate>) {
+  const total = createEmptyUsageHistoryAggregate()
+  for (const value of Object.values(days)) addToAggregate(total, value)
+  return total
 }
 
-/** Owns chart projections and the click, legend, and date-zoom interactions. */
-export function useUsageAnalyticsCharts({
-  enabledAccounts,
-  currencyType,
-  filters,
-}: UsageAnalyticsChartsInput) {
-  const { t } = useTranslation("usageAnalytics")
-  const {
+/** Model latency by date is available per account, not in the fused export. */
+function focusedLatency(
+  {
     exportPreview,
     selectedTokenIds,
-    accountLabels,
-    dayKeysInRange,
-    minDay,
-    maxDay,
-    startDay,
-    endDay,
-    setStartDay,
-    setEndDay,
-  } = filters
-  // Cross-chart selection derived from in-chart interactions (click/zoom/legend).
-  const [focusModelName, setFocusModelName] = useState<string | null>(null)
-  const [dailyLegendSelected, setDailyLegendSelected] = useState<
-    Record<string, boolean> | undefined
-  >(undefined)
+  }: Pick<Filters, "exportPreview" | "selectedTokenIds">,
+  model: string,
+) {
+  const out: Record<string, UsageHistoryLatencyAggregate> = {}
+  for (const account of Object.values(exportPreview?.accounts ?? {})) {
+    const sources = selectedTokenIds.length
+      ? selectedTokenIds.map(
+          (token) => account.latencyDailyByTokenByModel[token]?.[model],
+        )
+      : [account.latencyDailyByModel[model]]
+    for (const days of sources)
+      for (const [day, item] of Object.entries(days ?? {}))
+        addToLatencyAggregate(getOrCreateLatencyAggregate(out, day), item)
+  }
+  return out
+}
 
-  const [breakdownChartTypeByKey, setBreakdownChartTypeByKey] = useState<
-    Record<UsageAnalyticsBreakdownChartKey, UsageAnalyticsChartDisplayType>
-  >({
-    slowModels: "pie",
-    slowTokens: "pie",
-    accountComparison: "pie",
-    modelDistribution: "pie",
-    modelCostDistribution: "pie",
-  })
-
-  /**
-   * Update a single breakdown card's chart type (pie vs histogram-style bar).
-   *
-   * Stored as a keyed map to keep state updates localized and explicit.
-   */
-  const setBreakdownChartType = useCallback(
-    (
-      key: UsageAnalyticsBreakdownChartKey,
-      value: UsageAnalyticsChartDisplayType,
-    ) => {
-      setBreakdownChartTypeByKey((current) => {
-        if (current[key] === value) return current
-        return { ...current, [key]: value }
-      })
-    },
-    [],
-  )
-
-  const {
-    fusedDailyForTokens,
-    fusedHourlyForTokens,
-    fusedDailyByModelForTokens,
-    modelTotalsRows,
-    accountTotalsFullRows,
-    slowModelRows,
-    slowTokenRows,
-    latencyDailyForTokens,
-  } = useMemo(
+/** Project one selection into linked metrics, rankings and chart options. */
+export function useUsageAnalyticsCharts({ filters }: { filters: Filters }) {
+  const { t } = useTranslation("usageAnalytics")
+  const { exportPreview, selectedTokenIds, accountLabels, dayKeysInRange } =
+    filters
+  const [metric, setMetric] = useState<TrendMetric>(TREND_METRICS.Tokens)
+  const [overlay, setOverlay] = useState(false)
+  const [costKey, setCostKey] = useState<string>()
+  const [model, setModel] = useState<string | null>(null)
+  const [periodOverride, setPeriodOverride] = useState<{
+    range: string
+    weekly: boolean
+  }>()
+  const range =
+    String(filters.range) + "/" + filters.startDay + "/" + filters.endDay
+  const weekly =
+    periodOverride?.range === range
+      ? periodOverride.weekly
+      : filters.range === USAGE_RANGE_DAYS.Quarter || dayKeysInRange.length > 31
+  const selection = useMemo(
     () =>
       resolveUsageSelection({
         exportData: exportPreview,
@@ -114,171 +108,182 @@ export function useUsageAnalyticsCharts({
       }),
     [exportPreview, selectedTokenIds, accountLabels, t],
   )
-
-  const accountTotalsRows = useMemo(() => {
-    return topNWithOther(
-      accountTotalsFullRows.map((row) => ({
-        key: row.accountLabel,
-        value: row.totalTokens,
-      })),
-      12,
-      t("charts.other"),
-    )
-  }, [accountTotalsFullRows, t])
-
-  const selectionTotals = useMemo(() => {
-    return Object.values(fusedDailyForTokens).reduce(
-      (totals, aggregate) => {
-        totals.requests += aggregate.requests
-        totals.promptTokens += aggregate.promptTokens
-        totals.completionTokens += aggregate.completionTokens
-        totals.totalTokens += aggregate.totalTokens
-        totals.quotaConsumed += aggregate.quotaConsumed
-        return totals
-      },
-      {
-        requests: 0,
-        promptTokens: 0,
-        completionTokens: 0,
-        totalTokens: 0,
-        quotaConsumed: 0,
-      },
-    )
-  }, [fusedDailyForTokens])
-
-  const selectionCost = useMemo(() => {
-    const conversionFactor = QUOTA_PER_USD
-    const totalQuotaConsumed = accountTotalsFullRows.reduce(
-      (sum, row) => sum + row.quotaConsumed,
-      0,
-    )
-
-    const usd = totalQuotaConsumed / conversionFactor
-
-    if (currencyType === "USD") {
-      return usd
-    }
-
-    const exchangeRateByAccountId = new Map(
-      enabledAccounts.map(
-        (account) => [account.id, account.exchange_rate] as const,
+  const { fusedHourlyForTokens, fusedDailyByModelForTokens: byModel } =
+    selection
+  const focusModelName = model && Object.hasOwn(byModel, model) ? model : null
+  if (model !== focusModelName) setModel(null)
+  const toggleModel = (name: string | null) =>
+    setModel((current) => (current === name ? null : name))
+  const daily = focusModelName
+    ? byModel[focusModelName]!
+    : selection.fusedDailyForTokens
+  const selectionTotals = useMemo(() => combine(daily), [daily])
+  const accountTotalsFullRows = useMemo(
+    () =>
+      focusModelName && exportPreview
+        ? getAccountTotalsRows({
+            exportData: exportPreview,
+            accountLabels,
+            tokenIds: selectedTokenIds,
+            modelName: focusModelName,
+          })
+        : selection.accountTotalsFullRows,
+    [accountLabels, exportPreview, focusModelName, selectedTokenIds, selection],
+  )
+  const recordedCosts = useMemo(
+    () => settledCostTotals(selectionTotals.consumption ?? []),
+    [selectionTotals],
+  )
+  const activity = useMemo(
+    () =>
+      usageActivity(
+        daily,
+        focusModelName ? undefined : fusedHourlyForTokens,
+        selectionTotals,
+        recordedCosts,
       ),
+    [
+      daily,
+      focusModelName,
+      fusedHourlyForTokens,
+      recordedCosts,
+      selectionTotals,
+    ],
+  )
+  const dailyCostChoices = recordedCosts.map(({ key, amount }) => ({
+    key,
+    label:
+      amount.asset.kind === ASSET_KINDS.Quota
+        ? amount.asset.displayLabel
+        : getAssetLabel(amount.asset),
+  }))
+  const labelsByKey = dailyCostChoices.map((c) => c.label)
+  for (const [index, choice] of dailyCostChoices.entries()) {
+    if (
+      labelsByKey.indexOf(choice.label) !==
+      labelsByKey.lastIndexOf(choice.label)
     )
-
-    return accountTotalsFullRows.reduce((sum, row) => {
-      const exchangeRate =
-        exchangeRateByAccountId.get(row.accountId) ?? DEFAULT_USD_TO_CNY_RATE
-      return sum + (row.quotaConsumed / conversionFactor) * exchangeRate
-    }, 0)
-  }, [accountTotalsFullRows, currencyType, enabledAccounts])
-
-  const selectedLatencyAggregate = useMemo(() => {
-    if (!exportPreview) {
-      return null
-    }
-
-    return resolveLatencyAggregateForSelection({
-      exportData: exportPreview,
-      tokenIds: selectedTokenIds,
-      modelName: focusModelName,
+      choice.label += " #" + (index + 1)
+  }
+  if (selectionTotals.referenceCostUsd !== undefined)
+    dailyCostChoices.push({
+      key: REFERENCE_COST_KEY,
+      label: t("summary.referenceCost") + " (USD)",
     })
-  }, [exportPreview, focusModelName, selectedTokenIds])
-
-  const dailyLegendLabels = useMemo(() => {
-    return {
-      requestsAxisLabel: t("charts.dailyOverview.axes.requests"),
-      tokensAxisLabel: t("charts.dailyOverview.axes.tokens"),
-      requestsSeriesLabel: t("charts.dailyOverview.series.requests"),
-      promptTokensSeriesLabel: t("charts.dailyOverview.series.promptTokens"),
-      completionTokensSeriesLabel: t(
-        "charts.dailyOverview.series.completionTokens",
+  const selectedDailyCost =
+    dailyCostChoices.find((c) => c.key === costKey) ?? dailyCostChoices[0]
+  const latency = useMemo(
+    () =>
+      exportPreview
+        ? resolveLatencyAggregateForSelection({
+            exportData: exportPreview,
+            tokenIds: selectedTokenIds,
+            modelName: focusModelName,
+          })
+        : null,
+    [exportPreview, focusModelName, selectedTokenIds],
+  )
+  const periods = useMemo(
+    () =>
+      groupUsagePeriods(
+        dayKeysInRange,
+        weekly,
+        daily,
+        focusModelName
+          ? focusedLatency({ exportPreview, selectedTokenIds }, focusModelName)
+          : selection.latencyDailyForTokens,
       ),
-      totalTokensSeriesLabel: t("charts.dailyOverview.series.totalTokens"),
-      quotaSeriesLabel: t("charts.dailyOverview.series.quota"),
-    }
-  }, [t])
-
-  const dailyOverviewOption = useMemo(() => {
-    return buildDailyOverviewOption({
-      dayKeys: dayKeysInRange,
-      daily: fusedDailyForTokens,
-      ...dailyLegendLabels,
-      legendSelected: dailyLegendSelected,
-    })
-  }, [
-    dailyLegendLabels,
-    dailyLegendSelected,
-    dayKeysInRange,
-    fusedDailyForTokens,
-  ])
-
-  const modelDistributionOption = useMemo(() => {
-    const categories = modelTotalsRows.map((row) => row.modelName)
-    const values = modelTotalsRows.map((row) => row.totalTokens)
-    const valueLabel = t("charts.modelDistribution.series.tokens")
-
-    return breakdownChartTypeByKey.modelDistribution === "pie"
-      ? buildPieOption({ categories, values, valueLabel })
-      : buildHorizontalBarOption({ categories, values, valueLabel })
-  }, [breakdownChartTypeByKey.modelDistribution, modelTotalsRows, t])
-
-  const modelCostDistributionOption = useMemo(() => {
-    const conversionFactor = QUOTA_PER_USD
-    const categories = modelTotalsRows.map((row) => row.modelName)
-    const values = modelTotalsRows.map(
-      (row) => row.quotaConsumed / conversionFactor,
-    )
-    const valueLabel = t("charts.modelCostDistribution.series.usd")
-
-    return breakdownChartTypeByKey.modelCostDistribution === "pie"
-      ? buildPieOption({ categories, values, valueLabel })
-      : buildHorizontalBarOption({ categories, values, valueLabel })
-  }, [breakdownChartTypeByKey.modelCostDistribution, modelTotalsRows, t])
-
-  const accountComparisonOption = useMemo(() => {
-    const categories = accountTotalsRows.map((row) => row.key)
-    const values = accountTotalsRows.map((row) => row.value)
-    const valueLabel = t("charts.accountComparison.series.tokens")
-
-    return breakdownChartTypeByKey.accountComparison === "pie"
-      ? buildPieOption({ categories, values, valueLabel })
-      : buildHorizontalBarOption({ categories, values, valueLabel })
-  }, [accountTotalsRows, breakdownChartTypeByKey.accountComparison, t])
-
-  const heatmapOption = useMemo(() => {
-    const modelsForHeatmap =
-      focusModelName && focusModelName !== t("charts.other")
-        ? [focusModelName]
-        : modelTotalsRows
-            .map((row) => row.modelName)
-            .filter((name) => name !== t("charts.other"))
-            .slice(0, 10)
-
-    const valuesByModelAndDay: Record<string, Record<string, number>> = {}
-    for (const modelName of modelsForHeatmap) {
-      const modelDaily = fusedDailyByModelForTokens[modelName] ?? {}
-      valuesByModelAndDay[modelName] = Object.fromEntries(
-        dayKeysInRange.map((dayKey) => [
-          dayKey,
-          modelDaily[dayKey]?.totalTokens ?? 0,
-        ]),
-      )
-    }
-
-    return buildHeatmapOption({
-      dayKeys: dayKeysInRange,
-      modelNames: modelsForHeatmap,
-      valuesByModelAndDay,
-      seriesLabel: t("charts.modelHeatmap.series.tokens"),
-    })
-  }, [
-    dayKeysInRange,
-    focusModelName,
-    fusedDailyByModelForTokens,
-    modelTotalsRows,
-    t,
-  ])
-
+    [
+      daily,
+      dayKeysInRange,
+      weekly,
+      focusModelName,
+      selection,
+      exportPreview,
+      selectedTokenIds,
+    ],
+  )
+  const labels: Record<TrendMetric, string> = {
+    tokens: t("summary.totalTokens"),
+    requests: t("summary.requests"),
+    p95: "≈ P95 (s)",
+    cost: selectedDailyCost?.label ?? t("summary.cost"),
+  }
+  const trend = buildUsageTrend({
+    days: periods.map((p) => p.label),
+    values: periods.map(({ usage, latency }) => {
+      switch (metric) {
+        case TREND_METRICS.Tokens:
+          return usage.totalTokens
+        case TREND_METRICS.Requests:
+          return usage.requests
+        case TREND_METRICS.P95:
+          return approximateLatency(latency, 0.95)
+        case TREND_METRICS.Cost:
+          return usageCost(usage, selectedDailyCost?.key)
+      }
+    }),
+    label: labels[metric],
+    requestLabel: labels.requests,
+    requests:
+      overlay && metric !== TREND_METRICS.Requests
+        ? periods.map((p) => p.usage.requests)
+        : undefined,
+  })
+  const models = useMemo(
+    () =>
+      Object.entries(byModel)
+        .map(([name, days]) => {
+          const total = combine(days)
+          const stats =
+            exportPreview &&
+            resolveLatencyAggregateForSelection({
+              exportData: exportPreview,
+              modelName: name,
+              tokenIds: selectedTokenIds,
+            })
+          return { name, total, stats }
+        })
+        .sort((a, b) => b.total.totalTokens - a.total.totalTokens),
+    [byModel, exportPreview, selectedTokenIds],
+  )
+  const heatmapModels = focusModelName
+    ? [focusModelName]
+    : models.slice(0, 10).map((row) => row.name)
+  const heatmapOption = buildHeatmapOption({
+    dayKeys: periods.map((p) => p.label),
+    modelNames: heatmapModels,
+    valuesByModelAndDay: Object.fromEntries(
+      heatmapModels.map((name) => {
+        const data: Record<string, number> = {}
+        dayKeysInRange.forEach((day, i) => {
+          const label =
+            periods[weekly ? Math.floor(i / USAGE_WEEK_DAYS) : i]!.label
+          data[label] =
+            (data[label] ?? 0) + (byModel[name]?.[day]?.totalTokens ?? 0)
+        })
+        return [name, data]
+      }),
+    ),
+    seriesLabel: labels.tokens,
+  })
+  const slowTokens =
+    focusModelName && exportPreview
+      ? Object.entries(exportPreview.fused.latencyByTokenByModel)
+          .filter(
+            ([token]) =>
+              !selectedTokenIds.length || selectedTokenIds.includes(token),
+          )
+          .map(([key, stats]) => ({
+            key,
+            label: formatUsageTokenLabel(
+              key,
+              exportPreview.fused.tokenNamesById[key],
+              t("filters.unknownToken"),
+            ),
+            slowCount: stats[focusModelName]?.slowCount ?? 0,
+          }))
+      : selection.slowTokenRows
   const usageTimeHeatmapOption = useMemo(() => {
     const hours = Array.from({ length: 24 }, (_, index) =>
       String(index).padStart(2, "0"),
@@ -331,162 +336,36 @@ export function useUsageAnalyticsCharts({
     })
   }, [fusedHourlyForTokens, t])
 
-  const latencyHistogramOption = useMemo(() => {
-    if (!selectedLatencyAggregate) {
-      return null
-    }
-
-    return buildLatencyHistogramOption({
-      latency: selectedLatencyAggregate,
-      seriesLabel: t("charts.latencyHistogram.series.count"),
-    })
-  }, [selectedLatencyAggregate, t])
-
-  const latencyTrendOption = useMemo(() => {
-    return buildLatencyTrendOption({
-      dayKeys: dayKeysInRange,
-      dailyLatency: latencyDailyForTokens,
-      avgSeriesLabel: t("charts.latencyTrend.series.avg"),
-      maxSeriesLabel: t("charts.latencyTrend.series.max"),
-      slowSeriesLabel: t("charts.latencyTrend.series.slow"),
-      secondsAxisLabel: t("charts.latencyTrend.axes.seconds"),
-      slowCountAxisLabel: t("charts.latencyTrend.axes.slowCount"),
-    })
-  }, [dayKeysInRange, latencyDailyForTokens, t])
-
-  const slowModelsOption = useMemo(() => {
-    const categories = slowModelRows.map((row) => row.label)
-    const values = slowModelRows.map((row) => row.slowCount)
-    const valueLabel = t("charts.slowModels.series.slowCount")
-
-    return breakdownChartTypeByKey.slowModels === "pie"
-      ? buildPieOption({ categories, values, valueLabel })
-      : buildHorizontalBarOption({ categories, values, valueLabel })
-  }, [breakdownChartTypeByKey.slowModels, slowModelRows, t])
-
-  const slowTokensOption = useMemo(() => {
-    const categories = slowTokenRows.map((row) => row.label)
-    const values = slowTokenRows.map((row) => row.slowCount)
-    const valueLabel = t("charts.slowTokens.series.slowCount")
-
-    return breakdownChartTypeByKey.slowTokens === "pie"
-      ? buildPieOption({ categories, values, valueLabel })
-      : buildHorizontalBarOption({ categories, values, valueLabel })
-  }, [breakdownChartTypeByKey.slowTokens, slowTokenRows, t])
-  useEffect(() => {
-    if (!focusModelName || focusModelName === t("charts.other")) {
-      return
-    }
-
-    if (
-      !Object.prototype.hasOwnProperty.call(
-        fusedDailyByModelForTokens,
-        focusModelName,
-      )
-    ) {
-      setFocusModelName(null)
-    }
-  }, [focusModelName, fusedDailyByModelForTokens, t])
-
-  const handleDailyDataZoom = useCallback(
-    (event: unknown) => {
-      // ECharts dataZoom events may carry category indices or axis values depending
-      // on configuration; normalize to `YYYY-MM-DD` day keys and update the filter.
-      const payload = Array.isArray((event as any)?.batch)
-        ? (event as any).batch[0]
-        : (event as any)
-
-      const startValue = payload?.startValue
-      const endValue = payload?.endValue
-
-      const resolveDayKey = (value: unknown) => {
-        if (typeof value === "string") return value
-        if (typeof value === "number") {
-          if (dayKeysInRange.length === 0) {
-            return null
-          }
-          return dayKeysInRange[
-            Math.max(0, Math.min(dayKeysInRange.length - 1, value))
-          ]
-        }
-        return null
-      }
-
-      const nextStart = resolveDayKey(startValue)
-      const nextEnd = resolveDayKey(endValue)
-
-      if (!nextStart || !nextEnd) {
-        return
-      }
-
-      const clampedStart =
-        nextStart < minDay ? minDay : nextStart > maxDay ? maxDay : nextStart
-      const clampedEnd =
-        nextEnd < minDay ? minDay : nextEnd > maxDay ? maxDay : nextEnd
-
-      const normalizedStart =
-        clampedStart <= clampedEnd ? clampedStart : clampedEnd
-      const normalizedEnd =
-        clampedStart <= clampedEnd ? clampedEnd : clampedStart
-
-      if (normalizedStart === startDay && normalizedEnd === endDay) {
-        return
-      }
-
-      setStartDay(normalizedStart)
-      setEndDay(normalizedEnd)
-    },
-    [dayKeysInRange, endDay, maxDay, minDay, setEndDay, setStartDay, startDay],
-  )
-
-  const handleDailyLegendSelectChanged = useCallback((event: unknown) => {
-    const selected = (event as any)?.selected
-    if (selected && typeof selected === "object") {
-      setDailyLegendSelected(selected as Record<string, boolean>)
-    }
-  }, [])
-
-  const dailyChartEvents = useMemo(() => {
-    return {
-      datazoom: handleDailyDataZoom,
-      legendselectchanged: handleDailyLegendSelectChanged,
-    }
-  }, [handleDailyDataZoom, handleDailyLegendSelectChanged])
-
-  const handleModelDistributionClick = useCallback((event: unknown) => {
-    // Click-to-focus a model name for related charts (e.g., heatmap + latency histogram).
-    const modelName =
-      typeof (event as any)?.name === "string"
-        ? String((event as any).name)
-        : null
-    if (!modelName) return
-
-    setFocusModelName((current) => (current === modelName ? null : modelName))
-  }, [])
-
-  const modelDistributionEvents = useMemo(() => {
-    return {
-      click: handleModelDistributionClick,
-    }
-  }, [handleModelDistributionClick])
-
   return {
+    metric,
+    activity,
+    periods,
+    trendLabel: labels[metric],
+    setMetric,
+    overlay,
+    setOverlay,
+    weekly,
+    setWeekly: (weekly: boolean) => setPeriodOverride({ range, weekly }),
     focusModelName,
-    setBreakdownChartType,
+    toggleModel,
+    accountTotalsFullRows,
     selectionTotals,
-    selectionCost,
-    dailyOverviewOption,
-    modelDistributionOption,
-    modelCostDistributionOption,
-    accountComparisonOption,
+    recordedCosts,
+    dailyCostChoices,
+    selectedDailyCost,
+    setCostKey,
+    trend,
+    models,
     heatmapOption,
     usageTimeHeatmapOption,
-    latencyHistogramOption,
-    latencyTrendOption,
-    slowModelsOption,
-    slowTokensOption,
-    dailyChartEvents,
-    modelDistributionEvents,
-    breakdownChartTypeByKey,
+    latency,
+    slowTokens,
+    heatmapModels,
+    latencyHistogramOption:
+      latency &&
+      buildLatencyHistogramOption({
+        latency,
+        seriesLabel: t("charts.latencyHistogram.series.count"),
+      }),
   }
 }

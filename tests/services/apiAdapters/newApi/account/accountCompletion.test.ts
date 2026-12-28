@@ -112,6 +112,7 @@ describe("newApiAccountCompletion", () => {
       SITE_TYPES.NEW_API,
     )
     expect(mockGetOrCreateAccessToken).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://new.example.com",
       fetchContext: currentTabFetchContext,
       auth: {
@@ -120,6 +121,7 @@ describe("newApiAccountCompletion", () => {
       },
     })
     expect(mockLoadBootstrapFacts).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://new.example.com",
       fetchContext: currentTabFetchContext,
       auth: {
@@ -190,6 +192,7 @@ describe("newApiAccountCompletion", () => {
       },
     )
     expect(mockGetOrCreateAccessToken).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://panel.example.invalid/settings",
       fetchContext: currentTabFetchContext,
       auth: {
@@ -205,6 +208,65 @@ describe("newApiAccountCompletion", () => {
     })
     expect(result).not.toHaveProperty("transientAuth")
     expect(JSON.stringify(result)).not.toContain("dashboard-jwt")
+  })
+
+  it("guides the upgraded AnyRouter account to scoped token setup after its old token is retired", async () => {
+    mockFetchUserInfo.mockRejectedValueOnce(
+      Object.assign(new ApiError("retired", 401, "/api/user/self"), {
+        upstreamCode: "ACCESS_TOKEN_LEGACY_RETIRED",
+      }),
+    )
+    mockLoadBootstrapFacts.mockResolvedValueOnce({ displayName: "Any Router" })
+
+    await expect(
+      newApiAccountCompletion.complete(
+        {
+          url: "https://anyrouter.top",
+          requestedAuthType: AuthTypeEnum.AccessToken,
+          existingAccessToken: "legacy-pat",
+          detected: { userId: "42", siteType: SITE_TYPES.NEW_API },
+          context: {},
+        },
+        helpers,
+      ),
+    ).rejects.toMatchObject({
+      reason: AUTO_DETECT_FAILURE_REASONS.AccessTokenVerificationRequired,
+    })
+    expect(mockFetchUserInfo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        auth: {
+          authType: AuthTypeEnum.AccessToken,
+          accessToken: "legacy-pat",
+          userId: "42",
+        },
+      }),
+    )
+    expect(mockGetOrCreateAccessToken).not.toHaveBeenCalled()
+    expect(captureRecoveryData).toHaveBeenCalledWith({
+      authType: AuthTypeEnum.AccessToken,
+    })
+  })
+
+  it("preserves Cookie authentication for AnyRouter console accounts", async () => {
+    mockFetchUserInfo.mockResolvedValueOnce({ username: "cookie-user" })
+    mockLoadBootstrapFacts.mockResolvedValueOnce({ displayName: "Any Router" })
+
+    const result = await newApiAccountCompletion.complete(
+      {
+        url: "https://anyrouter.top",
+        requestedAuthType: AuthTypeEnum.Cookie,
+        detected: { userId: "42", siteType: SITE_TYPES.NEW_API },
+        context: {},
+      },
+      helpers,
+    )
+
+    expect(mockFetchUserInfo).toHaveBeenCalledWith(
+      expect.objectContaining({
+        auth: { authType: AuthTypeEnum.Cookie, userId: "42" },
+      }),
+    )
+    expect(result).toMatchObject({ authType: AuthTypeEnum.Cookie })
   })
 
   it.each([
@@ -549,6 +611,7 @@ describe("newApiAccountCompletion", () => {
     )
 
     expect(mockFetchUserInfo).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://family.example.invalid",
       auth: {
         authType: AuthTypeEnum.Cookie,
@@ -583,6 +646,7 @@ describe("newApiAccountCompletion", () => {
     )
 
     expect(mockFetchUserInfo).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://cookie.example.com",
       auth: {
         authType: AuthTypeEnum.Cookie,
@@ -591,6 +655,7 @@ describe("newApiAccountCompletion", () => {
     })
     expect(mockGetOrCreateAccessToken).not.toHaveBeenCalled()
     expect(mockLoadBootstrapFacts).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://cookie.example.com",
       auth: {
         authType: AuthTypeEnum.Cookie,
@@ -598,6 +663,7 @@ describe("newApiAccountCompletion", () => {
     })
     expect(mockFetchCheckInSupport).toHaveBeenCalledWith(
       {
+        directRequestReason: "caller_managed" as const,
         baseUrl: "https://cookie.example.com",
         auth: {
           authType: AuthTypeEnum.None,
@@ -758,7 +824,7 @@ describe("newApiAccountCompletion", () => {
       authType: AuthTypeEnum.Cookie,
       endpoint: "/api/user/self",
       upstreamCode: undefined,
-      expected: AUTO_DETECT_FAILURE_REASONS.TokenFetchFailed,
+      expected: AUTO_DETECT_FAILURE_REASONS.CookieSessionUnavailable,
     },
   ])(
     "scopes credential recovery to $siteType $authType $endpoint $upstreamCode",
@@ -897,6 +963,35 @@ describe("newApiAccountCompletion", () => {
       AUTO_DETECT_FAILURE_REASONS.UsernameMissing,
       expect.any(Error),
     )
+  })
+
+  it("classifies a rejected cookie session without reporting a token failure", async () => {
+    mockFetchUserInfo.mockRejectedValueOnce(
+      new ApiError(
+        "reflected-private-cookie",
+        401,
+        "/api/user/self",
+        API_ERROR_CODES.HTTP_401,
+      ),
+    )
+    mockLoadBootstrapFacts.mockResolvedValueOnce({ displayName: "Portal" })
+
+    const completion = newApiAccountCompletion.complete(
+      {
+        url: "https://cookie.example.invalid",
+        requestedAuthType: AuthTypeEnum.Cookie,
+        detected: { userId: "42", siteType: SITE_TYPES.NEW_API },
+        context: {},
+      },
+      helpers,
+    )
+
+    await expect(completion).rejects.toMatchObject({
+      reason: AUTO_DETECT_FAILURE_REASONS.CookieSessionRejected,
+    })
+    expect(mockGetOrCreateAccessToken).not.toHaveBeenCalled()
+    const cause = createCompletionError.mock.calls.at(-1)?.[1] as Error
+    expect(cause.message).not.toContain("reflected-private-cookie")
   })
 
   it("classifies missing username for cookie completion", async () => {

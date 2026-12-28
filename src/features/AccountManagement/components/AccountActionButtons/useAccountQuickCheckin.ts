@@ -1,12 +1,20 @@
-import type { TFunction } from "i18next"
-import { isPlainObject } from "lodash-es"
 import { useRef } from "react"
 import { useTranslation } from "react-i18next"
 
+import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
+import { openDailyLoginRecovery } from "~/features/AccountManagement/credentialRecovery/guidance"
 import { useAccountDataContext } from "~/features/AccountManagement/data/AccountDataContext"
-import { translateAutoCheckinMessageKey } from "~/features/AutoCheckin/utils/autoCheckin"
+import {
+  getAutoCheckinResultMessage,
+  withDailyLoginAuth,
+} from "~/features/AutoCheckin/utils/autoCheckin"
+import { getMenuItemLabel } from "~/features/OptionsMenu/getMenuItemLabel"
 import toast from "~/lib/notify"
 import { isAutomaticCheckInConfiguredForAccount } from "~/services/checkin/autoCheckin/discovery/inspection"
+import {
+  isDailyLoginFailure,
+  isWebsiteCheckInRequired,
+} from "~/services/checkin/autoCheckin/execution/resultPolicy"
 import { sendAutoCheckinMessage } from "~/services/checkin/autoCheckin/messaging"
 import {
   resolveProductAnalyticsErrorCategoryFromError,
@@ -31,67 +39,11 @@ import type { DisplaySiteData } from "~/types"
 import { CHECKIN_RESULT_STATUS } from "~/types/autoCheckin"
 import { getCurrentTempWindowRequestSource } from "~/utils/browser/tempWindowRequestSource"
 import { getErrorMessage } from "~/utils/core/error"
+import { openAccountBaseUrl } from "~/utils/navigation/sitePages"
 
 const optionsEntrypoint = PRODUCT_ANALYTICS_ENTRYPOINTS.Options
 const rowActionsSurface =
   PRODUCT_ANALYTICS_SURFACE_IDS.OptionsAccountManagementRowActions
-
-/**
- * Derives a user-facing toast message from the latest auto check-in result for one account.
- */
-function resolveAutoCheckinResultMessage(params: {
-  t: TFunction
-  result: {
-    rawMessage?: unknown
-    messageKey?: unknown
-    messageParams?: unknown
-    message?: unknown
-  } | null
-  status?: string
-}): string {
-  if (
-    typeof params.result?.rawMessage === "string" &&
-    params.result.rawMessage.trim().length > 0
-  ) {
-    return params.result.rawMessage
-  }
-
-  if (
-    typeof params.result?.messageKey === "string" &&
-    params.result.messageKey.trim().length > 0
-  ) {
-    const messageParams: Record<string, unknown> = isPlainObject(
-      params.result.messageParams,
-    )
-      ? (params.result.messageParams as Record<string, unknown>)
-      : {}
-
-    return translateAutoCheckinMessageKey(
-      params.t,
-      params.result.messageKey,
-      messageParams,
-    )
-  }
-
-  if (
-    typeof params.result?.message === "string" &&
-    params.result.message.trim().length > 0
-  ) {
-    return params.result.message
-  }
-
-  if (params.status === CHECKIN_RESULT_STATUS.ALREADY_CHECKED) {
-    return params.t("autoCheckin:providerFallback.alreadyCheckedToday")
-  }
-  if (params.status === CHECKIN_RESULT_STATUS.SUCCESS) {
-    return params.t("autoCheckin:providerFallback.checkinSuccessful")
-  }
-  if (params.status === CHECKIN_RESULT_STATUS.FAILED) {
-    return params.t("autoCheckin:providerFallback.checkinFailed")
-  }
-
-  return params.t("autoCheckin:providerFallback.unknownError")
-}
 
 const quickCheckinAnalyticsContext: ProductAnalyticsActionContext = {
   featureId: PRODUCT_ANALYTICS_FEATURE_IDS.AutoCheckin,
@@ -125,6 +77,10 @@ const getQuickCheckinAnalyticsStatusKind = (
     return PRODUCT_ANALYTICS_STATUS_KINDS.Warning
   }
 
+  if (status === CHECKIN_RESULT_STATUS.UNCERTAIN) {
+    return PRODUCT_ANALYTICS_STATUS_KINDS.Warning
+  }
+
   return PRODUCT_ANALYTICS_STATUS_KINDS.Healthy
 }
 
@@ -144,8 +100,17 @@ const getQuickCheckinFailureAnalyticsCategory = (result: {
   return PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unknown
 }
 /** Own one-account check-in eligibility, duplicate suppression and result feedback. */
-export function useAccountQuickCheckin(site: DisplaySiteData) {
-  const { t } = useTranslation(["account", "autoCheckin"])
+export function useAccountQuickCheckin(
+  site: DisplaySiteData,
+  autoCheckinEnabled: boolean,
+) {
+  const { t } = useTranslation([
+    "account",
+    "autoCheckin",
+    "ui",
+    "common",
+    "accountDialog",
+  ])
   const { loadAccountData } = useAccountDataContext()
   const quickCheckinInFlightRef = useRef(false)
   const isAccountDisabled = site.disabled === true
@@ -153,6 +118,7 @@ export function useAccountQuickCheckin(site: DisplaySiteData) {
     config: site.checkIn,
     siteType: site.siteType,
     siteUrl: site.baseUrl,
+    authType: site.authType,
     accountDisabled: site.disabled,
   })
   /**
@@ -213,7 +179,7 @@ export function useAccountQuickCheckin(site: DisplaySiteData) {
       if (!result) {
         toast.error(
           t("autoCheckin:messages.error.runFailed", {
-            error: statusResponse?.success ? "" : statusResponse?.error ?? "",
+            error: statusResponse?.success ? "" : (statusResponse?.error ?? ""),
           }),
         )
         tracker.complete(PRODUCT_ANALYTICS_RESULTS.Failure, {
@@ -228,11 +194,19 @@ export function useAccountQuickCheckin(site: DisplaySiteData) {
 
       const status = result.status
 
-      const displayMessage = resolveAutoCheckinResultMessage({
-        t,
-        result,
-        status,
-      })
+      const displayMessage = isWebsiteCheckInRequired(result)
+        ? t("autoCheckin:messages.warning.quickWebsiteCheckIn", {
+            page: getMenuItemLabel(t, MENU_ITEM_IDS.AUTO_CHECKIN, {
+              autoCheckinEnabled,
+            }),
+            results: t("autoCheckin:workspace.resultsTab"),
+            more: t("common:actions.more"),
+            verify: t("autoCheckin:execution.actions.verifyStatus"),
+          })
+        : getAutoCheckinResultMessage(
+            t,
+            withDailyLoginAuth(result, site.authType),
+          )
 
       const toastMessage = `${site.name}: ${displayMessage}`
 
@@ -241,11 +215,35 @@ export function useAccountQuickCheckin(site: DisplaySiteData) {
         status === CHECKIN_RESULT_STATUS.ALREADY_CHECKED
       ) {
         toast.success(toastMessage)
-      } else if (
-        status === CHECKIN_RESULT_STATUS.FAILED ||
-        status === CHECKIN_RESULT_STATUS.SKIPPED
-      ) {
+      } else if (isDailyLoginFailure(result)) {
+        toast.warning(toastMessage, {
+          banner: true,
+          duration: 10_000,
+          style: { maxWidth: "min(42rem, 100%)" },
+          action: {
+            label: t("autoCheckin:execution.actions.openSite"),
+            onClick: () =>
+              openAccountBaseUrl(site).catch((error: unknown) => {
+                toast.error(
+                  t("autoCheckin:messages.error.openSiteFailed", {
+                    error: getErrorMessage(error),
+                  }),
+                )
+                throw error
+              }),
+          },
+          secondaryAction: {
+            label: t("accountDialog:title.edit"),
+            onClick: () => openDailyLoginRecovery(site),
+          },
+        })
+      } else if (status === CHECKIN_RESULT_STATUS.FAILED) {
         toast.error(toastMessage)
+      } else if (
+        status === CHECKIN_RESULT_STATUS.SKIPPED ||
+        status === CHECKIN_RESULT_STATUS.UNCERTAIN
+      ) {
+        toast.warning(toastMessage)
       } else {
         toast.success(t("autoCheckin:messages.success.runCompleted"))
       }

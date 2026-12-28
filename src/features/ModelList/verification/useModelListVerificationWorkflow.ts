@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react"
+import { useCallback, useMemo, useState } from "react"
 
 import {
   MODEL_MANAGEMENT_SOURCE_KINDS,
   type ModelManagementItemSource,
 } from "~/features/ModelList/catalog/modelManagementSources"
 import type { useModelListData } from "~/features/ModelList/catalog/useModelListData"
+import type { ModelActionGroups } from "~/features/ModelList/groups/groupContext"
 import type { CalculatedModelItem } from "~/features/ModelList/presentation/modelListItems"
 import {
   createBatchVerifyModelItems,
@@ -20,22 +21,35 @@ type ModelListVerificationWorkflowInput = Pick<
   displayedModels: CalculatedModelItem[]
 }
 
+/** Use model support for existing keys and reserve creation constraints for confirmed memberships. */
+function resolveKeyGroups(groups?: ModelActionGroups) {
+  return Array.isArray(groups)
+    ? { creationGroups: groups, compatibleGroups: groups }
+    : { creationGroups: undefined, compatibleGroups: groups?.supportedGroups }
+}
+
+type ModelKeyTarget = ReturnType<typeof resolveKeyGroups> & {
+  account: DisplaySiteData
+  modelId: string
+}
+
 /** Owns verification dialog transitions and freezes each batch's open-time targets. */
 export function useModelListVerificationWorkflow({
   displayedModels,
   selectedSource,
   sourceCapabilities,
 }: ModelListVerificationWorkflowInput) {
-  const [verifyContext, setVerifyContext] = useState<{
-    account: DisplaySiteData
-    modelId: string
-    modelEnableGroups?: string[]
-    supportedEndpointTypes?: string[]
-  } | null>(null)
+  const [verifyContext, setVerifyContext] = useState<
+    | (ModelKeyTarget & {
+        supportedEndpointTypes?: string[]
+      })
+    | null
+  >(null)
 
   const [verifyCliContext, setVerifyCliContext] = useState<{
     source: ModelManagementItemSource
     modelId: string
+    compatibleGroups?: string[]
   } | null>(null)
 
   const [verifyProfileContext, setVerifyProfileContext] = useState<{
@@ -44,12 +58,12 @@ export function useModelListVerificationWorkflow({
     supportedEndpointTypes?: string[]
   } | null>(null)
 
-  const [modelKeyContext, setModelKeyContext] = useState<{
-    account: DisplaySiteData
-    modelId: string
-    modelEnableGroups?: string[]
-    returnToVerify?: boolean
-  } | null>(null)
+  const [modelKeyContext, setModelKeyContext] = useState<
+    | (ModelKeyTarget & {
+        returnToVerify?: boolean
+      })
+    | null
+  >(null)
 
   const [batchVerifyContext, setBatchVerifyContext] = useState<{
     items: BatchVerifyModelItem[]
@@ -71,41 +85,52 @@ export function useModelListVerificationWorkflow({
     [modelKeyContext, displayedModels],
   )
 
-  const handleVerifyModel = (
-    source: ModelManagementItemSource,
-    modelId: string,
-    modelEnableGroups?: string[],
-    supportedEndpointTypes?: string[],
-  ) => {
-    if (source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.PROFILE) {
-      setVerifyProfileContext({
-        profile: source.profile,
+  const handleVerifyModel = useCallback(
+    (
+      source: ModelManagementItemSource,
+      modelId: string,
+      groups?: ModelActionGroups,
+      supportedEndpointTypes?: string[],
+    ) => {
+      if (source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.PROFILE) {
+        setVerifyProfileContext({
+          profile: source.profile,
+          modelId,
+          supportedEndpointTypes,
+        })
+        return
+      }
+
+      setVerifyContext({
+        account: source.account,
         modelId,
+        ...resolveKeyGroups(groups),
         supportedEndpointTypes,
       })
-      return
-    }
+    },
+    [],
+  )
 
-    setVerifyContext({
-      account: source.account,
-      modelId,
-      modelEnableGroups,
-      supportedEndpointTypes,
-    })
-  }
+  const handleVerifyCliSupport = useCallback(
+    (
+      source: ModelManagementItemSource,
+      modelId: string,
+      groups?: ModelActionGroups,
+    ) => {
+      setVerifyCliContext({
+        source,
+        modelId,
+        compatibleGroups: resolveKeyGroups(groups).compatibleGroups,
+      })
+    },
+    [],
+  )
 
-  const handleVerifyCliSupport = (
-    source: ModelManagementItemSource,
-    modelId: string,
-  ) => {
-    setVerifyCliContext({ source, modelId })
-  }
-
-  const handleOpenModelKeyDialog = (
-    account: DisplaySiteData,
-    modelId: string,
-    modelEnableGroups?: string[],
-  ) => setModelKeyContext({ account, modelId, modelEnableGroups })
+  const handleOpenModelKeyDialog = useCallback(
+    (account: DisplaySiteData, modelId: string, groups?: ModelActionGroups) =>
+      setModelKeyContext({ account, modelId, ...resolveKeyGroups(groups) }),
+    [],
+  )
 
   const handleManageVerifyModelKey = () => {
     if (!verifyContext) return

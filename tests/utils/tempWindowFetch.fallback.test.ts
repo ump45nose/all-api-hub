@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { RuntimeActionIds } from "~/constants/runtimeActions"
+import { protectionBypassCoordinator } from "~/entrypoints/background/protectionBypassCoordinator"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
+import { API_OPERATION_SEMANTICS } from "~/services/apiTransport/type"
+import type { TempContextTaskLocalHooks } from "~/services/browsingContext/tempPage/contracts"
 import {
   PROTECTION_BYPASS_AUTOMATIC_TRIGGERS,
   PROTECTION_BYPASS_FEATURES,
@@ -17,6 +20,7 @@ import {
   canUseTempWindowFetch,
   executeWithTempWindowFallback,
   getTempWindowFallbackBlockStatus,
+  registerBackgroundProtectionBypassExecutor,
   tempWindowFetch,
   tempWindowGetRenderedTitle,
   tempWindowTriggerCheckinPageAction,
@@ -74,6 +78,7 @@ const mocks = vi.hoisted(() => ({
       redemption_assist: true,
       ldoh_site_lookup: true,
       key_management: true,
+      model_list: true,
       managed_site_channels: true,
       managed_site_model_sync: true,
     },
@@ -90,14 +95,18 @@ const testExecution = {
   surface: PROTECTION_BYPASS_SURFACES.Background,
 } as const
 
-vi.mock("~/utils/browser/runtimeMessages", () => ({
+vi.mock("~/utils/browser/runtimeMessages", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/utils/browser/runtimeMessages")>()),
   onRuntimeMessage: mocks.onRuntimeMessageMock,
   sendRuntimeMessage: mocks.sendRuntimeMessageMock,
 }))
 
 vi.mock("~/entrypoints/background/protectionBypassCoordinator", () => ({
   protectionBypassCoordinator: {
-    execute: async ({ task }: { task: { kind: string; params: unknown } }) => {
+    execute: async (
+      { task }: { task: { kind: string; params: unknown } },
+      localHooks?: TempContextTaskLocalHooks,
+    ) => {
       let response: unknown
       let responded = false
       const sendResponse = (value?: unknown) => {
@@ -121,7 +130,13 @@ vi.mock("~/entrypoints/background/protectionBypassCoordinator", () => ({
           sendResponse,
         )
       } else {
-        result = mocks.handleTempWindowFetchMock(task.params, sendResponse)
+        result = localHooks
+          ? mocks.handleTempWindowFetchMock(
+              task.params,
+              sendResponse,
+              localHooks,
+            )
+          : mocks.handleTempWindowFetchMock(task.params, sendResponse)
       }
       await result
       if (!responded) throw new Error("handler completed without response")
@@ -220,6 +235,94 @@ function expectRuntimeTask(
 }
 
 describe("tempWindowFetch runtime helpers and fallback gating", () => {
+  it("never replays a declared GET mutation after an allowlisted challenge", async () => {
+    const error = new ApiError(
+      "Challenge",
+      403,
+      "/api/user/token",
+      API_ERROR_CODES.ROBOT_CHALLENGE,
+    )
+    const primary = vi.fn().mockRejectedValue(error)
+    await expect(
+      executeWithTempWindowFallback(
+        buildContext({
+          operationSemantics: API_OPERATION_SEMANTICS.Mutation,
+          tempWindowFallback: { codes: [API_ERROR_CODES.ROBOT_CHALLENGE] },
+        }),
+        primary,
+      ),
+    ).rejects.toBe(error)
+    expect(primary).toHaveBeenCalledOnce()
+    expect(mocks.sendRuntimeMessageMock).not.toHaveBeenCalled()
+  })
+
+  it("marks a forced temporary-page GET mutation uncertain when its response is lost", async () => {
+    const error = new Error("Message channel closed")
+    const observer = { onDispatch: vi.fn(), onResponse: vi.fn() }
+    const primary = vi.fn()
+    mocks.sendRuntimeMessageMock.mockRejectedValueOnce(error)
+    await expect(
+      executeWithTempWindowFallback(
+        buildContext({
+          operationSemantics: API_OPERATION_SEMANTICS.Mutation,
+          forceTempWindow: true,
+          transportLifecycleObserver: observer,
+        }),
+        primary,
+      ),
+    ).rejects.toBe(error)
+    expect(mocks.sendRuntimeMessageMock).toHaveBeenCalledOnce()
+    expect(primary).not.toHaveBeenCalled()
+    expect(observer.onDispatch).toHaveBeenCalledOnce()
+    expect(observer.onResponse).not.toHaveBeenCalled()
+  })
+
+  it.each(["failure response", "rejected task"])(
+    "preserves a denied local admission over a coordinator %s",
+    async (failure) => {
+      mocks.isExtensionBackgroundMock.mockReturnValue(true)
+      const denial = new Error("Check-in disabled before dispatch")
+      const beforeDispatch = vi.fn().mockRejectedValue(denial)
+      const observer = { onDispatch: vi.fn(), onResponse: vi.fn() }
+      const primary = vi.fn()
+      mocks.handleTempWindowFetchMock.mockImplementationOnce(
+        async (_params, reply, hooks: TempContextTaskLocalHooks) => {
+          try {
+            await hooks.beforeFetchDispatch!()
+          } catch {
+            const error = "Coordinator request failed"
+            if (failure === "rejected task") throw new Error(error)
+            reply({ success: false, error })
+          }
+        },
+      )
+
+      const unregisterExecutor = registerBackgroundProtectionBypassExecutor(
+        protectionBypassCoordinator,
+      )
+      try {
+        await expect(
+          executeWithTempWindowFallback(
+            buildContext({
+              operationSemantics: API_OPERATION_SEMANTICS.Mutation,
+              forceTempWindow: true,
+              beforeDispatch,
+              transportLifecycleObserver: observer,
+            }),
+            primary,
+          ),
+        ).rejects.toBe(denial)
+      } finally {
+        unregisterExecutor()
+      }
+      expect(beforeDispatch).toHaveBeenCalledOnce()
+      expect(primary).not.toHaveBeenCalled()
+      expect(mocks.sendRuntimeMessageMock).not.toHaveBeenCalled()
+      expect(observer.onDispatch).not.toHaveBeenCalled()
+      expect(observer.onResponse).not.toHaveBeenCalled()
+    },
+  )
+
   it("forwards the original fallback status and code without its error message", async () => {
     mocks.sendRuntimeMessageMock.mockResolvedValue({ success: true, data: {} })
     await executeWithTempWindowFallback(buildContext(), async () => {
@@ -691,65 +794,73 @@ describe("tempWindowFetch runtime helpers and fallback gating", () => {
     expect(result).toEqual(responseBody)
   })
 
-  it("does not replay an unsafe primary request through temp-window fallback", async () => {
-    const primaryError = new ApiError(
-      "blocked by WAF",
-      403,
-      "/api/models",
-      API_ERROR_CODES.CONTENT_TYPE_MISMATCH,
-    )
+  it.each([undefined, API_OPERATION_SEMANTICS.Read] as const)(
+    "does not replay a POST through temp-window fallback with semantics=%s",
+    async (operationSemantics) => {
+      const primaryError = new ApiError(
+        "blocked by WAF",
+        403,
+        "/api/models",
+        API_ERROR_CODES.CONTENT_TYPE_MISMATCH,
+      )
 
-    await expect(
-      executeWithTempWindowFallback(
-        buildContext({
-          fetchOptions: { method: "POST", body: "{}" },
-        }),
-        async () => {
-          throw primaryError
+      await expect(
+        executeWithTempWindowFallback(
+          buildContext({
+            fetchOptions: { method: "POST", body: "{}" },
+            operationSemantics,
+          }),
+          async () => {
+            throw primaryError
+          },
+        ),
+      ).rejects.toBe(primaryError)
+
+      expect(mocks.sendRuntimeMessageMock).not.toHaveBeenCalled()
+      expect(mocks.handleTempWindowFetchMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(["POST", "GET"])(
+    "keeps affirmative pre-dispatch truth when forced temp-window %s mutation response parsing fails",
+    async (method) => {
+      const observer = {
+        onDispatch: vi.fn(),
+        onResponse: vi.fn(),
+      }
+      const parsingError = new Error("temp-window status getter failed")
+      mocks.sendRuntimeMessageMock.mockResolvedValueOnce({
+        transportLifecycle: {
+          upstreamRequestDispatched: false,
+          upstreamResponseReceived: false,
         },
-      ),
-    ).rejects.toBe(primaryError)
-
-    expect(mocks.sendRuntimeMessageMock).not.toHaveBeenCalled()
-    expect(mocks.handleTempWindowFetchMock).not.toHaveBeenCalled()
-  })
-
-  it("keeps affirmative pre-dispatch truth when forced temp-window response parsing fails", async () => {
-    const observer = {
-      onDispatch: vi.fn(),
-      onResponse: vi.fn(),
-    }
-    const parsingError = new Error("temp-window status getter failed")
-    mocks.sendRuntimeMessageMock.mockResolvedValueOnce({
-      transportLifecycle: {
-        upstreamRequestDispatched: false,
-        upstreamResponseReceived: false,
-      },
-      success: false,
-      get status(): never {
-        throw parsingError
-      },
-      error: "pre-dispatch rejection",
-    })
-
-    await expect(
-      executeWithTempWindowFallback(
-        buildContext({
-          forceTempWindow: true,
-          fetchOptions: { method: "POST", body: "{}" },
-          transportLifecycleObserver: observer,
-        }),
-        async () => {
-          throw new Error(
-            "forced temp-window requests skip the primary request",
-          )
+        success: false,
+        get status(): never {
+          throw parsingError
         },
-      ),
-    ).rejects.toBe(parsingError)
+        error: "pre-dispatch rejection",
+      })
 
-    expect(observer.onDispatch).not.toHaveBeenCalled()
-    expect(observer.onResponse).not.toHaveBeenCalled()
-  })
+      await expect(
+        executeWithTempWindowFallback(
+          buildContext({
+            forceTempWindow: true,
+            fetchOptions: { method },
+            operationSemantics: API_OPERATION_SEMANTICS.Mutation,
+            transportLifecycleObserver: observer,
+          }),
+          async () => {
+            throw new Error(
+              "forced temp-window requests skip the primary request",
+            )
+          },
+        ),
+      ).rejects.toBe(parsingError)
+
+      expect(observer.onDispatch).not.toHaveBeenCalled()
+      expect(observer.onResponse).not.toHaveBeenCalled()
+    },
+  )
 
   it("returns raw text bodies for text fallback requests", async () => {
     mocks.sendRuntimeMessageMock.mockResolvedValue({
@@ -1013,6 +1124,30 @@ describe("tempWindowFetch runtime helpers and fallback gating", () => {
         }),
       }),
     )
+  })
+
+  it("does not replay a rate-limited read even if its status is allowlisted", async () => {
+    const error = new ApiError(
+      "Rate limited",
+      429,
+      "/api/models",
+      API_ERROR_CODES.HTTP_429,
+    )
+    mocks.sendRuntimeMessageMock.mockResolvedValueOnce({
+      success: true,
+      status: 200,
+      data: { success: true, data: {} },
+    })
+
+    await expect(
+      executeWithTempWindowFallback(
+        buildContext({ tempWindowFallback: { statusCodes: [429] } }),
+        async () => {
+          throw error
+        },
+      ),
+    ).rejects.toBe(error)
+    expect(mocks.sendRuntimeMessageMock).not.toHaveBeenCalled()
   })
 
   it("skips fallback for backend business errors even when the response status is 403", async () => {

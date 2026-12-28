@@ -8,7 +8,10 @@ import {
 } from "~/services/apiService/relayfor"
 import type { RelayForModelListResponse } from "~/services/apiService/relayfor/type"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
-import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
+import {
+  MODEL_GROUP_ACCESS_EVIDENCE_KINDS,
+  type ModelCatalogSnapshot,
+} from "~/services/modelCatalog/snapshot"
 import {
   MODEL_LIST_SOURCE_KINDS,
   MODEL_PRICE_PRECISION_KINDS,
@@ -66,7 +69,7 @@ const tokenRates = (
 /**
  * Normalizes RelayFor models response into ModelCatalogSnapshot.
  */
-function buildRelayForPricingResponse(
+export function buildRelayForPricingResponse(
   response: RelayForModelListResponse,
   baseUrl = "https://relayfor.xyz",
 ): ModelCatalogSnapshot {
@@ -91,22 +94,52 @@ function buildRelayForPricingResponse(
       const isFree = item.free_model === true
 
       if (isPerCall) {
+        const readPrice = (value: unknown) => {
+          const price = readFiniteNumber(value)
+          return price !== undefined && price >= 0 ? price : undefined
+        }
         const perCallPrice = isFree
           ? 0
-          : readFiniteNumber(item.effective_request_price) ??
-            readFiniteNumber(item.base_request_price) ??
-            0
+          : (readPrice(item.effective_request_price) ??
+            readPrice(item.base_request_price))
         return {
           model_name: modelName,
           ...relayForModelPresentation(item, baseUrl),
           display_name: displayName,
           quota_type: 1,
           model_ratio: 0,
-          model_price: perCallPrice,
+          model_price: perCallPrice ?? 0,
           completion_ratio: 1,
+          pricingPlan: {
+            rates:
+              perCallPrice === undefined
+                ? {}
+                : {
+                    request: {
+                      amount: perCallPrice,
+                      currency: "USD",
+                      unit: "request",
+                      per: 1,
+                    },
+                  },
+            rules: [],
+            issues: [],
+            groupMultiplier: "included",
+            usageMode: "request",
+            source: { kind: "account" },
+          },
           price_metadata: {
             source: MODEL_PRICE_SOURCE_KINDS.PROVIDER_CATALOG,
-            precision: MODEL_PRICE_PRECISION_KINDS.EXACT,
+            precision:
+              perCallPrice === undefined
+                ? MODEL_PRICE_PRECISION_KINDS.UNAVAILABLE
+                : MODEL_PRICE_PRECISION_KINDS.EXACT,
+            ...(perCallPrice === undefined
+              ? {
+                  unavailable_reason:
+                    MODEL_UNAVAILABLE_PRICE_REASONS.PRICING_SOURCE_UNAVAILABLE,
+                }
+              : {}),
           },
           enable_groups: [],
           supported_endpoint_types: supportedEndpoints,
@@ -119,18 +152,18 @@ function buildRelayForPricingResponse(
 
       const input = isFree
         ? 0
-        : readFiniteNumber(effective.input) ?? readFiniteNumber(base.input)
+        : (readFiniteNumber(effective.input) ?? readFiniteNumber(base.input))
       const output = isFree
         ? 0
-        : readFiniteNumber(effective.output) ?? readFiniteNumber(base.output)
+        : (readFiniteNumber(effective.output) ?? readFiniteNumber(base.output))
       const cacheRead = isFree
         ? 0
-        : readFiniteNumber(effective.cache_read) ??
-          readFiniteNumber(base.cache_read)
+        : (readFiniteNumber(effective.cache_read) ??
+          readFiniteNumber(base.cache_read))
       const cacheWrite = isFree
         ? 0
-        : readFiniteNumber(effective.cache_write) ??
-          readFiniteNumber(base.cache_write)
+        : (readFiniteNumber(effective.cache_write) ??
+          readFiniteNumber(base.cache_write))
 
       const hasDirectPrice = input !== undefined && output !== undefined
 
@@ -259,7 +292,7 @@ function buildRelayForPricingResponse(
     success: true,
     data,
     groupRatios: {},
-    groupAccess: { kind: "not-applicable" },
+    groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.NOT_APPLICABLE },
     model_list_source: {
       kind: MODEL_LIST_SOURCE_KINDS.USER_SCOPED,
       provider: SITE_TYPES.RELAYFOR,
@@ -277,7 +310,7 @@ function buildRelayForPricingResponse(
 }
 
 export const relayForModelPricing: ModelPricingCapability = {
-  cacheVersion: "pricing-source-notes-v1",
+  cacheVersion: "request-price-presence-v2",
   async updateGroup(request, model, group) {
     await updateRelayForModelGroup(request, model, group)
   },

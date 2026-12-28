@@ -158,6 +158,15 @@ async function relayRequest<T>(
   }
 }
 
+/** A missing local tool leaves the normal extension verification flow in charge. */
+export async function isBrowserRelayAvailable(): Promise<boolean> {
+  const result = await relayRequest<{ ok?: boolean; tabs?: RelayTab[] }>(
+    "/api/tabs",
+    new AbortController().signal,
+  )
+  return result.data?.ok === true && Array.isArray(result.data.tabs)
+}
+
 // These protocol errors occur during target resolution/preparation, before
 // mouse input. Other interrupted click failures remain unknown, including a
 // cancellation after mousePressed but before mouseReleased.

@@ -7,6 +7,10 @@ const config: KnipConfig = {
     "wxt.config.ts",
     "i18next.config.ts",
     "vitest.config.ts",
+    // Tailwind 4 loads its imports/plugins from the CSS linked by WXT HTML.
+    "src/styles/style.css",
+    // Invoked directly by Node, documented in docs/development/dev-bridge.md.
+    "scripts/dev-bridge/verify-account.mjs",
     "scripts/diagnostics/collect-extension-memory.mjs",
     "scripts/diagnostics/compare-extension-memory.mjs",
     "scripts/diagnostics/compare-lazy-loading.mjs",
@@ -17,6 +21,7 @@ const config: KnipConfig = {
     "src/entrypoints/appearance-bootstrap.ts!",
     "src/entrypoints/background/index.ts!",
     "src/entrypoints/content/index.ts!",
+    "src/entrypoints/new-api-token-callback.content.ts!",
     // Injected by URL as a web-accessible resource, not a static import.
     "src/entrypoints/openrouter-clerk-session.ts!",
     "src/entrypoints/requesty-management-key.ts!",
@@ -32,6 +37,12 @@ const config: KnipConfig = {
     // Playwright runs this through the build dependency project in
     // playwright.config.ts, which Knip does not discover as a static import.
     "e2e/setup/build.setup.ts",
+    // Vite serves the browser primitive fixture and resolves its analytics alias.
+    "e2e/fixtures/uiPrimitives/fixture.tsx",
+    "e2e/fixtures/uiPrimitives/analytics.ts",
+    "e2e/fixtures/uiPrimitives/channelFilters.ts",
+    // Loaded by the test-only account-detection HTML entrypoint.
+    "e2e/fixtures/pmplanCookieTransportProbe.ts",
     // Invoked by the native Safari runner; Vite loads this config by CLI path.
     "e2e/safariNativeCookie/probe.config.ts",
     "e2e/safariNativeCookie/probe.ts",
@@ -40,6 +51,9 @@ const config: KnipConfig = {
     "scripts/sign-crx.mjs",
     // Invoked by the documentation updater as a subprocess.
     "scripts/generate-doc-screenshots.mjs",
+    // Imported by task-local hosted New API acceptance drivers; login and
+    // eligible-account setup remain with those explicit manual runs.
+    "scripts/flows/new-api-native-checkin.mjs",
   ],
   project: [
     "src/**/*.{ts,tsx}!",
@@ -51,6 +65,8 @@ const config: KnipConfig = {
     "plugins/**/*.{ts,mjs}",
     "*.{js,mjs,ts}",
   ],
+  // Retained UI evidence and dependency snapshots are generated review outputs.
+  ignore: [".scratch/**/artifacts/**"],
   ignoreDependencies: [
     // @lobehub/ui 5 requires this compatible peer provider, while application
     // code consumes the Lobe stack only through @lobehub/icons.
@@ -59,17 +75,10 @@ const config: KnipConfig = {
     "@types/chrome",
     "@types/firefox-webext-browser",
     "@types/webextension-polyfill",
-    // Loaded by Vitest's configured V8 coverage provider.
-    "@vitest/coverage-v8",
     // Loaded by string from wxt.config.ts modules.
     "@wxt-dev/auto-icons",
-    "@wxt-dev/module-react",
     // Spawned by plugins/react-devtools-auto.ts during development.
     "react-devtools",
-    // On-demand UI generator configured by components.json.
-    "shadcn",
-    // Imported as CSS from src/styles/style.css, outside the TS graph.
-    "tw-animate-css",
   ],
   // Exported props and signature types may be used only within their owning
   // module. Keep checking types that have no internal or external consumers.

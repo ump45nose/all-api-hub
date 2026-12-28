@@ -3,7 +3,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
 import DedupeAccountsDialog from "~/features/AccountManagement/components/DedupeAccountsDialog"
-import { scanDuplicateAccounts } from "~/services/accounts/identity/accountDedupe"
+import {
+  ACCOUNT_DEDUPE_KEEP_STRATEGIES,
+  ACCOUNT_DEDUPE_REASONS,
+  scanDuplicateAccounts,
+} from "~/services/accounts/identity/accountDedupe"
+import { FINANCIAL_COVERAGE } from "~/services/amounts/financialConstants"
 import { createCompatibilityCheckInConfig } from "~/services/checkin/autoCheckin/configuration/compatibilityConfig"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
@@ -17,6 +22,7 @@ import {
   ACCOUNT_TODAY_METRIC_REASONS,
   ACCOUNT_TODAY_METRIC_STATUSES,
 } from "~/types/accountTodayStats"
+import { buildFinancialPeriodFact } from "~~/tests/test-utils/accountTodayStats"
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 import { render, screen, waitFor, within } from "~~/tests/test-utils/render"
@@ -46,6 +52,13 @@ const accounts = [
       today_prompt_tokens: 0,
       today_completion_tokens: 0,
       today_quota_consumption: 123,
+      settledConsumption: [
+        buildFinancialPeriodFact({
+          accountId: "acc-keep",
+          value: "123",
+          coverage: FINANCIAL_COVERAGE.Partial,
+        }),
+      ],
       today_requests_count: 456,
       today_income: 0,
       todayStatsAvailability: {
@@ -159,7 +172,7 @@ describe("DedupeAccountsDialog", () => {
         />,
       )
       const candidates = await screen.findByRole("region", {
-        name: "ui:dialog.dedupeAccounts.suspected.title",
+        name: "account:dedupe.suspected.title",
       })
       expect(
         within(candidates).getByText("https://migrated.example.net"),
@@ -168,24 +181,20 @@ describe("DedupeAccountsDialog", () => {
         within(candidates).getByText(atIndex(accounts, 0).site_url),
       ).toBeVisible()
       expect(
-        within(candidates).getByText(
-          "ui:dialog.dedupeAccounts.suspected.sameName",
-        ),
+        within(candidates).getByText("account:dedupe.suspected.sameName"),
       ).toBeVisible()
       expect(
         screen.queryByRole("button", {
-          name: "ui:dialog.dedupeAccounts.previewDelete",
+          name: "account:dedupe.previewDelete",
         }),
       ).not.toBeInTheDocument()
       expect(deleteAccountsMock).not.toHaveBeenCalled()
       expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
-      expect(
-        screen.queryByText("ui:dialog.dedupeAccounts.empty"),
-      ).not.toBeInTheDocument()
+      expect(screen.queryByText("account:dedupe.empty")).not.toBeInTheDocument()
       await user.click(
         atIndex(
           within(candidates).getAllByRole("button", {
-            name: "ui:dialog.dedupeAccounts.suspected.reviewAccount",
+            name: "account:dedupe.suspected.reviewAccount",
           }),
           0,
         ),
@@ -195,7 +204,7 @@ describe("DedupeAccountsDialog", () => {
       await user.click(
         atIndex(
           within(candidates).getAllByRole("button", {
-            name: "ui:dialog.dedupeAccounts.suspected.deleteAccount",
+            name: "account:dedupe.suspected.deleteAccount",
           }),
           1,
         ),
@@ -219,17 +228,17 @@ describe("DedupeAccountsDialog", () => {
       render(<DedupeAccountsDialog isOpen={true} onClose={onCloseMock} />)
       expect(
         await screen.findByRole("region", {
-          name: "ui:dialog.dedupeAccounts.suspected.title",
+          name: "account:dedupe.suspected.title",
         }),
       ).toBeVisible()
       await user.click(
         screen.getByRole("button", {
-          name: "ui:dialog.dedupeAccounts.previewDelete",
+          name: "account:dedupe.previewDelete",
         }),
       )
       await user.click(
         await screen.findByRole("button", {
-          name: "ui:dialog.dedupeAccounts.confirm.confirmDelete",
+          name: "account:dedupe.confirm.confirmDelete",
         }),
       )
       await waitFor(() =>
@@ -284,14 +293,14 @@ describe("DedupeAccountsDialog", () => {
     ]
     const result = scanDuplicateAccounts({
       accounts: openRouterAccounts,
-      strategy: "keepPinned",
+      strategy: ACCOUNT_DEDUPE_KEEP_STRATEGIES.KeepPinned,
     })
     expect(result.groups).toMatchObject([
       {
         key: {
           origin: "https://openrouter.ai",
           siteType: "openrouter",
-          reason: "same_credential",
+          reason: ACCOUNT_DEDUPE_REASONS.SameCredential,
         },
         accounts: openRouterAccounts,
       },
@@ -310,13 +319,13 @@ describe("DedupeAccountsDialog", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.dedupeAccounts.previewDelete",
+        name: "account:dedupe.previewDelete",
       }),
     )
 
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.dedupeAccounts.confirm.confirmDelete",
+        name: "account:dedupe.confirm.confirmDelete",
       }),
     )
 
@@ -336,17 +345,17 @@ describe("DedupeAccountsDialog", () => {
       await user.click(await screen.findByRole("combobox"))
       await user.click(
         screen.getByRole("option", {
-          name: "ui:dialog.dedupeAccounts.strategy.keepEnabled",
+          name: "account:dedupe.strategy.keepEnabled",
         }),
       )
       await user.click(
         screen.getByRole("button", {
-          name: "ui:dialog.dedupeAccounts.previewDelete",
+          name: "account:dedupe.previewDelete",
         }),
       )
       await user.click(
         screen.getByRole("button", {
-          name: "ui:dialog.dedupeAccounts.confirm.confirmDelete",
+          name: "account:dedupe.confirm.confirmDelete",
         }),
       )
       await waitFor(() =>
@@ -366,7 +375,7 @@ describe("DedupeAccountsDialog", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.dedupeAccounts.previewDelete",
+        name: "account:dedupe.previewDelete",
       }),
     )
 
@@ -374,7 +383,7 @@ describe("DedupeAccountsDialog", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.dedupeAccounts.confirm.confirmDelete",
+        name: "account:dedupe.confirm.confirmDelete",
       }),
     )
 
@@ -406,12 +415,12 @@ describe("DedupeAccountsDialog", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.dedupeAccounts.previewDelete",
+        name: "account:dedupe.previewDelete",
       }),
     )
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.dedupeAccounts.confirm.confirmDelete",
+        name: "account:dedupe.confirm.confirmDelete",
       }),
     )
 
@@ -458,18 +467,18 @@ describe("DedupeAccountsDialog", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.dedupeAccounts.previewDelete",
+        name: "account:dedupe.previewDelete",
       }),
     )
 
     const confirmDialog = await screen.findByRole("dialog", {
-      name: "ui:dialog.dedupeAccounts.confirm.title",
+      name: "account:dedupe.confirm.title",
     })
     const keepRow = within(confirmDialog)
-      .getByText("ui:dialog.dedupeAccounts.keep:")
+      .getByText("account:dedupe.keep:")
       .closest("div")
     const deleteRow = within(confirmDialog)
-      .getByText("ui:dialog.dedupeAccounts.delete:")
+      .getByText("common:actions.delete:")
       .closest("div")
 
     expect(keepRow).toHaveTextContent("Example · del")
@@ -477,7 +486,7 @@ describe("DedupeAccountsDialog", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.dedupeAccounts.confirm.confirmDelete",
+        name: "account:dedupe.confirm.confirmDelete",
       }),
     )
 
@@ -499,28 +508,28 @@ describe("DedupeAccountsDialog", () => {
     expect(keepRadio).toBeChecked()
 
     const showButtons = await screen.findAllByRole("button", {
-      name: "ui:dialog.dedupeAccounts.detailsToggle.show",
+      name: "account:dedupe.detailsToggle.show",
     })
     await user.click(atIndex(showButtons, 0))
 
     expect(keepRadio).toBeChecked()
 
     expect(
-      await screen.findByText("ui:dialog.dedupeAccounts.details.accountId"),
-    ).toBeInTheDocument()
-    expect(screen.getByText("acc-keep")).toBeInTheDocument()
+      screen.queryByText("account:dedupe.details.accountId"),
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText("acc-keep")).not.toBeInTheDocument()
     expect(screen.getByText("keep notes")).toBeInTheDocument()
     expect(screen.getByText("https://checkin.example.com")).toBeInTheDocument()
 
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.dedupeAccounts.detailsToggle.hide",
+        name: "account:dedupe.detailsToggle.hide",
       }),
     )
 
     await waitFor(() => {
       expect(
-        screen.queryByText("ui:dialog.dedupeAccounts.details.accountId"),
+        screen.queryByText("account:dedupe.details.accountId"),
       ).not.toBeInTheDocument()
     })
   })
@@ -530,7 +539,7 @@ describe("DedupeAccountsDialog", () => {
     render(<DedupeAccountsDialog isOpen={true} onClose={onCloseMock} />)
 
     const detailButtons = await screen.findAllByRole("button", {
-      name: "ui:dialog.dedupeAccounts.detailsToggle.show",
+      name: "account:dedupe.detailsToggle.show",
     })
     const partialDetailsId = "dedupe-account-details-acc-keep"
     const partialDetailsButton = detailButtons.find(
@@ -543,7 +552,7 @@ describe("DedupeAccountsDialog", () => {
     expect(partialDetails).not.toBeNull()
     expect(
       within(partialDetails!).getByText(
-        "ui:dialog.dedupeAccounts.details.todayConsumption",
+        "account:dedupe.details.todayConsumption",
       ),
     ).toBeInTheDocument()
     expect(partialDetails).toHaveTextContent("123")

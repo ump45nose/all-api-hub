@@ -1,526 +1,218 @@
-import React, { useEffect, useRef, useState } from "react"
+import React, { useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import Tooltip from "~/components/Tooltip"
-import { Button } from "~/components/ui"
-import { DEFAULT_USD_TO_CNY_RATE } from "~/constants/money"
 import { useUserPreferencesContext } from "~/contexts/UserPreferencesContext"
 import { useAccountActionsContext } from "~/features/AccountManagement/actions/AccountActionsContext"
-import { useAccountDataContext } from "~/features/AccountManagement/data/AccountDataContext"
-import CountUp from "~/lib/countup"
-import { supportsMonetaryBalance } from "~/services/accounts/metrics/monetaryBalancePolicy"
-import { formatQuotaAmount } from "~/services/quotaAssets/quotaAsset"
-import { ACCOUNT_SUBSCRIPTION_STATUSES as subscriptionStatuses } from "~/types"
-import type { DisplaySiteData } from "~/types"
-import { ACCOUNT_TODAY_METRIC_STATUSES } from "~/types/accountTodayStats"
+import { NetInflowEstimateDisplay } from "~/features/AccountManagement/components/NetInflowEstimateDisplay"
+import { useBalanceAsOf } from "~/features/AccountManagement/data/useBalanceAsOf"
 import {
-  getCurrencySymbol,
-  getTodayMetricPresentation,
-} from "~/utils/core/formatters"
-import { getDisplayMoneyValue, MONEY_DECIMAL_PLACES } from "~/utils/core/money"
+  NET_INFLOW_REASONS,
+  NET_INFLOW_STATUSES,
+} from "~/services/history/dailyBalanceHistory/netInflow"
+import { getDisplayCurrency } from "~/services/preferences/currencyDisplay"
+import type { DisplaySiteData } from "~/types"
+import { TODAY_INCOME_ESTIMATE_STATUS } from "~/types/dailyBalanceHistory"
+import { getNetInflowReasonLabel } from "~/utils/core/netInflowPresentation"
+import { openAccountBaseUrl } from "~/utils/navigation/sitePages"
 
-import { AccountAllowanceDetails } from "./AccountAllowanceDetails"
-
-const formatCompactNumber = (value: number) =>
-  new Intl.NumberFormat(undefined, {
-    notation: Math.abs(value) >= 10000 ? "compact" : "standard",
-    maximumFractionDigits: 1,
-  }).format(value)
-
-const BALANCE_AMOUNT_CLASS_NAME =
-  "text-foreground mb-0.5 h-auto min-h-0 justify-end truncate bg-transparent px-0 py-0 text-right text-sm font-semibold sm:text-base md:text-lg"
-
-const BALANCE_REFRESH_TARGETS = {
-  BALANCE: "balance",
-  CASHFLOW: "cashflow",
-  INCOME: "income",
-  ESTIMATED_INCOME: "estimated_income",
-} as const
-
-type BalanceRefreshTarget =
-  (typeof BALANCE_REFRESH_TARGETS)[keyof typeof BALANCE_REFRESH_TARGETS]
+import { AccountConsumptionDetails } from "./AccountConsumptionDetails"
+import { renderAccountUsageCounters } from "./accountUsageCounters"
+import {
+  FinancialBalanceDisplay,
+  FinancialSummaryItem,
+} from "./FinancialBalanceDisplay"
+import { renderSubscriptionSummary } from "./subscriptionSummary"
+import { useAccountCashflow } from "./useAccountCashflow"
 
 interface BalanceDisplayProps {
   site: DisplaySiteData
 }
 
-// Reusable component for displaying monetary values with animation
-const AnimatedValue: React.FC<{
-  value: number | null
-  startValue: number
-  prefix?: string
-  suffix?: string
-  className?: string
-  title?: string
-  onClick?: () => void
-  isRefreshing?: boolean
-  loading?: boolean
-  disabled?: boolean
-  availabilityLabel?: string
-  emptyContent?: React.ReactNode
-}> = React.memo(
-  ({
-    value,
-    startValue,
-    prefix = "",
-    suffix = "",
-    className = "",
-    title,
-    onClick,
-    isRefreshing = false,
-    loading = false,
-    disabled = false,
-    availabilityLabel,
-    emptyContent,
-  }) => {
-    const { isInitialLoad } = useAccountDataContext()
-    const { currencyType } = useUserPreferencesContext()
-    const hasCommittedRef = useRef(false)
-
-    useEffect(() => {
-      hasCommittedRef.current = true
-    }, [])
-
-    const displayEndValue = value === null ? null : getDisplayMoneyValue(value)
-    const displayStartValue = isInitialLoad
-      ? 0
-      : getDisplayMoneyValue(startValue)
-    const shouldAnimate = hasCommittedRef.current
-    const currencySymbol = getCurrencySymbol(currencyType)
-    const displayValueAccessibilityLabel =
-      displayEndValue === null
-        ? undefined
-        : `${prefix}${currencySymbol}${displayEndValue.toFixed(
-            MONEY_DECIMAL_PLACES,
-          )}${suffix}`
-    const content =
-      displayEndValue === null ? (
-        <span aria-hidden="true">{emptyContent ?? "—"}</span>
-      ) : (
-        <>
-          {prefix}
-          {currencySymbol}
-          {shouldAnimate ? (
-            <CountUp
-              start={displayStartValue}
-              end={displayEndValue}
-              duration={isInitialLoad ? 1.0 : 0.6}
-              decimals={MONEY_DECIMAL_PLACES}
-              preserveValue
-            />
-          ) : (
-            displayEndValue.toFixed(MONEY_DECIMAL_PLACES)
-          )}
-          {suffix}
-        </>
-      )
-
-    const statusAccessibleName = availabilityLabel
-      ? [displayValueAccessibilityLabel, availabilityLabel]
-          .filter(Boolean)
-          .join(". ")
-      : undefined
-    const accessibleName = statusAccessibleName
-      ? [title, statusAccessibleName].filter(Boolean).join(". ")
-      : title
-    const shouldShowAvailabilityTooltip =
-      Boolean(availabilityLabel) &&
-      (Boolean(onClick) ||
-        displayEndValue !== null ||
-        emptyContent !== undefined)
-    const withAvailabilityTooltip = (element: React.ReactElement) =>
-      shouldShowAvailabilityTooltip ? (
-        <Tooltip
-          content={availabilityLabel}
-          wrapperClassName="ml-auto min-w-0 max-w-full"
-        >
-          {element}
-        </Tooltip>
-      ) : (
-        element
-      )
-
-    if (onClick) {
-      const button = (
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          loading={loading}
-          disabled={disabled}
-          className={`ml-auto h-auto min-h-0 max-w-full min-w-0 shrink justify-end truncate bg-transparent px-0 py-0 text-right transition-all duration-200 ${
-            isRefreshing
-              ? "animate-pulse opacity-60"
-              : "cursor-pointer hover:scale-105 hover:opacity-80"
-          } ${className}`}
-          onClick={onClick}
-          title={title}
-          aria-label={accessibleName}
-        >
-          {content}
-        </Button>
-      )
-
-      return withAvailabilityTooltip(button)
-    }
-
-    const staticValue = (
-      <div
-        className={`ml-auto max-w-full truncate text-right transition-all duration-200 ${
-          isRefreshing ? "animate-pulse opacity-60" : ""
-        } ${
-          shouldShowAvailabilityTooltip
-            ? "focus-visible:ring-ring rounded-sm outline-none focus-visible:ring-2"
-            : ""
-        } ${className}`}
-        title={title}
-        aria-label={statusAccessibleName}
-        tabIndex={shouldShowAvailabilityTooltip ? 0 : undefined}
-      >
-        {content}
-      </div>
-    )
-
-    return withAvailabilityTooltip(staticValue)
-  },
-)
-
 const BalanceDisplay: React.FC<BalanceDisplayProps> = React.memo(({ site }) => {
-  const nativeBalance = site.nativeBalance
-  const { t } = useTranslation("account")
-  const { isInitialLoad, prevBalances } = useAccountDataContext()
-  const { currencyType, showTodayCashflow, preferences } =
-    useUserPreferencesContext()
+  const { t, i18n } = useTranslation("account")
+  const clockSites = useMemo(() => [site], [site])
+  const asOf = useBalanceAsOf(clockSites)
+  const {
+    currencyType,
+    currencyDisplay = currencyType,
+    showTodayCashflow,
+    preferences,
+  } = useUserPreferencesContext()
+  const displayCurrency = getDisplayCurrency(currencyDisplay, currencyType)
   const { handleRefreshAccount, refreshingAccountId } =
     useAccountActionsContext()
-  const [activeRefreshTarget, setActiveRefreshTarget] =
-    useState<BalanceRefreshTarget | null>(null)
-
+  const [refreshPending, setRefreshPending] = useState(false)
   const isRefreshing = refreshingAccountId === site.id
   const isAccountDisabled = site.disabled === true
-  const subscriptionStatus =
-    site.subscription?.status ??
-    (site.subscription?.isActive === false
-      ? subscriptionStatuses.Inactive
-      : undefined)
-  const isSubscriptionInactive =
-    subscriptionStatus === subscriptionStatuses.Inactive ||
-    subscriptionStatus === subscriptionStatuses.Expired ||
-    subscriptionStatus === subscriptionStatuses.Unavailable
-  const subscriptionStatusLabel =
-    subscriptionStatus === subscriptionStatuses.Active
-      ? t("stats.subscriptionState.active")
-      : subscriptionStatus === subscriptionStatuses.Grace
-        ? t("stats.subscriptionState.grace")
-        : subscriptionStatus === subscriptionStatuses.Expired
-          ? t("stats.subscriptionState.expired")
-          : subscriptionStatus === subscriptionStatuses.Unavailable
-            ? t("stats.subscriptionState.unavailable")
-            : subscriptionStatus === subscriptionStatuses.Inactive
-              ? t("stats.subscriptionState.inactive")
-              : undefined
-  const estimatedTodayIncomeEnabled =
-    supportsMonetaryBalance(nativeBalance, site.balanceUnavailable) &&
+  const counters = renderAccountUsageCounters(
+    site,
+    asOf,
+    displayCurrency,
+    showTodayCashflow,
+    t,
+  )
+  const netInflowEnabled =
     preferences?.balanceHistory?.estimatedTodayIncome?.enabled === true
-  const estimatedTodayIncome = site.estimatedTodayIncome?.[currencyType]
-  const consumptionPresentation = getTodayMetricPresentation(
-    site.todayConsumption[currencyType],
-    site.todayStatsAvailability.consumption,
-  )
-  const incomePresentation = getTodayMetricPresentation(
-    site.todayIncome[currencyType],
-    site.todayStatsAvailability.income,
-  )
-  const availabilityLabel = (presentation: typeof consumptionPresentation) =>
-    presentation.requiresRefresh
-      ? t(
-          isAccountDisabled
-            ? "todayMetricAvailability.pendingRefreshHelp"
-            : "todayMetricAvailability.refreshActionHelp",
-        )
-      : presentation.status === ACCOUNT_TODAY_METRIC_STATUSES.Partial
-        ? t("todayMetricAvailability.partial")
-        : presentation.status === ACCOUNT_TODAY_METRIC_STATUSES.Unavailable
-          ? t("todayMetricAvailability.unavailable")
-          : undefined
-  const recoveryContent = (presentation: typeof consumptionPresentation) =>
-    presentation.requiresRefresh
-      ? t(
-          isAccountDisabled
-            ? "todayMetricAvailability.pendingRefresh"
-            : "todayMetricAvailability.clickToRefresh",
-        )
-      : undefined
-
-  const isRefreshLocked = isRefreshing || activeRefreshTarget !== null
-
-  const handleRefreshClick = async (target: BalanceRefreshTarget) => {
+  const isRefreshLocked = isRefreshing || refreshPending
+  const refreshAccount = async () => {
     if (isAccountDisabled || isRefreshLocked) return
-
-    setActiveRefreshTarget(target)
+    setRefreshPending(true)
     try {
-      await handleRefreshAccount(site, true) // Force refresh
+      await handleRefreshAccount(site, true)
     } finally {
-      setActiveRefreshTarget(null)
+      setRefreshPending(false)
     }
   }
 
-  const refreshMetric = (target: BalanceRefreshTarget) => {
-    void handleRefreshClick(target).catch(() => undefined)
+  const estimate = site.netInflowEstimate
+  const netWarnings = new Set<string>()
+  if (netInflowEnabled && estimate) {
+    for (const { netInflow } of estimate.estimates) {
+      if (
+        netInflow?.status === NET_INFLOW_STATUSES.Available &&
+        netInflow.partial
+      )
+        netWarnings.add(t("keyManagement:financial.partial"))
+      if (
+        netInflow?.status === NET_INFLOW_STATUSES.Unavailable &&
+        netInflow.reason !== NET_INFLOW_REASONS.Observation
+      )
+        netWarnings.add(getNetInflowReasonLabel(netInflow.reason, t))
+    }
+    if (
+      !netWarnings.size &&
+      (estimate.status === TODAY_INCOME_ESTIMATE_STATUS.historyUnavailable ||
+        estimate.status === TODAY_INCOME_ESTIMATE_STATUS.invalidEstimate)
+    )
+      netWarnings.add(getNetInflowReasonLabel(estimate.status, t))
   }
-
-  const refreshTitle = isAccountDisabled
-    ? t("list.site.disabled")
-    : t("list.balance.refreshBalance")
-
+  const { expense, income } = useAccountCashflow(
+    site,
+    asOf,
+    displayCurrency,
+    isRefreshLocked,
+  )
+  const hasCashflow = expense.visible || income.visible
+  const showNet =
+    netInflowEnabled &&
+    (hasCashflow ||
+      netWarnings.size > 0 ||
+      estimate?.estimates.some(
+        (item) => item.netInflow?.status === NET_INFLOW_STATUSES.Available,
+      ))
+  const showActivity = showTodayCashflow && (hasCashflow || showNet)
+  const hasUsage = !!(
+    site.usage?.cost ||
+    site.usageObservations?.some((usage) => usage.cost) ||
+    site.settledConsumption?.length ||
+    site.reportedIncome?.length ||
+    site.referenceConsumption ||
+    site.referenceIncome
+  )
   return (
-    <div className="flex w-full flex-col items-end overflow-hidden text-right">
-      {/* Balance */}
-      {site.balanceUnavailable ? (
-        <span className={BALANCE_AMOUNT_CLASS_NAME}>
-          {t("todayMetricAvailability.unavailable")}
-        </span>
-      ) : nativeBalance?.unit === "USD_XNO" ? (
-        <div className="flex max-w-full flex-col items-end">
-          <AnimatedValue
-            value={site.balance[currencyType]}
-            startValue={0}
-            className={BALANCE_AMOUNT_CLASS_NAME}
-            title={refreshTitle}
-            onClick={
-              isAccountDisabled
-                ? undefined
-                : () => refreshMetric(BALANCE_REFRESH_TARGETS.BALANCE)
-            }
-            isRefreshing={isRefreshing}
-            loading={activeRefreshTarget === BALANCE_REFRESH_TARGETS.BALANCE}
-            disabled={isRefreshLocked}
-          />
-          <span className="text-muted-foreground max-w-full text-xs break-all">
-            {new Intl.NumberFormat(undefined, {
-              maximumFractionDigits: 8,
-            }).format(nativeBalance.nanoBalance)}{" "}
-            XNO
-          </span>
-        </div>
-      ) : nativeBalance ? (
-        <div
-          className={
-            nativeBalance.unit === "USD"
-              ? "flex max-w-full flex-row-reverse items-center gap-1"
-              : "text-right"
-          }
-        >
-          {nativeBalance.unit === "USD" ? (
-            <AnimatedValue
-              value={
-                nativeBalance.total *
-                (currencyType === "CNY"
-                  ? site.exchangeRate ?? DEFAULT_USD_TO_CNY_RATE
-                  : 1)
-              }
-              startValue={0}
-              className={BALANCE_AMOUNT_CLASS_NAME}
-              title={refreshTitle}
-              onClick={
-                isAccountDisabled
-                  ? undefined
-                  : () => refreshMetric(BALANCE_REFRESH_TARGETS.BALANCE)
-              }
-              isRefreshing={isRefreshing}
-              loading={activeRefreshTarget === BALANCE_REFRESH_TARGETS.BALANCE}
-              disabled={isRefreshLocked}
-            />
-          ) : (
-            <Button
-              variant="ghost"
-              size="sm"
-              title={refreshTitle}
-              disabled={isAccountDisabled || isRefreshLocked}
-              aria-busy={
-                isRefreshing ||
-                activeRefreshTarget === BALANCE_REFRESH_TARGETS.BALANCE
-              }
-              onClick={
-                isAccountDisabled
-                  ? undefined
-                  : () => refreshMetric(BALANCE_REFRESH_TARGETS.BALANCE)
-              }
-              className={BALANCE_AMOUNT_CLASS_NAME}
-            >
-              {nativeBalance.unit === "quota"
-                ? formatQuotaAmount(nativeBalance.total, nativeBalance.asset)
-                : `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(nativeBalance.total)} ${t("stats.nativeCredits")}`}
-            </Button>
-          )}
-          {nativeBalance.unit === "USD" ? (
-            <AccountAllowanceDetails
-              nativeBalance={nativeBalance}
-              siteType={site.siteType}
-            />
-          ) : nativeBalance.unit === "credits" ? (
-            <div className="text-muted-foreground text-xs">
-              {t("stats.nativeCreditsDetail", {
-                permanent: nativeBalance.permanent,
-                daily: nativeBalance.daily,
-              })}
-            </div>
-          ) : null}
-        </div>
-      ) : (
-        <AnimatedValue
-          value={site.balance[currencyType]}
-          startValue={
-            isInitialLoad ? 0 : prevBalances[site.id]?.[currencyType] || 0
-          }
-          className={BALANCE_AMOUNT_CLASS_NAME}
-          title={refreshTitle}
-          onClick={
-            isAccountDisabled
-              ? undefined
-              : () => refreshMetric(BALANCE_REFRESH_TARGETS.BALANCE)
-          }
-          isRefreshing={isRefreshing}
-          loading={activeRefreshTarget === BALANCE_REFRESH_TARGETS.BALANCE}
-          disabled={isRefreshLocked}
-        />
-      )}
-
-      {/* Today's Statistics */}
-      {showTodayCashflow && (
-        <div className="flex max-w-full flex-wrap justify-end gap-x-1.5 gap-y-0.5">
-          {/* Consumption */}
-          <AnimatedValue
-            value={consumptionPresentation.value}
-            startValue={0}
-            prefix="-"
-            className={`text-3xs sm:text-xs ${
-              (consumptionPresentation.value ?? 0) > 0
-                ? "text-cashflow-expense"
-                : "dark:text-muted-foreground text-faint-foreground"
-            }`}
-            title={
-              isAccountDisabled
-                ? t("list.site.disabled")
-                : t("list.balance.refreshCashflow")
-            }
-            onClick={
-              isAccountDisabled
-                ? undefined
-                : () => refreshMetric(BALANCE_REFRESH_TARGETS.CASHFLOW)
-            }
-            isRefreshing={isRefreshing}
-            loading={activeRefreshTarget === BALANCE_REFRESH_TARGETS.CASHFLOW}
-            disabled={isRefreshLocked}
-            availabilityLabel={availabilityLabel(consumptionPresentation)}
-            emptyContent={recoveryContent(consumptionPresentation)}
-          />
-
-          {/* Income */}
-          <AnimatedValue
-            value={incomePresentation.value}
-            startValue={0}
-            prefix="+"
-            className={`text-3xs sm:text-xs ${
-              (incomePresentation.value ?? 0) > 0
-                ? "text-cashflow-income"
-                : "dark:text-muted-foreground text-faint-foreground"
-            }`}
-            title={
-              isAccountDisabled
-                ? t("list.site.disabled")
-                : t("list.balance.refreshIncome")
-            }
-            onClick={
-              isAccountDisabled
-                ? undefined
-                : () => refreshMetric(BALANCE_REFRESH_TARGETS.INCOME)
-            }
-            isRefreshing={isRefreshing}
-            loading={activeRefreshTarget === BALANCE_REFRESH_TARGETS.INCOME}
-            disabled={isRefreshLocked}
-            availabilityLabel={availabilityLabel(incomePresentation)}
-            emptyContent={recoveryContent(incomePresentation)}
-          />
-
-          {estimatedTodayIncomeEnabled &&
-            typeof estimatedTodayIncome === "number" && (
-              <AnimatedValue
-                value={estimatedTodayIncome}
-                startValue={0}
-                prefix="~"
-                className={`text-3xs sm:text-xs ${
-                  estimatedTodayIncome > 0
-                    ? "text-cashflow-income"
-                    : "dark:text-muted-foreground text-faint-foreground"
-                }`}
-                title={
-                  isAccountDisabled
-                    ? t("list.site.disabled")
-                    : t("stats.estimatedTodayIncome")
-                }
-                onClick={
-                  isAccountDisabled
-                    ? undefined
-                    : () =>
-                        refreshMetric(BALANCE_REFRESH_TARGETS.ESTIMATED_INCOME)
-                }
-                isRefreshing={isRefreshing}
-                loading={
-                  activeRefreshTarget ===
-                  BALANCE_REFRESH_TARGETS.ESTIMATED_INCOME
-                }
-                disabled={isRefreshLocked}
-              />
+    <FinancialBalanceDisplay
+      currencyType={displayCurrency}
+      exchangeRate={site.exchangeRate}
+      syncedAt={site.last_sync_time}
+      activityNote={
+        netInflowEnabled && estimate && !showNet
+          ? getNetInflowReasonLabel(estimate.status, t)
+          : undefined
+      }
+      activitySite={hasUsage ? site : undefined}
+      snapshot={site.balanceSnapshot}
+      manual={site.manualBalanceSnapshot}
+      allowances={site.allowances}
+      disabled={isAccountDisabled}
+      refreshing={isRefreshLocked}
+      onVisit={() => void openAccountBaseUrl(site).catch(() => undefined)}
+      onRefresh={() => void refreshAccount().catch(() => undefined)}
+      activityWarning={
+        showTodayCashflow &&
+        [
+          expense.warning && [expense.label, expense.help].join(" · "),
+          income.warning && [income.label, income.help].join(" · "),
+          netWarnings.size > 0 &&
+            [t("stats.estimatedNetInflow"), ...netWarnings].join(" · "),
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      }
+      summary={
+        showActivity && (
+          <>
+            {hasCashflow && (
+              <FinancialSummaryItem>
+                <span className="@max-sm/account-row:hidden">
+                  {t("financial.today")}
+                </span>
+                {expense.visible && expense.content}
+                {expense.visible && income.visible && (
+                  <span aria-hidden>/</span>
+                )}
+                {income.visible && income.content}
+              </FinancialSummaryItem>
             )}
-        </div>
-      )}
-
-      {(site.usage || site.subscription) && (
-        <div className="text-muted-foreground text-3xs mt-0.5 flex max-w-full flex-wrap justify-end gap-x-1.5 gap-y-0.5 sm:text-xs">
-          {site.subscription?.name && (
-            <span
-              className="max-w-full truncate"
-              title={t("stats.subscriptionTitle")}
-            >
-              {site.subscription.name}
-            </span>
-          )}
-          {subscriptionStatusLabel && (
-            <span
-              className={`min-w-0 break-words whitespace-normal ${subscriptionStatus === subscriptionStatuses.Active ? "text-muted-foreground" : "text-warning-text"}`}
-              title={t("stats.subscriptionStatus")}
-            >
-              {subscriptionStatusLabel}
-            </span>
-          )}
-          {typeof site.usage?.totalRequests === "number" && (
-            <span title={t("stats.usageRequests")}>
-              {formatCompactNumber(site.usage.totalRequests)}
-            </span>
-          )}
-          {typeof site.usage?.totalTokens === "number" && (
-            <span title={t("stats.usageTokens")}>
-              {formatCompactNumber(site.usage.totalTokens)}
-            </span>
-          )}
-          {!isSubscriptionInactive &&
-            typeof site.subscription?.remainingTokens === "number" && (
-              <span title={t("stats.subscriptionRemainingTokens")}>
-                {formatCompactNumber(site.subscription.remainingTokens)}{" "}
-                {t("stats.tokenCredit")}
-              </span>
+            {showNet && (
+              <FinancialSummaryItem>
+                <NetInflowEstimateDisplay estimate={estimate} compact />
+              </FinancialSummaryItem>
             )}
-          {!isSubscriptionInactive &&
-            typeof site.subscription?.remainingCount === "number" && (
-              <span title={t("stats.subscriptionRemainingCount")}>
-                {formatCompactNumber(site.subscription.remainingCount)}
-              </span>
-            )}
-        </div>
+          </>
+        )
+      }
+      subscriptionDetails={renderSubscriptionSummary(
+        site,
+        asOf,
+        t,
+        i18n.language,
       )}
-    </div>
+      usageDetails={
+        showActivity || hasUsage || counters ? (
+          <div className="space-y-2">
+            {showActivity && (
+              <>
+                {expense.visible && (
+                  <div className="flex justify-between gap-2">
+                    <span>{expense.label}</span>
+                    {expense.content}
+                  </div>
+                )}
+                {expense.visible &&
+                  expense.help &&
+                  (!income.visible || expense.help !== income.help) && (
+                    <p className="text-muted-foreground">{expense.help}</p>
+                  )}
+                {income.visible && (
+                  <div className="flex justify-between gap-2">
+                    <span>{income.label}</span>
+                    {income.content}
+                  </div>
+                )}
+                {income.visible && income.help && (
+                  <p className="text-muted-foreground">{income.help}</p>
+                )}
+                {showNet && (
+                  <NetInflowEstimateDisplay estimate={site.netInflowEstimate} />
+                )}
+              </>
+            )}
+            {counters}
+            {hasUsage &&
+              (showTodayCashflow ? (
+                <details className="border-t border-border pt-2">
+                  <summary className="cursor-pointer font-medium text-muted-foreground hover:text-foreground">
+                    {t("financial.activitySources")}
+                  </summary>
+                  <AccountConsumptionDetails site={site} inLedger />
+                </details>
+              ) : (
+                <AccountConsumptionDetails site={site} inLedger />
+              ))}
+          </div>
+        ) : undefined
+      }
+    />
   )
 })
-
 export default BalanceDisplay

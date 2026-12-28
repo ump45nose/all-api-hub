@@ -6,6 +6,7 @@ import {
   API_CREDENTIAL_PROFILES_TEST_IDS,
   getApiCredentialProfileVerifyProbeTestId,
 } from "~/features/ApiCredentialProfiles/testIds"
+import type { CCSwitchFormat } from "~/services/integrations/ccSwitchFormats"
 import { expect } from "~~/e2e/fixtures/extensionTest"
 import {
   verifyCcSwitchModelExportDeepLink,
@@ -61,17 +62,19 @@ export async function verifyOpenApiCredentialProfileModelsProbeDialog(
   if (params.expectedStatus === "handled") {
     await expect(modelsProbe).toContainText(/Pass|Fail/)
   } else {
-    await expect(modelsProbe).toContainText(
-      params.expectedStatus === "fail" ? "Fail" : "Pass",
-    )
+    await expect(
+      params.page.getByTestId("verification-active-test"),
+    ).toContainText(params.expectedStatus === "fail" ? "Fail" : "Pass")
   }
   if (typeof params.expectedModelCount === "number") {
-    await expect(modelsProbe).toContainText(
-      `Fetched ${params.expectedModelCount} models.`,
-    )
+    await expect(
+      params.page.getByTestId("verification-active-test"),
+    ).toContainText(`Fetched ${params.expectedModelCount} models.`)
   }
   if (params.expectedSummaryText) {
-    await expect(modelsProbe).toContainText(params.expectedSummaryText)
+    await expect(
+      params.page.getByTestId("verification-active-test"),
+    ).toContainText(params.expectedSummaryText)
   }
 
   if (params.closeDialog) {
@@ -79,7 +82,7 @@ export async function verifyOpenApiCredentialProfileModelsProbeDialog(
       .getByTestId(API_CREDENTIAL_PROFILES_TEST_IDS.verifyDialogCloseButton)
       .click()
     await expect(
-      params.page.getByRole("heading", { name: "API Verification" }),
+      params.page.getByRole("heading", { name: "API Testing" }),
     ).toHaveCount(0)
   }
 }
@@ -136,6 +139,9 @@ export async function verifyApiCredentialProfileCcSwitchModelPickerScenario(para
   page: Page
   profileName: string
   modelName?: string
+  apiFormat?: CCSwitchFormat
+  initialApiFormat?: CCSwitchFormat
+  onFormatSelected?: () => Promise<void>
   expectedApiKey?: string
   expectedBaseUrl?: string
 }) {
@@ -161,7 +167,10 @@ export async function verifyApiCredentialProfileCcSwitchModelPickerScenario(para
         homepage: params.expectedBaseUrl,
         endpoint: params.expectedBaseUrl,
         apiKey: params.expectedApiKey,
+        apiFormat: params.apiFormat,
       },
+      initialApiFormat: params.initialApiFormat,
+      onFormatSelected: params.onFormatSelected,
     })
     return
   }

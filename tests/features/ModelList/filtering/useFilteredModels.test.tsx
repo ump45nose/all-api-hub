@@ -1,7 +1,9 @@
+import { renderHook as renderVerification } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
-import { DEFAULT_USD_TO_CNY_RATE } from "~/constants/money"
+import { CURRENCIES, DEFAULT_USD_TO_CNY_RATE } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
+import { countCatalogModels } from "~/features/ModelList/catalog/catalogModelCounts"
 import {
   createAccountSource,
   createAllAccountsSource,
@@ -18,7 +20,15 @@ import { MODEL_GROUP_ACCESS_STATES } from "~/features/ModelList/groups/groupCont
 import { getModelItemKey } from "~/features/ModelList/presentation/modelListItems"
 import { MODEL_LIST_BILLING_MODES } from "~/features/ModelList/pricing/billingModes"
 import type { ModelPriceComparisonWeights } from "~/features/ModelList/pricing/priceComparison"
-import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
+import { useModelListVerificationResults } from "~/features/ModelList/verification/useModelListVerificationResults"
+import { MODEL_LIST_VERIFICATION_RESULT_FILTERS as RESULTS } from "~/features/ModelList/verification/verificationResultFilters"
+import { createGptGodCatalog } from "~/services/apiAdapters/gptgod/modelCatalog"
+import { normalizeOpenRouterPricingPlan } from "~/services/apiAdapters/openrouter/models/pricingPlan"
+import { buildRightCodePricingResponse } from "~/services/apiAdapters/rightcode/models/catalogMapping"
+import {
+  MODEL_GROUP_ACCESS_EVIDENCE_KINDS,
+  type ModelCatalogSnapshot,
+} from "~/services/modelCatalog/snapshot"
 import {
   createAccountRuntimeKeyModelListSourceIdentity,
   createProviderCatalogModelListSourceIdentity,
@@ -44,15 +54,26 @@ import {
   TOKENS_PER_MILLION,
 } from "~/services/modelPricing/pricingConstants"
 import type { PricingPlan } from "~/services/modelPricing/pricingPlan"
+import {
+  QUOTA_COMPARISON_SCOPES,
+  QUOTA_ROUNDING_MODES,
+  type QuotaPricingPlan,
+} from "~/services/modelPricing/quotaPricing"
 import * as pricingQuotes from "~/services/modelPricing/quoteCanonicalModelPrice"
 import { DEFAULT_MODEL_GROUP } from "~/services/models/constants"
 import { MODEL_VENDOR_EVIDENCE_KINDS } from "~/services/models/modelDescriptor"
 import type { ModelMetadata } from "~/services/models/modelMetadata/types"
 import { MODEL_VENDOR_FILTER_VALUES } from "~/services/models/modelVendor"
 import { API_TYPES } from "~/services/verification/aiApiVerification"
+import {
+  createAccountModelVerificationHistoryTarget,
+  serializeVerificationHistoryTarget,
+} from "~/services/verification/verificationResultHistory"
+import { verificationResultHistoryStorage } from "~/services/verification/verificationResultHistory/storage"
 import { AuthTypeEnum, SiteHealthStatus, type DisplaySiteData } from "~/types"
 import { buildCompleteTodayStatsAvailability } from "~~/tests/test-utils/accountTodayStats"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
+import { requireHistoryTarget } from "~~/tests/test-utils/history"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 import { createLegacyAccountTokenSourceIdentity } from "~~/tests/test-utils/legacyModelListSourceIdentity"
 import { buildAIHubMixModelListSource } from "~~/tests/test-utils/modelListSource"
@@ -106,7 +127,7 @@ const createPricingResponse = (
     success: true,
     // Access and pricing are independent facts; scenarios override each explicitly.
     groupAccess: {
-      kind: "authoritative",
+      kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
       usableGroups: ["default"],
     },
     ...overrides,
@@ -135,7 +156,7 @@ function renderUseFilteredModels(
           cacheRead: 0,
           cacheWrite: 0,
         },
-        showRealPrice: false,
+        comparisonCurrency: CURRENCIES.USD,
         ...overrides,
       }),
     {
@@ -144,7 +165,811 @@ function renderUseFilteredModels(
   )
 }
 
+describe("verification filters and free-only recovery", () => {
+  it("checks for a paid search match directly when verification results are unrestricted", async () => {
+    const searchTerm = "paid-model"
+    const catalog = renderUseFilteredModels({
+      selectedSource: createAccountSource(
+        createDisplayAccount({ siteType: SITE_TYPES.NEW_API }),
+      ),
+      pricingData: createPricingResponse([
+        { model_name: searchTerm, model_ratio: 1 },
+      ]),
+      showFreeModelsOnly: true,
+      searchTerm,
+    })
+    await waitFor(() =>
+      expect(
+        catalog.result.current.getFilteredResultCount({
+          showFreeModelsOnly: false,
+        }),
+      ).toBe(1),
+    )
+    const { result } = renderVerification(() =>
+      useModelListVerificationResults({
+        ...catalog.result.current,
+        sortMode: MODEL_LIST_SORT_MODES.DEFAULT,
+        selectedVerificationResults: Object.values(RESULTS),
+        searchTerm,
+        showFreeModelsOnly: true,
+      }),
+    )
+    expect(result.current.recoverableFreeConflict).toBe(true)
+  })
+
+  it.each([RESULTS.PASS, RESULTS.UNVERIFIED] as const)(
+    "only promises matches that survive the %s filter",
+    async (status) => {
+      const account = createDisplayAccount({ siteType: SITE_TYPES.NEW_API })
+      const searchTerm = "paid-model"
+      const options = {
+        selectedSource: createAccountSource(account),
+        pricingData: createPricingResponse([
+          {
+            model_name: searchTerm,
+            model_ratio: 1,
+            enable_groups: ["default"],
+          },
+        ]),
+        searchTerm,
+      }
+      const target = requireHistoryTarget(
+        createAccountModelVerificationHistoryTarget(account.id, searchTerm),
+      )
+      const read = vi
+        .spyOn(verificationResultHistoryStorage, "listSummaries")
+        .mockResolvedValue([
+          {
+            target,
+            targetKey: serializeVerificationHistoryTarget(target),
+            status: "pass",
+            verifiedAt: 1,
+            apiType: API_TYPES.OPENAI_COMPATIBLE,
+            probes: [],
+          },
+        ])
+      try {
+        const catalog = renderUseFilteredModels({
+          ...options,
+          showFreeModelsOnly: true,
+        })
+        await waitFor(() =>
+          expect(
+            catalog.result.current.getFilteredResultCount({
+              showFreeModelsOnly: false,
+            }),
+          ).toBe(1),
+        )
+        const results = renderVerification(
+          (showFreeModelsOnly: boolean) =>
+            useModelListVerificationResults({
+              ...catalog.result.current,
+              sortMode: MODEL_LIST_SORT_MODES.DEFAULT,
+              selectedVerificationResults: [status],
+              searchTerm,
+              showFreeModelsOnly,
+            }),
+          { initialProps: true },
+        )
+        expect(results.result.current.displayedModels).toHaveLength(0)
+        expect(results.result.current.recoverableFreeConflict).toBeFalsy()
+        await waitFor(() =>
+          expect(results.result.current.recoverableFreeConflict).toBe(
+            status === RESULTS.PASS,
+          ),
+        )
+        await waitFor(() => expect(read).toHaveBeenCalled())
+        expect(results.result.current.recoverableFreeConflict).toBe(
+          status === RESULTS.PASS,
+        )
+        catalog.rerender({ ...options, showFreeModelsOnly: false })
+        await waitFor(() =>
+          expect(catalog.result.current.filteredModels).toHaveLength(1),
+        )
+        results.rerender(false)
+        expect(results.result.current.displayedModels).toHaveLength(
+          status === RESULTS.PASS ? 1 : 0,
+        )
+      } finally {
+        read.mockRestore()
+      }
+    },
+  )
+})
+
 describe("useFilteredModels", () => {
+  function publicCatalog(
+    prices: Record<string, Record<string, unknown> | undefined>,
+  ) {
+    return createGptGodCatalog({
+      models: [{ model: "o1" }],
+      groups: Object.entries(prices).map(([code, price]) => ({
+        summary: {
+          code,
+          name: code,
+          is_default: code === "standard",
+          models: ["*"],
+        },
+        detail: price && {
+          multiplier: 1,
+          pricing: [{ model: "o1", ...price }],
+        },
+      })),
+    })
+  }
+
+  it.each([true, false])(
+    "predicts free-only recovery from public offers without account history (selected account: %s)",
+    async (hasSelectedAccount) => {
+      const account = createDisplayAccount({ siteType: SITE_TYPES.GPTGOD })
+      const searchTerm = "o1"
+      const options = {
+        searchTerm,
+        selectedSource: hasSelectedAccount
+          ? createAccountSource(account)
+          : createAllAccountsSource(),
+        expandGroups: hasSelectedAccount,
+        pricingContexts: [
+          {
+            account,
+            pricing: publicCatalog({
+              standard: { billing_type: "times", input_price: 15 },
+              low: { billing_type: "times", input_price: 5 },
+            }),
+            sourceIdentity: createProviderCatalogModelListSourceIdentity({
+              sourceId: "gptgod",
+              provider: SITE_TYPES.GPTGOD,
+              providerName: "GPTGOD",
+              hasSelectedAccount,
+            }),
+          },
+        ],
+      }
+      const target = requireHistoryTarget(
+        createAccountModelVerificationHistoryTarget(account.id, searchTerm),
+      )
+      const read = vi
+        .spyOn(verificationResultHistoryStorage, "listSummaries")
+        .mockResolvedValue([
+          {
+            target,
+            targetKey: serializeVerificationHistoryTarget(target),
+            status: "pass",
+            verifiedAt: 1,
+            apiType: API_TYPES.OPENAI_COMPATIBLE,
+            probes: [],
+          },
+        ])
+      try {
+        const catalog = renderUseFilteredModels({
+          ...options,
+          showFreeModelsOnly: true,
+        })
+        await waitFor(() =>
+          expect(
+            catalog.result.current.getFilteredResultCount({
+              showFreeModelsOnly: false,
+            }),
+          ).toBe(1),
+        )
+        const initialProps: {
+          showFreeModelsOnly: boolean
+          status: typeof RESULTS.PASS | typeof RESULTS.UNVERIFIED
+        } = { showFreeModelsOnly: true, status: RESULTS.UNVERIFIED }
+        const results = renderVerification(
+          ({ showFreeModelsOnly, status }) =>
+            useModelListVerificationResults({
+              ...catalog.result.current,
+              searchTerm,
+              showFreeModelsOnly,
+              selectedVerificationResults: [status],
+              sortMode: MODEL_LIST_SORT_MODES.DEFAULT,
+            }),
+          { initialProps },
+        )
+        expect(results.result.current.recoverableFreeConflict).toBe(true)
+        results.rerender({ showFreeModelsOnly: true, status: RESULTS.PASS })
+        expect(results.result.current.recoverableFreeConflict).toBe(false)
+        catalog.rerender({ ...options, showFreeModelsOnly: false })
+        results.rerender({ showFreeModelsOnly: false, status: RESULTS.PASS })
+        expect(results.result.current.displayedModels).toHaveLength(0)
+        results.rerender({
+          showFreeModelsOnly: false,
+          status: RESULTS.UNVERIFIED,
+        })
+        expect(results.result.current.displayedModels).toHaveLength(
+          hasSelectedAccount ? 2 : 1,
+        )
+        expect(read).not.toHaveBeenCalled()
+      } finally {
+        read.mockRestore()
+      }
+    },
+  )
+
+  it("selects the default published route and binds actions to the priced group without inferring account access", async () => {
+    const pricingData = publicCatalog({
+      missing: undefined,
+      official: {
+        billing_type: "official",
+        input_credits: 675000,
+        output_credits: 2700000,
+      },
+      standard: { billing_type: "times", input_price: 6000 },
+    })
+    expect(countCatalogModels(pricingData.data).missingPriceCount).toBe(0)
+    expect(pricingData.groupAccess).toEqual({ kind: "not-applicable" })
+    const inputs = {
+      pricingData,
+      selectedSource: createAccountSource(
+        createDisplayAccount({ siteType: SITE_TYPES.GPTGOD }),
+      ),
+    }
+    const { result, rerender } = renderUseFilteredModels(inputs)
+    const current = () => result.current.filteredModels[0]
+    await waitFor(() =>
+      expect(current()).toMatchObject({
+        effectiveOffer: { scope: { kind: "route", id: "standard" } },
+        activeGroupContext: { actionGroups: ["standard"] },
+        model: { publishedUnitPrices: [{ amount: 6000, unit: "request" }] },
+      }),
+    )
+    rerender({ ...inputs, selectedGroups: ["official"] })
+    expect(current()?.activeGroupContext.actionGroups).toEqual(["official"])
+    expect(current()?.model.quotaPricing?.rates.input?.amount).toBe(675000)
+    rerender({ ...inputs, selectedGroups: ["missing"] })
+    expect(current()?.activeGroupContext.actionGroups).toEqual(["missing"])
+    expect(current()?.model.quotaPricing).toBeUndefined()
+    expect(current()?.model.publishedUnitPrices).toEqual([])
+    expect(current()?.isPriceComparable).toBeFalsy()
+  })
+
+  it("sorts credit schedules and keeps conditional tiers out of numeric comparison", async () => {
+    const catalog = publicCatalog({
+      vip: {
+        billing_type: "official",
+        input_credits: 675000,
+        output_credits: 2025000,
+      },
+      tiered: {
+        billing_type: "official",
+        tiers: [{ min: 0, input_credits: 1, output_credits: 1 }],
+      },
+      standard: {
+        billing_type: "official",
+        input_credits: 600000,
+        output_credits: 1800000,
+      },
+      free: { billing_type: "official", input_credits: 0, output_credits: 0 },
+    })
+    const inputs = {
+      selectedSource: createAccountSource(
+        createDisplayAccount({ siteType: SITE_TYPES.GPTGOD }),
+      ),
+      pricingData: catalog,
+      expandGroups: true,
+      sortMode: MODEL_LIST_SORT_MODES.PRICE_ASC,
+    }
+    const { result, rerender } = renderUseFilteredModels(inputs)
+    const groups = () =>
+      result.current.filteredModels.map((item) => item.comparisonGroup)
+    await waitFor(() =>
+      expect(groups()).toEqual(["free", "standard", "vip", "tiered"]),
+    )
+    expect(result.current.filteredModels[3]?.isPriceComparable).toBe(false)
+    rerender({ ...inputs, showFreeModelsOnly: true })
+    expect(groups()).toEqual(["free"])
+  })
+
+  it("keeps zero-cost calls distinct from missing prices and conditional zero rates", async () => {
+    const pricingData = publicCatalog({
+      standard: { billing_type: "times", input_price: 10 },
+      missing: undefined,
+      free: { billing_type: "times", input_price: 0 },
+      tiered: {
+        billing_type: "official",
+        tiers: [{ min: 0, input_credits: 0, output_credits: 0 }],
+      },
+    })
+    const { result } = renderUseFilteredModels({
+      pricingData,
+      selectedSource: createAccountSource(
+        createDisplayAccount({ siteType: SITE_TYPES.GPTGOD }),
+      ),
+      showFreeModelsOnly: true,
+      expandGroups: true,
+    })
+    await waitFor(() =>
+      expect(
+        result.current.filteredModels.map((item) => item.comparisonGroup),
+      ).toEqual(["free"]),
+    )
+  })
+
+  it("expands and sorts published groups using the shared per-call filter without treating seconds as calls", async () => {
+    const account = createDisplayAccount({ siteType: SITE_TYPES.GPTGOD })
+    const pricingData = publicCatalog({
+      standard: { billing_type: "times", input_price: 15 },
+      low: { billing_type: "times", input_price: 5 },
+      timed: { billing_type: "times", price_unit: "second", input_price: 1 },
+      metered: { billing_type: "token", input_price: 0.000002 },
+      missing: undefined,
+    })
+    const inputs = {
+      selectedSource: createAccountSource(account),
+      pricingData,
+      expandGroups: true,
+      sortMode: MODEL_LIST_SORT_MODES.PRICE_ASC,
+      selectedBillingMode: MODEL_LIST_BILLING_MODES.PER_CALL,
+    }
+    const { result, rerender } = renderUseFilteredModels(inputs)
+    const groups = () =>
+      result.current.filteredModels.map((item) => item.comparisonGroup)
+    await waitFor(() => expect(groups()).toEqual(["low", "standard"]))
+    rerender({ ...inputs, sortMode: MODEL_LIST_SORT_MODES.PRICE_DESC })
+    expect(groups()).toEqual(["standard", "low"])
+    rerender({ ...inputs, selectedGroups: ["timed"] })
+    expect(groups()).toEqual([])
+    rerender({
+      ...inputs,
+      selectedBillingMode: MODEL_LIST_BILLING_MODES.TOKEN_BASED,
+    })
+    expect(groups()).toEqual(["metered"])
+    rerender({
+      ...inputs,
+      selectedSource: createAllAccountsSource(),
+      pricingData: null,
+      pricingContexts: [{ account, pricing: pricingData }],
+    })
+    expect(groups()).toEqual(["low", "standard"])
+    expect(result.current.filteredModels[0]?.isLowestPrice).toBe(true)
+  })
+
+  it.each([false, true])(
+    "finds a free native channel after an unpriced channel (expanded=%s)",
+    async (expandGroups) => {
+      const account = createDisplayAccount({
+        id: "rightcode",
+        siteType: SITE_TYPES.RIGHT_CODE,
+      })
+      const pricing = buildRightCodePricingResponse(
+        [undefined, 0].map((requestPrice, index) => ({
+          upstream_id: index + 1,
+          name: `Channel ${index + 1}`,
+          prefix: `/channel-${index + 1}`,
+          copy_with_v1: true,
+          models: [
+            {
+              model_id: index + 1,
+              name: "mixed-free",
+              billing_mode: "request",
+              effective_price_config: { request_price: requestPrice },
+            },
+          ],
+        })),
+      )
+      const { result } = renderUseFilteredModels({
+        selectedSource: createAllAccountsSource(),
+        pricingContexts: [{ account, pricing }],
+        showFreeModelsOnly: true,
+        isPriceComparisonActive: true,
+        expandGroups,
+      })
+      await waitFor(() =>
+        expect(result.current?.filteredModels).toHaveLength(1),
+      )
+      expect(result.current.filteredModels[0]?.effectiveGroup).toBe("2")
+      expect(
+        result.current.filteredModels[0]?.calculatedPrice.quote,
+      ).toMatchObject({ status: "complete", amount: 0 })
+    },
+  )
+
+  it("keeps a model with a free group when its paid quote is pinned", async () => {
+    const account = createDisplayAccount({
+      id: "free-group-account",
+      siteType: SITE_TYPES.NEW_API,
+    })
+    const pricing = createPricingResponse(
+      [
+        {
+          model_name: "free-with-paid-group",
+          model_ratio: 1,
+          enable_groups: ["free", "paid"],
+        },
+      ],
+      {
+        groupRatios: { free: 0, paid: 1 },
+        groupAccess: {
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+          usableGroups: ["free", "paid"],
+        },
+      },
+    )
+    const inputs = {
+      selectedSource: createAccountSource(account),
+      pricingData: pricing,
+      showFreeModelsOnly: true,
+    }
+    const { result, rerender } = renderUseFilteredModels(inputs)
+
+    await waitFor(() => expect(result.current.filteredModels).toHaveLength(1))
+    const target = atIndex(result.current.filteredModels, 0)
+
+    rerender({
+      ...inputs,
+      modelGroupOverrides: { [getModelItemKey(target)]: "paid" },
+    })
+
+    await waitFor(() =>
+      expect(
+        result.current.filteredModels.map((item) => item.model.model_name),
+      ).toEqual(["free-with-paid-group"]),
+    )
+    expect(atIndex(result.current.filteredModels, 0).effectiveGroup).toBe(
+      "free",
+    )
+  })
+
+  it("reads source exclusions once for a catalog and preserves row group selection", async () => {
+    let reads = 0
+    const account = createDisplayAccount({ id: "catalog" })
+    const pricing = createPricingResponse(
+      Array.from({ length: 30 }, (_, i) => ({
+        model_name: `model-${i}`,
+        enable_groups: ["default", "vip"],
+      })),
+      {
+        groupRatios: { default: 1, vip: 2 },
+        groupAccess: {
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+          usableGroups: ["default", "vip"],
+        },
+      },
+    )
+    const { result } = renderUseFilteredModels({
+      selectedSource: createAllAccountsSource(),
+      pricingContexts: [{ account, pricing }],
+      allAccountsExcludedGroupsByAccountId: {
+        get catalog() {
+          reads += 1
+          return [" vip "]
+        },
+      },
+    })
+    await waitFor(() => expect(result.current).not.toBeNull())
+    expect(result.current.filteredModels).toHaveLength(30)
+    expect(
+      result.current.filteredModels.every(
+        (item) => item.effectiveGroup === "default",
+      ),
+    ).toBe(true)
+    expect(reads).toBe(1)
+  })
+
+  it.each(["single", "collapsed", "expanded"] as const)(
+    "filters mixed billing routes in the %s view",
+    async (view) => {
+      const expandGroups = view === "expanded"
+      const account = createDisplayAccount({
+        id: "native-catalog",
+        siteType: SITE_TYPES.RIGHT_CODE,
+      })
+      const plan = {
+        rates: {
+          input: {
+            amount: 0.2,
+            per: TOKENS_PER_MILLION,
+            currency: CURRENCIES.USD,
+            unit: PRICE_RATE_UNITS.TOKEN,
+          },
+          request: {
+            amount: 0.01,
+            per: 1,
+            currency: CURRENCIES.USD,
+            unit: PRICE_RATE_UNITS.REQUEST,
+          },
+        },
+        rules: [],
+        groupMultiplier: "included" as const,
+        source: { kind: "account" as const },
+        issues: [],
+      }
+      const pricing = createPricingResponse(
+        [
+          {
+            model_name: "gpt-image-1.5",
+            quota_type: 1,
+            enable_groups: ["call", "token", "premium"],
+            publishedOffers: [
+              {
+                scope: { kind: "route", id: "call", label: "Call" },
+                pricingPlan: { ...plan, usageMode: "request" },
+                billingType: 1,
+                browsePriority: 0,
+              },
+              {
+                scope: { kind: "route", id: "token", label: "Token" },
+                pricingPlan: { ...plan, usageMode: "tokens" },
+                billingType: 0,
+                browsePriority: 1,
+              },
+              {
+                scope: { kind: "route", id: "premium", label: "Premium" },
+                pricingPlan: { ...plan, usageMode: "tokens" },
+                billingType: 0,
+                browsePriority: 2,
+              },
+            ],
+          },
+        ],
+        {
+          groupRatios: {},
+          groupAccess: {
+            kind: "authoritative",
+            usableGroups: ["call", "token", "premium"],
+          },
+        },
+      )
+      const inputs =
+        view === "single"
+          ? {
+              selectedSource: createAccountSource(account),
+              pricingData: pricing,
+            }
+          : {
+              selectedSource: createAllAccountsSource(),
+              pricingContexts: [{ account, pricing }],
+            }
+      const { result, rerender } = renderUseFilteredModels(inputs)
+      await waitFor(() =>
+        expect(result.current?.filteredModels).toHaveLength(1),
+      )
+      const target = atIndex(result.current.filteredModels, 0)
+      expect(target.effectiveGroup).toBe("call")
+      const selection = {
+        ...inputs,
+        expandGroups,
+        modelGroupOverrides: { [getModelItemKey(target)]: "premium" },
+      }
+      rerender({
+        ...selection,
+        selectedBillingMode: MODEL_LIST_BILLING_MODES.TOKEN_BASED,
+      })
+      expect(
+        result.current.filteredModels.map((item) => item.effectiveGroup),
+      ).toEqual(expandGroups ? ["token", "premium"] : ["premium"])
+      expect(result.current.getFilteredResultCount()).toBe(1)
+      if (view !== "single") {
+        expect(
+          result.current.accountSummaryCountsByAccountId.get("native-catalog"),
+        ).toBe(1)
+      }
+      expect(
+        result.current.getFilteredResultCount({
+          selectedBillingMode: MODEL_LIST_BILLING_MODES.PER_CALL,
+        }),
+      ).toBe(1)
+      rerender({
+        ...selection,
+        selectedBillingMode: MODEL_LIST_BILLING_MODES.PER_CALL,
+      })
+      expect(
+        result.current.filteredModels.map((item) => item.effectiveGroup),
+      ).toEqual(["call"])
+
+      rerender({
+        ...selection,
+        ...(view === "single"
+          ? { selectedGroups: ["call", "token"] }
+          : {
+              allAccountsExcludedGroupsByAccountId: {
+                "native-catalog": ["premium"],
+              },
+            }),
+        selectedBillingMode: MODEL_LIST_BILLING_MODES.TOKEN_BASED,
+      })
+      expect(
+        result.current.filteredModels.map((item) => item.effectiveGroup),
+      ).toEqual(["token"])
+    },
+  )
+
+  it("filters on complete zero prices, including zero-price groups and per-call models", async () => {
+    const account = createDisplayAccount({ siteType: SITE_TYPES.NEW_API })
+    const paidAccount = createDisplayAccount({
+      id: "paid-account",
+      siteType: SITE_TYPES.NEW_API,
+    })
+    const groups = ["default", "zero"]
+    const pricing = createPricingResponse(
+      [
+        { model_name: "free-token" },
+        { model_name: "free-call", quota_type: 1 },
+        { model_name: "group-discount", model_ratio: 1, enable_groups: groups },
+        { model_name: "paid", model_ratio: 1 },
+        { model_name: "identifier:free", model_ratio: 1 },
+        {
+          model_name: "no-pricing",
+          price_metadata: {
+            precision: MODEL_PRICE_PRECISION_KINDS.UNAVAILABLE,
+            source: MODEL_PRICE_SOURCE_KINDS.NONE,
+          },
+        },
+      ],
+      {
+        groupRatios: { default: 1, zero: 0 },
+        groupAccess: {
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+          usableGroups: groups,
+        },
+      },
+    )
+    const inputs = {
+      selectedSource: createAllAccountsSource(),
+      pricingContexts: [
+        { account, pricing },
+        {
+          account: paidAccount,
+          pricing: createPricingResponse([
+            { model_name: "group-discount", model_ratio: 1 },
+          ]),
+        },
+      ],
+      showFreeModelsOnly: true,
+    }
+    const { result, rerender } = renderUseFilteredModels(inputs)
+    const names = () =>
+      result.current.filteredModels.map((row) => row.model.model_name).sort()
+    await waitFor(() =>
+      expect(names()).toEqual(["free-call", "free-token", "group-discount"]),
+    )
+    const groupDiscount = result.current.filteredModels.find(
+      (row) => row.model.model_name === "group-discount",
+    )
+    expect(groupDiscount).toMatchObject({
+      effectiveGroup: "zero",
+      groupContext: { usableGroups: ["zero"] },
+      source: { account: { id: account.id } },
+    })
+    expect(result.current.accountSummaryCountsByAccountId.get(account.id)).toBe(
+      3,
+    )
+    expect(result.current.getFilteredResultCount({ searchTerm: "free" })).toBe(
+      2,
+    )
+
+    rerender({ ...inputs, expandGroups: true })
+    expect(names()).toEqual(["free-call", "free-token", "group-discount"])
+    expect(
+      result.current.filteredModels.find(
+        (row) => row.model.model_name === "group-discount",
+      )?.comparisonGroup,
+    ).toBe("zero")
+
+    rerender({
+      ...inputs,
+      allAccountsExcludedGroupsByAccountId: { [account.id]: ["zero"] },
+    })
+    expect(names()).toEqual(["free-call", "free-token"])
+  })
+
+  it("uses explicit provider rates, including additional charges and conditional overrides", async () => {
+    const account = createDisplayAccount({ siteType: SITE_TYPES.OPENROUTER })
+    const pricingData = createPricingResponse(
+      [
+        {
+          model_name: "free-catalog-model",
+          pricingPlan: normalizeOpenRouterPricingPlan({
+            prompt: "0",
+            completion: "0",
+            request: "0",
+          }),
+        },
+        {
+          model_name: "partial",
+          pricingPlan: normalizeOpenRouterPricingPlan({ prompt: "0" }),
+        },
+        {
+          model_name: "paid-output",
+          pricingPlan: normalizeOpenRouterPricingPlan({
+            prompt: "0",
+            completion: "0.000001",
+          }),
+        },
+        {
+          model_name: "paid-extra",
+          pricingPlan: normalizeOpenRouterPricingPlan({
+            prompt: "0",
+            completion: "0",
+            web_search: "0.001",
+          }),
+        },
+        {
+          model_name: "unknown-extra",
+          pricingPlan: normalizeOpenRouterPricingPlan({
+            prompt: "0",
+            completion: "0",
+            request: "-1",
+          }),
+        },
+        {
+          model_name: "paid-override",
+          pricingPlan: normalizeOpenRouterPricingPlan({
+            prompt: "0",
+            completion: "0",
+            overrides: [{ min_prompt_tokens: 1000, completion: "0.001" }],
+          }),
+        },
+      ],
+      {
+        groupAccess: {
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.NOT_APPLICABLE,
+        },
+        model_list_source: {
+          kind: MODEL_LIST_SOURCE_KINDS.PROVIDER_CATALOG,
+          provider: SITE_TYPES.OPENROUTER,
+          supportsPricing: true,
+        },
+      },
+    )
+    const { result } = renderUseFilteredModels({
+      selectedSource: createAccountSource(account),
+      pricingData,
+      showFreeModelsOnly: true,
+    })
+    await waitFor(() =>
+      expect(
+        result.current.filteredModels.map((row) => row.model.model_name),
+      ).toEqual(["free-catalog-model"]),
+    )
+  })
+
+  it("includes zero point prices only when the quota rates and multipliers are known", async () => {
+    const zeroRate = { amount: 0, per: 1 }
+    const quotaPricing: QuotaPricingPlan = {
+      unit: {
+        id: "points",
+        label: "Points",
+        displayScale: 1,
+        displayLabel: "Points",
+      },
+      rates: { input: zeroRate, output: zeroRate },
+      adjustments: [],
+      comparisonScope: QUOTA_COMPARISON_SCOPES.Unit,
+      rounding: QUOTA_ROUNDING_MODES.Floor,
+      sourceUrl: "https://example.com/pricing",
+    }
+    const account = createDisplayAccount({ siteType: SITE_TYPES.NEW_API })
+    const pricingData = createPricingResponse([
+      { model_name: "zero-points", quotaPricing },
+      {
+        model_name: "some-points",
+        quotaPricing: {
+          ...quotaPricing,
+          rates: { ...quotaPricing.rates, output: { amount: 0.001, per: 1 } },
+        },
+      },
+      {
+        model_name: "missing-multiplier",
+        quotaPricing: {
+          ...quotaPricing,
+          adjustments: [{ id: "tier", label: { en: "Tier" } }],
+        },
+      },
+    ])
+    const { result } = renderUseFilteredModels({
+      selectedSource: createAccountSource(account),
+      pricingData,
+      showFreeModelsOnly: true,
+    })
+    await waitFor(() =>
+      expect(
+        result.current.filteredModels.map((row) => row.model.model_name),
+      ).toEqual(["zero-points"]),
+    )
+  })
+
   it("changes one model's quote without excluding other models or another account", async () => {
     const accountA = createDisplayAccount({
       id: "a",
@@ -169,7 +994,7 @@ describe("useFilteredModels", () => {
       ],
       {
         groupAccess: {
-          kind: "authoritative",
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
           usableGroups: ["default", "vip"],
         },
         groupRatios: { default: 1, vip: 3 },
@@ -300,7 +1125,7 @@ describe("useFilteredModels", () => {
       rates: {
         input: {
           amount: 1,
-          currency: "USD",
+          currency: CURRENCIES.USD,
           unit: PRICE_RATE_UNITS.TOKEN,
           per: TOKENS_PER_MILLION,
         },
@@ -382,6 +1207,194 @@ describe("useFilteredModels", () => {
     }
   })
 
+  function searchInputs() {
+    return {
+      selectedSource: createAllAccountsSource(),
+      pricingContexts: [
+        {
+          account: createDisplayAccount({ siteType: SITE_TYPES.NEW_API }),
+          pricing: createPricingResponse([
+            { model_name: "model-a", model_ratio: 1 },
+            { model_name: "model-b", model_ratio: 2, completion_ratio: 3 },
+          ]),
+        },
+      ],
+      isPriceComparisonActive: true,
+      selectedGroups: [],
+      modelMetadata: [],
+      priceComparisonWeights: {
+        input: 1,
+        output: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+      },
+    }
+  }
+
+  it("reuses the ranked rows for unchanged search matches", async () => {
+    const inputs = searchInputs()
+    const { result, rerender } = renderUseFilteredModels(inputs)
+    await waitFor(() => expect(result.current.filteredModels).toHaveLength(2))
+    const ranked = result.current.filteredModels
+    rerender({ ...inputs, searchTerm: "MODEL" })
+    expect(result.current.filteredModels).toBe(ranked)
+    rerender({ ...inputs, searchTerm: "model-b" })
+    expect(result.current.accountSummaryCountsByAccountId.get("account")).toBe(
+      1,
+    )
+    expect(
+      result.current.filteredModels.map((item) => item.model.model_name),
+    ).toEqual(["model-b"])
+  })
+
+  it("restores hidden offers without quoting again and invalidates them on pricing changes", async () => {
+    const inputs = searchInputs()
+    const { result, rerender } = renderUseFilteredModels(inputs)
+    await waitFor(() => expect(result.current.filteredModels).toHaveLength(2))
+    const initial = result.current.baseFilteredModels
+    rerender({ ...inputs, searchTerm: "model-a" })
+    expect(result.current.filteredModels).toHaveLength(1)
+    rerender(inputs)
+    expect(atIndex(result.current.baseFilteredModels, 1)).toBe(
+      atIndex(initial, 1),
+    )
+    rerender({ ...inputs, searchTerm: "model-a" })
+    const changed = {
+      ...inputs,
+      priceComparisonWeights: {
+        ...inputs.priceComparisonWeights,
+        input: 0,
+        output: 1,
+      },
+    }
+    rerender({ ...changed, searchTerm: "model-a" })
+    rerender(changed)
+    expect(
+      result.current.filteredModels.map(
+        (item) => item.calculatedPrice.quote?.amount,
+      ),
+    ).toEqual([2, 12])
+  })
+
+  it("only evaluates new or changed offers as account catalogs arrive", async () => {
+    const quote = vi.spyOn(pricingQuotes, "quoteCanonicalModelPrice")
+    try {
+      const first = {
+        account: createDisplayAccount({
+          id: "first",
+          siteType: SITE_TYPES.NEW_API,
+          baseUrl: "https://first.example",
+        }),
+        pricing: createPricingResponse([{ model_ratio: 1 }]),
+      }
+      const second = {
+        account: createDisplayAccount({
+          id: "second",
+          siteType: SITE_TYPES.NEW_API,
+        }),
+        pricing: createPricingResponse([{ model_ratio: 2 }]),
+      }
+      const inputs = {
+        selectedSource: createAllAccountsSource(),
+        pricingContexts: [first],
+        isPriceComparisonActive: true,
+      }
+      const { result, rerender } = renderUseFilteredModels(inputs)
+      await waitFor(() =>
+        expect(
+          atIndex(result.current.filteredModels, 0).calculatedPrice.quote
+            ?.amount,
+        ).toBe(2),
+      )
+      quote.mockClear()
+      rerender({ ...inputs, pricingContexts: [first, second] })
+      await waitFor(() =>
+        expect(
+          result.current.filteredModels.map(
+            (item) => item.calculatedPrice.quote?.amount,
+          ),
+        ).toEqual([2, 4]),
+      )
+      expect(quote).toHaveBeenCalledTimes(1)
+
+      quote.mockClear()
+      const updated = {
+        ...first,
+        account: { ...first.account, baseUrl: "https://updated.example" },
+        pricing: createPricingResponse([
+          { model_ratio: 3, completion_ratio: 2 },
+        ]),
+      }
+      rerender({ ...inputs, pricingContexts: [updated, second] })
+      await waitFor(() =>
+        expect(
+          result.current.filteredModels.some(
+            (item) => item.calculatedPrice.quote?.amount === 6,
+          ),
+        ).toBe(true),
+      )
+      const updatedOffer = result.current.filteredModels.find(
+        (item) =>
+          item.source.kind === "account" && item.source.account.id === "first",
+      )!
+      expect(updatedOffer.calculatedPrice.quote?.amount).toBe(6)
+      expect(
+        updatedOffer.calculatedPrice.publishedPricing?.source.url,
+      ).toContain("https://updated.example/pricing")
+      expect(quote).toHaveBeenCalledTimes(1)
+
+      // Discarded catalogs must not remain retained in the calculator.
+      rerender({ ...inputs, pricingContexts: [second] })
+      await waitFor(() => expect(result.current.filteredModels).toHaveLength(1))
+      quote.mockClear()
+      rerender({ ...inputs, pricingContexts: [updated, second] })
+      await waitFor(() => expect(result.current.filteredModels).toHaveLength(2))
+      expect(quote).toHaveBeenCalledTimes(1)
+
+      const converted = {
+        ...updated,
+        account: { ...updated.account, exchangeRate: 4 },
+      }
+      const convertedInputs = {
+        ...inputs,
+        pricingContexts: [converted, second],
+        comparisonCurrency: CURRENCIES.CNY,
+      }
+      const firstAmount = () =>
+        result.current.filteredModels.find(
+          (item) =>
+            item.source.kind === "account" &&
+            item.source.account.id === "first",
+        )?.calculatedPrice.quote?.amount
+      rerender(convertedInputs)
+      await waitFor(() => expect(firstAmount()).toBe(24))
+      const outputOnly = {
+        ...convertedInputs,
+        priceComparisonWeights: {
+          input: 0,
+          output: 1,
+          cacheRead: 0,
+          cacheWrite: 0,
+        },
+      }
+      rerender(outputOnly)
+      await waitFor(() => expect(firstAmount()).toBe(48))
+      rerender({
+        ...outputOnly,
+        pricingContexts: [
+          {
+            ...converted,
+            pricing: { ...converted.pricing, groupRatios: { default: 2 } },
+          },
+          second,
+        ],
+      })
+      await waitFor(() => expect(firstAmount()).toBe(96))
+    } finally {
+      quote.mockRestore()
+    }
+  })
+
   it("retains all published length tiers while browsing regardless of reference conditions", async () => {
     const pricingPlan: PricingPlan = {
       rates: {},
@@ -402,7 +1415,7 @@ describe("useFilteredModels", () => {
           rates: {
             input: {
               amount: 2,
-              currency: "USD",
+              currency: CURRENCIES.USD,
               unit: PRICE_RATE_UNITS.TOKEN,
               per: TOKENS_PER_MILLION,
             },
@@ -420,7 +1433,7 @@ describe("useFilteredModels", () => {
           rates: {
             input: {
               amount: 4,
-              currency: "USD",
+              currency: CURRENCIES.USD,
               unit: PRICE_RATE_UNITS.TOKEN,
               per: TOKENS_PER_MILLION,
             },
@@ -789,7 +1802,7 @@ describe("useFilteredModels", () => {
         {
           groupRatios: { vip: 2, "": 5 },
           groupAccess: {
-            kind: "authoritative",
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
             usableGroups: ["vip"],
           },
         },
@@ -880,7 +1893,10 @@ describe("useFilteredModels", () => {
         ],
         {
           groupRatios: {},
-          groupAccess: { kind: "authoritative", usableGroups: [] },
+          groupAccess: {
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+            usableGroups: [],
+          },
           model_list_source: {
             kind: MODEL_LIST_SOURCE_KINDS.PROVIDER_CATALOG,
             provider: SITE_TYPES.OPENROUTER,
@@ -1172,7 +2188,7 @@ describe("useFilteredModels", () => {
             {
               groupRatios: { vip: 1 },
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["vip"],
               },
             },
@@ -1217,7 +2233,7 @@ describe("useFilteredModels", () => {
             ],
             {
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["default", "vip"],
               },
               groupRatios: { default: 1, vip: 1 },
@@ -1658,7 +2674,7 @@ describe("useFilteredModels", () => {
             data: null,
             success: true,
             groupAccess: {
-              kind: "authoritative",
+              kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
               usableGroups: [],
             },
           } as any,
@@ -1708,11 +2724,14 @@ describe("useFilteredModels", () => {
         ],
         {
           groupRatios: {},
-          groupAccess: { kind: "authoritative", usableGroups: [] },
+          groupAccess: {
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+            usableGroups: [],
+          },
         },
       ),
       selectedSource: createAccountSource(account),
-      showRealPrice: true,
+      comparisonCurrency: CURRENCIES.CNY,
     })
 
     await waitFor(() => {
@@ -1761,7 +2780,7 @@ describe("useFilteredModels", () => {
             {
               groupRatios: {},
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: [],
               },
             },
@@ -1769,7 +2788,7 @@ describe("useFilteredModels", () => {
         },
       ],
       selectedSource: createAllAccountsSource(),
-      showRealPrice: true,
+      comparisonCurrency: CURRENCIES.CNY,
     })
 
     await waitFor(() => {
@@ -1815,7 +2834,7 @@ describe("useFilteredModels", () => {
         },
       ],
       selectedSource: createAllAccountsSource(),
-      showRealPrice: true,
+      comparisonCurrency: CURRENCIES.CNY,
     })
 
     await waitFor(() => {
@@ -2316,7 +3335,7 @@ describe("useFilteredModels", () => {
         ],
         {
           groupAccess: {
-            kind: "authoritative",
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
             usableGroups: ["alpha", "beta"],
           },
           groupRatios: { alpha: 1, beta: 1 },
@@ -2338,6 +3357,7 @@ describe("useFilteredModels", () => {
   it("uses code-point order without marking equal-price groups as optimal", async () => {
     const account = createDisplayAccount({
       id: "account-equal-group-price",
+      exchangeRate: 7,
       balance: { USD: 10, CNY: 70 },
     })
 
@@ -2353,14 +3373,14 @@ describe("useFilteredModels", () => {
         ],
         {
           groupAccess: {
-            kind: "authoritative",
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
             usableGroups: ["a", "B"],
           },
           groupRatios: { a: 1, B: 1 },
         },
       ),
       selectedSource: createAccountSource(account),
-      showRealPrice: true,
+      comparisonCurrency: CURRENCIES.CNY,
     })
 
     await waitFor(() => {
@@ -2691,7 +3711,7 @@ describe("useFilteredModels", () => {
           ],
           {
             groupAccess: {
-              kind: "authoritative",
+              kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
               usableGroups: ["default", "vip"],
             },
             groupRatios: { default: 1, vip: 0.5 },
@@ -2819,7 +3839,7 @@ describe("useFilteredModels", () => {
             ],
             {
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: [],
               },
               groupRatios: {},
@@ -2948,7 +3968,7 @@ describe("useFilteredModels", () => {
             {
               groupRatios: {},
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: [],
               },
               model_list_source: {
@@ -3171,7 +4191,7 @@ describe("useFilteredModels", () => {
             ],
             {
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["vip"],
               },
               groupRatios: { vip: 0.5 },
@@ -3249,7 +4269,7 @@ describe("useFilteredModels", () => {
             ],
             {
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["vip"],
               },
               groupRatios: { vip: 0.5 },
@@ -3269,7 +4289,7 @@ describe("useFilteredModels", () => {
             ],
             {
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["vip"],
               },
               groupRatios: { vip: 0.8 },
@@ -3352,7 +4372,7 @@ describe("useFilteredModels", () => {
             ],
             {
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["vip"],
               },
               groupRatios: { vip: 0.5 },
@@ -3410,7 +4430,7 @@ describe("useFilteredModels", () => {
         ],
         {
           groupAccess: {
-            kind: "authoritative",
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
             usableGroups: ["default", "vip"],
           },
           groupRatios: { default: 1, vip: 2 },
@@ -3476,21 +4496,23 @@ describe("useFilteredModels", () => {
     })
   })
 
-  it("recomputes cheapest order and badges using real recharge amounts when enabled", async () => {
-    const lowUsdHighCny = createDisplayAccount({
+  it("recomputes cheapest order and badges using configured recharge rates even when balances are empty", async () => {
+    const higherRechargeRate = createDisplayAccount({
       id: "account-low-usd",
       name: "Low USD",
-      balance: { USD: 10, CNY: 90 },
+      balance: { USD: 0, CNY: 0 },
+      exchangeRate: 9,
     })
-    const highUsdLowCny = createDisplayAccount({
+    const lowerRechargeRate = createDisplayAccount({
       id: "account-high-usd",
       name: "High USD",
-      balance: { USD: 10, CNY: 60 },
+      balance: { USD: 0, CNY: 0 },
+      exchangeRate: 6,
     })
 
     const pricingContexts = [
       {
-        account: lowUsdHighCny,
+        account: higherRechargeRate,
         pricing: createPricingResponse([
           {
             model_name: "shared-model",
@@ -3502,7 +4524,7 @@ describe("useFilteredModels", () => {
         ]),
       },
       {
-        account: highUsdLowCny,
+        account: lowerRechargeRate,
         pricing: createPricingResponse([
           {
             model_name: "shared-model",
@@ -3521,7 +4543,7 @@ describe("useFilteredModels", () => {
       pricingContexts,
       selectedSource: source,
       sortMode: MODEL_LIST_SORT_MODES.MODEL_CHEAPEST_FIRST,
-      showRealPrice: false,
+      comparisonCurrency: CURRENCIES.USD,
     })
 
     await waitFor(() => {
@@ -3540,7 +4562,7 @@ describe("useFilteredModels", () => {
       pricingContexts,
       selectedSource: source,
       sortMode: MODEL_LIST_SORT_MODES.MODEL_CHEAPEST_FIRST,
-      showRealPrice: true,
+      comparisonCurrency: CURRENCIES.CNY,
     })
 
     await waitFor(() => {
@@ -3556,7 +4578,7 @@ describe("useFilteredModels", () => {
     })
   })
 
-  it("falls back to the default exchange rate when real-price sorting compares per-call account rows without USD balances", async () => {
+  it("excludes a missing exchange rate from CNY comparison even for legacy per-call prices", async () => {
     const defaultRateAccount = createDisplayAccount({
       id: "account-default-rate",
       name: "Default Rate",
@@ -3565,7 +4587,8 @@ describe("useFilteredModels", () => {
     const explicitRateAccount = createDisplayAccount({
       id: "account-explicit-rate",
       name: "Explicit Rate",
-      balance: { USD: 2, CNY: DEFAULT_USD_TO_CNY_RATE },
+      balance: { USD: 0, CNY: 0 },
+      exchangeRate: DEFAULT_USD_TO_CNY_RATE / 2,
     })
 
     const pricingContexts = [
@@ -3599,7 +4622,7 @@ describe("useFilteredModels", () => {
       pricingContexts,
       selectedSource: source,
       sortMode: MODEL_LIST_SORT_MODES.MODEL_CHEAPEST_FIRST,
-      showRealPrice: false,
+      comparisonCurrency: CURRENCIES.USD,
     })
 
     await waitFor(() => {
@@ -3618,7 +4641,7 @@ describe("useFilteredModels", () => {
       pricingContexts,
       selectedSource: source,
       sortMode: MODEL_LIST_SORT_MODES.MODEL_CHEAPEST_FIRST,
-      showRealPrice: true,
+      comparisonCurrency: CURRENCIES.CNY,
     })
 
     await waitFor(() => {
@@ -3626,18 +4649,19 @@ describe("useFilteredModels", () => {
         result.current.filteredModels.map((item) => [
           item.source.kind === "account" ? item.source.account.id : "profile",
           item.isLowestPrice,
+          item.isPriceComparable,
           item.calculatedPrice.kind === CALCULATED_PRICE_KINDS.PER_CALL
             ? item.calculatedPrice.usdPerCall
             : undefined,
         ]),
       ).toEqual([
-        ["account-explicit-rate", true, 1],
-        ["account-default-rate", false, 0.9],
+        ["account-explicit-rate", false, true, 1],
+        ["account-default-rate", false, false, 0.9],
       ])
     })
   })
 
-  it("keeps profile-backed per-call sorting on raw prices when real-price mode is enabled", async () => {
+  it("leaves profile prices unranked when CNY comparison has no conversion rate", async () => {
     const profileSource = createProfileSource({
       id: "profile-per-call",
       name: "Reusable Key",
@@ -3667,13 +4691,16 @@ describe("useFilteredModels", () => {
       ]),
       selectedSource: profileSource,
       sortMode: MODEL_LIST_SORT_MODES.PRICE_ASC,
-      showRealPrice: true,
+      comparisonCurrency: CURRENCIES.CNY,
     })
 
     await waitFor(() => {
       expect(
         result.current.filteredModels.map((item) => item.model.model_name),
-      ).toEqual(["per-call-a", "per-call-b"])
+      ).toEqual(["per-call-b", "per-call-a"])
+      expect(
+        result.current.filteredModels.every((item) => !item.isPriceComparable),
+      ).toBe(true)
     })
   })
 
@@ -3988,7 +5015,7 @@ describe("useFilteredModels", () => {
         {
           groupRatios: { default: 1 },
           groupAccess: {
-            kind: "authoritative",
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
             usableGroups: ["default"],
           },
         },
@@ -4028,7 +5055,7 @@ describe("useFilteredModels", () => {
         {
           groupRatios: { default: 1 },
           groupAccess: {
-            kind: "authoritative",
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
             usableGroups: ["default", "vip"],
           },
         },
@@ -4068,7 +5095,7 @@ describe("useFilteredModels", () => {
         {
           groupRatios: { default: 1 },
           groupAccess: {
-            kind: "authoritative",
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
             usableGroups: ["default", "vip"],
           },
         },
@@ -4124,7 +5151,7 @@ describe("useFilteredModels", () => {
         selectedSource,
         pricingData: createPricingResponse([model], {
           groupAccess: {
-            kind: "authoritative",
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
             usableGroups: ["all", "default"],
           },
           groupRatios: { all: 0.25, default: 1 },
@@ -4190,7 +5217,12 @@ describe("useFilteredModels", () => {
                 },
               },
             ],
-            { groupAccess: { kind: "unavailable" }, groupRatios: {} },
+            {
+              groupAccess: {
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE,
+              },
+              groupRatios: {},
+            },
           ),
         },
       ],
@@ -4238,7 +5270,10 @@ describe("useFilteredModels", () => {
         [{ model_name: "shared-model", enable_groups: ["default"] }],
         {
           groupRatios: {},
-          groupAccess: { kind: "authoritative", usableGroups: [] },
+          groupAccess: {
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+            usableGroups: [],
+          },
         },
       ),
       selectedSource: createAccountSource(account),
@@ -4282,7 +5317,10 @@ describe("useFilteredModels", () => {
             },
           },
         ],
-        { groupAccess: { kind: "unavailable" }, groupRatios: {} },
+        {
+          groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE },
+          groupRatios: {},
+        },
       ),
     }
     const { result, rerender } = renderUseFilteredModels(inputs)
@@ -4318,7 +5356,7 @@ describe("useFilteredModels", () => {
             {
               groupRatios: { default: 1 },
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["default"],
               },
             },
@@ -4356,7 +5394,7 @@ describe("useFilteredModels", () => {
             {
               groupRatios: { default: 1, vip: 0.1 },
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["default"],
               },
             },
@@ -4375,7 +5413,7 @@ describe("useFilteredModels", () => {
             {
               groupRatios: { team: 0.5 },
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["team"],
               },
             },
@@ -4432,7 +5470,7 @@ describe("useFilteredModels", () => {
             {
               groupRatios: { " vip ": 0.5 },
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: [" vip "],
               },
             },
@@ -4470,7 +5508,7 @@ describe("useFilteredModels", () => {
         {
           groupRatios: { " vip ": 0.5 },
           groupAccess: {
-            kind: "authoritative",
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
             usableGroups: [" vip "],
           },
         },
@@ -4492,7 +5530,7 @@ describe("useFilteredModels", () => {
       {
         groupRatios: { " vip ": 0.5 },
         groupAccess: {
-          kind: "authoritative",
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
           usableGroups: [" vip "],
         },
       },
@@ -4528,7 +5566,7 @@ describe("useFilteredModels", () => {
       {
         groupRatios: { vip: 0.5 },
         groupAccess: {
-          kind: "authoritative",
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
           usableGroups: ["vip"],
         },
       },
@@ -4537,7 +5575,7 @@ describe("useFilteredModels", () => {
       [{ model_name: "other-model", enable_groups: ["team"] }],
       {
         groupRatios: {},
-        groupAccess: { kind: "unavailable" },
+        groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE },
         model_list_source: {
           kind: MODEL_LIST_SOURCE_KINDS.CATALOG_FALLBACK,
           supportsPricing: false,
@@ -4568,7 +5606,9 @@ describe("useFilteredModels", () => {
             [{ model_name: "unknown-model", enable_groups: ["vip"] }],
             {
               groupRatios: { team: 0.8 },
-              groupAccess: { kind: "unavailable" },
+              groupAccess: {
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE,
+              },
               model_list_source: {
                 kind: MODEL_LIST_SOURCE_KINDS.CATALOG_FALLBACK,
                 supportsPricing: false,
@@ -4601,7 +5641,7 @@ describe("useFilteredModels", () => {
             {
               groupRatios: { vip: 0.5 },
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["vip"],
               },
             },
@@ -4618,7 +5658,7 @@ describe("useFilteredModels", () => {
             {
               groupRatios: {},
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["vip"],
               },
             },
@@ -4652,7 +5692,7 @@ describe("useFilteredModels", () => {
             {
               groupRatios: { vip: 0.5 },
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["vip"],
               },
             },
@@ -4669,7 +5709,7 @@ describe("useFilteredModels", () => {
             {
               groupRatios: { vip: 0.8 },
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["vip"],
               },
             },
@@ -4697,7 +5737,7 @@ describe("useFilteredModels", () => {
         {
           groupRatios: { vip: 1 },
           groupAccess: {
-            kind: "authoritative",
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
             usableGroups: ["vip"],
           },
         },
@@ -4714,7 +5754,7 @@ describe("useFilteredModels", () => {
         {
           groupRatios: { vip: 1 },
           groupAccess: {
-            kind: "compatible-priced-fallback",
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.COMPATIBLE_PRICED_FALLBACK,
             candidateGroups: ["vip"],
           },
         },
@@ -4730,7 +5770,7 @@ describe("useFilteredModels", () => {
         [{ model_name: "unknown-model", enable_groups: ["vip"] }],
         {
           groupRatios: {},
-          groupAccess: { kind: "unavailable" },
+          groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE },
           model_list_source: {
             kind: MODEL_LIST_SOURCE_KINDS.CATALOG_FALLBACK,
             supportsPricing: false,
@@ -4756,7 +5796,7 @@ describe("useFilteredModels", () => {
         [{ model_name: "profile-model", enable_groups: ["vip"] }],
         {
           groupRatios: {},
-          groupAccess: { kind: "unavailable" },
+          groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE },
           model_list_source: {
             kind: MODEL_LIST_SOURCE_KINDS.CATALOG_FALLBACK,
             supportsPricing: false,
@@ -4772,7 +5812,10 @@ describe("useFilteredModels", () => {
       ),
       pricing: createPricingResponse([], {
         groupRatios: {},
-        groupAccess: { kind: "authoritative", usableGroups: [] },
+        groupAccess: {
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+          usableGroups: [],
+        },
       }),
       expected: true,
     },
@@ -4783,7 +5826,7 @@ describe("useFilteredModels", () => {
       ),
       pricing: createPricingResponse([], {
         groupRatios: {},
-        groupAccess: { kind: "unavailable" },
+        groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE },
         model_list_source: {
           kind: MODEL_LIST_SOURCE_KINDS.CATALOG_FALLBACK,
           supportsPricing: false,
@@ -4818,7 +5861,7 @@ describe("useFilteredModels", () => {
             {
               groupRatios: { vip: 1 },
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["vip"],
               },
             },
@@ -4834,7 +5877,9 @@ describe("useFilteredModels", () => {
             [{ model_name: "unknown-context", enable_groups: ["vip"] }],
             {
               groupRatios: {},
-              groupAccess: { kind: "unavailable" },
+              groupAccess: {
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE,
+              },
               model_list_source: {
                 kind: MODEL_LIST_SOURCE_KINDS.CATALOG_FALLBACK,
                 supportsPricing: false,
@@ -4849,7 +5894,7 @@ describe("useFilteredModels", () => {
             {
               groupRatios: { vip: 1 },
               groupAccess: {
-                kind: "authoritative",
+                kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
                 usableGroups: ["vip"],
               },
             },
@@ -4871,7 +5916,7 @@ describe("useFilteredModels", () => {
 it("reverses same-model rankings across context thresholds using one shared quote and preserves all available groups", async () => {
   const rate = (amount: number) => ({
     amount,
-    currency: "USD" as const,
+    currency: CURRENCIES.USD,
     unit: PRICE_RATE_UNITS.TOKEN,
     per: TOKENS_PER_MILLION,
   })
@@ -4881,7 +5926,7 @@ it("reverses same-model rankings across context thresholds using one shared quot
       output: rate(0),
       request: {
         amount: 0,
-        currency: "USD",
+        currency: CURRENCIES.USD,
         unit: PRICE_RATE_UNITS.REQUEST,
         per: 1,
       },
@@ -4920,7 +5965,7 @@ it("reverses same-model rankings across context thresholds using one shared quot
           ],
           {
             groupAccess: {
-              kind: "authoritative",
+              kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
               usableGroups: ["default", "half", "third", "fourth"],
             },
             groupRatios: { default: 1, half: 0.5, third: 2, fourth: 3 },
@@ -4994,7 +6039,7 @@ it("keeps catalog quotes out of recharge-cost comparisons without a purchase con
     rates: {
       input: {
         amount: 1,
-        currency: "USD",
+        currency: CURRENCIES.USD,
         unit: PRICE_RATE_UNITS.TOKEN,
         per: TOKENS_PER_MILLION,
       },
@@ -5007,7 +6052,7 @@ it("keeps catalog quotes out of recharge-cost comparisons without a purchase con
   const { result } = renderUseFilteredModels({
     selectedSource: createAccountSource(account),
     pricingData: createPricingResponse([{ pricingPlan: plan }]),
-    showRealPrice: true,
+    comparisonCurrency: CURRENCIES.CNY,
     pricingScenario: {
       purpose: PRICING_PURPOSES.TOKEN_INDEX,
       usage: { input: 1 },
@@ -5031,7 +6076,7 @@ it.each([0, -2])(
       rates: {
         input: {
           amount: 0.02,
-          currency: "USD",
+          currency: CURRENCIES.USD,
           unit: PRICE_RATE_UNITS.TOKEN,
           per: TOKENS_PER_MILLION,
         },
@@ -5044,7 +6089,7 @@ it.each([0, -2])(
     const { result } = renderUseFilteredModels({
       selectedSource: createAccountSource(account),
       pricingData: createPricingResponse([{ pricingPlan: plan }]),
-      showRealPrice: true,
+      comparisonCurrency: CURRENCIES.CNY,
       pricingScenario: {
         purpose: PRICING_PURPOSES.TOKEN_INDEX,
         usage: { input: 1 },
@@ -5073,7 +6118,7 @@ it.each([
       rates: {
         input: {
           amount: 1,
-          currency: "USD",
+          currency: CURRENCIES.USD,
           unit: PRICE_RATE_UNITS.TOKEN,
           per: TOKENS_PER_MILLION,
         },
@@ -5144,7 +6189,7 @@ it("awards lowest price only within matching text or video token units", async (
             rates: {
               [id === "text" ? "input" : PRICING_METERS.VIDEO_OUTPUT]: {
                 amount: id === "video-expensive" ? 3 : 1,
-                currency: "USD",
+                currency: CURRENCIES.USD,
                 unit: PRICE_RATE_UNITS.TOKEN,
                 per: TOKENS_PER_MILLION,
               },
@@ -5190,13 +6235,13 @@ it("compares legacy and planned token prices in the same units during default br
               rates: {
                 input: {
                   amount: 10,
-                  currency: "USD",
+                  currency: CURRENCIES.USD,
                   unit: PRICE_RATE_UNITS.TOKEN,
                   per: TOKENS_PER_MILLION,
                 },
                 output: {
                   amount: 10,
-                  currency: "USD",
+                  currency: CURRENCIES.USD,
                   unit: PRICE_RATE_UNITS.TOKEN,
                   per: TOKENS_PER_MILLION,
                 },
@@ -5237,7 +6282,7 @@ it("quotes image plans through the list even when their flat display price is un
           rates: {
             image: {
               amount: 0.2,
-              currency: "USD",
+              currency: CURRENCIES.USD,
               unit: PRICE_RATE_UNITS.IMAGE,
               per: 1,
             },
@@ -5281,7 +6326,7 @@ it.each([false, true])(
                   rates: {
                     request: {
                       amount: 0.2,
-                      currency: "USD" as const,
+                      currency: CURRENCIES.USD,
                       unit: PRICE_RATE_UNITS.REQUEST,
                       per: 1,
                     },

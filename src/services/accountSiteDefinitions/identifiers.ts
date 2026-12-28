@@ -1,4 +1,4 @@
-import { PERSONAL_SITE_TYPES } from "../personalSites/identifiers"
+import { PERSONAL_SITE_TYPES } from "../personalSites/identifiers.ts"
 
 /**
  * Registered site-type names and the addresses the site definitions need.
@@ -14,6 +14,8 @@ export const SITE_TYPES = {
   NEW_API: "new-api",
   APIYI: "apiyi",
   LAOZHANG: "laozhang",
+  SHELL_API: "shell-api",
+  QULINK: "qulink",
   MODELFLARE: "ModelFlare",
   ANYROUTER: "anyrouter",
   VELOERA: "Veloera",
@@ -38,6 +40,7 @@ export const SITE_TYPES = {
   DAHL: "dahl",
   FOXCODE: "foxcode",
   XIAOEN: "xiaoen",
+  WEIWAN: "weiwan",
   EMRANK: "emrank",
   KRILL: "krill",
   CUBENCE: "cubence",
@@ -50,13 +53,23 @@ export const SITE_TYPES = {
   MAGPIE: "magpie",
   KIMI: "kimi",
   KIMI_GLOBAL: "kimi-global",
+  APIONE: "apione",
   DAYA: "daya",
   PMAPI: "pmapi",
+  PMPLAN: "pmplan",
   AIMLAPI: "aimlapi",
   GRSAI: "grsai",
   VERCEL_AI_GATEWAY: "vercel-ai-gateway",
   NOVITA: "novita",
   NANOGPT: "nanogpt",
+  BANANAROUTER: "bananarouter",
+  GPTGOD: "gptgod",
+  TEAMO_ROUTER: "teamorouter",
+  REFABLE: "refable",
+  MIDCODE: "midcode",
+  NOFXONE: "nofxone",
+  WORKBUDDY: "workbuddy",
+  ROUTERPARK: "routerpark",
   UNKNOWN: "unknown",
 } as const
 
@@ -73,15 +86,51 @@ export const LAOZHANG_HOSTNAMES = [
   "api-cf.laozhang.ai",
 ] as const
 
+export const STELLAISLE_ORIGIN = "https://token.stellaisle.com"
+
 export const AGENT_ROUTER_ORIGIN = "https://agentrouter.org"
 
+export const HANHEGUFEI_ORIGIN = "https://panel.hanhegufei.online"
+export const HANHEGUFEI_CHECK_IN_PAGE_PATH = "/check-in"
+export const HUBWAY_ORIGIN = "https://hubway.cc"
+// OAuth can land on .top. Keep both check-in flows on the signed-in origin.
+export const KAKOU_AI_ORIGINS = [
+  "https://kakouai.com",
+  "https://kakouai.top",
+] as const
+export const KAKOU_AI_CHECK_IN_PAGE = "/welfare?tab=checkin"
+export const LOXO_ORIGIN = "https://loxo.cc"
+export const SUIXIANG_ORIGINS = [
+  "https://sui-xiang.com",
+  "https://www.sui-xiang.net",
+  "https://www.sui-xiang.vip",
+] as const
+export const SUIXIANG_CHECK_IN_PAGE = "/dashboard"
+export const VC_ORIGIN = "https://sub.vcnovb.cn"
+export const VC_CHECK_IN_PAGE_PATH = "/dashboard"
+
 export const MODELFLARE_HOSTNAME = "modelflare.dev"
+
+/** Luna's Sub2API-derived console and same-origin account API. */
+export const LUNA_AI_HOSTNAMES = ["luna-ai.shop"] as const
+export const LUNA_AI_WEB_ORIGIN = "https://luna-ai.shop"
 
 /**
  * ModelFlare's New API-derived account endpoints expect the user id in this
  * deployment-specific header: https://modelflare.dev/
  */
 export const MODELFLARE_USER_ID_HEADER_NAME = "X-ModelFlare-User"
+
+/**
+ * Qulink is a branded New API fork whose console keeps the shared account
+ * origin but serves account routes under `/api/dist`.
+ */
+export const QULINK_HOSTNAMES = ["qulink.cyou"] as const
+export const QULINK_USER_ID_KEY = "dist_user_id"
+
+export const A6API_ORIGIN = "https://a6api.cc"
+export const A6API_USER_ID_KEY = "a6api_session_user_id"
+export const A6API_FREE_TOKEN_CHECK_IN_PAGE = "/#/free-token"
 
 export const AIHUBMIX_API_ORIGIN = "https://aihubmix.com"
 export const AIHUBMIX_WEB_ORIGIN = "https://console.aihubmix.com"
@@ -101,9 +150,21 @@ export const DAHL_WEB_ORIGIN = "https://inference.dahl.global"
 /** FoxCode's logged-in console; its official inference routes are separate origins. */
 export const FOXCODE_HOSTNAMES = ["foxcode.rjj.cc"] as const
 export const FOXCODE_WEB_ORIGIN = "https://foxcode.rjj.cc"
-/** Cookie sessions remain bound to the requested console, not the public migration domain. */
-export const XIAOEN_HOSTNAMES = ["free.supxh.xin"] as const
-export const XIAOEN_WEB_ORIGIN = "https://free.supxh.xin"
+/** Hostname hints for detection. Each deployment has its own accounts. */
+export const XIAOEN_HOSTNAMES = ["free.supxh.xin", "go.toter.me"] as const
+
+/** Weiwan's storefront deployments share one account contract and cookie scope per origin. */
+export const WEIWAN_HOSTNAMES = [
+  "weiwan.me",
+  "mujian.online",
+  "manliao.cyou",
+] as const
+export const WEIWAN_ORIGINS = [
+  "https://weiwan.me",
+  "https://mujian.online",
+  "https://manliao.cyou",
+] as const
+export const WEIWAN_DISPLAY_NAME = "Weiwan storefront"
 /**
  * EMRank serves the console, its `/api/*` account routes and the `/v1`
  * inference gateway from one origin; `docs.emrank.tech` and
@@ -160,6 +221,20 @@ export const REQUESTY_API_BASE_URL = "https://router.requesty.ai/v1"
 export const OPENROUTER_HOSTNAMES = ["openrouter.ai"] as const
 
 /**
+ * Router Park's apex is the only console and gateway origin. `www` redirects
+ * to the apex, while `i.routerpark.com` is an image CDN only. NextAuth owns
+ * the HttpOnly console session cookie. Verified 2026-10-28.
+ */
+export const ROUTERPARK_HOSTNAMES = ["routerpark.com"] as const
+export const ROUTERPARK_DISPLAY_NAME = "Router Park"
+export const ROUTERPARK_WEB_ORIGIN = "https://routerpark.com"
+export const ROUTERPARK_LOGIN_PATH = "/login"
+export const ROUTERPARK_ANNOUNCEMENTS_PATH = "/bbs?type=announcement"
+export const ROUTERPARK_SESSION_COOKIE_NAME = "__Secure-authjs.session-token"
+/** OpenAI-compatible inference mount and public model-list base URL. */
+export const ROUTERPARK_OPENAI_BASE_URL = `${ROUTERPARK_WEB_ORIGIN}/v1`
+
+/**
  * Novita AI serves its console and session on `novita.ai` (`www` redirects to
  * the apex, so it needs no entry). The key-authenticated OpenAPI and the
  * OpenAI/Anthropic-compatible inference mounts live on `api.novita.ai`, and
@@ -182,6 +257,31 @@ export function isCanonicalNovitaUrl(value: string): boolean {
     return false
   }
 }
+
+/**
+ * GPT-GOD serves the UmiJS console and its `/api/*` account routes from
+ * `gptgod.online`. `api.gptgod.online` is the OpenAI/Anthropic-compatible
+ * inference gateway documented on the console's Coding Tools tab, and it never
+ * accepts the console session. Verified 2026-10-28 on https://gptgod.online.
+ */
+export const GPTGOD_HOSTNAMES = ["gptgod.online"] as const
+export const GPTGOD_DISPLAY_NAME = "GPT-GOD"
+export const GPTGOD_WEB_ORIGIN = "https://gptgod.online"
+export const GPTGOD_INFERENCE_ORIGIN = "https://api.gptgod.online"
+export const GPTGOD_API_BASE_URL = `${GPTGOD_INFERENCE_ORIGIN}/v1`
+
+/**
+ * GPT-GOD prices every model in its own credits; the recharge ladder has
+ * bonus tiers (10 CNY buys between 100,000 and 200,000 credits), so no fixed
+ * cash rate exists. Credits stay a provider-scoped native asset.
+ */
+export const GPTGOD_CREDIT_ASSET = {
+  // Stable asset identity, independent of a request URL or a display label.
+  id: "https://gptgod.online/credits",
+  label: "Credit",
+  displayScale: 1,
+  displayLabel: "credits",
+} as const
 
 export const KIMI_HOSTNAMES = ["platform.kimi.com"] as const
 export const KIMI_GLOBAL_HOSTNAMES = ["platform.kimi.ai"] as const
@@ -252,6 +352,14 @@ export const KRILL_WEB_ORIGIN = "https://www.krill-code.com"
  * them automatically.
  */
 export const KRILL_API_BASE_URL = "https://api.krill-ai.net/v1"
+
+export const APIONE_DISPLAY_NAME = "APIONE"
+export const APIONE_API_BASE_URL = "https://api.apione.ai/v1"
+export const APIONE_SQUARE_PATH = "/maxx-api/square/models"
+export const APIONE_MODELS_PATH = "/zh/models"
+export const APIONE_BILLING_PATH = "/zh/app/billing"
+export const APIONE_ORIGIN = "https://apione.ai"
+export const APIONE_HOSTNAMES = ["apione.ai"] as const
 
 /**
  * Daya API (答鸭API) serves the console, account API and session on one origin.
@@ -342,6 +450,41 @@ export function isRecognizedAimlApiUrl(value: string): boolean {
     return false
   }
 }
+/**
+ * TeamoRouter is a provider-owned hosted gateway (Next.js console plus its own
+ * JSON gateway), not a New API/One API derivative.
+ *
+ * `teamorouter.com` and `teamorouter.cn` serve the same Next.js build and the
+ * same account service: a key minted on `.com` reads the same organisation
+ * balance on `.cn`. They are hostname aliases of one account service, not
+ * regional account stores. `api.teamorouter.com` is the same gateway origin
+ * (its `/` redirects to the `.cn` console) and is the documented
+ * OpenAI-compatible inference base. Verified 2026-10-28.
+ */
+export const TEAMO_ROUTER_HOSTNAMES = [
+  "teamorouter.com",
+  "teamorouter.cn",
+] as const
+export const TEAMO_ROUTER_DISPLAY_NAME = "TeamoRouter"
+/** Documented OpenAI-compatible inference mount. */
+export const TEAMO_ROUTER_INFERENCE_BASE_URL = "https://api.teamorouter.com/v1"
+/** Console page that issues `sk-teamo-*` API keys. */
+export const TEAMO_ROUTER_API_KEYS_PATH = "/dashboard?tab=api-keys"
+/** Login page used by the sign-in guidance. */
+export const TEAMO_ROUTER_LOGIN_PATH = "/login"
+
+/** Returns whether the supplied URL belongs to a TeamoRouter console host. */
+export function isCanonicalTeamorouterUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value.trim())
+    if (parsed.protocol !== "https:") return false
+    return TEAMO_ROUTER_HOSTNAMES.some(
+      (hostname) => hostname === parsed.hostname.toLowerCase(),
+    )
+  } catch {
+    return false
+  }
+}
 /** Matches the browser origin authorized for AI/ML API console onboarding. */
 export function isCanonicalAimlApiUrl(value: string): boolean {
   try {
@@ -388,3 +531,94 @@ export const NANOGPT_WEB_ORIGIN = "https://nano-gpt.com"
 export const NANOGPT_API_ORIGIN = "https://api.nano-gpt.com"
 /** OpenAI-compatible export base URL recommended by the official API host guide. */
 export const NANOGPT_INFERENCE_BASE_URL = `${NANOGPT_API_ORIGIN}/api/v1`
+export const PMPLAN_HOSTNAMES = ["plan.pmcat.top"] as const
+export const PMPLAN_DISPLAY_NAME = "PM-Plan"
+export const PMPLAN_WEB_ORIGIN = `https://${PMPLAN_HOSTNAMES[0]}`
+
+/**
+ * BananaRouter is a closed-source Next.js console backed by its own API, not a
+ * One API/New API derivative (`/api/status`, `/api/user/self` and
+ * `/api/user/token` answer 404). `bananarouter.com` serves the console, every
+ * `/api/*` account route and the docs; the console rewrites `/v1` and `/v1beta`
+ * calls to `api.bananarouter.com`, which is inference-only and never an account
+ * origin. Verified 2026-10-29.
+ */
+export const BANANAROUTER_HOSTNAMES = ["bananarouter.com"] as const
+export const BANANAROUTER_DISPLAY_NAME = "BananaRouter"
+export const BANANAROUTER_WEB_ORIGIN = "https://bananarouter.com"
+export const BANANAROUTER_API_ORIGIN = "https://api.bananarouter.com"
+export const BANANAROUTER_API_BASE_URL = `${BANANAROUTER_API_ORIGIN}/v1`
+
+/**
+ * Refable (https://refable.ai) is a hosted closed-source gateway with its own
+ * Fastify/JWT console: `/api/auth/refresh` rotates a single-use refresh token
+ * that lives only in the HttpOnly `tg_refable_refresh` cookie, so the console
+ * origin owns every `/api/*` account route and the browser cookie jar must
+ * store each rotation. `api.refable.ai/v1` is inference-only (`sk-` keys fail
+ * console auth) and stays out of console detection. docs.refable.ai was not
+ * resolvable during investigation; no alternate console alias was observed in
+ * the console, its integrations page or `/api/public/config`.
+ * Verified 2026-10-28/29 on https://refable.ai.
+ */
+export const REFABLE_HOSTNAMES = ["refable.ai"] as const
+export const REFABLE_DISPLAY_NAME = "Refable AI"
+/** Console origin owning the refresh Cookie session and every `/api/*` account route. */
+export const REFABLE_WEB_ORIGIN = "https://refable.ai"
+/** OpenAI-compatible inference export target served from a separate origin. */
+export const REFABLE_API_BASE_URL = "https://api.refable.ai/v1"
+
+/**
+ * MidCode (FanAPI backend) is one hosted deployment reachable through three
+ * equivalent console origins. Live check 2026-10-28: `midcode.cc`,
+ * `www.midcode.cc` and `ai.midcode.cc` serve identical `/api/public/settings`
+ * and accept the same console JWT and the same inference API key for the same
+ * numeric account id, so they are aliases of one account service. The in-site
+ * notice also lists `ai.midaccs.com` / `www.midaccs.com` as backups; both were
+ * unreachable from the test network and stay unregistered until verified.
+ * `midaccs.com` is the external card shop, not a console origin.
+ */
+export const MIDCODE_HOSTNAMES = [
+  "midcode.cc",
+  "www.midcode.cc",
+  "ai.midcode.cc",
+] as const
+export const MIDCODE_DISPLAY_NAME = "MidCode"
+/** Saved console origin used by account requests and the invite link. */
+export const MIDCODE_WEB_ORIGIN = `https://${MIDCODE_HOSTNAMES[0]}`
+
+/** NofxOne account reads use its standalone Better Auth console session. */
+export const NOFXONE_HOSTNAMES = ["nofxone.com"] as const
+export const NOFXONE_DISPLAY_NAME = "NofxOne"
+export const NOFXONE_INFERENCE_ORIGIN = "https://global.nofx.one"
+export const NOFXONE_WEB_ORIGIN = `https://${NOFXONE_HOSTNAMES[0]}`
+
+/** New API fork serving daily rewards from the dashboard (#1854, #2005). */
+export const XMIAOM_ORIGIN = "https://ai.xmiaom.com"
+
+/** Personal accounts on Tencent's domestic WorkBuddy console. */
+export const WORKBUDDY_USAGE_PATH = "/profile/plans-usage"
+export const WORKBUDDY_HOSTNAMES = ["www.workbuddy.cn"] as const
+export const WORKBUDDY_DISPLAY_NAME = "WorkBuddy"
+export const WORKBUDDY_WEB_ORIGIN = `https://${WORKBUDDY_HOSTNAMES[0]}`
+
+/** Returns whether the supplied URL belongs to a verified MidCode console host. */
+export function isCanonicalMidcodeUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value.trim())
+    return (
+      parsed.protocol === "https:" &&
+      (MIDCODE_HOSTNAMES as readonly string[]).includes(
+        parsed.hostname.toLowerCase(),
+      )
+    )
+  } catch {
+    return false
+  }
+}
+
+/** Storage formats can be shared by several deployments. */
+export const BROWSER_USER_STORES = {
+  ApiYi: "apiyi",
+  VApi: "v-api",
+  Qulink: "qulink",
+} as const

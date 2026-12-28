@@ -8,9 +8,11 @@ import { resolveNewApiKeyVariant } from "~/services/apiAdapters/newApi/keys/keyV
 import { createSub2ApiKeyEditor } from "~/services/apiAdapters/sub2api/keys/keyResourceEditor"
 import { createVoApiV2KeyEditor } from "~/services/apiAdapters/voapiV2/keyResourceEditor"
 import { defaultKeyManagementImplementation } from "~/services/apiService/newApiFamily/default/keyManagement"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://example.invalid",
   auth: { authType: AuthTypeEnum.AccessToken, accessToken: "test" },
 }
@@ -196,7 +198,7 @@ it.each(["global", "none", null])(
 )
 
 it.each([NaN, Infinity, -1, "1", Number.MAX_VALUE])(
-  "rejects invalid limited dollar quota %s",
+  "rejects invalid limited quota in the editor's declared unit %s",
   (quotaUsd) => {
     for (const editor of [
       createAIHubMixKeyEditor(request),
@@ -208,16 +210,21 @@ it.each([NaN, Infinity, -1, "1", Number.MAX_VALUE])(
         request,
       ),
     ]) {
+      const quotaField = editor.fields.some(
+        (field) => field.fieldId === "quota",
+      )
+        ? "quota"
+        : "quotaUsd"
       expect(
         editor.validate({
           ...editor.initialValues,
           unlimited_quota: false,
-          quotaUsd,
+          [quotaField]: quotaUsd,
         }),
       ).toMatchObject({
         valid: false,
         issues: expect.arrayContaining([
-          { fieldId: "quotaUsd", code: "out_of_range" },
+          { fieldId: quotaField, code: "out_of_range" },
         ]),
       })
     }

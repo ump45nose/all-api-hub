@@ -10,8 +10,12 @@ import {
 import { withCubenceSession } from "~/services/apiService/cubence/session"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
-import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
+import {
+  MODEL_GROUP_ACCESS_EVIDENCE_KINDS,
+  type ModelCatalogSnapshot,
+} from "~/services/modelCatalog/snapshot"
 import type { ModelPricing } from "~/services/modelList/pricingModel"
+import type { PricingPlan } from "~/services/modelPricing/pricingPlan"
 import { isRecord } from "~/utils/core/object"
 
 import { getCubenceGroupDisplayName } from "./groupPresentation"
@@ -40,8 +44,8 @@ export function buildCubenceCatalog(
         cacheRead = rate(model.cache_read_price),
         cacheWrite = rate(model.cache_write_price)
       const complex =
-        !Array.isArray(model.pricing_tiers) ||
-        model.pricing_tiers.length > 0 ||
+        (Array.isArray(model.pricing_tiers) &&
+          model.pricing_tiers.length > 0) ||
         (Array.isArray(model.groups) &&
           model.groups.some(
             (group) => isRecord(group) && group.schedule_enabled === true,
@@ -52,6 +56,7 @@ export function buildCubenceCatalog(
         output !== undefined &&
         cacheRead !== undefined &&
         cacheWrite !== undefined &&
+        Array.isArray(model.pricing_tiers) &&
         !complex
       return {
         model_name: String(model.model_name),
@@ -77,6 +82,29 @@ export function buildCubenceCatalog(
                 cache_read: cacheRead,
                 cache_write: cacheWrite,
               },
+              pricingPlan: {
+                rates: Object.fromEntries(
+                  Object.entries({ input, output, cacheRead, cacheWrite }).map(
+                    ([meter, amount]) => [
+                      meter,
+                      {
+                        amount,
+                        currency: "USD",
+                        unit: "token",
+                        per: 1_000_000,
+                      },
+                    ],
+                  ),
+                ),
+                rules: [],
+                issues: [],
+                usageMode: "tokens",
+                groupMultiplier: "pending",
+                source: {
+                  kind: "catalog",
+                  url: "https://docs.cubence.com/en/docs/guides/pricing",
+                },
+              } satisfies PricingPlan,
             }
           : {}),
         price_metadata: priced
@@ -88,7 +116,15 @@ export function buildCubenceCatalog(
           : {
               source: "none",
               precision: "unavailable",
-              unavailable_reason: "pricing-source-unavailable",
+              unavailable_reason: complex
+                ? "unsupported-rule"
+                : "pricing-source-unavailable",
+              ...(complex
+                ? {
+                    source_url:
+                      "https://docs.cubence.com/en/docs/guides/pricing",
+                  }
+                : {}),
             },
         enable_groups: modelGroups.map((group) => String(group.id)),
         groupDisplayNames: Object.fromEntries(
@@ -107,7 +143,7 @@ export function buildCubenceCatalog(
       available.map((group) => [String(group.id), group.multiplier]),
     ),
     groupAccess: {
-      kind: "authoritative",
+      kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
       usableGroups: available.map((group) => String(group.id)),
     },
     model_list_source: {
@@ -138,6 +174,7 @@ async function loadCatalog(request: ApiServiceRequest) {
 }
 
 export const cubenceModelPricing: ModelPricingCapability = {
+  cacheVersion: "group-multiplier-plan-v1",
   runtimeKeyFallback: "account-pricing",
   fetchPricing: loadCatalog,
 }

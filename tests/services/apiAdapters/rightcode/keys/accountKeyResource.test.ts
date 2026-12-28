@@ -1,8 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
-import { buildAccountKeyResourceRuntimeKeyFromFacts } from "~/services/accounts/keys/accountRuntimeKeys"
-import { ACCOUNT_KEY_RESOURCE_FAILURE_CODES } from "~/services/apiAdapters/contracts/accountKeyResource"
+import {
+  buildAccountKeyResourceRuntimeKeyFromFacts,
+  isAccountRuntimeKeyCompatibleWithModel,
+} from "~/services/accounts/keys/accountRuntimeKeys"
+import {
+  ACCOUNT_KEY_DISPLAY_FACT_KINDS,
+  ACCOUNT_KEY_RESOURCE_FAILURE_CODES,
+  ACCOUNT_KEY_RESTRICTION_ROLES,
+} from "~/services/apiAdapters/contracts/accountKeyResource"
 import { rightCodeAccountKeyResources } from "~/services/apiAdapters/rightcode/keys/accountKeyResource"
 import type { RightCodeApiKey } from "~/services/apiService/rightcode/type"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
@@ -102,6 +109,65 @@ const openSession = async () => {
 
 describe("rightCodeAccountKeyResources", () => {
   it.each([
+    { bound_upstream_id: 1, allowed_prefixes: null },
+    { bound_upstream_id: null, allowed_prefixes: ["/codex", "/claude"] },
+  ])(
+    "keeps runtime verification on the channel addressed by $allowed_prefixes / $bound_upstream_id",
+    async (binding) => {
+      const session = await openSession()
+      mockFetchRightCodeKeys.mockResolvedValueOnce([key(binding)])
+      const facts = (await (await session.openCollection("account")).list())
+        .items[0]!
+      const runtimeKey = buildAccountKeyResourceRuntimeKeyFromFacts(
+        buildDisplaySiteData({
+          id: "account-example",
+          siteType: SITE_TYPES.RIGHT_CODE,
+        }),
+        facts,
+      )
+      expect(
+        isAccountRuntimeKeyCompatibleWithModel(runtimeKey, {
+          id: "shared-model",
+          enableGroups: ["1"],
+        }),
+      ).toBe(true)
+      expect(
+        isAccountRuntimeKeyCompatibleWithModel(runtimeKey, {
+          id: "shared-model",
+          enableGroups: ["2"],
+        }),
+      ).toBe(false)
+    },
+  )
+
+  it("does not infer channel compatibility when an unbound key has no known channel", async () => {
+    const session = await openSession()
+    mockFetchRightCodeKeys.mockResolvedValueOnce([
+      key({ bound_upstream_id: null, allowed_prefixes: null }),
+    ])
+
+    const facts = atIndex(
+      (await (await session.openCollection("account")).list()).items,
+      0,
+    )
+    const runtimeKey = buildAccountKeyResourceRuntimeKeyFromFacts(
+      buildDisplaySiteData({
+        id: "account-example",
+        siteType: SITE_TYPES.RIGHT_CODE,
+      }),
+      facts,
+    )
+
+    expect(runtimeKey.modelAccess.groups).toEqual([])
+    expect(
+      isAccountRuntimeKeyCompatibleWithModel(runtimeKey, {
+        id: "shared-model",
+        enableGroups: ["1"],
+      }),
+    ).toBe(false)
+  })
+
+  it.each([
     ["sk-inventory-plaintext", "sk-inventory-plaintext"],
     ["sk-****masked", ""],
     ["sk-••••masked", ""],
@@ -145,19 +211,23 @@ describe("rightCodeAccountKeyResources", () => {
       0,
     )
     expect(facts.displayFacts).toEqual([
+      expect.objectContaining({
+        kind: "budget-constraint",
+        budget: expect.objectContaining({
+          limitState: "finite",
+          limit: expect.objectContaining({ status: "known", value: "12.5" }),
+          used: expect.objectContaining({ status: "known", value: "2.5" }),
+        }),
+      }),
       {
-        fieldId: "quotaUsd",
-        kind: "money",
-        role: "total",
-        amountUsd: 12.5,
-        unlimited: false,
+        fieldId: "expires_at",
+        kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Expiry,
+        timestampMs: 1893456000000,
       },
-      { fieldId: "used_quota", kind: "money", role: "used", amountUsd: 2.5 },
-      { fieldId: "expires_at", kind: "expiry", timestampMs: 1893456000000 },
       {
         fieldId: "models",
-        kind: "restriction",
-        role: "models",
+        kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Restriction,
+        role: ACCOUNT_KEY_RESTRICTION_ROLES.Models,
         value: ["gpt-5.5"],
       },
     ])

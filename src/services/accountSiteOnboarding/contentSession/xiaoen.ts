@@ -1,30 +1,23 @@
-import {
-  SITE_TYPES,
-  XIAOEN_WEB_ORIGIN,
-} from "~/services/accountSiteDefinitions/identifiers"
+import { parseConsoleCookieUrl } from "~/services/accountSiteDefinitions/cookieSessions"
+import { SITE_TYPES } from "~/services/accountSiteDefinitions/identifiers"
 import { XIAOEN_ENDPOINTS } from "~/services/apiService/xiaoen/constants"
 import { parseXiaoenIdentity } from "~/services/apiService/xiaoen/identity"
+import { fetchSameOriginSession } from "~/services/apiTransport/browserSessionRequest"
 
 import type { ContentSessionExtractor } from "../contracts"
 
 export const xiaoenContentSessionExtractor: ContentSessionExtractor = {
-  id: "xiaoen",
-  canExtract({ siteTypeHint, url }) {
-    if (siteTypeHint !== SITE_TYPES.XIAOEN || !url) return false
+  id: SITE_TYPES.XIAOEN,
+  canExtract: ({ siteTypeHint, url }) =>
+    siteTypeHint === SITE_TYPES.XIAOEN && !!parseConsoleCookieUrl(url),
+  async extract({ url }) {
+    const origin = parseConsoleCookieUrl(url)?.origin
+    if (!origin) return null
     try {
-      return new URL(url).origin === XIAOEN_WEB_ORIGIN
-    } catch {
-      return false
-    }
-  },
-  async extract() {
-    try {
-      const response = await fetch(
-        `${XIAOEN_WEB_ORIGIN}${XIAOEN_ENDPOINTS.Identity}`,
-        {
-          credentials: "include",
-          cache: "no-store",
-        },
+      const response = await fetchSameOriginSession(
+        origin,
+        XIAOEN_ENDPOINTS.Identity,
+        { redirect: "error" },
       )
       if (!response.ok) return null
       const user = parseXiaoenIdentity(await response.json())

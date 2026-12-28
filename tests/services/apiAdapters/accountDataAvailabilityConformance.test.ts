@@ -11,9 +11,13 @@ import {
 import type { AccountData } from "~/services/accounts/accountDataModel"
 import { normalizeAccountTodayStatsAvailability } from "~/services/accounts/metrics/accountTodayStats"
 import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions"
+import { ROUTERPARK_SESSION_COOKIE_NAME } from "~/services/accountSiteDefinitions/identifiers"
+import { parseDecimal } from "~/services/amounts/decimal"
 import type { SiteBackendFamily } from "~/services/apiAdapters/contracts/siteTypeCapabilities"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import { EMRANK_SESSION_COOKIE_NAME } from "~/services/apiService/emrank/constants"
+import { midcodeTodayLabel } from "~/services/apiService/midcode"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { LogType } from "~/services/history/usageHistory/usageLogModel"
 import {
   ACCOUNT_TODAY_METRIC_REASONS,
@@ -31,18 +35,22 @@ const complete = { status: ACCOUNT_TODAY_METRIC_STATUSES.Complete } as const
 const unavailable = (
   reason: (typeof ACCOUNT_TODAY_METRIC_REASONS)[keyof typeof ACCOUNT_TODAY_METRIC_REASONS],
 ) => ({ status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable, reason }) as const
+const nativeOnly = unavailable(ACCOUNT_TODAY_METRIC_REASONS.LegacyUnclassified)
+const providerDay = unavailable(ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod)
 const partial = (
   reason: (typeof ACCOUNT_TODAY_METRIC_REASONS)[keyof typeof ACCOUNT_TODAY_METRIC_REASONS],
 ) => ({ status: ACCOUNT_TODAY_METRIC_STATUSES.Partial, reason }) as const
 
 /** Neutral fixture identity: NanoGPT keys prove the account through this address. */
 const NANOGPT_CONFORMANCE_DEPOSIT_ADDRESS = "nano_conformance_deposit_address"
+const ROUTERPARK_CONFORMANCE_USER_ID = "0f9f4d1e-6a3b-4c58-9d27-2b8e5a7c1f30"
 
 const collectedRequests = {
   newApiStat: 0,
   newApiIncome: 0,
   sub2ApiUsage: 0,
   aihubmixAccount: 0,
+  sharedChatProfile: 0,
   sharedChatUsage: 0,
   voApiV2Stats: 0,
   openRouterCredits: 0,
@@ -59,6 +67,14 @@ const collectedRequests = {
   novitaBalance: 0,
   aimlApiBilling: 0,
   nanoGptBalance: 0,
+  bananarouterOverview: 0,
+  teamRouterBalance: 0,
+  refableUsageLogs: 0,
+  midcodeProfile: 0,
+  midcodeBalance: 0,
+  midcodeStats: 0,
+  midcodeTokens: 0,
+  routerParkStats: 0,
 }
 
 const expectClassifiedAvailability = (data: AccountData) => {
@@ -67,10 +83,24 @@ const expectClassifiedAvailability = (data: AccountData) => {
     normalizeAccountTodayStatsAvailability(data.todayStatsAvailability),
   )
 
-  for (const availability of Object.values(data.todayStatsAvailability!)) {
-    expect(availability.reason).not.toBe(
-      ACCOUNT_TODAY_METRIC_REASONS.LegacyUnclassified,
-    )
+  for (const [metric, availability] of Object.entries(
+    data.todayStatsAvailability!,
+  )) {
+    if (
+      availability.reason === ACCOUNT_TODAY_METRIC_REASONS.LegacyUnclassified
+    ) {
+      const facts =
+        metric === "consumption" ? data.settledConsumption : data.reportedIncome
+      expect(["consumption", "income"]).toContain(metric)
+      expect(facts?.length).toBeGreaterThan(0)
+      expect(facts).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            amount: expect.objectContaining({ status: "known" }),
+          }),
+        ]),
+      )
+    }
     expect(Object.values(ACCOUNT_TODAY_METRIC_STATUSES)).toContain(
       availability.status,
     )
@@ -100,7 +130,158 @@ const kimiConsoleOriginBySiteType: Partial<Record<AccountSiteType, string>> = {
   [SITE_TYPES.KIMI_GLOBAL]: "https://platform.kimi.ai",
 }
 
+const compatibleQuotaFixture = {
+  baseUrl: "https://new-api-family.example.invalid",
+  authType: AuthTypeEnum.AccessToken,
+  expectedAvailability: {
+    consumption: nativeOnly,
+    requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    income: nativeOnly,
+  },
+  handlers: [
+    http.get("https://new-api-family.example.invalid/api/user/self", () =>
+      HttpResponse.json({
+        success: true,
+        message: "",
+        data: { id: "user-1", quota: 100 },
+      }),
+    ),
+    http.get("https://new-api-family.example.invalid/api/log/self/stat", () => {
+      collectedRequests.newApiStat += 1
+      return HttpResponse.json({
+        success: true,
+        message: "",
+        data: { quota: 25 },
+      })
+    }),
+    http.get(
+      "https://new-api-family.example.invalid/api/log/self",
+      ({ request }) => {
+        collectedRequests.newApiIncome += 1
+        const isDoneHub = new URL(request.url).searchParams.has("log_type")
+        return HttpResponse.json({
+          success: true,
+          message: "",
+          data: isDoneHub
+            ? { data: [], total_count: 0 }
+            : new URL(request.url).searchParams.has("pageSize")
+              ? []
+              : { items: [], total: 0 },
+        })
+      },
+    ),
+  ],
+  expectRequests: (snapshotCount: number) => {
+    expect(collectedRequests.newApiStat).toBe(snapshotCount)
+    expect(collectedRequests.newApiIncome).toBe(snapshotCount * 2)
+  },
+} satisfies ProducerFixture
+
 const producerFixturesByFamily = {
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.WorkBuddy]: {
+    baseUrl: "https://www.workbuddy.cn",
+    authType: AuthTypeEnum.Cookie,
+    expectedAvailability: {
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get("https://www.workbuddy.cn/console/account", () =>
+        HttpResponse.json({ code: 0, data: { uid: "user-1" } }),
+      ),
+      http.post(
+        "https://www.workbuddy.cn/billing/meter/get-user-resource-summary",
+        () => HttpResponse.json({ code: 0, data: { TotalCredits: 5 } }),
+      ),
+    ],
+    expectRequests: () => {},
+  },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Nofxone]: {
+    baseUrl: "https://nofxone.com",
+    authType: AuthTypeEnum.Cookie,
+    expectedAvailability: {
+      consumption: providerDay,
+      requests: providerDay,
+      tokens: providerDay,
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get("https://nofxone.com/api/auth/get-session", () =>
+        HttpResponse.json({
+          session: { userId: "user-1" },
+          user: { id: "user-1", name: "User" },
+        }),
+      ),
+      http.get("https://nofxone.com/en/dashboard", () =>
+        HttpResponse.html(
+          '<div data-slot="card"><div data-slot="card-description">Requests today</div><div data-slot="card-content"><p>0</p><p>0 tokens</p></div></div>',
+        ),
+      ),
+    ],
+    expectRequests: () => {},
+  },
+
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.GptGod]: {
+    baseUrl: "https://gptgod.online",
+    authType: AuthTypeEnum.Cookie,
+    expectedAvailability: {
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get("https://gptgod.online/api/user/info", () =>
+        HttpResponse.json({
+          code: 0,
+          msg: "ok",
+          data: {
+            uid: 66348,
+            email: "user@example.invalid",
+            tokens: 10000,
+            checkin: true,
+            checkin_credits: { web: 2000, god_agent: 5000 },
+            invite_code: "code",
+          },
+        }),
+      ),
+    ],
+    expectRequests: () => {},
+  },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Pmplan]: {
+    baseUrl: "https://plan.pmcat.top",
+    authType: AuthTypeEnum.Cookie,
+    expectedAvailability: {
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod),
+      requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod),
+      tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get("https://plan.pmcat.top/api/me", () =>
+        HttpResponse.json({
+          user: { id: 1, username: "sample" },
+          checkin: { today: "2026-11-03" },
+          daily_usage: [{ day: "11-03", requests: 3, cost_micro: 125000 }],
+          plan: { name: "Lite" },
+          usage: {
+            h5_used: 0,
+            h5_limit: 1000000,
+            weekly_used: 0,
+            weekly_limit: 2000000,
+            monthly_used: 0,
+            monthly_limit: 5000000,
+            requests_30d: 0,
+            tokens_30d: 0,
+          },
+        }),
+      ),
+    ],
+    expectRequests: () => {},
+  },
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Xiaoen]: {
     baseUrl: "https://free.supxh.xin",
     authType: AuthTypeEnum.Cookie,
@@ -148,6 +329,60 @@ const producerFixturesByFamily = {
       ),
     ],
     expectRequests: () => {},
+  },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.RouterPark]: {
+    baseUrl: "https://routerpark.com",
+    authType: AuthTypeEnum.Cookie,
+    // The console renders these counters as 今日用量, so they are the site's own
+    // "today"; it publishes no per-day award total, leaving income unavailable.
+    expectedAvailability: {
+      consumption: providerDay,
+      requests: providerDay,
+      tokens: providerDay,
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get("https://routerpark.com/api/auth/session", () =>
+        HttpResponse.json({
+          user: {
+            id: ROUTERPARK_CONFORMANCE_USER_ID,
+            name: "user",
+            email: "user@example.com",
+          },
+          expires: "2026-11-27T12:01:13.061Z",
+        }),
+      ),
+      http.get("https://routerpark.com/api/user/stats", () => {
+        collectedRequests.routerParkStats += 1
+        return HttpResponse.json({
+          success: true,
+          data: {
+            balance: { amount: 3000, amount_usd: "30.00" },
+            usage: {
+              daily_spend: 0,
+              daily_spend_usd: "0.00",
+              daily_requests: 0,
+              daily_tokens: 0,
+              daily_cache_hits: 0,
+              monthly_spend: 0,
+              monthly_spend_usd: "0.00",
+              monthly_requests: 0,
+              monthly_tokens: 0,
+              monthly_cache_hits: 0,
+              total_spend: 1250,
+              total_spend_usd: "12.50",
+              total_requests: 12,
+              total_tokens: 4096,
+            },
+            limits: { daily_spend_limit: 10000 },
+            remaining: { daily_spend_remaining: 10000 },
+          },
+        })
+      }),
+    ],
+    expectRequests: (snapshotCount: number) => {
+      expect(collectedRequests.routerParkStats).toBe(snapshotCount)
+    },
   },
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Krill]: {
     baseUrl: "https://www.krill-code.com",
@@ -223,6 +458,18 @@ const producerFixturesByFamily = {
     ],
     expectRequests: () => {},
   },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Apione]: {
+    baseUrl: "https://apione.ai",
+    authType: AuthTypeEnum.Cookie,
+    expectedAvailability: {
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.NotCollected),
+      requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.NotCollected),
+      tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.NotCollected),
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.NotCollected),
+    },
+    handlers: [],
+    expectRequests: () => undefined,
+  },
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Daya]: {
     baseUrl: "https://api.dayaai.com",
     authType: AuthTypeEnum.Cookie,
@@ -281,9 +528,9 @@ const producerFixturesByFamily = {
     baseUrl: "https://pmcat.top",
     authType: AuthTypeEnum.AccessToken,
     expectedAvailability: {
-      consumption: complete,
-      requests: complete,
-      tokens: complete,
+      consumption: providerDay,
+      requests: providerDay,
+      tokens: providerDay,
       income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
     },
     handlers: [
@@ -408,6 +655,7 @@ const producerFixturesByFamily = {
           HttpResponse.json({
             code: 200,
             range: "today",
+            as_of: new Date(Date.now()).toISOString(),
             window_start: `${new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10)}T00:00:00+08:00`,
             summary: {
               cost: 10,
@@ -457,61 +705,15 @@ const producerFixturesByFamily = {
       expect(collectedRequests.freeModelAccount).toBe(snapshotCount)
     },
   },
-  [ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily]: {
-    baseUrl: "https://new-api-family.example.invalid",
-    authType: AuthTypeEnum.AccessToken,
-    expectedAvailability: {
-      consumption: complete,
-      requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
-      tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
-      income: complete,
-    },
-    handlers: [
-      http.get("https://new-api-family.example.invalid/api/user/self", () =>
-        HttpResponse.json({
-          success: true,
-          message: "",
-          data: { quota: 100 },
-        }),
-      ),
-      http.get(
-        "https://new-api-family.example.invalid/api/log/self/stat",
-        () => {
-          collectedRequests.newApiStat += 1
-          return HttpResponse.json({
-            success: true,
-            message: "",
-            data: { quota: 25 },
-          })
-        },
-      ),
-      http.get(
-        "https://new-api-family.example.invalid/api/log/self",
-        ({ request }) => {
-          collectedRequests.newApiIncome += 1
-          const isDoneHub = new URL(request.url).searchParams.has("log_type")
-          return HttpResponse.json({
-            success: true,
-            message: "",
-            data: isDoneHub
-              ? { data: [], total_count: 0 }
-              : { items: [], total: 0 },
-          })
-        },
-      ),
-    ],
-    expectRequests: (snapshotCount: number) => {
-      expect(collectedRequests.newApiStat).toBe(snapshotCount)
-      expect(collectedRequests.newApiIncome).toBe(snapshotCount * 2)
-    },
-  },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.NewApiFamily]: compatibleQuotaFixture,
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.ShellApiFamily]: compatibleQuotaFixture,
   [ACCOUNT_SITE_ADAPTER_FAMILIES.Sub2Api]: {
     baseUrl: "https://sub2api.example.invalid",
     authType: AuthTypeEnum.AccessToken,
     expectedAvailability: {
-      consumption: complete,
-      requests: complete,
-      tokens: complete,
+      consumption: providerDay,
+      requests: providerDay,
+      tokens: providerDay,
       income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
     },
     handlers: [
@@ -601,12 +803,19 @@ const producerFixturesByFamily = {
     baseUrl: "https://sharedchat.example.invalid",
     authType: AuthTypeEnum.Cookie,
     expectedAvailability: {
-      consumption: complete,
-      requests: complete,
-      tokens: partial(ACCOUNT_TODAY_METRIC_REASONS.SourcePartial),
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.NotCollected),
+      requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.NotCollected),
+      tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.NotCollected),
       income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
     },
     handlers: [
+      http.get("https://sharedchat.example.invalid/frontend-api/getme", () => {
+        collectedRequests.sharedChatProfile += 1
+        return HttpResponse.json({
+          code: 1,
+          data: { id: "user-1", name: "member" },
+        })
+      }),
       http.get(
         "https://sharedchat.example.invalid/frontend-api/vibe-code/quota",
         () => {
@@ -629,6 +838,8 @@ const producerFixturesByFamily = {
       ),
     ],
     expectRequests: (snapshotCount: number) => {
+      // Direct reads only fetch quota. Saved refresh verifies identity first.
+      expect(collectedRequests.sharedChatProfile).toBe(snapshotCount - 1)
       expect(collectedRequests.sharedChatUsage).toBe(snapshotCount)
     },
   },
@@ -700,9 +911,9 @@ const producerFixturesByFamily = {
     baseUrl: "https://right-code.example.invalid",
     authType: AuthTypeEnum.AccessToken,
     expectedAvailability: {
-      consumption: complete,
-      requests: complete,
-      tokens: complete,
+      consumption: providerDay,
+      requests: providerDay,
+      tokens: providerDay,
       income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
     },
     handlers: [
@@ -715,16 +926,20 @@ const producerFixturesByFamily = {
           balance: 1,
         })
       }),
-      http.get("https://right-code.example.invalid/use-log/stats", () => {
-        collectedRequests.rightCodeTodayStats += 1
-        return HttpResponse.json({
-          total_requests: 2,
-          total_tokens: 3,
-          total_cost: 0.5,
-          start_date: "2026-09-24T00:00",
-          end_date: "2026-09-24T00:00",
-        })
-      }),
+      http.get(
+        "https://right-code.example.invalid/use-log/stats",
+        ({ request }) => {
+          const query = new URL(request.url).searchParams
+          collectedRequests.rightCodeTodayStats += 1
+          return HttpResponse.json({
+            total_requests: 2,
+            total_tokens: 3,
+            total_cost: 0.5,
+            start_date: `${query.get("start_date")}T00:00`,
+            end_date: `${query.get("end_date")}T00:00`,
+          })
+        },
+      ),
       http.get(
         "https://right-code.example.invalid/use-log/stats/overall",
         () => {
@@ -762,7 +977,7 @@ const producerFixturesByFamily = {
     baseUrl: "https://platform.kimi.ai",
     authType: AuthTypeEnum.AccessToken,
     expectedAvailability: {
-      consumption: complete,
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
       requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
       tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
       income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
@@ -802,7 +1017,7 @@ const producerFixturesByFamily = {
     baseUrl: "https://grsai.com",
     authType: AuthTypeEnum.AccessToken,
     expectedAvailability: {
-      consumption: complete,
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
       // The deployment reports no request, token or income series at all.
       requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
       tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
@@ -851,12 +1066,15 @@ const producerFixturesByFamily = {
     baseUrl: "https://relayfor.example.invalid",
     authType: AuthTypeEnum.AccessToken,
     expectedAvailability: {
-      consumption: complete,
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
       requests: complete,
       tokens: complete,
       income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
     },
     handlers: [
+      http.get("https://relayfor.example.invalid/api/user/timed-quotas", () =>
+        HttpResponse.error(),
+      ),
       http.get("https://relayfor.example.invalid/api/user/overview", () => {
         collectedRequests.relayForAccount += 1
         return HttpResponse.json({
@@ -1001,6 +1219,282 @@ const producerFixturesByFamily = {
       expect(collectedRequests.nanoGptBalance).toBe(snapshotCount)
     },
   },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Bananarouter]: {
+    baseUrl: "https://bananarouter.com",
+    authType: AuthTypeEnum.AccessToken,
+    expectedAvailability: {
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod),
+      requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod),
+      tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get("https://bananarouter.com/api/user/profile", () =>
+        HttpResponse.json({
+          id: 2651,
+          username: "probe-user",
+          email: "probe@example.com",
+          balance: 333,
+          creditLimit: 0,
+        }),
+      ),
+      http.get("https://bananarouter.com/api/user/stats/overview", () => {
+        collectedRequests.bananarouterOverview += 1
+        return HttpResponse.json({
+          balance: 333,
+          creditLimit: 0,
+          totalHistoryCost: 900,
+          requestCount: 12,
+          successRate: 0.75,
+          avgLatencySec: 16,
+          totalCost: 120,
+        })
+      }),
+      http.get("https://bananarouter.com/api/user/request-logs", () =>
+        HttpResponse.json({
+          items: [],
+          page: 1,
+          pageSize: 1,
+          total: 0,
+          totalPages: 0,
+          summary: {
+            totalUserAmount: 0,
+            requestCount: 12,
+            todayRequestCount: 4,
+            lastMinuteRequestCount: 0,
+          },
+        }),
+      ),
+    ],
+    expectRequests: (snapshotCount: number) => {
+      expect(collectedRequests.bananarouterOverview).toBe(snapshotCount)
+    },
+  },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.TeamRouter]: {
+    baseUrl: "https://teamorouter.example.invalid",
+    authType: AuthTypeEnum.AccessToken,
+    expectedAvailability: {
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod),
+      // The gateway's usage rollup carries tokens and cost only; its own
+      // "requests" column is a discount-sample count, so no request total and no
+      // income figure are reported.
+      requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod),
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get("https://teamorouter.example.invalid/api/user/me", () =>
+        HttpResponse.json({ user_id: "user-1", username: "user-1" }),
+      ),
+      http.get("https://teamorouter.example.invalid/v1/orgs/current", () =>
+        HttpResponse.json({
+          code: "ok",
+          message: "ok",
+          data: { current_org: { org_id: "1", name: "Personal" } },
+        }),
+      ),
+      http.get(
+        "https://teamorouter.example.invalid/v1/billing/me/balance",
+        () => {
+          collectedRequests.teamRouterBalance += 1
+          return HttpResponse.json({
+            code: 0,
+            message: "success",
+            data: {
+              total_balance: "1.00000000",
+              available_balance: "1.00000000",
+              frozen_balance: "0.00000000",
+              lifetime_spent: "0.00000000",
+              currency: "USD",
+              status: "ACTIVE",
+            },
+          })
+        },
+      ),
+      http.get(
+        "https://teamorouter.example.invalid/v1/orgs/1/usage/summary",
+        () =>
+          HttpResponse.json({
+            code: "ok",
+            message: "ok",
+            data: {
+              daily: [],
+              models: [],
+              total_cost: "0.00000000",
+              total_prompt_tokens: 0,
+              total_completion_tokens: 0,
+            },
+          }),
+      ),
+    ],
+    expectRequests: (snapshotCount: number) => {
+      expect(collectedRequests.teamRouterBalance).toBe(snapshotCount)
+    },
+  },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Refable]: {
+    baseUrl: "https://refable.example.invalid",
+    authType: AuthTypeEnum.Cookie,
+    expectedAvailability: {
+      consumption: complete,
+      requests: complete,
+      tokens: complete,
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get(`${"https://refable.example.invalid"}/api/auth/me`, () =>
+        HttpResponse.json({
+          code: 1,
+          message: "ok",
+          data: {
+            id: 1,
+            username: "refable-conformance",
+            balance: "2.5",
+            used_amount: "0.5",
+          },
+        }),
+      ),
+      http.post(`${"https://refable.example.invalid"}/api/auth/refresh`, () =>
+        HttpResponse.json({
+          code: 1,
+          message: "ok",
+          data: {
+            access_token: "refable-conformance-access",
+            refresh_token: "rotated",
+          },
+        }),
+      ),
+      http.get(`${"https://refable.example.invalid"}/api/usage/logs`, () => {
+        collectedRequests.refableUsageLogs += 1
+        return HttpResponse.json({
+          code: 1,
+          message: "ok",
+          data: {
+            list: [],
+            total: 0,
+            page: 1,
+            size: 1,
+            summary: {
+              requests: 4,
+              success: 4,
+              failed: 0,
+              input_tokens: 10,
+              output_tokens: 20,
+              cache_read_tokens: 0,
+              cache_write_tokens: 0,
+              cache_tokens: 0,
+              total_tokens: 30,
+              cost: 1.5,
+              avg_ms: 0,
+            },
+          },
+        })
+      }),
+    ],
+    expectRequests: (snapshotCount: number) => {
+      expect(collectedRequests.refableUsageLogs).toBe(snapshotCount)
+    },
+  },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Midcode]: {
+    // The console origin serves the account routes, its own today counters and
+    // the per-model token window.
+    baseUrl: "https://midcode.example.invalid",
+    authType: AuthTypeEnum.AccessToken,
+    expectedAvailability: {
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.LegacyUnclassified),
+      requests: complete,
+      tokens: complete,
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get("https://midcode.example.invalid/api/user/profile", () => {
+        collectedRequests.midcodeProfile += 1
+        return HttpResponse.json({
+          id: 404,
+          username: "limb",
+          email: "user@example.invalid",
+          role: "user",
+          group: "",
+        })
+      }),
+      http.get("https://midcode.example.invalid/api/user/balance", () => {
+        collectedRequests.midcodeBalance += 1
+        return HttpResponse.json({
+          balance_credits: 36_000_000,
+          balance_cny: 36,
+        })
+      }),
+      http.get("https://midcode.example.invalid/api/user/stats", () => {
+        collectedRequests.midcodeStats += 1
+        return HttpResponse.json({
+          today_consumed: 500_000,
+          total_consumed: 1_000_000,
+          daily_credits: [{ day: midcodeTodayLabel(), credits: 500_000 }],
+          daily_requests: [{ day: midcodeTodayLabel(), success: 3, failed: 1 }],
+        })
+      }),
+      http.get("https://midcode.example.invalid/api/user/stats/tokens", () => {
+        collectedRequests.midcodeTokens += 1
+        return HttpResponse.json({
+          items: [
+            {
+              model: "claude-opus",
+              non_cached_input_tokens: 100,
+              cache_read_tokens: 10,
+              cache_creation_tokens: 1,
+              output_tokens: 50,
+              total_tokens: 161,
+            },
+          ],
+          total: 1,
+          page: 1,
+          page_size: 100,
+        })
+      }),
+    ],
+    expectRequests: (snapshotCount: number) => {
+      expect(collectedRequests.midcodeProfile).toBe(snapshotCount)
+      expect(collectedRequests.midcodeBalance).toBe(snapshotCount)
+      expect(collectedRequests.midcodeStats).toBe(snapshotCount)
+      expect(collectedRequests.midcodeTokens).toBe(snapshotCount)
+    },
+  },
+  [ACCOUNT_SITE_ADAPTER_FAMILIES.Weiwan]: {
+    baseUrl: "https://weiwan.me",
+    authType: AuthTypeEnum.Cookie,
+    expectedAvailability: {
+      consumption: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      requests: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      tokens: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+      income: unavailable(ACCOUNT_TODAY_METRIC_REASONS.Unsupported),
+    },
+    handlers: [
+      http.get("https://weiwan.me/api/storefront/session", () =>
+        HttpResponse.json({
+          success: true,
+          message: "",
+          data: {
+            authenticated: true,
+            user: { id: 1, username: "user-1" },
+          },
+        }),
+      ),
+      http.get("https://weiwan.me/api/storefront/account", () =>
+        HttpResponse.json({
+          success: true,
+          message: "",
+          data: {
+            site_id: "qiyu",
+            unit: "点",
+            remaining_count: 40,
+            paid_count: 0,
+            gift_count: 40,
+            usage_count: 0,
+          },
+        }),
+      ),
+    ],
+    expectRequests: () => undefined,
+  },
 } satisfies Record<ProducerFamily, ProducerFixture>
 
 const getProducerFixture = (siteType: AccountSiteType): ProducerFixture => {
@@ -1029,27 +1523,46 @@ const resolveConformanceBaseUrl = (siteType: AccountSiteType): string =>
 const createRequest = (siteType: AccountSiteType) => {
   const fixture = getProducerFixture(siteType)
   return {
+    directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
     baseUrl: resolveConformanceBaseUrl(siteType),
     accountId: `account-${siteType}`,
     auth: {
       authType: fixture.authType,
       userId:
-        siteType === SITE_TYPES.DAHL
-          ? "00000000-0000-4000-8000-000000000001"
-          : siteType === SITE_TYPES.FREEMODEL ||
-              siteType === SITE_TYPES.CUBENCE ||
-              siteType === SITE_TYPES.KRILL
-            ? "7"
-            : siteType === SITE_TYPES.EMRANK
-              ? "6088"
-              : siteType === SITE_TYPES.DAYA
-                ? "615"
-                : siteType === SITE_TYPES.PMAPI
-                  ? "10171"
-                  : siteType === SITE_TYPES.NANOGPT
-                    ? NANOGPT_CONFORMANCE_DEPOSIT_ADDRESS
-                    : "user-1",
-      accessToken: "account-token",
+        siteType === SITE_TYPES.BANANAROUTER
+          ? "2651"
+          : siteType === SITE_TYPES.DAHL
+            ? "00000000-0000-4000-8000-000000000001"
+            : siteType === SITE_TYPES.FREEMODEL ||
+                siteType === SITE_TYPES.CUBENCE ||
+                siteType === SITE_TYPES.KRILL
+              ? "7"
+              : siteType === SITE_TYPES.EMRANK
+                ? "6088"
+                : siteType === SITE_TYPES.DAYA
+                  ? "615"
+                  : siteType === SITE_TYPES.PMAPI
+                    ? "10171"
+                    : siteType === SITE_TYPES.PMPLAN ||
+                        siteType === SITE_TYPES.REFABLE ||
+                        siteType === SITE_TYPES.SUB2API ||
+                        siteType === SITE_TYPES.WEIWAN ||
+                        siteType === SITE_TYPES.VO_API_V2
+                      ? "1"
+                      : siteType === SITE_TYPES.NANOGPT
+                        ? NANOGPT_CONFORMANCE_DEPOSIT_ADDRESS
+                        : siteType === SITE_TYPES.MIDCODE
+                          ? "404"
+                          : siteType === SITE_TYPES.ROUTERPARK
+                            ? ROUTERPARK_CONFORMANCE_USER_ID
+                            : siteType === SITE_TYPES.GPTGOD
+                              ? "66348"
+                              : "user-1",
+      accessToken:
+        siteType === SITE_TYPES.TEAMO_ROUTER
+          ? "sk-teamo-account-token"
+          : "account-token",
+      ...(siteType === SITE_TYPES.WEIWAN ? { cookie: "session=test" } : {}),
     },
     checkIn: buildCheckInConfig(),
     includeTodayCashflow: true,
@@ -1125,9 +1638,14 @@ const createAccountScopedRequest = async (siteType: AccountSiteType) => {
 }
 
 describe("AccountData availability producer conformance", () => {
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
 
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-11-19T06:00:00Z"))
     vi.spyOn(browser.permissions, "contains").mockResolvedValue(false)
     server.resetHandlers()
     Object.assign(collectedRequests, {
@@ -1135,6 +1653,7 @@ describe("AccountData availability producer conformance", () => {
       newApiIncome: 0,
       sub2ApiUsage: 0,
       aihubmixAccount: 0,
+      sharedChatProfile: 0,
       sharedChatUsage: 0,
       voApiV2Stats: 0,
       openRouterCredits: 0,
@@ -1151,6 +1670,13 @@ describe("AccountData availability producer conformance", () => {
       novitaBalance: 0,
       aimlApiBilling: 0,
       nanoGptBalance: 0,
+      bananarouterOverview: 0,
+      teamRouterBalance: 0,
+      midcodeProfile: 0,
+      midcodeBalance: 0,
+      midcodeStats: 0,
+      midcodeTokens: 0,
+      routerParkStats: 0,
     })
     server.use(
       ...Object.values(producerFixturesByFamily).flatMap(
@@ -1242,10 +1768,15 @@ describe("AccountData availability producer conformance", () => {
     expect(data.today_completion_tokens).toBe(4)
     expect(data.today_requests_count).toBe(2)
     expect(data.todayStatsAvailability).toEqual({
-      consumption: partial(ACCOUNT_TODAY_METRIC_REASONS.SourcePartial),
+      consumption: nativeOnly,
       requests: partial(ACCOUNT_TODAY_METRIC_REASONS.SourcePartial),
       tokens: partial(ACCOUNT_TODAY_METRIC_REASONS.SourcePartial),
-      income: complete,
+      income: nativeOnly,
+    })
+    expect(data.settledConsumption?.[0]).toMatchObject({
+      asset: { kind: "currency", code: "USD" },
+      amount: { status: "known", value: "0.00002" },
+      coverage: "partial",
     })
     expectClassifiedAvailability(data)
   })
@@ -1265,7 +1796,7 @@ describe("AccountData availability producer conformance", () => {
                     items: [
                       { quota: 0, content: "$50" },
                       { quota: 5, content: "$20" },
-                      { quota: "5", content: "$20" },
+                      { quota: "invalid", content: "invalid" },
                       { content: "$2" },
                     ],
                     total: 4,
@@ -1282,10 +1813,14 @@ describe("AccountData availability producer conformance", () => {
     )
 
     expect(data.today_income).toBe(QUOTA_PER_USD * 52 + 5)
-    expect(data.todayStatsAvailability?.income).toEqual(
-      partial(ACCOUNT_TODAY_METRIC_REASONS.SourcePartial),
-    )
-    expect(Number.isFinite(data.today_income)).toBe(true)
+    expect(data.todayStatsAvailability?.income).toEqual(nativeOnly)
+    expect(data.reportedIncome).toEqual([
+      expect.objectContaining({
+        asset: { kind: "currency", code: "USD" },
+        amount: expect.objectContaining({ status: "known", value: "52.00001" }),
+        coverage: "partial",
+      }),
+    ])
   })
 
   it("marks income unavailable when every covered row is invalid", async () => {
@@ -1295,7 +1830,7 @@ describe("AccountData availability producer conformance", () => {
           success: true,
           message: "",
           data: {
-            items: [{ quota: "5", content: "$20" }],
+            items: [{ quota: "invalid", content: "invalid" }],
             total: 1,
           },
         }),
@@ -1308,6 +1843,7 @@ describe("AccountData availability producer conformance", () => {
     )
 
     expect(data.today_income).toBe(0)
+    expect(data.reportedIncome).toBeUndefined()
     expect(data.todayStatsAvailability?.income).toEqual(
       unavailable(ACCOUNT_TODAY_METRIC_REASONS.InvalidPayload),
     )
@@ -1317,6 +1853,27 @@ describe("AccountData availability producer conformance", () => {
     "classifies both registered producer paths for %s",
     async (siteType) => {
       const capabilities = getSiteTypeCapabilities(siteType)
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.WorkBuddy)
+        installCookieTransport("session", "www.workbuddy.cn")
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Nofxone) {
+        installCookieTransport(
+          "__Secure-better-auth.session_token",
+          "nofxone.com",
+        )
+      }
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.GptGod) {
+        const boundary = installCookieTransport("EGG_SESS", "gptgod.online")
+        boundary.cookies.mockResolvedValue([
+          {
+            ...(await browser.cookies.getAll({}))[0]!,
+            domain: "gptgod.online",
+            name: "EGG_SESS",
+          },
+        ])
+      }
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Pmplan) {
+        installCookieTransport("pmplan_session", "plan.pmcat.top")
+      }
       if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Xiaoen) {
         const boundary = installCookieTransport()
         const cookie = (await browser.cookies.getAll({}))[0]!
@@ -1344,8 +1901,25 @@ describe("AccountData availability producer conformance", () => {
       if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Emrank) {
         installCookieTransport(EMRANK_SESSION_COOKIE_NAME, "emrank.tech")
       }
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Apione) {
+        const consolePage = await import("~/services/apiService/apione/console")
+        vi.spyOn(consolePage, "fetchApioneWallet").mockResolvedValue({
+          id: "user-1",
+          username: "Alice",
+          balanceUsd: parseDecimal("12.34")!,
+        })
+      }
       if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Daya) {
         installCookieTransport("daya_sid", "api.dayaai.com")
+      }
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Refable) {
+        installCookieTransport("tg_refable_refresh", "refable.example.invalid")
+      }
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.RouterPark) {
+        installCookieTransport(ROUTERPARK_SESSION_COOKIE_NAME, "routerpark.com")
+      }
+      if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Weiwan) {
+        installCookieTransport("storefront_qiyu_customer", "weiwan.me")
       }
       if (capabilities.family === ACCOUNT_SITE_ADAPTER_FAMILIES.Dahl) {
         const boundary = installCookieTransport()

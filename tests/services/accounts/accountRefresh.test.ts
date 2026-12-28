@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import {
-  ACCOUNT_REFRESH_BATCH_CONCURRENCY,
-  accountRefresh,
-} from "~/services/accounts/accountStorage/accountRefresh"
+import { ACCOUNT_BATCH_CONCURRENCY } from "~/services/accounts/accountBatch"
+import { accountRefresh } from "~/services/accounts/accountStorage/accountRefresh"
 
 const { getEnabledAccountsMock, getPreferencesMock, refreshStoredAccountMock } =
   vi.hoisted(() => ({
@@ -47,7 +45,7 @@ describe("accounts/accountRefresh", () => {
 
   it("bounds bulk account refresh concurrency and isolates individual failures", async () => {
     const accounts = Array.from(
-      { length: ACCOUNT_REFRESH_BATCH_CONCURRENCY + 3 },
+      { length: ACCOUNT_BATCH_CONCURRENCY + 3 },
       (_, index) => ({
         id: `acc-${index}`,
         site_name: `Site ${index}`,
@@ -79,10 +77,10 @@ describe("accounts/accountRefresh", () => {
 
     await vi.waitFor(() => {
       expect(refreshStoredAccountMock).toHaveBeenCalledTimes(
-        ACCOUNT_REFRESH_BATCH_CONCURRENCY,
+        ACCOUNT_BATCH_CONCURRENCY,
       )
     })
-    expect(maxActive).toBe(ACCOUNT_REFRESH_BATCH_CONCURRENCY)
+    expect(maxActive).toBe(ACCOUNT_BATCH_CONCURRENCY)
 
     deferreds[0]!.resolve({ refreshed: true, account: { last_sync_time: 100 } })
     deferreds[1]!.reject(new Error("network failed"))
@@ -95,14 +93,16 @@ describe("accounts/accountRefresh", () => {
     await vi.waitFor(() => {
       expect(refreshStoredAccountMock).toHaveBeenCalledTimes(accounts.length)
     })
-    expect(maxActive).toBe(ACCOUNT_REFRESH_BATCH_CONCURRENCY)
+    expect(maxActive).toBe(ACCOUNT_BATCH_CONCURRENCY)
 
     deferreds[4]!.resolve({ refreshed: true, account: { last_sync_time: 300 } })
     deferreds[5]!.resolve({ refreshed: true, account: { last_sync_time: 250 } })
     deferreds[6]!.resolve({ refreshed: true, account: { last_sync_time: 150 } })
 
+    for (const deferred of deferreds.slice(7))
+      deferred.resolve({ refreshed: false, account: { last_sync_time: 0 } })
     await expect(refreshPromise).resolves.toEqual({
-      success: 5,
+      success: accounts.length - 2,
       failed: 2,
       latestSyncTime: 300,
       refreshedCount: 4,

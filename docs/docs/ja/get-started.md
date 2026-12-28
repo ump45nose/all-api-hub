@@ -43,13 +43,13 @@
 ::: tip アカウントをまだ持っていませんか？
 安定していて効率的かつ互換性の高い AI プロキシサービスをお探しなら、次のパートナーをお試しください。
 
-- [Qiniu Cloud AI](https://s.qiniu.com/qE3eai)：150 以上の主要グローバルモデルへ一括アクセスできる企業向け MaaS プラットフォームです。企業ユーザーは 1,200 万トークンの無料枠を受け取れます。
-- [FennoAI](https://api.fenno.ai/s/DCGC)：OpenAI と Anthropic プロトコルに対応した、安定性と効率性の高い Codex 中継サービスです。主要なコーディングツールに接続でき、1 日あたり 1,000 億 Token 規模の企業利用を支えます。All API Hub ユーザーは 1.99 ドルで 50 ドル相当の Coding Plan クレジットを購入でき、友人の購入に対して最大 20% の紹介報酬を受け取れます。[設定ガイド](./service-guides/fenno.md)
+- [APINEBULA](https://apinebula.cc/ref/97b659cbbcbd035f)：1 つの API で Claude、GPT、Gemini などを利用できます。料金は通常価格の 6% からで、6.3 Astra は期間限定で通常価格の 4.7% です。このリンクから登録し、チャージ時に `AIHUB` を入力すると 10% オフになります。
 - [PackyCode](https://www.packyapi.ai/register?aff=all-api-hub)：チャージ時に `all-api-hub` クーポンコードを入力すると 10% オフになります。[設定ガイド](./sponsor-guides/packycode.md)
-- [Xingchen AI](https://ai.centos.hk)：1:1 のチャージ比率、請求書対応、Claude は通常価格の 40% 程度から利用できます。[設定ガイド](./sponsor-guides/xingchen.md)
+- [APIONE](https://apione.ai/?source=all-api-hub)：モデルのすり替えゼロ、プロンプト注入ゼロを掲げ、Claude、GPT、Gemini に対応。Claude Code や Codex でも利用できます。代理店向けの特別料金や大口割引があります。
 - [Suixiang AI Relay](https://sui-xiang.com/)：Claude、Codex、Gemini などの API 中継サービスを提供し、従量課金、毎日のチェックインによるテストクレジット、複数回線冗長、自動フェイルオーバーに対応します。[設定ガイド](./service-guides/suixiang.md)
-- [88API Token集約プラットフォーム](https://88api.ai/register?aff=XcTj)：香港企業が運営するマルチモデル API プラットフォーム。統一 API でテキスト・画像・音声・動画モデルに接続し、CC Switch での Provider 追加・切り替え、主要な国際決済、請求書発行に対応します。専用リンクから登録すると特典クレジットを受け取れます。
-- [ccccccapi](https://dzhsmartai.com/)：ChatGPT、Claude、Gemini、Deepseek などに対応。ネット最安値で、お財布にもやさしい。仲間なら、お得に使い倒そう！
+- [88API Token集約プラットフォーム](https://88api.net/sign-up?aff=XcTj)：香港企業が運営するマルチモデル API プラットフォーム。統一 API でテキスト・画像・音声・動画モデルに接続し、CC Switch での Provider 追加・切り替え、主要な国際決済、請求書発行に対応します。専用リンクから登録すると特典クレジットを受け取れます。
+- [noonoo.ai](https://noonoo.ai/login?aff=Y3u6)：開発者と企業向けのワンストップ AI API プラットフォーム。Claude、GPT、Gemini などを提供し、OpenAI と Anthropic の API に対応。複数の Claude モデルは公式定価の約 7.5% から、一部の GPT モデルの入力または出力単価は公式定価の約 7% から利用できます。
+- [KejiCode](https://kejicode.com/register?aff=ALLAPIHUB26)：GPT と Claude はそれぞれ 0.12 倍から、独自の GPT「破甲」専用回線は 0.35 倍。Kimi・DeepSeek・GLM の特別料金は最安 0.15 倍で、ネイティブ 4K 画像生成は 1 枚 0.03 元です。Alipay・WeChat Pay に対応し、請求書も発行できます。
 - [Dola Seed on BytePlus ModelArk](https://www.byteplus.com/en/product/modelark?utm_campaign=hw&utm_content=all-api-hub&utm_medium=devrel_tool_web&utm_source=OWO&utm_term=all-api-hub)：BytePlus ModelArk から登録すると、各モデルにつき 500,000 トークン分の無料推論枠を受け取れます。
 :::
 
@@ -65,9 +65,9 @@
 ## 3. サポートされているサイトタイプ
 
 どのアーキテクチャを使っていても、高い確率で対応しています：
-- **アカウントサイト互換アーキテクチャ**：New API, One API, Sub2API, One-Hub, Veloera, Done-Hub など。
+- **アカウントサイト互換アーキテクチャ**：New API, Sub2API, One API, one-hub, Veloera, DoneHub など。
 - **特色あるアカウントプラットフォームと互換実装**：[OpenRouter](https://openrouter.ai/)、[AnyRouter](https://anyrouter.top/register?aff=tDKX)、[AgentRouter](https://agentrouter.org/register?aff=TUX6)、[AIHubMix](https://aihubmix.com/?aff=W3DN)、Super-API、v-api、Neo-API など。
-- **セルフホスト型管理バックエンド**：New API, Sub2API, AxonHub, Claude Code Hub, [Octopus](https://github.com/bestruirui/octopus), Veloera, Done-Hub など。バックエンド管理、移行、一部のモデル同期に利用できます。
+- **セルフホスト型管理バックエンド**：OmniRoute, CLIProxyAPI, New API, Magpie, Sub2API, gpt-load, AxonHub, Claude Code Hub, [Octopus](https://github.com/bestruirui/octopus), Veloera, DoneHub など。チャネルの移行やモデル同期に対応しているかどうかは、ゲートウェイによって異なります。
 
 ::: tip 互換性に関するヒント
 アカウントサイト互換アーキテクチャで構築された中継サイトは、通常アカウントとして追加できます。AxonHub、Octopus、Claude Code Hub などは主にセルフホスト型管理バックエンドとして利用します。完全な互換性リストについては、[サポートされているサイトとシステムタイプ](./supported-sites.md) を参照してください。

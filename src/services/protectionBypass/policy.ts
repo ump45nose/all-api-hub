@@ -7,6 +7,8 @@ import {
   PROTECTION_BYPASS_DECISION_RESULTS,
   PROTECTION_BYPASS_DENIED_REASONS,
   PROTECTION_BYPASS_EXECUTION_KINDS,
+  PROTECTION_BYPASS_FEATURES,
+  TEMP_CONTEXT_TASK_KINDS,
   type ProtectionBypassAutomaticFeature,
   type ProtectionBypassCause,
   type ProtectionBypassDecisionKind,
@@ -141,6 +143,20 @@ export function isAutomaticProtectionBypassEnabled(
   return policy.automaticMasterEnabled && policy.automaticFeatureBypass[feature]
 }
 
+const MODEL_LIST_FETCH_METHOD = "GET"
+
+/** Model List can read a session and retry a GET, but cannot replay other methods. */
+function isModelListFetchDisallowed(task: TempContextTask): boolean {
+  if (
+    task.kind !== TEMP_CONTEXT_TASK_KINDS.ApiFallbackFetch &&
+    task.kind !== TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch
+  )
+    return false
+
+  const method = task.params.fetchOptions?.method ?? MODEL_LIST_FETCH_METHOD
+  return method.trim().toUpperCase() !== MODEL_LIST_FETCH_METHOD
+}
+
 /** Evaluates resolved invocation intent against policy and capability facts. */
 export function evaluateProtectionBypassPolicy({
   execution,
@@ -163,7 +179,11 @@ export function evaluateProtectionBypassPolicy({
     cause: metadata.cause,
     surface: execution.surface,
   }
-  if (!isProtectionBypassTaskPermitted(execution.feature, task.kind)) {
+  if (
+    !isProtectionBypassTaskPermitted(execution.feature, task.kind) ||
+    (execution.feature === PROTECTION_BYPASS_FEATURES.ModelList &&
+      isModelListFetchDisallowed(task))
+  ) {
     return denied(PROTECTION_BYPASS_DENIED_REASONS.TaskNotPermitted, context)
   }
   if (isUnavailablePolicy(policy)) {

@@ -1,4 +1,5 @@
-import { writeFile } from "node:fs/promises"
+import { existsSync, mkdirSync, renameSync } from "node:fs"
+import { readFile, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { defineConfig, type ConfigEnv } from "wxt"
@@ -9,17 +10,25 @@ import {
   readE2eBuildVariant,
 } from "./e2e/utils/e2eBuildVariants"
 import packageJson from "./package.json"
+import { excludePricingAudit } from "./plugins/pricing-audit"
 import { reactDevToolsAuto } from "./plugins/react-devtools-auto"
+import { isUserDataDirInUse } from "./scripts/cdp/dev-browser-identity.mjs"
 import {
   CRX_ENV_VARS,
   SELF_UPDATE_CHANNELS,
 } from "./scripts/crx-self-update.mjs"
 import { APP_SHORT_NAME } from "./src/constants/branding"
+import { CHROMIUM_FAVICON_PERMISSION } from "./src/constants/extensionPermissions"
 import { APP_LOCALE_ASSET_GLOB } from "./src/constants/i18n"
 import {
   OPENROUTER_WEB_ORIGIN,
   REQUESTY_WEB_ORIGIN,
 } from "./src/services/accountSiteDefinitions/identifiers"
+import {
+  CONTEXT_TOKEN_ENCODINGS,
+  CONTEXT_TOKEN_VOCABULARY_DIR,
+  CONTEXT_TOKEN_VOCABULARY_GLOB,
+} from "./src/services/verification/modelQuality/contextTokenConstants"
 import {
   formatDevManifestName,
   type BakedDevIdentity,
@@ -56,6 +65,7 @@ const CORE_EXTENSION_PERMISSIONS = [
 ] as const
 const CHROMIUM_ONLY_REQUIRED_PERMISSIONS = [
   "sidePanel",
+  CHROMIUM_FAVICON_PERMISSION,
   // Chromium must initialize its rule engine when the extension loads.
   // A first optional grant can leave native updates pending and rules inactive.
   // Cookie reads remain optional; this uses the existing host permissions.
@@ -80,14 +90,39 @@ const requestedMode = readWxtCliMode()
 const isTestBuild = requestedMode === "test"
 const e2eBuildVariant = readE2eBuildVariant()
 const defaultCrxBuildTime = new Date().toISOString()
+const FIREFOX_BACKGROUND_PAGE = "background.html"
+
+function usesFirefoxModuleBackground({
+  browser,
+  command,
+  manifestVersion,
+}: Pick<ConfigEnv, "browser" | "command" | "manifestVersion">) {
+  return browser === "firefox" && command === "build" && manifestVersion === 2
+}
 
 // See https://wxt.dev/api/config.html
 export default defineConfig({
   srcDir: "src",
+  // Keep the explicit entry available to the test wrapper for real downloads and codec calls.
+  alias: isTestBuild
+    ? {
+        "~~/vendor/model-fingerprints/index.js":
+          "vendor/model-fingerprints/index.js",
+        "~~/vendor/model-fingerprints":
+          "tests/services/modelQuality/mockScorers.ts",
+      }
+    : {},
   outDir: process.env.AAH_DISTRIBUTION_OUT_DIR || undefined,
   zip: { excludeSources: [".output/**"] },
   // Dependency caches are not source files; watching them is costly on Windows.
-  watchOptions: { ignored: ["**/.pnpm-store/**"] },
+  watchOptions: {
+    ignored: [
+      "**/.pnpm-store/**",
+      // Browser config edits otherwise make WXT launch Chrome automatically.
+      // In manual mode, `o + Enter` reloads this config before opening.
+      ...(process.env.WXT_OPEN_BROWSER === "0" ? ["**/web-ext.config.*"] : []),
+    ],
+  },
   publicDir: "src/public",
   // Locale changes restart dev so the local module can regenerate runtime assets.
   modulesDir: "src/locales",
@@ -104,6 +139,76 @@ export default defineConfig({
   outDirTemplate: getOutDirTemplate(),
   modules: ["@wxt-dev/auto-icons", "@wxt-dev/module-react"],
   hooks: {
+    ready(wxt) {
+      const devTools = reactDevToolsAuto()
+      wxt.hook("vite:devServer:extendConfig", (config) => {
+        config.plugins ??= []
+        config.plugins.push(devTools)
+      })
+      wxt.hook("build:publicAssets", (_, assets) => {
+        devTools.api.prepareAssets(assets)
+      })
+    },
+    "build:publicAssets": async (wxt, assets) => {
+      assets.push({
+        relativeDest: "dompurify.es.mjs",
+        contents: await readFile(
+          new URL(
+            "./node_modules/dompurify/dist/purify.es.mjs",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      })
+      if (usesFirefoxModuleBackground(wxt.config)) {
+        assets.push({
+          relativeDest: FIREFOX_BACKGROUND_PAGE,
+          contents:
+            '<!doctype html><meta charset="utf-8"><title>All API Hub</title><script type="module" src="./background.js"></script>',
+        })
+      }
+      // IIFE background/content builds inline dynamic imports. Keep the large
+      // vocabularies as data so AMO can parse every JavaScript file (<5 MB).
+      const [{ default: cl100k }, { default: o200k }] = await Promise.all([
+        import("gpt-tokenizer/bpeRanks/cl100k_base"),
+        import("gpt-tokenizer/bpeRanks/o200k_base"),
+      ])
+      for (const [encoding, ranks] of [
+        [CONTEXT_TOKEN_ENCODINGS.Cl100k, cl100k],
+        [CONTEXT_TOKEN_ENCODINGS.O200k, o200k],
+      ] as const) {
+        assets.push({
+          relativeDest: `${CONTEXT_TOKEN_VOCABULARY_DIR}/${encoding}.json`,
+          contents: JSON.stringify(ranks),
+        })
+      }
+    },
+    "server:started": (wxt) => {
+      if (process.env.WXT_OPEN_BROWSER !== "0") return
+      // WXT opens the browser after each server start, including config reloads.
+      // Skip that call, then restore the runner for `o + Enter`.
+      const runner = wxt.runner
+      const openBrowser = runner.openBrowser
+      runner.openBrowser = async () => {
+        runner.openBrowser = openBrowser
+      }
+    },
+    "config:resolved": (wxt) => {
+      const webExt = wxt.config.webExt.config
+      // Resolve after local overrides: Firefox keeps web-ext's copy behavior.
+      webExt.keepProfileChanges ??= wxt.config.browser !== "firefox"
+      const profile = path.join(wxt.config.root, ".browser-data", "chrome")
+      const legacy = path.join(wxt.config.root, ".wxt", "chrome-data")
+      if (!existsSync(legacy)) return
+      // Also protect legacy data before `wxt clean` removes generated folders.
+      if (existsSync(profile) || isUserDataDirInUse(legacy)) {
+        throw new Error(
+          `Cannot migrate ${legacy} to ${profile}. Close its browser and ensure the destination does not already exist; preserve both profiles when resolving a conflict.`,
+        )
+      }
+      mkdirSync(path.dirname(profile), { recursive: true })
+      renameSync(legacy, profile)
+    },
     "build:done": async (wxt) => {
       const channel = resolveDistributionChannel(
         process.env.AAH_DISTRIBUTION_CHANNEL,
@@ -123,10 +228,33 @@ export default defineConfig({
       )
       if (probeIndex >= 0) entrypoints.splice(probeIndex, 1)
     },
+    "entrypoints:resolved": (wxt, entrypoints) => {
+      if (!usesFirefoxModuleBackground(wxt.config)) return
+      const background = entrypoints.find(
+        (entry) => entry.type === "background",
+      )
+      if (background) background.options.type = "module"
+    },
+    "build:manifestGenerated": (wxt, manifest) => {
+      const background = manifest.background
+      if (
+        !usesFirefoxModuleBackground(wxt.config) ||
+        !background ||
+        "service_worker" in background
+      )
+        return
+      // WXT generates classic MV2 scripts. An explicit page can load modules
+      // on Firefox 104, which predates manifest background.type support.
+      manifest.background = {
+        page: FIREFOX_BACKGROUND_PAGE,
+        persistent: background.persistent,
+      }
+    },
   },
   webExt: {
-    // Keep WXT's default startup; opt out via dev:no-browser or the CDP runner.
-    disabled: process.env.WXT_OPEN_BROWSER === "0",
+    // Config/module edits can restart Chrome. Reuse this worktree's data
+    // instead of web-ext's disposable profile; Windows requires an absolute path.
+    chromiumProfile: path.join(getProjectRootPath(), ".browser-data", "chrome"),
   },
   manifest: (env) => {
     const projectPath = getProjectRootPath()
@@ -180,7 +308,11 @@ export default defineConfig({
           matches: [`${REQUESTY_WEB_ORIGIN}/*`],
         },
         {
-          resources: [APP_LOCALE_ASSET_GLOB],
+          resources: [
+            APP_LOCALE_ASSET_GLOB,
+            CONTEXT_TOKEN_VOCABULARY_GLOB,
+            "dompurify.es.mjs",
+          ],
           matches: ["<all_urls>"],
           use_dynamic_url: true,
         },
@@ -222,6 +354,11 @@ export default defineConfig({
   vite: (env) => {
     console.log("当前构建模式:", env.mode)
     return {
+      // Vite's default HTML scan also finds nested diagnostic checkouts,
+      // which can introduce a second React runtime into the extension.
+      optimizeDeps: {
+        entries: ["src/entrypoints/**/*.html"],
+      },
       // Baked for every command so release bundles bake an explicit `null`
       // instead of leaking a local path or leaving the global undefined.
       define: {
@@ -242,7 +379,11 @@ export default defineConfig({
           buildBakedDevIdentity(env, getProjectRootPath()),
         ),
       },
-      plugins: [reactDevToolsAuto()],
+      plugins: [
+        env.mode !== "development" &&
+          env.mode !== "test" &&
+          excludePricingAudit(),
+      ],
       content_security_policy: {
         extension_pages: {
           "script-src": ["'self'", "http://localhost:8097"],
@@ -292,6 +433,7 @@ function getManifestOptionalPermissions(browser: BrowserTarget) {
     ...browserOptionalPermissions,
     ...COMMON_OPTIONAL_PERMISSIONS,
     ...BOOKMARK_IMPORT_OPTIONAL_PERMISSIONS,
+    "nativeMessaging",
   ].filter((permission) => !requiredPermissions.includes(permission))
 }
 

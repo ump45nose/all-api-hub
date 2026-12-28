@@ -9,9 +9,15 @@ description: Control, debug, and test live All API Hub extension UI on desktop o
 
 Automate and test the development browser extension UI against real accounts and logged-in states without closing or disturbing the user's daily primary browser.
 
-For acceptance, default to exercising all applicable actions and state branches in the scoped workflow. Before browser execution, follow [coverage before execution and closure](../add-site-integration/references/evidence-and-validation.md#coverage-before-execution): derive the inventory independently of the existing script, execute available authorized cases, and account for every untested row. Generic smoke, representative screenshots and a green selected suite do not establish complete coverage. Read-only diagnosis stays read-only; coverage adds no mutation authority.
+For desktop extension testing, prefer an independent CDP browser with the current worktree's verified build. Reuse an authenticated target session; when login exists only in the daily browser, prioritize authorized, site-scoped authentication transfer using [session assessment and reuse](references/session-reuse.md). Use the daily Edge Playwright bridge for website inspection and session reads. Its attachment does not establish control of another extension's pages, worker, popup or side panel. Diagnose CDP and transfer failures before explaining a concrete remaining blocker and alternatives such as computer use or interactive login. Keep a specifically requested installed-release diagnosis on its requested target and label any development reproduction separately.
 
-Apply this to every UI acceptance task, including settings, permissions, popup/sidepanel, imports/exports, models, account/key workflows and Android CDP/RDP, not only new site integrations. Use the [shared execution and reporting contract](../../../CONTRIBUTING.md#reusable-cdp-ui-checks) for maintained runners: derive `all` from registered suites, reject unknown selections, retain skipped/blocked/unselected coverage and both execution/cleanup errors, and preserve each run's report. A successful focused run proves only its asserted scope; neither all registered suites nor a successful device connection establishes complete product acceptance. Do not expand read-only or explicit-write modes to satisfy coverage.
+Default to **extension-led UI acceptance** after website session preparation: start at the ordinary extension entrypoint and let the product identify the site/account, acquire credentials, discover capabilities, save and execute. Do not replace these steps with seeded extension accounts, injected detection evidence, forced site/method selections, runtime messages or direct API calls. Authorized website authentication transfer is setup, must be recorded, and requires source/target identity verification; it does not prove the extension's own login or credential-acquisition behavior. Preserve original session conditions for first-contact, expired-session and login-recovery tests. Existing saved-account, protocol and synthetic-fixture checks remain useful for explicitly scoped diagnostics; label them accordingly and do not count them as normal onboarding acceptance. Passive network observation and visible DOM inspection may corroborate UI outcomes.
+
+Native website login, OAuth consent, token creation and security verification are part of this UI path. Automate their real controls, using shared env login inputs when needed; reading a credential displayed by the website and filling the extension's normal field is allowed. A product label such as “Enter an Access Token manually” does not require a human to perform the step. Before declaring credential acquisition blocked, inspect the existing site E2E continuation and reuse its UI helper; exclude any direct-API setup/cleanup it also performs. Env tokens or IDs must not stand in for acquisition/identity discovery being tested; IDs may be assertions against the detected result.
+
+For acceptance, exercise all applicable actions and state branches in the scoped workflow. Apply [live verification on test accounts](../../../docs/agents/task-acceptance.md#live-verification-on-test-accounts) to authentication changes, rewards and unresolved gaps before handoff. Follow [coverage before execution and closure](../add-site-integration/references/evidence-and-validation.md#coverage-before-execution) to derive the inventory independently of the existing script, execute available cases and account for every untested row. Read-only diagnosis stays read-only.
+
+Apply this to every UI acceptance task, including settings, permissions, popup/sidepanel, imports/exports, models, account/key workflows and Android CDP/RDP, not only new site integrations. Use the [shared execution and reporting contract](../../../e2e/README.md#reusable-cdp-ui-checks) for maintained runners: derive `all` from registered suites, reject unknown selections, retain skipped/blocked/unselected coverage and both execution/cleanup errors, and preserve each run's report. A successful focused run proves only its asserted scope; neither all registered suites nor a successful device connection establishes complete product acceptance. Do not expand read-only or explicit-write modes to satisfy coverage.
 
 ## Changes to shared interactive controls
 
@@ -26,7 +32,7 @@ When a user requests complete before/after evidence, capture a matched state mat
 
 ## Desktop Chromium
 
-Chromium blocks `--remote-debugging-port` on the system default user data directory. To preserve daily browser workflows while enabling CDP automation, tests run in a dedicated dev profile (`AllApiHub/dev-browser`) that shares accounts and sessions across all Git worktrees.
+Chromium blocks `--remote-debugging-port` on the system default user data directory. CDP automation uses a separate profile under the current worktree's `.browser-data/dev-browser`, keeping unrelated tasks' browser state independent. The optional global profile remains at `AllApiHub/dev-browser` for deliberate cross-worktree reuse.
 
 ## Window identity
 
@@ -34,25 +40,28 @@ Several debug browsers can be open at once, so the launcher brands the window it
 
 Chromium reads these files only while starting and rewrites them on exit, so the launcher writes them while the profile is free and pins `--profile-directory` to the profile it branded. Reusing a running browser keeps its existing identity, `--restart` re-applies it, and `--no-identity` skips the branding entirely.
 
-## Shared vs isolated dev profiles
+## Worktree and shared dev profiles
 
-By default every worktree mounts the single shared profile (`AllApiHub/dev-browser`) on CDP port 9222. This reuses one account login across worktrees but couples their browser instances: a `--restart` mounts a different worktree's build and closes another session's tabs, and discovery by title can target the wrong extension.
+By default each worktree uses `.browser-data/dev-browser` with a stable CDP port derived from its path. A temporary worktree carries its browser data with it, and removing the worktree removes that profile. This profile is reused by tasks in the same worktree, so concurrent independent CDP tasks should use distinct worktrees or an explicit `AAH_DEV_PROFILE_DIR`.
 
-When concurrent worktrees must not interfere (multi-agent runs), mount a **per-worktree profile** with `--isolate`. The profile resolves to `AllApiHub/dev-browser-<worktree>-<path-hash>`, using the canonical checkout path to distinguish same-named worktrees. Its default CDP port is a stable offset from 9222 based on the resolved profile path. Hash collisions remain possible; isolated clients and the launcher verify the listening browser uses the expected profile before reuse, reload or restart. On a collision, choose a free explicit `CDP_PORT`. Assess existing sessions before seeding an isolated profile:
+Use `pnpm browser:cdp:shared` to select the global `AllApiHub/dev-browser` profile on port 9222 when cross-worktree browser state is needed. Its tabs, installed extensions and cookies are shared; restart or reload can affect another worktree's session. `AAH_DEV_PROFILE_PER_WORKTREE=0` selects the same mode for a CDP runner. `AAH_DEV_PROFILE_DIR` and `CDP_PORT` continue to override the resolved profile and port.
 
 | Goal | Command |
 | :--- | :--- |
-| Isolated browser (own profile + port) | `pnpm browser:cdp:isolate` |
-| Offline sync when both browsers are already closed | `pnpm browser:sync:isolate -- --cookies` |
-| Env-var equivalents | `AAH_DEV_PROFILE_PER_WORKTREE=1` (or `--isolate`); explicit `AAH_DEV_PROFILE_DIR` / `CDP_PORT` still win. |
+| Worktree browser (default) | `pnpm browser:cdp` |
+| Worktree browser (explicit) | `pnpm browser:cdp:isolate` |
+| Shared global browser | `pnpm browser:cdp:shared` |
+| Sync into the selected worktree profile | `pnpm browser:sync -- --cookies` |
+| Sync into the global profile | `pnpm browser:sync:shared -- --cookies` |
+| Env-var equivalents | `AAH_DEV_PROFILE_PER_WORKTREE=0` selects global shared state; explicit `AAH_DEV_PROFILE_DIR` / `CDP_PORT` still win. |
 
-Live suites (`e2e:cdp:*`) compute their default CDP URL from the same resolver, so launching and driving under `--isolate` need no extra flags. The trade-off: each isolated profile needs its own first login or sync, and each buys an extra resident browser process. The shared-profile default is unchanged.
+Live suites (`e2e:cdp:*`) compute their default CDP URL from the same resolver. Their default matches `pnpm browser:cdp`; pass `--isolate` only to make that choice explicit. Each worktree profile needs its own login or sync when a live site requires authentication. Existing global profile data remains available through the shared command and is not copied or removed automatically.
 
 ### Reclaiming debug profiles
 
-Each isolated profile keeps a full Chromium user data directory — on this machine 12 of them held about 10.7 GB, over 4 GB of it rebuildable caches — and a forgotten browser keeps its port, window and memory. `pnpm browser:cdp -- --list` shows what exists; the maintenance commands above reclaim it.
+Each worktree profile keeps a full Chromium user data directory, including site data and regenerable caches. `pnpm browser:cdp -- --list` inventories the current worktree profile and global profiles; the maintenance commands above reclaim eligible data.
 
-Nothing is ever chosen for deletion by heuristics alone. A profile is reported as an orphan only when all three hold: this tooling generated its name (`dev-browser-<worktree>-<16 hex>`), no browser is using it, and every checkout it recorded mounting no longer exists. Deleting a profile also discards the site logins and extension data inside it, so that step needs `--prune-profiles`; cache pruning is automatic for closed profiles under `--clean` because the browser rebuilds those entries on its next start, and entries younger than a day are left alone.
+Deleting a profile also discards its site logins and extension data, so global orphan deletion needs `--prune-profiles`. Cache pruning under `--clean` applies only to closed profiles and skips entries younger than a day. Worktree-local profile data naturally leaves with its checkout; the cleanup command can still prune eligible caches while the checkout exists.
 
 A deleted profile is partly recoverable: account data comes back from `pnpm browser:sync`, and website sessions plus Local Storage from adding `--cookies`, because both copy out of a still-logged-in daily browser. What does not come back is that profile's browsing history, its installed extensions, and any data that was never synced out of it.
 
@@ -63,7 +72,8 @@ All commands are cross-platform (Windows, macOS, Linux) and runnable directly vi
 | Command | Script | Description |
 | :--- | :--- | :--- |
 | `pnpm browser:sync` | `scripts/sync-extension-profile.mjs` | Discovers extension storage sources (`--list`); copies databases only with browsers closed. Website sessions require `--cookies`. |
-| `pnpm browser:cdp` | `scripts/launch-cdp-browser.mjs` | Launches (or connects to) the dedicated debug browser on port `9222` with the current worktree extension mounted. |
+| `pnpm browser:cdp` | `scripts/launch-cdp-browser.mjs` | Launches (or connects to) this worktree's dedicated debug browser with the current worktree extension mounted. |
+| `pnpm browser:cdp:shared` | `scripts/launch-cdp-browser.mjs` | Selects the optional global shared profile on port `9222`. |
 | `pnpm browser:cdp -- --list` | `scripts/launch-cdp-browser.mjs` | Inventories every running debug browser (port, profile, PID, mounted worktrees) and every dev profile with its size and whether its checkout still exists. |
 | `pnpm browser:cdp -- --stop-browsers` | `scripts/launch-cdp-browser.mjs` | Asks every running debug browser to exit through CDP and waits for it to release its profile. |
 | `pnpm browser:cdp -- --clean` | `scripts/launch-cdp-browser.mjs` | Reports the same inventory, then deletes only regenerable caches (`component_crx_cache`, `ProvenanceData`, shader caches) from profiles that are closed. |
@@ -83,10 +93,10 @@ Use **production for final release-like acceptance, production-only failures, or
 ```bash
 pnpm browser:cdp -- --dev
 ```
-For concurrent worktrees use `pnpm browser:cdp:isolate -- --dev`, and pass `--isolate` to the CDP runner as well.
+The default `pnpm browser:cdp -- --dev` already uses this worktree's profile and port. Use `pnpm browser:cdp:shared -- --dev` only for intentional global profile reuse. CDP runners share the same resolver; use `AAH_DEV_PROFILE_PER_WORKTREE=0` when selecting the global profile for runners without a `--shared` option.
 
 - **Prioritize Dev Mode (Auto-Spawn)**: By default, the launcher prioritizes the HMR dev mode (`.output/chrome-mv3-dev`). If WXT dev server is not running, it launches it in the background and waits for a server response before loading the extension. Require the rendered Options app separately before driving UI.
-- **Actively Suppress Duplicate Browser Windows**: WXT defaults to opening an unconfigured Chrome instance upon launch. To avoid desktop clutter and preserve the shared profile with real accounts, `wxt.config.ts` disables the built-in runner (`webExt.disabled = true` unless `WXT_OPEN_BROWSER=1`), and the launcher passes environment guards. Dev server logs stream silently to `.scratch/wxt-dev.log`.
+- **Actively Suppress Duplicate Browser Windows**: The launcher passes `WXT_OPEN_BROWSER=0` to skip WXT's automatic browser opening on server startup and config restarts. Browser config edits apply on the next manual opening. The built-in runner remains available for `o + Enter` in interactive terminals; see [development commands](../../../docs/development/setup.md#running-the-extension). Dev server logs stream silently to `.scratch/wxt-dev.log`.
 - **Dynamic Port & Multi-Worktree**: When multiple worktrees run dev servers concurrently, WXT assigns dynamic ports (`3000`, `3001`, `3002`...). The launcher inspects `.output/chrome-mv3-dev/options.html` and probes the Vite client to bind cleanly to the current worktree's assigned port over IPv4 (`127.0.0.1`).
 - **Verify the actual target**: Read the launch log's profile, CDP port, extension path, and dev-server URL. Resolve the extension ID from the expected absolute output path with `findInstalledDevExtension`, then require the Options app to render. A listening port, a Vite response, or the first extension target alone does not prove that the current worktree's UI is ready. The launcher can probe other dev-server ports; verify the server URL embedded in this worktree's `options.html` and that edits reach the selected UI before relying on HMR.
 - **Iterate in dev**: Keep WXT running and let UI HMR apply edits; wait for the affected UI state before capturing evidence. For background, content-script, or manifest changes, verify the affected context has reloaded and exercise its behavior. When explicit reload is needed, `pnpm browser:cdp -- --dev --reload` targets the current worktree's installed dev output by exact path, verifies the replacement worker identity and a read-only background message response, and refreshes or restores only that extension's open pages. See [background reload verification](references/desktop-dev-recovery.md#reload-the-selected-background). Reloading the browser extension is not proof that every existing site tab has received updated content scripts.
@@ -103,19 +113,29 @@ If dev startup fails or the loaded UI does not receive edits, follow [desktop de
 
 ### 3. Verify Session Readiness Before Authenticated Flows
 
-Checking readiness is required; synchronizing state is conditional. Use the site's authenticated identity endpoint in the selected dev profile, not a saved extension account, tab title or Cookie count. Reuse a valid target session immediately, checking the expected account ID when known.
+For tests of first-contact WAF, expired sessions, or behavior with no site page open, use [preserving initial session conditions](references/session-reuse.md#preserve-initial-session-conditions) instead of the normal authenticated preflight below.
 
-If the target is unauthenticated, inspect task-authorized source sessions and select an applicable sync method before asking the user to log in. A target 401 establishes only that the target lacks authentication. A closed-browser requirement applies to database copying, not to all session reuse. Network failures, challenges and identity mismatches require diagnosis rather than a login request.
+Checking readiness is required. Reuse a valid target session immediately; otherwise prefer the authorized daily-browser session transfer described above, then the normal website login UI when no applicable transfer works. Compare the target identity with the source and the extension's fresh detected identity; use passively observed identity responses when available. A tab title, saved extension account or Cookie count alone is insufficient. Do not renew or transfer authentication when doing so would bypass the starting condition under test.
 
-Read [session assessment and reuse](references/session-reuse.md) for the shared preflight helper, origin-scoped live transfer and offline sync commands. After transfer, re-read the target identity and compare it with the source. Request manual login only after authorized sources and applicable transfer methods have been checked and found unusable; report missing evidence as uninspected, not unavailable. Do not replace an authenticated but mismatched account silently.
+If no reusable target or transferable source session is available, automate the available website login with the authorized env credentials or OAuth session. Record a remaining CAPTCHA/consent/login prerequisite explicitly. A target 401 establishes only that the target lacks authentication. Network failures, challenges and identity mismatches require diagnosis rather than a premature login request.
+
+Use [session assessment and reuse](references/session-reuse.md) for the shared preflight helper, origin-scoped live transfer and offline sync commands. Request manual login only after authorized sources and applicable transfer methods have been checked and found unusable. Report missing evidence as uninspected, not unavailable, and do not replace an authenticated but mismatched account silently.
 
 ### 4. Automate and Verify the Extension UI
-For an optional general connectivity check, run the default smoke runner (include `-- --isolate` when launched with an isolated profile):
+For an optional general connectivity check, run the smoke runner with its default worktree profile:
 ```bash
 pnpm e2e:cdp
 ```
 
 This smoke runner uses title-based discovery. Use the exact-path pattern below for mode-specific evidence, especially when dev and production extensions coexist; it replaces this optional smoke step rather than requiring both.
+
+### CDP cleanup
+
+Before attaching, determine whether the browser is already running. Record the PID, port and profile if this task launches a browser for its exclusive use. A per-worktree profile can already be in use by another task. Track the actual handles of temporary pages and popups created by this run.
+
+On success, failure or a blocked run, close the tracked disposable pages and verify they are closed. Keep pre-existing pages, user drafts and pages needed for follow-up. Use the [scenario cleanup helper](../../../e2e/README.md#reusable-cdp-ui-checks) in maintained runners to attempt each cleanup step and report cleanup errors alongside execution errors.
+
+When a browser started exclusively for this run is no longer needed, recheck its PID, port and profile, send `Browser.close` on its browser-level CDP session, and verify that the process exited. Keep the profile for reuse. For a browser that stays open, including any shared or pre-existing browser, use `dev.close()` to detach Playwright. The default browser context and its tabs can outlive that connection. Use the read-only `pnpm browser:cdp -- --list` to check existing windows, and reserve `--stop-browsers` for explicitly requested global maintenance. In the handoff, identify any pages or browser left open by the run and why.
 
 ### 5. Authoring Custom Automated E2E/CDP Tests
 Two Playwright traps cost real time when driving these pages, so handle them deliberately:
@@ -129,6 +149,7 @@ When implementing a new feature or reproducing UI bugs, author or extend a CDP a
 ```javascript
 import path from "node:path"
 
+import { runScenarioWithCleanup } from "./e2e/utils/scenarioErrors.ts"
 import { findInstalledDevExtension } from "./scripts/cdp/browser-runtime.mjs"
 import {
   connectDevBrowser,
@@ -152,44 +173,38 @@ try {
 }
 const dev = await connectExtensionById({ extensionId })
 let page
-try {
-  const { context, serviceWorker: sw } = dev
+await runScenarioWithCleanup({
+  run: async () => {
+    // 2. Open the extension entrypoint and stabilize transitions.
+    page = await dev.context.newPage()
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    await page.goto(`chrome-extension://${extensionId}/options.html#account`)
+    await page.waitForLoadState("domcontentloaded")
 
-  // 2. Open any extension entrypoint
-  page = await context.newPage()
-  // Stabilize Framer Motion animations and transitions
-  await page.emulateMedia({ reducedMotion: "reduce" })
-  await page.goto(`chrome-extension://${extensionId}/options.html#account`)
-  await page.waitForLoadState("domcontentloaded")
+    // 3. Wait for the rendered controls before interacting.
+    const root = page.locator('[data-testid="options-app"]')
+    await root.waitFor({ state: "visible", timeout: 10000 })
+    const target = page.getByTestId("account-management-add-account-button")
+    await target.waitFor({ state: "visible", timeout: 8000 })
+    await target.click()
+    // Look up the dialog from the page because Radix renders it in a portal.
+    const dialog = page.getByTestId("account-management-account-dialog")
+    await dialog.waitFor({ state: "visible", timeout: 10000 })
 
-  // 3. Interact with UI primitives via testId or role
-  const root = page.locator('[data-testid="options-app"]')
-  await root.waitFor({ state: "visible", timeout: 10000 })
-  // Await explicit visibility for elements rather than static sleeps
-  const target = page.getByTestId("account-management-add-account-button")
-  await target.waitFor({ state: "visible", timeout: 8000 })
-  await target.click()
-  // Radix dialogs/popovers render into document.body portals; locate directly from page
-  const dialog = page.getByTestId("account-management-account-dialog")
-  await dialog.waitFor({ state: "visible", timeout: 10000 })
-
-  // 4. Inspect extension storage without changing it
-  // NOTE: Plasmo Storage serializes envelopes as JSON strings (e.g. { accounts: [...] })
-  const accounts = await sw.evaluate(() => {
-    return new Promise((resolve) => {
-      chrome.storage.local.get("site_accounts", (res) => {
-        const data =
-          typeof res.site_accounts === "string"
-            ? JSON.parse(res.site_accounts)
-            : res.site_accounts
-        resolve(data?.accounts || [])
-      })
-    })
-  })
-} finally {
-  await page?.close().catch(() => {})
-  await dev.close()
-}
+    // 4. Continue through Auto Detect, native credential guidance, and Save.
+    // Reopen the saved account through its row action and assert persisted fields.
+    // Use the extension's own capability-detection and execution controls.
+    // Expected site/method IDs are assertions, never values forced into the draft.
+  },
+  finalizers: [
+    async () => {
+      await page?.close()
+    },
+    () => dev.close(),
+  ],
+  cleanupMessage: "CDP cleanup failed",
+  failureMessage: "CDP scenario and cleanup failed",
+})
 ```
 
 ## Account onboarding validation
@@ -197,6 +212,10 @@ try {
 For account integrations, use the authentication and guidance contract in [account sites](../add-site-integration/references/account-sites.md#complete-automatic-onboarding). Drive a fresh add-account form with its normal authentication default through automatic detection, any credential guidance, verification, save, and refresh. Manually preselecting another method or pre-seeding a saved account only validates that alternate path; it does not establish that ordinary onboarding works.
 
 When credentials require user interaction, assert that detection preserves the discovered account context, offers the official acquisition page and a clear return/paste action, and reaches an actionable state. Exercise the persistent UI handoff when starting from a popup. Record the authentication mode and starting state in the reusable runner's evidence. If the credential is unavailable, validate the guide independently and report save/refresh as unverified; do not count a successful Cookie fallback as proof of the preferred token path.
+
+New API token/security UI is shared by [`newApiAccountRecovery.ts`](../../../e2e/utils/realSite/newApiAccountRecovery.ts) and [`new-api-token-ui.mjs`](../../../scripts/flows/new-api-token-ui.mjs). The UI helper contains no direct-API cleanup; its caller owns resource retention/removal. Use [`e2e:cdp:checkin-ui`](../../../e2e/README.md#extension-led-check-in-acceptance) for Xingya/Runanytime normal onboarding. Its synthetic configuration sibling does not prove this path.
+
+For automatic check-in acceptance, assert the automatic selection before saving and after reopening; exercise the actual detect/re-detect control without choosing the expected method, and wait for this attempt's completion feedback. Follow offered account login configuration through its normal controls when session check-in needs it, using the authorized credentials or OAuth provider; verify persistence and preserve the automatically discovered check-in selection. Verify account-scoped execution and repeat behavior through UI results. Keep first grant, already-checked skip, native PoW/CAPTCHA and login recovery separate in the coverage record. An already-checked account cannot pass the first-grant or PoW case; report it incomplete and wait for a natural eligible account/day, never reset dates or status. Preserve failed attempts and both execution/cleanup errors; do not turn a partial live run into a full-pass summary.
 
 ## Native resource editor readiness
 
@@ -209,11 +228,14 @@ For UI visual regression capture, stabilization, and side-by-side result present
 - **Stabilization & waiting**: Never rely on static sleeps. Wait explicitly for element visibility (`waitFor({ state: "visible" })`). Freeze Framer Motion transitions (`emulateMedia({ reducedMotion: "reduce" })` and `animations: "disabled"`).
 - **Side-by-side composite stitching**: Stitch Before (left, amber/red label) and After (right, emerald/green label) into single composite images (`[BEFORE | AFTER]`) using `pnpm visual:compare` or image compositing, avoiding detached files. For multi-surface updates, provide consolidated Markdown reports or standalone HTML galleries.
 
-For deterministic Playwright workflows, use `pnpm visual:capture --help` and the [generic capture/comparison workflow](../../../CONTRIBUTING.md#local-screenshot-comparison). Select an existing test via `--spec --grep --fixture` and add opt-in `captureVisualViews` checkpoints; optional `--view` settings control dimensions/themes. No registry entry is needed for new surfaces; `--list` exposes maintained hotspot shortcuts. This runner handles current-worktree build validation, capture, metadata and optional baseline pairing in temporary browser profiles. It does not replace authenticated site-specific CDP workflows or add automatic image inspection.
+For deterministic Playwright workflows, use `pnpm visual:capture --help` and the [generic capture/comparison workflow](../../../docs/development/visual-evidence.md#local-screenshot-comparison). Select an existing test via `--spec --grep --fixture` and add opt-in `captureVisualViews` checkpoints; optional `--view` settings control dimensions/themes. No registry entry is needed for new surfaces; `--list` exposes maintained hotspot shortcuts. This runner handles current-worktree build validation, capture, metadata and optional baseline pairing in temporary browser profiles. It does not replace authenticated site-specific CDP workflows or add automatic image inspection.
 
-For site adaptation or a requested visual handoff, follow [visual previews](../add-site-integration/references/visual-previews.md). Persist screenshots at meaningful asserted states in the site-specific runner. Agents prioritize representative final results when visual judgment is needed; inspect baseline/comparison/diff images only for a concrete question, rather than after every small edit. Display representative images directly with brief captions, reusing retained artifacts without another image-tool call. Local developer evidence is raw and unmasked by default, lives outside Git, and uses the shared [evidence storage rules](../add-site-integration/references/evidence-and-validation.md#retain-evidence-while-discovering-it). Keep automatic CI/real-site capture settings unchanged; report missing live access or image-rendering limitations explicitly.
+For site adaptation or a requested visual handoff, follow [visual previews](../add-site-integration/references/visual-previews.md). Persist screenshots at meaningful asserted states in the site-specific runner. The task acceptance inventory owns which final cases need manual inspection; reuse valid unchanged review during small refinements. Local developer evidence is raw and unmasked by default, lives outside Git, and uses the shared [evidence storage rules](../add-site-integration/references/evidence-and-validation.md#retain-evidence-while-discovering-it). Keep automatic CI/real-site capture settings unchanged; report missing live access or image-rendering limitations explicitly.
+
+For branch-wide or multi-turn visual review, follow the [maintained reviewer entry point](../../../docs/agents/task-acceptance.md#maintain-one-reviewer-entry-point): keep the fixed branch baseline, update one report organized by affected product area, capture complete related panels with readable focused views, and record manual review separately from generated evidence. Use `AAH_VISUAL_CAPTURE_CONTEXT=1` when existing checkpoints capture only a focused element; capture additional scrolling states explicitly. Per-run reports remain supporting evidence under that entry point.
 
 ## Multi-Worktree Conventions
 
-1. **Shared Profile**: All worktrees resolve to the same OS-level data folder (`%LOCALAPPDATA%\AllApiHub\dev-browser` on Windows, `~/Library/Application Support/AllApiHub/dev-browser` on macOS). Accounts and cookies persist across branch switches.
-2. **Current Branch Targeting**: The default smoke runner's title matching is a best-effort discovery heuristic. Exact-path discovery followed by ID-pinned connection establishes the selected worktree and mode when multiple extensions are mounted.
+1. **Worktree Profile**: CDP stores the default profile under `.browser-data/dev-browser` in the current checkout and derives a stable port from that path. Tasks within the worktree reuse its account and site state.
+2. **Optional Shared Profile**: `pnpm browser:cdp:shared` selects `%LOCALAPPDATA%\AllApiHub\dev-browser` on Windows or `~/Library/Application Support/AllApiHub/dev-browser` on macOS. Use `AAH_DEV_PROFILE_PER_WORKTREE=0` for compatible runners without a `--shared` flag.
+3. **Current Branch Targeting**: The smoke runner's title matching is a best-effort discovery heuristic. Exact-path discovery followed by ID-pinned connection establishes the selected worktree and mode when multiple extensions are mounted.

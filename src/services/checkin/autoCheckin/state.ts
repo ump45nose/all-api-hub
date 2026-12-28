@@ -1,4 +1,5 @@
 import {
+  AUTO_CHECKIN_METHOD_IDS,
   CHECK_IN_METHOD_DETECTION_EVIDENCE_SOURCES,
   CHECK_IN_METHOD_DETECTION_OUTCOMES,
   CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES,
@@ -6,7 +7,10 @@ import {
   CHECK_IN_METHOD_TODAY_STATUSES,
   CHECK_IN_ROUTE_OVERRIDE_SOURCES,
 } from "~/constants/checkIn"
-import { resolveCheckInSelectionPolicy } from "~/services/checkin/autoCheckin/domain"
+import {
+  getReportedCheckInDay,
+  resolveCheckInSelectionPolicy,
+} from "~/services/checkin/autoCheckin/domain"
 import type {
   CheckInConfig,
   CheckInMethodDetection,
@@ -38,7 +42,7 @@ function retainLastKnownStatus(
     (getCheckInMethodStatusTimestamp(previousKnown) ?? 0) >
       (getCheckInMethodStatusTimestamp(status.lastKnown) ?? 0)
       ? previousKnown
-      : status.lastKnown ?? previousKnown
+      : (status.lastKnown ?? previousKnown)
   return lastKnown ? { ...status, lastKnown } : status
 }
 
@@ -99,6 +103,27 @@ const getCheckInMethodStatusTimestamp = (
     : status.evidence.observedAt
 }
 
+/** Prefer the newer server day on a tied clock, then a confirmed execution over its admission probe. */
+function winsStatusTimestampTie(
+  methodId: CheckInMethodId,
+  previous: CheckInMethodStatus | undefined,
+  status: CheckInMethodStatus,
+): boolean {
+  const previousDay = getReportedCheckInDay(methodId, previous)
+  const incomingDay = getReportedCheckInDay(methodId, status)
+  if (previousDay && incomingDay && previousDay !== incomingDay)
+    return incomingDay > previousDay
+  return (
+    previous?.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known &&
+    previous.today === CHECK_IN_METHOD_TODAY_STATUSES.NotChecked &&
+    previous.evidence.source ===
+      CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe &&
+    status.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known &&
+    status.today === CHECK_IN_METHOD_TODAY_STATUSES.Checked &&
+    status.evidence.source === CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Execution
+  )
+}
+
 /** Merges a provider's boolean daily-status result into method knowledge. */
 export function mergeCompatibilityCheckInStatus(input: {
   config: CheckInConfig
@@ -135,14 +160,21 @@ const getRetainedKnownStatusFacts = (
     CheckInMethodStatus,
     { outcome: typeof CHECK_IN_METHOD_STATUS_OUTCOMES.Known }
   >,
-  "availability" | "requiresManualVerification"
+  | "availability"
+  | "availabilityMessage"
+  | "requiresManualVerification"
+  | "resetTimeZone"
 > => {
   if (status?.outcome !== CHECK_IN_METHOD_STATUS_OUTCOMES.Known) return {}
   return {
     ...(status.availability ? { availability: status.availability } : {}),
+    ...(status.availabilityMessage
+      ? { availabilityMessage: status.availabilityMessage }
+      : {}),
     ...(status.requiresManualVerification
       ? { requiresManualVerification: status.requiresManualVerification }
       : {}),
+    ...(status.resetTimeZone ? { resetTimeZone: status.resetTimeZone } : {}),
   }
 }
 
@@ -151,6 +183,7 @@ export function markCheckInMethodExecuted(input: {
   config: CheckInConfig
   methodId: CheckInMethodId
   observedAt: number
+  resetTimeZone?: string
 }): CheckInConfig {
   const retainedFacts = getRetainedKnownStatusFacts(
     input.config.methodKnowledge.methods[input.methodId]?.status,
@@ -161,6 +194,7 @@ export function markCheckInMethodExecuted(input: {
     status: {
       outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
       ...retainedFacts,
+      ...(input.resetTimeZone ? { resetTimeZone: input.resetTimeZone } : {}),
       today: CHECK_IN_METHOD_TODAY_STATUSES.Checked,
       evidence: {
         source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Execution,
@@ -216,6 +250,11 @@ export function mergeUserOwnedCheckInDraft(input: {
       ? input.draft.selection
       : input.latest.selection,
     routeOverrides,
+    nativePagePath: input.draft.nativePagePath,
+    nativePageHint:
+      input.draft.nativePagePath === input.latest.nativePagePath
+        ? input.latest.nativePageHint
+        : undefined,
     ...(customCheckIn ? { customCheckIn } : { customCheckIn: undefined }),
   }
 }
@@ -253,6 +292,61 @@ const selectionsEqual = (
   right: CheckInMethodSelection,
 ) => left.mode === right.mode && left.methodId === right.methodId
 
+/**
+ * A failed redetection can carry forward both a previous match and its daily
+ * status. Only keep observations from the destination's own discovery round.
+ */
+export function getOriginCheckInKnowledge(
+  discovery?: CheckInConfig["methodKnowledge"],
+  refreshed?: CheckInConfig,
+): CheckInConfig["methodKnowledge"] {
+  if (discovery?.lastFullDiscoveryAt === undefined) return { methods: {} }
+  const observedAt = discovery.lastFullDiscoveryAt
+  const methods = Object.fromEntries(
+    Object.entries(discovery.methods).filter(([, method]) => {
+      const detection = method?.detection
+      return (
+        detection?.outcome === CHECK_IN_METHOD_DETECTION_OUTCOMES.Matched &&
+        detection.evidence.source ===
+          CHECK_IN_METHOD_DETECTION_EVIDENCE_SOURCES.Probe &&
+        detection.evidence.observedAt === observedAt &&
+        method.status?.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known &&
+        getCheckInMethodStatusTimestamp(method.status) === observedAt
+      )
+    }),
+  )
+  // Xiaoen detects support by reading status. A later successful read can
+  // establish the destination match even if discovery retained an old match.
+  const xiaoen = AUTO_CHECKIN_METHOD_IDS.XiaoenDailyCheckIn
+  if (
+    refreshed &&
+    refreshed.selection.methodId === xiaoen &&
+    !methods[xiaoen]
+  ) {
+    const status = refreshed.methodKnowledge.methods[xiaoen]?.status
+    if (
+      status?.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known &&
+      status.evidence.source ===
+        CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe &&
+      status.evidence.observedAt > observedAt
+    ) {
+      methods[xiaoen] = {
+        detection: {
+          outcome: CHECK_IN_METHOD_DETECTION_OUTCOMES.Matched,
+          evidence: {
+            source: CHECK_IN_METHOD_DETECTION_EVIDENCE_SOURCES.Probe,
+            observedAt: status.evidence.observedAt,
+          },
+        },
+        status,
+      }
+    }
+  }
+  return Object.keys(methods).length
+    ? { methods, lastFullDiscoveryAt: observedAt }
+    : { methods: {} }
+}
+
 /** Keeps established facts while requiring discovery for a new credential scope. */
 export function invalidateCheckInDiscovery(
   config: CheckInConfig,
@@ -267,6 +361,8 @@ export function invalidateCheckInDiscovery(
   return {
     ...config,
     // Manual paths belong to the deployment; learned paths require fresh evidence.
+    nativePagePath: options.siteUrlChanged ? undefined : config.nativePagePath,
+    nativePageHint: undefined,
     routeOverrides:
       !options.siteUrlChanged && Object.keys(manualRoutes).length
         ? manualRoutes
@@ -394,7 +490,13 @@ export function mergeRefreshedCheckInStatus(input: {
     if (
       latestTimestamp !== undefined &&
       (refreshedTimestamp === undefined ||
-        refreshedTimestamp <= latestTimestamp)
+        refreshedTimestamp < latestTimestamp ||
+        (refreshedTimestamp === latestTimestamp &&
+          !winsStatusTimestampTie(
+            methodId,
+            latestKnowledge.status,
+            refreshedKnowledge.status,
+          )))
     ) {
       continue
     }

@@ -3,6 +3,9 @@ import {
   ACCOUNT_LOGIN_PROVIDERS,
 } from "~/constants/accountLogin"
 import {
+  AUTO_CHECKIN_METHOD_IDS,
+  CHECK_IN_AVAILABILITY_MESSAGE_KEYS,
+  CHECK_IN_DISCOVERY_METADATA_MAX_HOSTS,
   CHECK_IN_METHOD_AVAILABILITIES,
   CHECK_IN_METHOD_DETECTION_EVIDENCE_SOURCES,
   CHECK_IN_METHOD_DETECTION_OUTCOMES,
@@ -14,16 +17,25 @@ import {
   CHECK_IN_SELECTION_MODES,
 } from "~/constants/checkIn"
 import {
+  normalizeCheckInPagePath,
+  normalizeNativeCheckInPageHint,
+} from "~/services/checkin/autoCheckin/configuration/nativePagePath"
+import {
   CHECK_IN_ROUTE_OVERRIDE_SOURCES,
   normalizeCheckInRoutePath,
 } from "~/services/checkin/autoCheckin/configuration/routeOverrides"
+import { withoutStaleCheckInAttempt } from "~/services/checkin/autoCheckin/detection"
 import {
   decodePersistedCheckInMethodId,
   isCheckInMethodId,
+  reportsCheckInResetTimeZone,
+  reportsCheckInServerDay,
 } from "~/services/checkin/autoCheckin/providers/registry"
 import type {
+  CheckInAvailabilityMessage,
   CheckInConfig,
   CheckInMethodDetection,
+  CheckInMethodId,
   CheckInMethodSelection,
   CheckInMethodStatus,
   CheckInMethodUnknownAttempt,
@@ -216,6 +228,12 @@ const normalizeDetection = (
       evidence: {
         source: CHECK_IN_METHOD_DETECTION_EVIDENCE_SOURCES.Probe,
         observedAt,
+        ...(typeof value.evidence.domainMatchCount === "number" &&
+        Number.isInteger(value.evidence.domainMatchCount) &&
+        value.evidence.domainMatchCount > 0 &&
+        value.evidence.domainMatchCount <= CHECK_IN_DISCOVERY_METADATA_MAX_HOSTS
+          ? { domainMatchCount: value.evidence.domainMatchCount as number }
+          : {}),
       },
       ...(lastUnknownAttempt ? { lastUnknownAttempt } : {}),
     }
@@ -235,7 +253,11 @@ const normalizeDetection = (
   }
 }
 
-const normalizeStatus = (value: unknown): CheckInMethodStatus | undefined => {
+const normalizeStatus = (
+  value: unknown,
+  methodId: CheckInMethodId,
+  siteUrl?: string,
+): CheckInMethodStatus | undefined => {
   if (!isRecord(value)) return undefined
   if (value.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Unknown) {
     const attemptedAt = coerceTimestamp(value.attemptedAt)
@@ -244,7 +266,7 @@ const normalizeStatus = (value: unknown): CheckInMethodStatus | undefined => {
     const lastKnown =
       isRecord(value.lastKnown) &&
       value.lastKnown.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known
-        ? normalizeStatus(value.lastKnown)
+        ? normalizeStatus(value.lastKnown, methodId, siteUrl)
         : undefined
     return {
       outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Unknown,
@@ -267,14 +289,35 @@ const normalizeStatus = (value: unknown): CheckInMethodStatus | undefined => {
     value.availability === CHECK_IN_METHOD_AVAILABILITIES.Disabled
       ? value.availability
       : undefined
+  // Account updates deep-merge status fields. A terminal observation must
+  // discard the admission probe's stale daily status.
+  const campaignEnd =
+    methodId === AUTO_CHECKIN_METHOD_IDS.WuxiankenengDailyCheckIn &&
+    availability === CHECK_IN_METHOD_AVAILABILITIES.Disabled &&
+    (value.campaignEnd === "completed" || value.campaignEnd === "missed")
+      ? value.campaignEnd
+      : undefined
   const today =
     value.today === CHECK_IN_METHOD_TODAY_STATUSES.Checked ||
     value.today === CHECK_IN_METHOD_TODAY_STATUSES.NotChecked
       ? value.today
       : undefined
   if (!availability && !today) return undefined
+  const availabilityMessage =
+    availability === CHECK_IN_METHOD_AVAILABILITIES.Disabled
+      ? normalizeAvailabilityMessage(value.availabilityMessage)
+      : undefined
+  // Earlier OpenMinds builds stored a translated full-balance notice as disabled.
+  const isOpenMinds = methodId === AUTO_CHECKIN_METHOD_IDS.OpenMindsDailyCheckIn
+  const legacyFull =
+    isOpenMinds &&
+    !!availabilityMessage &&
+    today === CHECK_IN_METHOD_TODAY_STATUSES.NotChecked
   const requiresManualVerification =
     value.requiresManualVerification === true ? true : undefined
+  const resetTimeZone = reportsCheckInResetTimeZone(methodId, siteUrl)
+    ? normalizeResetTimeZone(value.resetTimeZone)
+    : undefined
 
   let evidence: Extract<
     CheckInMethodStatus,
@@ -286,7 +329,14 @@ const normalizeStatus = (value: unknown): CheckInMethodStatus | undefined => {
   ) {
     const observedAt = coerceTimestamp(value.evidence.observedAt)
     if (observedAt === undefined) return undefined
-    evidence = { source: value.evidence.source, observedAt }
+    const periodKey = reportsCheckInServerDay(methodId)
+      ? normalizeDayKey(value.evidence.periodKey)
+      : undefined
+    evidence = {
+      source: value.evidence.source,
+      observedAt,
+      ...(periodKey ? { periodKey } : {}),
+    }
   } else if (
     value.evidence.source ===
     CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.LegacyMigration
@@ -304,10 +354,60 @@ const normalizeStatus = (value: unknown): CheckInMethodStatus | undefined => {
 
   return {
     outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
-    ...(availability ? { availability } : {}),
-    ...(today ? { today } : {}),
+    ...(availability
+      ? {
+          availability: legacyFull
+            ? CHECK_IN_METHOD_AVAILABILITIES.Enabled
+            : availability,
+        }
+      : {}),
+    ...(isOpenMinds
+      ? {
+          dailyBalanceFull:
+            legacyFull ||
+            (availability === CHECK_IN_METHOD_AVAILABILITIES.Enabled &&
+              today === CHECK_IN_METHOD_TODAY_STATUSES.NotChecked &&
+              value.dailyBalanceFull === true),
+        }
+      : availabilityMessage
+        ? { availabilityMessage }
+        : {}),
+    ...(campaignEnd ? { campaignEnd } : today ? { today } : {}),
+    ...(methodId === AUTO_CHECKIN_METHOD_IDS.KakouAiDailyCheckIn &&
+    today === CHECK_IN_METHOD_TODAY_STATUSES.NotChecked &&
+    value.deviceClaimedToday === true
+      ? { deviceClaimedToday: true }
+      : {}),
     ...(requiresManualVerification ? { requiresManualVerification } : {}),
+    ...(resetTimeZone ? { resetTimeZone } : {}),
     evidence,
+  }
+}
+
+const availabilityMessageKeys = Object.values(
+  CHECK_IN_AVAILABILITY_MESSAGE_KEYS,
+)
+
+/** Only accept known extension messages. Site-provided text always stays literal. */
+function normalizeAvailabilityMessage(
+  value: unknown,
+): CheckInAvailabilityMessage | undefined {
+  if (typeof value === "string") return value.trim().slice(0, 2000) || undefined
+  if (!isRecord(value)) return undefined
+  const messageKey = availabilityMessageKeys.find(
+    (key) => key === value.messageKey,
+  )
+  return messageKey ? { messageKey } : undefined
+}
+
+/** Discard imported timezone values that cannot be used to compare reset days. */
+function normalizeResetTimeZone(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value) return undefined
+  try {
+    return new Intl.DateTimeFormat("en", { timeZone: value }).resolvedOptions()
+      .timeZone
+  } catch {
+    return undefined
   }
 }
 
@@ -373,7 +473,10 @@ const normalizeRouteOverrides = (
 /**
  * Strictly normalizes persisted V7 check-in state without making any method executable.
  */
-export function normalizeCheckInConfigV7(value: unknown): CheckInConfig {
+export function normalizeCheckInConfigV7(
+  value: unknown,
+  siteUrl?: string,
+): CheckInConfig {
   const raw = isRecord(value) ? value : {}
   const rawMethodKnowledge = isRecord(raw.methodKnowledge)
     ? raw.methodKnowledge
@@ -392,9 +495,9 @@ export function normalizeCheckInConfigV7(value: unknown): CheckInConfig {
     }
     const detection = normalizeDetection(rawKnowledge.detection)
     if (!detection) continue
-    const status = normalizeStatus(rawKnowledge.status)
+    const status = normalizeStatus(rawKnowledge.status, methodId, siteUrl)
     methods[methodId] = {
-      detection,
+      detection: withoutStaleCheckInAttempt(detection),
       ...(status ? { status } : {}),
     }
   }
@@ -427,6 +530,8 @@ export function normalizeCheckInConfigV7(value: unknown): CheckInConfig {
     rawMethodKnowledge.lastAutomaticDiscoveryAttemptAt,
   )
   const customCheckIn = normalizeCustomCheckIn(raw.customCheckIn)
+  const nativePagePath = normalizeCheckInPagePath(raw.nativePagePath)
+  const nativePageHint = normalizeNativeCheckInPageHint(raw.nativePageHint)
   const routeOverrides = normalizeRouteOverrides(raw.routeOverrides)
   const provider = isRecord(raw.loginCheckIn)
     ? raw.loginCheckIn.provider
@@ -455,6 +560,8 @@ export function normalizeCheckInConfigV7(value: unknown): CheckInConfig {
     },
     selection,
     ...(customCheckIn ? { customCheckIn } : {}),
+    ...(nativePagePath ? { nativePagePath } : {}),
+    ...(nativePageHint ? { nativePageHint } : {}),
     ...(routeOverrides ? { routeOverrides } : {}),
     ...(loginCheckIn ? { loginCheckIn } : {}),
   }

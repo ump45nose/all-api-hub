@@ -141,7 +141,12 @@ describe("native personal check-in browser login", () => {
     page(image, "<button>退出登录</button>")
     localStorage.setItem("ip_token", "test-session")
     vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 403 }))
-    vi.mocked(fetch).mockResolvedValueOnce(new Response("<html>Sorry, you have been blocked / Attention Required! | Cloudflare</html>", { status: 403, headers: { "content-type": "text/html" } }))
+    vi.mocked(fetch).mockResolvedValueOnce(
+      new Response(
+        "<html>Sorry, you have been blocked / Attention Required! | Cloudflare</html>",
+        { status: 403, headers: { "content-type": "text/html" } },
+      ),
+    )
     await expect(restorePersonalBrowserLogin(1, image)).resolves.toBe(false)
     expect(reloadTab).not.toHaveBeenCalled()
     expect(fetch).toHaveBeenCalledTimes(1)
@@ -163,18 +168,14 @@ describe("native personal check-in browser login", () => {
       expect(click).not.toHaveBeenCalled()
     },
   )
-
 })
 
 describe("AgentRouter native OAuth consent control", () => {
   it("wires LinuxDO consent into the fresh OAuth flow without requiring a person in the popup", async () => {
-    const { createAgentRouterOAuthFlow } = await import(
-      "~/services/apiAdapters/newApi/account/agentRouterAccountLogin"
-    )
+    const { createAgentRouterOAuthFlow } =
+      await import("~/services/apiAdapters/newApi/account/agentRouterAccountLogin")
     const flow = createAgentRouterOAuthFlow("linuxdo")
-    expect(flow.authorizationInteraction?.action).toBe(
-      "approveLinuxDoOAuth",
-    )
+    expect(flow.authorizationInteraction?.action).toBe("approveLinuxDoOAuth")
     expect(
       flow.authorizationInteraction?.isInteractionUrl(
         new URL(
@@ -195,7 +196,9 @@ describe("AgentRouter native OAuth consent control", () => {
         ),
       ),
     ).toBe(false)
-    expect(createAgentRouterOAuthFlow("github").authorizationInteraction).toBeUndefined()
+    expect(
+      createAgentRouterOAuthFlow("github").authorizationInteraction,
+    ).toBeUndefined()
   })
 
   beforeEach(() => {
@@ -213,9 +216,8 @@ describe("AgentRouter native OAuth consent control", () => {
   })
 
   it("clicks only the single native consent control for the exact prepared client and state", async () => {
-    const { handleApproveLinuxDoOAuth } = await import(
-      "~/services/apiService/newApiFamily/oauth/agentRouterContent"
-    )
+    const { handleApproveLinuxDoOAuth } =
+      await import("~/services/apiService/newApiFamily/oauth/agentRouterContent")
     const requested =
       "https://connect.linux.do/oauth2/authorize?response_type=code&client_id=agentrouter-client&state=secret-state"
     const currentUrl = new URL(requested)
@@ -253,9 +255,8 @@ describe("AgentRouter native OAuth consent control", () => {
       "https://connect.linux.do/oauth2/authorize?client_id=agentrouter-client&state=other-state",
     ],
   ])("does not click the consent control on %s", async (_label, requested) => {
-    const { handleApproveLinuxDoOAuth } = await import(
-      "~/services/apiService/newApiFamily/oauth/agentRouterContent"
-    )
+    const { handleApproveLinuxDoOAuth } =
+      await import("~/services/apiService/newApiFamily/oauth/agentRouterContent")
     vi.stubGlobal("location", new URL(requested))
     document.body.innerHTML =
       '<button>登录</button><a href="/oauth2/approve/test">允许</a>'

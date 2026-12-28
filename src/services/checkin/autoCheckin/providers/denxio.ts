@@ -7,18 +7,19 @@ import {
   SUB2API_AUTH_PERSISTENCE_STATUSES,
 } from "~/services/apiService/sub2api/auth/authSession"
 import {
+  DENXIO_DAILY_CHECK_IN_CLAIM_ENDPOINT,
   DENXIO_DAILY_CHECK_IN_ERROR_CODES,
   DENXIO_DAILY_CHECK_IN_RESULT_KINDS,
   fetchDenxioDailyCheckInStatus,
   performDenxioDailyCheckIn,
 } from "~/services/apiService/sub2api/checkin/denxioCheckIn"
+import type { Sub2ApiCheckInStatusAuth } from "~/services/apiService/sub2api/checkin/statusAuthentication"
 import { getSafeErrorMessage } from "~/services/apiService/sub2api/redaction"
 import { ApiError } from "~/services/apiTransport/errors"
 import {
   AUTO_CHECKIN_ERROR_CATEGORIES,
   classifyAutoCheckinError,
 } from "~/services/checkin/autoCheckin/errors"
-import { detectWithStatusReadback } from "~/services/checkin/autoCheckin/providers/detection"
 import {
   AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS,
   createTerminalFailureResult,
@@ -32,20 +33,26 @@ import {
 } from "~/types/autoCheckin"
 
 import type {
-  AutoCheckinProvider,
   AutoCheckinProviderContext,
   AutoCheckinProviderReadContext,
 } from "./contracts"
+import { withSub2ApiCheckInExecution } from "./sub2apiExecution"
 import {
   createSub2ApiCheckInMutationRequest,
   createSub2ApiCheckInReadRequest,
   getSub2ApiCheckInReadiness,
+  observedSub2ApiAlreadyChecked,
+  readUsdAwards,
   toSub2ApiCheckInStatus,
 } from "./sub2apiShared"
 
-const readStatus = async (context: AutoCheckinProviderReadContext) => {
+const readStatus = async (
+  context: AutoCheckinProviderReadContext,
+  auth?: Sub2ApiCheckInStatusAuth,
+) => {
   const status = await fetchDenxioDailyCheckInStatus(
     createSub2ApiCheckInReadRequest(context),
+    auth,
   )
   return toSub2ApiCheckInStatus(status, context.observedAt)
 }
@@ -139,18 +146,14 @@ const mapMutationError = (
   }
 }
 
-export const denxioProvider: AutoCheckinProvider = {
+export const denxioProvider = withSub2ApiCheckInExecution({
   requiresAuthoritativeStatusBeforeMutation: true,
 
   getReadiness: getSub2ApiCheckInReadiness,
 
-  detect(context) {
-    return detectWithStatusReadback(context, readStatus)
-  },
-
   getStatus: readStatus,
 
-  async checkIn(account, context) {
+  async checkIn(account, context, attempt) {
     const status = context.statusProof
     if (
       status?.availability !== CHECK_IN_METHOD_AVAILABILITIES.Enabled ||
@@ -161,8 +164,12 @@ export const denxioProvider: AutoCheckinProvider = {
 
     try {
       const result = await performDenxioDailyCheckIn(
-        createSub2ApiCheckInMutationRequest(account as SiteAccount, context),
-        { beforeRecoveredMutation: context.beforeRecoveredMutation },
+        attempt?.request ??
+          createSub2ApiCheckInMutationRequest(account as SiteAccount, context),
+        {
+          ...attempt?.recovery,
+          beforeRecoveredMutation: context.beforeRecoveredMutation,
+        },
       )
       switch (result.kind) {
         case DENXIO_DAILY_CHECK_IN_RESULT_KINDS.Applied:
@@ -171,8 +178,25 @@ export const denxioProvider: AutoCheckinProvider = {
             messageKey:
               AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.checkinSuccessful,
             data: { rewardAmount: result.rewardAmount },
+            awards: readUsdAwards(account as SiteAccount, result.rewardAmount, {
+              operation: DENXIO_DAILY_CHECK_IN_CLAIM_ENDPOINT,
+              field: "record.amount",
+              ...(result.rewardRecordId
+                ? {
+                    event: {
+                      namespace: "denxio-checkin-record",
+                      id: result.rewardRecordId,
+                    },
+                  }
+                : {}),
+            }),
           }
         case DENXIO_DAILY_CHECK_IN_RESULT_KINDS.AlreadyChecked:
+          if (result.statusObservation)
+            return observedSub2ApiAlreadyChecked(
+              account as SiteAccount,
+              result.statusObservation,
+            )
           return {
             status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
             messageKey:
@@ -189,4 +213,4 @@ export const denxioProvider: AutoCheckinProvider = {
       return mapMutationError(error, context)
     }
   },
-}
+})

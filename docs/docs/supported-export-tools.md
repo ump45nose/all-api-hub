@@ -62,6 +62,8 @@ Cursor++ 当前支持以下协议类型：
 
 ## Kilo Code / Roo Code 导出
 
+在 API 凭据库勾选一条或多条凭据，再点击底部浮动工具栏中的 Kilo Code 图标。切换端点会保留选区，点击已选数量可按端点查看和移除凭据。
+
 ### Kilo Code 7.x
 
 选择 Kilo Code 7.x 后，每个账号密钥或 API 凭据会导出为一个名称易读的 `provider`。每个 `provider` 都包含从对应接口发现并规范化的全部模型 ID，以及为该 `provider` 手动输入并保留的模型 ID。无论模型 ID 来自接口还是手动输入，被包含在导出中都不代表 All API Hub 验证了该模型适用于所有工作流。请先选择默认 `model`；导出多个 `provider` 时，还需选择默认 `provider`。
@@ -79,7 +81,7 @@ Cursor++ 当前支持以下协议类型：
 - **下载设置文件**：点击“下载 Kilo 7.x 设置”，再到 Kilo Code 的设置 → About Kilo Code → Import 中选择下载的 `kilo-settings.json`，确认内容后保存。下载文件是可直接走当前 Kilo Code 导入流程的设置文件。
 - **复制配置**：点击“复制 provider 配置”会得到顶层 `{ provider, model }` 片段。请把这两个字段合并到现有设置 JSON 的同名顶层字段；这个片段本身不是完整的导入文件。
 
-Kilo Code 当前的设置导入大小上限为 1 MiB。文件超出限制时，单个 API 凭据导出需改用复制配置并手动合并；账号密钥批量导出可减少选中的 `provider`，或改用复制配置并手动合并。
+Kilo Code 当前的设置导入大小上限为 1 MiB。文件超出限制时，单个 API 凭据导出需改用复制配置并手动合并；批量导出账号密钥或 API 凭据时，可减少选中的 `provider`，或改用复制配置并手动合并。
 
 ::: tip 导入后 API 密钥字段可能为空
 导入包含内联 API 密钥的设置后，Kilo Code 的 `provider` 编辑页可能仍将 API 密钥字段显示为空。这是 Kilo Code 当前的界面限制，不表示导出失败：导入的内联密钥与编辑器认证状态分开存储，运行时仍可使用该密钥。
@@ -95,11 +97,11 @@ Kilo Code 当前的设置导入大小上限为 1 MiB。文件超出限制时，�
 
 | 产品            | 官方描述                                                                                                                        | 官方链接                                                                            |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| [OmniRoute](./omniroute-integration.md) | 自建 AI 网关，内置大量 provider，支持作用域访问令牌与连接级上游地址覆盖。 | [GitHub](https://github.com/diegosouzapw/OmniRoute) |
+| [OmniRoute](./omniroute-integration.md) | 自建 AI 网关，内置大量 provider，支持作用域访问令牌与连接级上游地址覆盖。 | [GitHub](https://github.com/cheaper-inference/OmniRoute) |
 | [CLIProxyAPI](./cliproxyapi-integration.md) | 将 Gemini CLI、Antigravity、ChatGPT Codex、Claude Code、Qwen Code、iFlow 封装为兼容 OpenAI / Gemini / Claude / Codex 的 API 服务。 | [文档](https://help.router-for.me/) / [GitHub](https://github.com/router-for-me/CLIProxyAPI)                          |
 | New API         | 统一的 AI 模型聚合与分发中心。                                                                                                  | [官网](https://www.newapi.ai/) / [GitHub](https://github.com/QuantumNous/new-api)   |
-| Sub2API         | Sub2API-CRS2 一站式开源中转服务，让 Claude、OpenAI、Gemini、Antigravity 订阅统一接入。                                          | [GitHub](https://github.com/Wei-Shaw/sub2api)                                       |
 | Magpie          | 面向 AI 编程工具的模型网关，可从菜单栏为 Codex、Claude Code 等工具切换模型服务。 | [GitHub](https://github.com/yetone/magpie) |
+| Sub2API         | Sub2API-CRS2 一站式开源中转服务，让 Claude、OpenAI、Gemini、Antigravity 订阅统一接入。                                          | [GitHub](https://github.com/Wei-Shaw/sub2api)                                       |
 | [gpt-load](./gpt-load-integration.md) | 自建 AI 网关（Go 编写），分组即渠道驱动＋密钥池，架构轻量、内置驱动丰富。 | [GitHub](https://github.com/tbphp/gpt-load) |
 | AxonHub         | 开源 AI Gateway，可通过任意 SDK 调用 100+ LLM，内置故障切换、负载均衡、成本控制与全链路追踪。                                   | [官网](https://axonhub.onrender.com/) / [GitHub](https://github.com/looplj/axonhub) |
 | Claude Code Hub | 面向团队的多供应商 AI API 代理与运营平台，统一接入 Claude、OpenAI Compatible、Codex 与 Gemini，并支持弹性调度、监控与价格管理。 | [GitHub](https://github.com/ding113/claude-code-hub)                                |

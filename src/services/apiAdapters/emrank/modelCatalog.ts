@@ -5,7 +5,10 @@ import {
   type EmRankCatalogModel,
 } from "~/services/apiService/emrank/catalog"
 import { EMRANK_TOKEN_ASSET } from "~/services/apiService/emrank/constants"
-import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
+import {
+  MODEL_GROUP_ACCESS_EVIDENCE_KINDS,
+  type ModelCatalogSnapshot,
+} from "~/services/modelCatalog/snapshot"
 import { MODEL_LIST_PRICING_KINDS } from "~/services/modelList/pricingModel"
 import {
   QUOTA_COMPARISON_SCOPES,
@@ -148,10 +151,17 @@ export async function fetchEmRankPricing(
   request: Parameters<typeof fetchCatalogModels>[0],
 ): Promise<ModelCatalogSnapshot> {
   const models = await fetchCatalogModels(request)
-  const origin = new URL(request.baseUrl).origin
+  return createEmRankSnapshot(models, new URL(request.baseUrl).origin)
+}
+
+/** Apply the native rates and specification facts to each catalog model. */
+export function createEmRankSnapshot(
+  models: EmRankCatalogModel[],
+  origin: string,
+): ModelCatalogSnapshot {
   return {
     success: true,
-    groupAccess: { kind: "not-applicable" },
+    groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.NOT_APPLICABLE },
     groupRatios: {},
     data: models.map((model) => ({
       model_name: model.id,

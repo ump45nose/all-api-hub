@@ -1,3 +1,5 @@
+import type { BrowserContext } from "@playwright/test"
+
 import { SITE_TYPES } from "~/constants/siteType"
 import {
   ACCOUNT_MANAGEMENT_TEST_IDS,
@@ -14,14 +16,17 @@ import {
   seedUserPreferences,
   stubLlmMetadataIndex,
 } from "~~/e2e/utils/commonUserFlows"
-import { getServiceWorker } from "~~/e2e/utils/extensionState"
+import {
+  getServiceWorker,
+  holdExtensionTabNavigation,
+} from "~~/e2e/utils/extensionState"
 import { waitForExtensionRoot } from "~~/e2e/utils/lazyLoading"
+import { parallelizeShardableSpec } from "~~/e2e/utils/parallelizeShardableSpec"
 
 import {
   checkAimlapiRejectedCredential,
   checkAimlapiSavedCredentials,
   openAimlapiAuthForm,
-  runAimlapiAuthMatrix,
 } from "../scripts/suites/aimlapi/auth.mjs"
 import { runAimlapiUiTest } from "../scripts/suites/aimlapi/ui.mjs"
 
@@ -41,6 +46,90 @@ const key = {
   monthly_usage_usd: 0,
 }
 
+test.beforeEach(async ({ context }) => {
+  await stubLlmMetadataIndex(context, { rejectUnmatchedRequests: true })
+  // A reusable test profile can retain a real console session. Each scenario
+  // starts signed out; the logged-in scenario installs its own synthetic cookie.
+  await context.clearCookies({
+    name: "playground.token",
+    domain: /(^|\.)aimlapi\.com$/,
+  })
+
+  await holdExtensionTabNavigation(context, "https://aimlapi.com/app/keys")
+
+  // Scenario routes registered later take precedence. A missing provider mock
+  // must fail here instead of depending on the live console or its assets.
+  await context.route(
+    /^https:\/\/(?:[\w-]+\.)?aimlapi\.com\//,
+    async (route) => {
+      await route.abort("blockedbyclient")
+      throw new Error(
+        `Unmocked AI/ML API request: ${new URL(route.request().url()).pathname}`,
+      )
+    },
+  )
+  await context.route("https://aimlapi.com/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<html><title>AI/ML API</title></html>",
+    }),
+  )
+  // Use client navigation so Playwright intercepts both requests; an HTTP
+  // redirect would bypass the login page's route handler.
+  await context.route("https://aimlapi.com/app/keys", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: "<html><script>location.replace('/app/auth/login?returnTo=/keys')</script></html>",
+    }),
+  )
+  await context.route(
+    "https://aimlapi.com/app/auth/login?returnTo=/keys",
+    (route) =>
+      route.fulfill({
+        contentType: "text/html",
+        body: "<html><title>Mock AI/ML API sign-in</title></html>",
+      }),
+  )
+})
+
+test("shared authentication runner accepts the mocked sign-in redirect", async ({
+  context,
+  extensionId,
+}) => {
+  await setupAuthenticationScenario({ context, extensionId })
+  // Deliver the real acquisition tab after navigation, so the runner cannot
+  // accept the intermediate /app/keys URL before checking the login destination.
+  const redirectedContext = new Proxy(context, {
+    get(target, property) {
+      if (property === "waitForEvent")
+        return async (event: "page") => {
+          const keysPage = await target.waitForEvent(event)
+          try {
+            await expect(keysPage).toHaveURL(
+              "https://aimlapi.com/app/auth/login?returnTo=/keys",
+            )
+            await expect(keysPage).toHaveTitle("Mock AI/ML API sign-in")
+            return keysPage
+          } catch (error) {
+            await keysPage.close()
+            throw error
+          }
+        }
+      const value = Reflect.get(target, property)
+      return typeof value === "function" ? value.bind(target) : value
+    },
+  })
+  const form = await openAimlapiAuthForm({
+    context: redirectedContext,
+    extensionId,
+  })
+  try {
+    await expect(form.dialog).toBeVisible()
+  } finally {
+    await form.page.close()
+  }
+})
+
 test("editing an AIMLAPI account offers one credential detection action", async ({
   page,
   context,
@@ -50,7 +139,6 @@ test("editing an AIMLAPI account offers one credential detection action", async 
   await page.emulateMedia({ reducedMotion: "reduce" })
   await forceExtensionLanguage(page, "en")
   await installExtensionPageGuards(page)
-  await stubLlmMetadataIndex(context)
   const worker = await getServiceWorker(context)
   await seedUserPreferences(worker, {
     refreshOnOpen: false,
@@ -100,13 +188,6 @@ test("live runner verifies pasted credentials, saves and cleans its onboarding a
     warnOnDuplicateAccountAdd: false,
     tempWindowFallback: { enabled: false },
   })
-  await stubLlmMetadataIndex(context)
-  await context.route("https://aimlapi.com/**", (route) =>
-    route.fulfill({
-      contentType: "text/html",
-      body: "<html><title>AI/ML API</title></html>",
-    }),
-  )
   const requests: { path: string; credential: string }[] = []
   await context.route("https://api.aimlapi.com/**", async (route) => {
     const request = route.request()
@@ -166,18 +247,21 @@ test("live runner verifies pasted credentials, saves and cleans its onboarding a
   expect(await readStoredAccounts(serviceWorker)).toEqual([])
 })
 
-test("authentication matrix saves each supported combination and rejects invalid primary credentials", async ({
+async function setupAuthenticationScenario({
   context,
   extensionId,
-}) => {
-  test.setTimeout(180000)
+}: {
+  context: BrowserContext
+  extensionId: string
+}) {
   const serviceWorker = await getServiceWorker(context)
   await seedStoredAccounts(serviceWorker, [])
   await seedUserPreferences(serviceWorker, {
     warnOnDuplicateAccountAdd: false,
-    tempWindowFallback: { enabled: false },
+    // The credential matrix repeatedly opens the signed-out console. Keep
+    // those reads in tabs; native window presentation has separate E2E coverage.
+    tempWindowFallback: { enabled: false, tempContextMode: "tab" },
   })
-  await stubLlmMetadataIndex(context)
   const requests: { path: string; credential: string }[] = []
   await context.route("https://api.aimlapi.com/**", async (route) => {
     const request = route.request()
@@ -223,8 +307,93 @@ test("authentication matrix saves each supported combination and rejects invalid
     managementKey: primary,
     apiKey: regular,
   }
-  const results = await runAimlapiAuthMatrix(options)
-  expect(results.every((r) => r.status === "passed")).toBe(true)
+  return { options, requests }
+}
+
+test.describe("authentication matrix", () => {
+  // These credential combinations share no saved account or browser state.
+  // Give each its own ordinary deadline and retry instead of one 180s budget.
+  parallelizeShardableSpec({ preserveSharedProfileOrder: true })
+
+  const expectBillingCredentials = (
+    requests: Awaited<
+      ReturnType<typeof setupAuthenticationScenario>
+    >["requests"],
+  ) => {
+    expect(
+      requests
+        .filter((r) => r.path.startsWith("/v2/billing"))
+        .every((r) => r.credential === regular),
+    ).toBe(true)
+  }
+
+  test("blocks saving without a primary key", async ({
+    context,
+    extensionId,
+  }) => {
+    const { options, requests } = await setupAuthenticationScenario({
+      context,
+      extensionId,
+    })
+    const form = await openAimlapiAuthForm(options)
+    try {
+      await expect(form.primary).toHaveValue("")
+      await expect(form.regular).toHaveValue("")
+      await expect(form.dialog).toContainText("Use an AI/ML API management key")
+      await expect(form.save).toBeDisabled()
+      await form.regular.fill(regular)
+      await expect(form.save).toBeDisabled()
+    } finally {
+      await form.page.close()
+    }
+    expectBillingCredentials(requests)
+  })
+
+  for (const supplemental of ["", regular]) {
+    test(`saves and reopens ${supplemental ? "both keys" : "a management key"}`, async ({
+      context,
+      extensionId,
+    }) => {
+      const { options, requests } = await setupAuthenticationScenario({
+        context,
+        extensionId,
+      })
+      await checkAimlapiSavedCredentials(options, {
+        primary,
+        regular: supplemental,
+      })
+      expectBillingCredentials(requests)
+      expect(
+        requests.some((r) => r.path === "/v1/key" && r.credential === primary),
+      ).toBe(true)
+    })
+
+    test(`rejects an invalid primary key ${supplemental ? "with a valid regular key" : "on its own"}`, async ({
+      context,
+      extensionId,
+    }) => {
+      const { options, requests } = await setupAuthenticationScenario({
+        context,
+        extensionId,
+      })
+      await checkAimlapiRejectedCredential(options, {
+        primary: "aah-invalid-credential",
+        regular: supplemental,
+        message: "The AI/ML API key is invalid or has expired.",
+      })
+      expectBillingCredentials(requests)
+    })
+  }
+})
+
+test("authentication keeps replacement credentials after saving and reopening", async ({
+  context,
+  extensionId,
+}) => {
+  const { options, requests } = await setupAuthenticationScenario({
+    context,
+    extensionId,
+  })
   await checkAimlapiSavedCredentials(options, {
     primary,
     regular,
@@ -233,37 +402,41 @@ test("authentication matrix saves each supported combination and rejects invalid
       { primary: "e2e-management-replacement", regular: "" },
     ],
   })
-  for (const [credential, message] of [
-    ["revoked", "The AI/ML API key is invalid or has expired."],
-    [
-      "denied",
-      "This AI/ML API credential cannot perform that action. Key management needs a management key; balance and billing need a regular API key.",
-    ],
-  ] as const) {
-    await checkAimlapiRejectedCredential(options, {
-      primary: credential,
-      message,
-    })
-  }
   expect(
     requests
       .filter((r) => r.path.startsWith("/v2/billing"))
       .every((r) => r.credential === regular),
   ).toBe(true)
-  for (const supplemental of ["revoked", "denied"]) {
-    await checkAimlapiRejectedCredential(options, {
-      primary,
-      regular: supplemental,
-      message:
-        supplemental === "revoked"
-          ? "The AI/ML API key is invalid or has expired."
-          : "This AI/ML API credential cannot perform that action. Key management needs a management key; balance and billing need a regular API key.",
+})
+
+for (const field of ["primary", "supplemental"] as const) {
+  for (const credential of ["revoked", "denied"] as const) {
+    test(`authentication rejects a ${credential} ${field} credential`, async ({
+      context,
+      extensionId,
+    }) => {
+      const { options, requests } = await setupAuthenticationScenario({
+        context,
+        extensionId,
+      })
+      await checkAimlapiRejectedCredential(options, {
+        primary: field === "primary" ? credential : primary,
+        regular: field === "supplemental" ? credential : "",
+        message:
+          credential === "revoked"
+            ? "The AI/ML API key is invalid or has expired."
+            : "This AI/ML API credential cannot perform that action. Key management needs a management key; balance and billing need a regular API key.",
+      })
+      expect(
+        requests.some(
+          (r) =>
+            r.path === "/v1/key" &&
+            r.credential === (field === "primary" ? credential : primary),
+        ),
+      ).toBe(true)
     })
   }
-  expect(
-    requests.some((r) => r.path === "/v1/key" && r.credential === primary),
-  ).toBe(true)
-})
+}
 
 test("clearing the primary key blocks saving even when a regular key remains", async ({
   context,
@@ -278,7 +451,7 @@ test("clearing the primary key blocks saving even when a regular key remains", a
     await form.regular.fill(regular)
     await expect(form.save).toHaveCount(0)
     await form.primary.clear()
-    await expect(form.save).toHaveCount(0)
+    await expect(form.save).toBeDisabled()
     await expect(form.regular).toHaveValue(regular)
   } finally {
     await form.page.close()
@@ -297,7 +470,6 @@ test("logged-in automatic onboarding fills identity and both credentials before 
     warnOnDuplicateAccountAdd: false,
     tempWindowFallback: { enabled: true },
   })
-  await stubLlmMetadataIndex(context)
   await context.addCookies([
     {
       url: "https://aimlapi.com",
@@ -414,7 +586,7 @@ test("logged-in automatic onboarding fills identity and both credentials before 
     "This site shows the full key only when it is created",
   )
   await page.screenshot({
-    path: ".scratch/aimlapi-integration/artifacts/account-key-badge.png",
+    path: test.info().outputPath("account-key-badge.png"),
     animations: "disabled",
   })
   await regularRow
@@ -433,7 +605,6 @@ test("AIMLAPI budget details preserve unknown and independently reported counter
   await forceExtensionLanguage(page, "en")
   await page.emulateMedia({ reducedMotion: "reduce" })
   await page.setViewportSize({ width: 1600, height: 1100 })
-  await stubLlmMetadataIndex(context)
   const counters = [
     {},
     { spent_usd: 2 },
@@ -498,22 +669,29 @@ test("AIMLAPI budget details preserve unknown and independently reported counter
   await expect(rows).toHaveCount(4)
   for (const record of records) {
     const row = rows.filter({ hasText: record.name })
-    await expect(row).toContainText("$9")
-    await expect(row).not.toContainText("Used $0")
+    await expect(row.locator("dl").filter({ hasText: "Limit" })).toContainText(
+      /Limit\s*USD\s*9\.00/,
+    )
+    await expect(row).toContainText("Monthly")
   }
   const unknown = rows.filter({ hasText: "Unknown counters" })
-  await expect(unknown).toContainText("$9 · Monthly")
-  await expect(unknown).not.toContainText("remaining $")
+  const unknownBudget = unknown.locator("dl").filter({ hasText: "Limit" })
+  await expect(unknownBudget).toContainText(/Remaining\s*N\/A/)
+  await expect(unknownBudget).not.toContainText("Used")
   const knownSpend = rows.filter({ hasText: "Known spend" })
-  await expect(knownSpend).toContainText("$2 / $9 · Monthly")
-  await expect(knownSpend).not.toContainText("remaining $")
+  const spendBudget = knownSpend.locator("dl").filter({ hasText: "Limit" })
+  await expect(spendBudget).toContainText(/Used\s*USD\s*2\.00/)
+  await expect(spendBudget).toContainText(/Remaining\s*N\/A/)
   const knownRemaining = rows.filter({ hasText: "Known remaining" })
-  await expect(knownRemaining).toContainText("$9 · Monthly")
-  await expect(knownRemaining).toContainText("$3")
-  await expect(knownRemaining).not.toContainText("Used $")
+  const remainingBudget = knownRemaining
+    .locator("dl")
+    .filter({ hasText: "Limit" })
+  await expect(remainingBudget).toContainText(/Remaining\s*USD\s*3\.00/)
+  await expect(remainingBudget).not.toContainText("Used")
   const reported = rows.filter({ hasText: "Reported counters" })
-  await expect(reported).toContainText("Used $2 / $9 · remaining $3")
-  await expect(reported).not.toContainText("remaining $7")
+  const reportedBudget = reported.locator("dl").filter({ hasText: "Limit" })
+  await expect(reportedBudget).toContainText(/Used\s*USD\s*2\.00/)
+  await expect(reportedBudget).toContainText(/Remaining\s*USD\s*3\.00/)
   await expect(reported).toContainText("Resets")
   await expect(reported).not.toContainText("Rolling window")
   await unknown.screenshot({

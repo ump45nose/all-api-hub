@@ -2,10 +2,12 @@ import {
   expect,
   type BrowserContext,
   type ConsoleMessage,
+  type Frame,
   type Page,
   type Worker,
 } from "@playwright/test"
 
+import { CURRENCIES } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
 import {
   SPONSOR_CATALOG_SCHEMA_VERSION,
@@ -24,8 +26,14 @@ import {
   STORAGE_LOCKS,
 } from "~/services/core/storageKeys"
 import { USAGE_HISTORY_STORAGE_KEYS } from "~/services/history/usageHistory/constants"
+import {
+  LDOH_ORIGIN,
+  LDOH_SITES_ENDPOINT,
+} from "~/services/integrations/ldohSiteLookup/constants"
 import type { ModelPricing } from "~/services/modelList/pricingModel"
 import { MODEL_METADATA_URL } from "~/services/models/modelMetadata/constants"
+import { PRODUCT_ANNOUNCEMENT_REMOTE_URL } from "~/services/productAnnouncements/remoteFeed"
+import { AutoCheckinMessageTypes } from "~/services/runtimeMessaging/messageTypes"
 import { SITE_ANNOUNCEMENTS_STORE_SCHEMA_VERSION } from "~/services/siteAnnouncements/constants"
 import { API_TYPES } from "~/services/verification/aiApiVerification/types"
 import {
@@ -38,15 +46,13 @@ import {
 import {
   API_CREDENTIAL_PROFILES_CONFIG_VERSION,
   type ApiCredentialProfile,
+  type ApiCredentialProfileLink,
 } from "~/types/apiCredentialProfiles"
 import type {
   AutoCheckinStatus,
   CheckinAccountResult,
 } from "~/types/autoCheckin"
-import {
-  DAILY_BALANCE_HISTORY_STORE_SCHEMA_VERSION,
-  type DailyBalanceHistoryStore,
-} from "~/types/dailyBalanceHistory"
+import type { DailyBalanceHistoryCaptureSource } from "~/types/dailyBalanceHistory"
 import type { SiteAnnouncementStoreState } from "~/types/siteAnnouncements"
 import {
   USAGE_HISTORY_STORE_SCHEMA_VERSION,
@@ -55,6 +61,8 @@ import {
 } from "~/types/usageHistory"
 import type { DeepPartial } from "~/types/utils"
 import { deepOverride } from "~/utils"
+import { sendTypedRuntimeMessageFromPage } from "~~/e2e/utils/runtimeMessaging"
+import bundledAnnouncements from "~~/public/product-announcements.json" with { type: "json" }
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 
 import { setPlasmoStorageValue } from "./extensionState"
@@ -110,8 +118,10 @@ export const E2E_NEW_API_RC22_AUTH = {
   sessionId: "rc22-session",
 } as const
 
-/** Scenario-specific console-error patterns that should not fail the test. */
+/** Scenario-specific filtering and source reporting for console errors. */
 export type ExtensionPageGuardOptions = {
+  /** Keep configured provider paths out of real-site failure logs. */
+  omitConsoleErrorSource?: boolean
   ignoreConsoleErrorPatterns?: RegExp[]
   ignoreConsoleError?: (message: ConsoleMessage) => boolean
 }
@@ -128,17 +138,6 @@ const AUTO_CHECKIN_STATUS_STORAGE_KEY = "autoCheckin_status"
  * options page fail silently in the background.
  */
 export function installExtensionPageGuards(
-  page: Page,
-  options?: ExtensionPageGuardOptions,
-) {
-  installExtensionPageGuardsWithOptions(page, options)
-}
-
-/**
- * Same as {@link installExtensionPageGuards}, but allows narrowly ignoring
- * known-noisy console errors for scenario-specific real-site flows.
- */
-function installExtensionPageGuardsWithOptions(
   page: Page,
   options: ExtensionPageGuardOptions = {},
 ) {
@@ -160,9 +159,10 @@ function installExtensionPageGuardsWithOptions(
     }
 
     const { url, lineNumber, columnNumber } = message.location?.() ?? {}
-    const source = url
-      ? ` (${url}:${lineNumber ?? 0}:${columnNumber ?? 0})`
-      : ""
+    const source =
+      url && !options.omitConsoleErrorSource
+        ? ` (${url}:${lineNumber ?? 0}:${columnNumber ?? 0})`
+        : ""
 
     throw new Error(`${text}${source}`)
   })
@@ -185,16 +185,38 @@ export async function forceExtensionLanguage(page: Page, language = "en") {
  * Reuse deterministic external catalog payloads so unrelated background
  * refreshes do not reach the network during these user-flow specs.
  */
-export async function stubLlmMetadataIndex(context: BrowserContext) {
-  await context.route(MODEL_METADATA_URL, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ models: [] }),
-    }),
-  )
-  await stubSponsorRemoteCatalog(context)
-  await stubCommunityRemoteCatalog(context)
+export async function stubLlmMetadataIndex(
+  context: BrowserContext,
+  {
+    rejectUnmatchedRequests = false,
+  }: { rejectUnmatchedRequests?: boolean } = {},
+) {
+  if (rejectUnmatchedRequests) {
+    // Register first so the exact fixture below wins; other paths on the
+    // metadata origin must fail locally without exposing request queries.
+    const origin = new URL(MODEL_METADATA_URL).origin
+    await context.route(
+      (url) => url.origin === origin,
+      async (route) => {
+        await route.abort("blockedbyclient")
+        const url = new URL(route.request().url())
+        throw new Error(
+          `Unstubbed model metadata request: ${url.origin}${url.pathname}`,
+        )
+      },
+    )
+  }
+  await Promise.all([
+    context.route(MODEL_METADATA_URL, (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ models: [] }),
+      }),
+    ),
+    stubSponsorRemoteCatalog(context),
+    stubCommunityRemoteCatalog(context),
+  ])
 }
 
 /**
@@ -202,22 +224,24 @@ export async function stubLlmMetadataIndex(context: BrowserContext) {
  * refreshes do not depend on a PR branch asset already existing on main.
  */
 export async function stubSponsorRemoteCatalog(context: BrowserContext) {
-  await context.route(SPONSOR_REMOTE_CATALOG_V5_URL, (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(E2E_SPONSOR_CATALOG_PAYLOAD),
-    }),
-  )
-  await context.route(
-    "https://raw.githubusercontent.com/qixing-jk/all-api-hub/main/resources/partners/icons/**",
-    (route) =>
+  await Promise.all([
+    context.route(SPONSOR_REMOTE_CATALOG_V5_URL, (route) =>
       route.fulfill({
-        status: 404,
-        contentType: "text/plain",
-        body: "Not Found",
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(E2E_SPONSOR_CATALOG_PAYLOAD),
       }),
-  )
+    ),
+    context.route(
+      "https://raw.githubusercontent.com/qixing-jk/all-api-hub/main/resources/partners/icons/**",
+      (route) =>
+        route.fulfill({
+          status: 404,
+          contentType: "text/plain",
+          body: "Not Found",
+        }),
+    ),
+  ])
 }
 
 /** Keeps community preloading independent of remote availability in unrelated E2E flows. */
@@ -226,6 +250,34 @@ export async function stubCommunityRemoteCatalog(context: BrowserContext) {
     "https://raw.githubusercontent.com/qixing-jk/all-api-hub/main/public/community-resources.v1.json",
     (route) => route.fulfill({ json: { schemaVersion: 1, channels: [] } }),
   )
+}
+
+/** Keep incidental feed refreshes local; scenario routes registered later override these. */
+export async function stubBackgroundRemoteFeeds(context: BrowserContext) {
+  await Promise.all([
+    context.route(PRODUCT_ANNOUNCEMENT_REMOTE_URL, (route) =>
+      route.fulfill({ json: bundledAnnouncements }),
+    ),
+    context.route(`${LDOH_ORIGIN}${LDOH_SITES_ENDPOINT}`, (route) =>
+      route.fulfill({ json: { sites: [] } }),
+    ),
+  ])
+}
+
+/** Block and record non-fixture HTTP traffic from every tab and the service worker. */
+export async function stubIsolatedPreviewNetwork(context: BrowserContext) {
+  const calls: string[] = []
+  // Playwright checks the last registered handler first. Register the guard
+  // and every shell fixture before yielding to in-flight startup requests.
+  await Promise.all([
+    context.route(/^https?:/, (route) => {
+      calls.push(new URL(route.request().url()).origin)
+      return route.abort()
+    }),
+    stubBackgroundRemoteFeeds(context),
+    stubLlmMetadataIndex(context),
+  ])
+  return calls
 }
 
 /**
@@ -271,7 +323,21 @@ export function createStoredAccount(
     },
   }
 
-  return normalizeSiteAccount(deepOverride(baseAccount, overrides))
+  const account = deepOverride(baseAccount, overrides)
+  for (const [field, value] of Object.entries(overrides.account_info ?? {})) {
+    if (value === undefined)
+      delete account.account_info[field as keyof typeof account.account_info]
+  }
+  return normalizeSiteAccount(account)
+}
+
+/** Reads the USD observation from a saved account without converting native quota. */
+export function getStoredAccountUsdObservation(
+  account: SiteAccount | undefined,
+) {
+  return account?.account_info.balance?.positions.find(
+    ({ asset }) => asset.kind === "currency" && asset.code === CURRENCIES.USD,
+  )?.amount
 }
 
 /**
@@ -361,17 +427,32 @@ export async function seedTagStore(
 /**
  * Persist daily balance snapshots for Balance History E2E scenarios.
  */
+export type ArchivedBalanceHistorySeed = Record<
+  string,
+  Record<
+    string,
+    {
+      quota: number
+      today_income: number | null
+      today_quota_consumption: number | null
+      capturedAt: number
+      source: DailyBalanceHistoryCaptureSource
+    }
+  >
+>
+
 export async function seedDailyBalanceHistoryStore(
   serviceWorker: Worker,
-  snapshotsByAccountId: DailyBalanceHistoryStore["snapshotsByAccountId"],
+  snapshotsByAccountId: ArchivedBalanceHistorySeed,
 ) {
   await setPlasmoStorageValue(
     serviceWorker,
     STORAGE_KEYS.DAILY_BALANCE_HISTORY_STORE,
     {
-      schemaVersion: DAILY_BALANCE_HISTORY_STORE_SCHEMA_VERSION,
+      schemaVersion: 3,
       snapshotsByAccountId,
-    } satisfies DailyBalanceHistoryStore,
+    },
+    { lock: STORAGE_LOCKS.DAILY_BALANCE_HISTORY },
   )
 }
 
@@ -419,10 +500,15 @@ export async function seedUsageHistoryStore(
   serviceWorker: Worker,
   accounts: Record<string, UsageHistoryAccountStore>,
 ) {
-  await setPlasmoStorageValue(serviceWorker, USAGE_HISTORY_STORAGE_KEYS.STORE, {
-    schemaVersion: USAGE_HISTORY_STORE_SCHEMA_VERSION,
-    accounts,
-  } satisfies UsageHistoryStore)
+  await setPlasmoStorageValue(
+    serviceWorker,
+    USAGE_HISTORY_STORAGE_KEYS.STORE,
+    {
+      schemaVersion: USAGE_HISTORY_STORE_SCHEMA_VERSION,
+      accounts,
+    } satisfies UsageHistoryStore,
+    { lock: STORAGE_LOCKS.USAGE_HISTORY },
+  )
 }
 
 /**
@@ -467,6 +553,18 @@ export async function seedUserPreferences(
     STORAGE_KEYS.USER_PREFERENCES,
     createStoredUserPreferences(overrides),
   )
+}
+
+/** Use the scheduler's locked same-day command instead of seeding alarm/state separately. */
+export async function seedTodayDailyRunTarget(page: Page) {
+  const response = await sendTypedRuntimeMessageFromPage<{
+    success: boolean
+    scheduledTime?: number
+    error?: string
+  }>(page, AutoCheckinMessageTypes.DebugScheduleDailyAlarmForToday, {
+    minutesFromNow: 60,
+  })
+  expect(response).toMatchObject({ success: true })
 }
 
 /** Preserve result-status discriminants when fixture identity is added later. */
@@ -530,6 +628,7 @@ export function createStoredApiCredentialProfile(
 export async function seedApiCredentialProfiles(
   serviceWorker: Worker,
   profiles: ApiCredentialProfile[],
+  links?: ApiCredentialProfileLink[],
 ) {
   await setPlasmoStorageValue(
     serviceWorker,
@@ -537,25 +636,23 @@ export async function seedApiCredentialProfiles(
     {
       version: API_CREDENTIAL_PROFILES_CONFIG_VERSION,
       profiles,
+      ...(links ? { links } : {}),
       lastUpdated: Date.now(),
     },
+    { lock: STORAGE_LOCKS.API_CREDENTIAL_PROFILES },
   )
 }
 
 /**
- * Match an already-open extension page against the expected path, hash, and
+ * Match an extension URL against the expected path, hash, and
  * optional query parameters used by popup quick-action navigations.
  */
-function isMatchingExtensionPage(
-  page: Page,
+function isMatchingExtensionUrl(
+  pageUrl: string,
   params: WaitForExtensionPageParams,
 ): boolean {
-  if (page.isClosed()) {
-    return false
-  }
-
   try {
-    const url = new URL(page.url())
+    const url = new URL(pageUrl)
     if (url.protocol !== "chrome-extension:") {
       return false
     }
@@ -595,28 +692,86 @@ export async function waitForExtensionPage(
   const excludedPages = new Set(
     params.reuseExistingPage === false ? context.pages() : [],
   )
+  const observedMatches = new Set<Page>()
+  const navigationListeners = new Map<Page, (frame: Frame) => void>()
+  const observePage = (page: Page) => {
+    if (excludedPages.has(page) || navigationListeners.has(page)) return
+    const observeNavigation = (frame: Frame) => {
+      if (
+        frame === page.mainFrame() &&
+        isMatchingExtensionUrl(frame.url(), params)
+      ) {
+        observedMatches.add(page)
+      }
+    }
+    navigationListeners.set(page, observeNavigation)
+    page.on("framenavigated", observeNavigation)
+    observeNavigation(page.mainFrame())
+  }
+  context.on("page", observePage)
+  context.pages().forEach(observePage)
   const findMatchingPage = () =>
     context
       .pages()
       .find(
         (page) =>
-          !excludedPages.has(page) && isMatchingExtensionPage(page, params),
+          !excludedPages.has(page) &&
+          !page.isClosed() &&
+          isMatchingExtensionUrl(
+            page.url(),
+            observedMatches.has(page)
+              ? { ...params, searchParams: {} }
+              : params,
+          ),
       )
 
-  // Chrome can emit the page event before its first navigation commits. Observe
-  // the destination as well as new pages, including navigation of reused tabs.
-  await expect
-    .poll(() => Boolean(findMatchingPage()), {
-      timeout: params.timeoutMs ?? 15_000,
-      message: `Waiting for extension page ${params.path}${params.hash ?? ""}`,
-    })
-    .toBe(true)
+  try {
+    // A route may consume action parameters before polling sees them. Remember
+    // the matching navigation, while still requiring the current destination.
+    await expect
+      .poll(() => Boolean(findMatchingPage()), {
+        timeout: params.timeoutMs ?? 15_000,
+        message: `Waiting for extension page ${params.path}${params.hash ?? ""}`,
+      })
+      .toBe(true)
 
-  const page = findMatchingPage()
-  if (!page)
-    throw new Error("Matching extension page closed before it was ready")
-  await page.waitForLoadState("domcontentloaded")
-  return page
+    const page = findMatchingPage()
+    if (!page)
+      throw new Error("Matching extension page closed before it was ready")
+    await page.waitForLoadState("domcontentloaded")
+    return page
+  } finally {
+    context.off("page", observePage)
+    for (const [page, listener] of navigationListeners) {
+      page.off("framenavigated", listener)
+    }
+  }
+}
+
+/** Default synthetic New API row for key-management workflows. */
+export function createStubApiToken(
+  overrides: Partial<NewApiToken> = {},
+): NewApiToken {
+  const nowSeconds = Math.floor(Date.now() / 1000)
+
+  return {
+    id: 1,
+    user_id: 1,
+    key: "sk-existing-token",
+    status: 1,
+    name: "Existing Key",
+    created_time: nowSeconds,
+    accessed_time: nowSeconds,
+    expired_time: -1,
+    remain_quota: -1,
+    unlimited_quota: true,
+    model_limits_enabled: false,
+    model_limits: "",
+    allow_ips: "",
+    used_quota: 0,
+    group: "default",
+    ...overrides,
+  }
 }
 
 /**
@@ -742,7 +897,9 @@ export async function stubNewApiSiteRoutes(
 
     if (
       method === "GET" &&
-      (url.pathname === "/api/user/info" || url.pathname === "/api/v1/auth/me")
+      (url.pathname === "/api/user/info" ||
+        url.pathname === "/api/v1/auth/me" ||
+        url.pathname === "/api/health")
     ) {
       await route.fulfill({
         status: 204,
@@ -937,6 +1094,15 @@ export async function stubNewApiSiteRoutes(
           success: false,
           message: "Management PAT required",
         }),
+      })
+      return
+    }
+
+    if (method === "GET" && url.pathname === "/api/user/xingya-checkin") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: false, message: "Unsupported route" }),
       })
       return
     }

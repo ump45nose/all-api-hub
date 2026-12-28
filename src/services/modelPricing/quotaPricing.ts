@@ -1,11 +1,22 @@
 import { z } from "zod"
 
+import { quotaAssetSchema } from "~/services/amounts/assets"
 import {
-  PRICING_METERS,
+  addDecimal,
+  divideDecimalByInteger,
+  floorDecimal,
+  multiplyDecimal,
+  parseDecimal,
+} from "~/services/amounts/decimal"
+import { ASSET_KINDS } from "~/services/amounts/financialConstants"
+import type { PublishedUnitPrice } from "~/services/modelList/pricingModel"
+import {
+  PRICE_RATE_UNITS,
   QUOTE_STATUSES,
   TOKENS_PER_MILLION,
 } from "~/services/modelPricing/pricingConstants"
-import { quotaAssetSchema } from "~/services/quotaAssets/quotaAsset"
+
+import { FLAT_TOKEN_METERS } from "./pricingPlan"
 
 /** Runtime values shared by quota plan validation, evaluation and presentation. */
 export const QUOTA_QUOTE_STATUSES = {
@@ -30,13 +41,6 @@ export const QUOTA_ROUNDING_MODES = {
   None: "none",
 } as const
 
-const quotaMeters = [
-  PRICING_METERS.INPUT,
-  PRICING_METERS.OUTPUT,
-  PRICING_METERS.CACHE_READ,
-  PRICING_METERS.CACHE_WRITE,
-] as const
-
 const nonnegative = z.number().finite().nonnegative()
 
 /** Quota assets have their own identity; matching labels do not imply equivalence. */
@@ -45,7 +49,7 @@ export const quotaPricingPlanSchema = z.strictObject({
   /** Amount of the atomic quota asset consumed per measured model Token. */
   rates: z
     .partialRecord(
-      z.enum(quotaMeters),
+      z.enum(FLAT_TOKEN_METERS),
       z.strictObject({
         amount: nonnegative,
         per: z.number().finite().positive(),
@@ -69,10 +73,30 @@ export const quotaPricingPlanSchema = z.strictObject({
   /** Reference rates with unresolved adjustments can only compare within a source. */
   comparisonScope: z.enum(QUOTA_COMPARISON_SCOPES),
   rounding: z.enum(QUOTA_ROUNDING_MODES),
-  sourceUrl: z.url({ protocol: /^https?$/ }),
+  sourceUrl: z.url({ protocol: /^https?$/ }).optional(),
 })
 
 export type QuotaPricingPlan = z.infer<typeof quotaPricingPlanSchema>
+
+/** Only unconditional token rates in the plan's own asset can price a workload. */
+export function quotaTokenRates(
+  prices: readonly PublishedUnitPrice[],
+  assetId: string,
+): QuotaPricingPlan["rates"] {
+  const rates: QuotaPricingPlan["rates"] = {}
+  for (const price of prices) {
+    if (
+      price.asset.kind !== ASSET_KINDS.Quota ||
+      price.asset.id !== assetId ||
+      price.condition ||
+      price.unit !== PRICE_RATE_UNITS.TOKEN
+    )
+      continue
+    const meter = FLAT_TOKEN_METERS.find((key) => key === price.meter)
+    if (meter) rates[meter] = { amount: price.amount, per: price.per }
+  }
+  return rates
+}
 
 export type QuotaUsage = Partial<
   Record<keyof QuotaPricingPlan["rates"], number | null>
@@ -107,7 +131,10 @@ export function quoteQuotaUsage(
   const plan = parsed.data
   let total = 0
   let quantity = 0
-  for (const meter of quotaMeters) {
+  // Retain exact terminating native arithmetic until the provider's final floor.
+  // Weighted comparisons and other denominators remain approximate quotes.
+  let exactTotal: string | undefined = options.comparison ? undefined : "0"
+  for (const meter of FLAT_TOKEN_METERS) {
     const value = usage[meter] === undefined ? 0 : usage[meter]
     if (options.comparison && value == null) continue
     if (
@@ -122,6 +149,19 @@ export function quoteQuotaUsage(
     if (!rate) return { ...result, reason: QUOTA_QUOTE_REASONS.MissingRate }
     total += (value * rate.amount) / rate.per
     quantity += value
+    if (exactTotal !== undefined) {
+      try {
+        exactTotal = addDecimal(
+          exactTotal,
+          divideDecimalByInteger(
+            multiplyDecimal(String(value), parseDecimal(rate.amount) ?? ""),
+            rate.per,
+          ),
+        )
+      } catch {
+        exactTotal = undefined
+      }
+    }
   }
   if (options.comparison) {
     if (!(quantity > 0) || !Number.isFinite(quantity))
@@ -139,7 +179,16 @@ export function quoteQuotaUsage(
     if (value === undefined) result.missingAdjustments.push(adjustment.id)
     else if (!Number.isFinite(value) || value < 0)
       return { ...result, reason: QUOTA_QUOTE_REASONS.InvalidUsage }
-    else multiplier *= value
+    else {
+      multiplier *= value
+      if (exactTotal !== undefined) {
+        try {
+          exactTotal = multiplyDecimal(exactTotal, parseDecimal(value) ?? "")
+        } catch {
+          exactTotal = undefined
+        }
+      }
+    }
   }
   const amount = total * multiplier
   if (
@@ -155,7 +204,9 @@ export function quoteQuotaUsage(
     amount: result.missingAdjustments.length
       ? null
       : !options.comparison && plan.rounding === QUOTA_ROUNDING_MODES.Floor
-        ? Math.floor(amount)
+        ? exactTotal === undefined
+          ? Math.floor(amount)
+          : Number(floorDecimal(exactTotal))
         : amount,
     missingAdjustments: result.missingAdjustments,
   }

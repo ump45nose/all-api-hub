@@ -61,9 +61,7 @@ export default function ResourceCenterSettings() {
       id={SETTINGS_ANCHORS.AI_RESOURCE_CENTER}
       title={t("resourceCenter.title")}
       description={t("resourceCenter.description")}
-      resetDisabled
-      resetRequiresConfirmation={false}
-      onReset={async () => ({ ok: true })}
+      resetNotApplicable="external-consent"
     >
       <div className="space-y-density-4">
         <div className="flex items-center justify-between">
@@ -94,20 +92,20 @@ export default function ResourceCenterSettings() {
             onChange={(e) => setConfig({ ...config, token: e.target.value })}
           />
         </FormField>
-        <p className="text-muted-foreground text-sm">
+        <p className="text-sm text-muted-foreground">
           {t("resourceCenter.pending", { count: pending })} ·{" "}
           {t("resourceCenter.lastAck", {
             time: last || t("resourceCenter.never"),
           })}
         </p>
         {error && (
-          <p role="alert" className="text-destructive text-sm">
+          <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
         )}
-        <div className="gap-density-2 flex">
+        <div className="flex gap-density-2">
           <Button disabled={busy} onClick={() => void run(false)}>
-            {t("resourceCenter.save")}
+            {t("common:actions.save")}
           </Button>
           <Button
             disabled={busy || !config.enabled}

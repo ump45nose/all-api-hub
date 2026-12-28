@@ -25,6 +25,7 @@ export const OPTIONS_OVERVIEW_ATTENTION_KINDS = {
   accountUnhealthy: "accountUnhealthy",
   accountTempWindowIssue: "accountTempWindowIssue",
   accountsAllDisabled: "accountsAllDisabled",
+  siteTypeUnknownGroup: "siteTypeUnknownGroup",
   siteTypeUnknown: "siteTypeUnknown",
   siteTypeMismatch: "siteTypeMismatch",
   checkInMethodUnresolved: "checkInMethodUnresolved",
@@ -133,4 +134,10 @@ export const OPTIONS_OVERVIEW_CONFIGURATION_SUB_ITEM_IDS = {
   webdavAutoSync: "webdavAutoSync",
   managedSiteChannels: "managedSiteChannels",
   managedSiteModelSync: "managedSiteModelSync",
+} as const
+export const OPTIONS_OVERVIEW_SEVERITIES = {
+  Error: "error",
+  Warning: "warning",
+  Info: "info",
+  Success: "success",
 } as const

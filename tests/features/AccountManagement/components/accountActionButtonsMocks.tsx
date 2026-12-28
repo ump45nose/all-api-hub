@@ -176,6 +176,9 @@ vi.mock("~/features/AccountManagement/dialogs/useDialogStateContext", () => ({
   useDialogStateContext: () => ({
     openEditAccount: vi.fn(),
   }),
+  useAccountDialogActions: () => ({
+    openEditAccount: vi.fn(),
+  }),
 }))
 
 vi.mock("~/contexts/UserPreferencesContext", () => ({
@@ -189,6 +192,7 @@ vi.mock("~/utils/navigation", () => ({
   openModelsPage: openModelsPageMock,
 }))
 vi.mock("~/utils/navigation/sitePages", () => ({
+  openAccountBaseUrl: vi.fn(),
   openRedeemPage: vi.fn(),
   openUsagePage: vi.fn(),
 }))
@@ -218,9 +222,8 @@ vi.mock(
       await importOriginal<
         typeof import("~/services/accounts/utils/apiServiceRequest")
       >()
-    const runtimeKeyHelpers = await import(
-      "~~/tests/test-utils/accountKeyFixtures"
-    )
+    const runtimeKeyHelpers =
+      await import("~~/tests/test-utils/accountKeyFixtures")
 
     return {
       ...actual,
@@ -244,7 +247,13 @@ vi.mock(
       resolveDisplayAccountRuntimeKeySecret: async (
         account: unknown,
         runtimeKey: { secret: string },
-      ) => resolveDisplayAccountRuntimeKeySecretMock(account, runtimeKey),
+        ...options: unknown[]
+      ) =>
+        resolveDisplayAccountRuntimeKeySecretMock(
+          account,
+          runtimeKey,
+          ...options,
+        ),
     }
   },
 )

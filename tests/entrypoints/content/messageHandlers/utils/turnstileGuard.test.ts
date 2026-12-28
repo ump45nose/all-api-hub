@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
-  detectTurnstileWidget,
   maybeAutoStartTurnstile,
-  triggerCheckinPageAction,
   waitForTurnstileToken,
 } from "~/entrypoints/content/messageHandlers/utils/turnstileGuard"
+import { detectTurnstileWidget } from "~/services/checkin/turnstile/dom"
+import { TURNSTILE_PRE_TRIGGER_KINDS } from "~/types/turnstile"
 
 /**
  * Creates a mock DOM element for tests.
@@ -151,155 +151,39 @@ describe("turnstileGuard", () => {
     })
   })
 
-  describe("triggerCheckinPageAction", () => {
-    it("returns error when requestId is missing", async () => {
-      const result = triggerCheckinPageAction({
-        requestId: "   ",
-        trigger: { kind: "checkinButton" },
-      })
-
-      expect(result).toMatchObject({
-        status: "error",
-        clicked: false,
-        reason: "missingRequestId",
-      })
-    })
-
-    it("clicks the default check-in button and returns a serializable clicked result", async () => {
-      const button = createMockElement("button", (el) => {
-        el.textContent = "签到"
-        el.click = vi.fn()
-      })
-      document.body.appendChild(button)
-
-      const result = triggerCheckinPageAction({
-        requestId: "req-native-click",
-        trigger: { kind: "checkinButton" },
-      })
-
-      expect(result).toMatchObject({
-        status: "clicked",
-        clicked: true,
-        reason: "clicked",
-      })
-      expect(result.target?.text).toBe("签到")
-      expect(result.detection.hasTurnstile).toBe(false)
-      expect(button.click).toHaveBeenCalledTimes(1)
-    })
-
-    it("returns target_not_found when the trigger is disabled", async () => {
-      const result = triggerCheckinPageAction({
-        requestId: "req-native-disabled",
-        trigger: { kind: "none" },
-      })
-
-      expect(result).toMatchObject({
-        status: "target_not_found",
-        clicked: false,
-        reason: "disabled",
-      })
-    })
-
-    it("returns target_not_found when no configured trigger exists", async () => {
-      const result = triggerCheckinPageAction({
-        requestId: "req-native-missing",
-        trigger: {
-          kind: "clickSelector",
-          selector: ".missing-checkin-button",
-        },
-      })
-
-      expect(result).toMatchObject({
-        status: "target_not_found",
-        clicked: false,
-        reason: "noTarget",
-      })
-    })
-
-    it("returns throttled when the same request clicks too frequently", async () => {
-      const button = createMockElement("button", (el) => {
-        el.textContent = "Check in"
-        el.click = vi.fn()
-      })
-      document.body.appendChild(button)
-
-      const trigger = {
-        kind: "checkinButton",
-        throttle: { maxAttempts: 2, minIntervalMs: 1200 },
-      } as const
-
-      const first = triggerCheckinPageAction({
-        requestId: "req-native-throttle",
-        trigger,
-      })
-      const second = triggerCheckinPageAction({
-        requestId: "req-native-throttle",
-        trigger,
-      })
-
-      expect(first.status).toBe("clicked")
-      expect(second).toMatchObject({
-        status: "throttled",
-        clicked: false,
-        reason: "throttled",
-      })
-      expect(button.click).toHaveBeenCalledTimes(1)
-    })
-
-    it("returns throttled when the attempt limit is reached", async () => {
-      const button = createMockElement("button", (el) => {
-        el.textContent = "Check in"
-        el.click = vi.fn()
-      })
-      document.body.appendChild(button)
-
-      const trigger = {
-        kind: "checkinButton",
-        throttle: { maxAttempts: 1, minIntervalMs: 0 },
-      } as const
-
-      const first = triggerCheckinPageAction({
-        requestId: "req-native-max-attempts",
-        trigger,
-      })
-      const second = triggerCheckinPageAction({
-        requestId: "req-native-max-attempts",
-        trigger,
-      })
-
-      expect(first.status).toBe("clicked")
-      expect(second).toMatchObject({
-        status: "throttled",
-        clicked: false,
-        reason: "maxAttempts",
-      })
-      expect(button.click).toHaveBeenCalledTimes(1)
-    })
-
-    it("keeps the default negative label filter for completed buttons", async () => {
-      const completed = createMockElement("button", (el) => {
-        el.textContent = "已签到"
-        el.click = vi.fn()
-      })
-      const actionable = createMockElement("button", (el) => {
-        el.textContent = "签到"
-        el.click = vi.fn()
-      })
-      document.body.appendChild(completed)
-      document.body.appendChild(actionable)
-
-      const result = triggerCheckinPageAction({
-        requestId: "req-native-negative-filter",
-        trigger: { kind: "checkinButton" },
-      })
-
-      expect(result.status).toBe("clicked")
-      expect(completed.click).not.toHaveBeenCalled()
-      expect(actionable.click).toHaveBeenCalledTimes(1)
-    })
-  })
-
   describe("waitForTurnstileToken", () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+
+    afterEach(() => {
+      try {
+        expect(vi.getTimerCount()).toBe(0)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("waits for a configured verification widget that mounts after page readiness", async () => {
+      const timer = setTimeout(() => {
+        document.body.innerHTML =
+          '<input name="cf-turnstile-response" value="late-widget-token">'
+      }, 20)
+      try {
+        const pending = waitForTurnstileToken({
+          requestId: "late-widget",
+          timeoutMs: 500,
+          expectTurnstile: true,
+        })
+        await vi.advanceTimersByTimeAsync(250)
+        await expect(pending).resolves.toMatchObject({
+          status: "token_obtained",
+          token: "late-widget-token",
+        })
+      } finally {
+        clearTimeout(timer)
+      }
+    })
     it("returns token_obtained when token is already present", async () => {
       document.body.innerHTML =
         '<input name="cf-turnstile-response" value="token-1"></input>'
@@ -362,11 +246,13 @@ describe("turnstileGuard", () => {
         document.body.appendChild(input)
       }, 150)
 
-      const result = await waitForTurnstileToken({
+      const pending = waitForTurnstileToken({
         requestId: "req-late-mount",
         timeoutMs: 500,
         expectWidgetMs: 2000,
       })
+      await vi.advanceTimersByTimeAsync(250)
+      const result = await pending
       clearTimeout(mounted)
 
       expect(result.status).toBe("token_obtained")
@@ -374,11 +260,13 @@ describe("turnstileGuard", () => {
     })
 
     it("reports not_present after the grace period when no widget appears", async () => {
-      const result = await waitForTurnstileToken({
+      const pending = waitForTurnstileToken({
         requestId: "req-grace-expiry",
         timeoutMs: 500,
         expectWidgetMs: 150,
       })
+      await vi.advanceTimersByTimeAsync(500)
+      const result = await pending
 
       expect(result.status).toBe("not_present")
       expect(result.token).toBeNull()
@@ -388,10 +276,16 @@ describe("turnstileGuard", () => {
     it("returns timeout when Turnstile is present but token never appears", async () => {
       document.body.innerHTML = '<div class="cf-turnstile"></div>'
 
-      const result = await waitForTurnstileToken({
+      const resultPromise = waitForTurnstileToken({
         requestId: "req-timeout",
         timeoutMs: 100,
       })
+      const settled = vi.fn()
+      void resultPromise.then(settled)
+      await vi.advanceTimersByTimeAsync(499)
+      expect(settled).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+      const result = await resultPromise
 
       expect(result.status).toBe("timeout")
       expect(result.token).toBeNull()
@@ -410,10 +304,12 @@ describe("turnstileGuard", () => {
       })
       document.body.appendChild(container)
 
-      const result = await waitForTurnstileToken({
+      const resultPromise = waitForTurnstileToken({
         requestId: "req-auto-start-success",
         timeoutMs: 1500,
       })
+      await vi.advanceTimersByTimeAsync(250)
+      const result = await resultPromise
 
       expect(result.status).toBe("token_obtained")
       expect(result.token).toBe("token-from-auto-start")
@@ -438,11 +334,13 @@ describe("turnstileGuard", () => {
 
       document.body.appendChild(button)
 
-      const result = await waitForTurnstileToken({
+      const resultPromise = waitForTurnstileToken({
         requestId: "req-pretrigger",
         timeoutMs: 1500,
-        preTrigger: { kind: "checkinButton" },
+        preTrigger: { kind: TURNSTILE_PRE_TRIGGER_KINDS.CheckinButton },
       })
+      await vi.advanceTimersByTimeAsync(600)
+      const result = await resultPromise
 
       expect(result.status).toBe("token_obtained")
       expect(result.token).toBe("token-2")
@@ -462,14 +360,16 @@ describe("turnstileGuard", () => {
 
       document.body.appendChild(trigger)
 
-      const result = await waitForTurnstileToken({
+      const resultPromise = waitForTurnstileToken({
         requestId: "req-selector",
         timeoutMs: 1500,
         preTrigger: {
-          kind: "clickSelector",
+          kind: TURNSTILE_PRE_TRIGGER_KINDS.ClickSelector,
           selector: ".turnstile-trigger",
         },
       })
+      await vi.advanceTimersByTimeAsync(600)
+      const result = await resultPromise
 
       expect(result.status).toBe("token_obtained")
       expect(result.token).toBe("token-from-selector")
@@ -494,15 +394,17 @@ describe("turnstileGuard", () => {
       document.body.appendChild(completed)
       document.body.appendChild(actionable)
 
-      const result = await waitForTurnstileToken({
+      const resultPromise = waitForTurnstileToken({
         requestId: "req-click-text",
         timeoutMs: 1500,
         preTrigger: {
-          kind: "clickText",
+          kind: TURNSTILE_PRE_TRIGGER_KINDS.ClickText,
           positivePattern: "check\\s*in",
           negativePattern: "already|已签到",
         },
       })
+      await vi.advanceTimersByTimeAsync(600)
+      const result = await resultPromise
 
       expect(result.status).toBe("token_obtained")
       expect(result.token).toBe("token-click-text")
@@ -543,16 +445,18 @@ describe("turnstileGuard", () => {
       document.body.appendChild(completed)
       document.body.appendChild(actionable)
 
-      const result = await waitForTurnstileToken({
+      const resultPromise = waitForTurnstileToken({
         requestId: "req-click-text-candidates",
         timeoutMs: 1500,
         preTrigger: {
-          kind: "clickText",
+          kind: TURNSTILE_PRE_TRIGGER_KINDS.ClickText,
           positivePattern: "check\\s*in",
           negativePattern: "already",
           candidateSelector: ".turnstile-candidate",
         },
       })
+      await vi.advanceTimersByTimeAsync(600)
+      const result = await resultPromise
 
       expect(result.status).toBe("token_obtained")
       expect(result.token).toBe("token-custom-candidates")
@@ -573,15 +477,17 @@ describe("turnstileGuard", () => {
       })
       document.body.appendChild(button)
 
-      const result = await waitForTurnstileToken({
+      const resultPromise = waitForTurnstileToken({
         requestId: "req-invalid-patterns",
         timeoutMs: 1500,
         preTrigger: {
-          kind: "checkinButton",
+          kind: TURNSTILE_PRE_TRIGGER_KINDS.CheckinButton,
           positivePattern: "(",
           negativePattern: "x".repeat(300),
         },
       })
+      await vi.advanceTimersByTimeAsync(600)
+      const result = await resultPromise
 
       expect(result.status).toBe("token_obtained")
       expect(result.token).toBe("token-default-pattern-fallback")
@@ -600,14 +506,16 @@ describe("turnstileGuard", () => {
       })
       document.body.appendChild(trigger)
 
-      const result = await waitForTurnstileToken({
+      const resultPromise = waitForTurnstileToken({
         requestId: "req-string-timeout",
         timeoutMs: "1500",
         preTrigger: {
-          kind: "clickSelector",
+          kind: TURNSTILE_PRE_TRIGGER_KINDS.ClickSelector,
           selector: ".turnstile-string-timeout",
         },
       })
+      await vi.advanceTimersByTimeAsync(600)
+      const result = await resultPromise
 
       expect(result.status).toBe("token_obtained")
       expect(result.token).toBe("token-string-timeout")
@@ -621,17 +529,19 @@ describe("turnstileGuard", () => {
       })
       document.body.appendChild(button)
 
-      const result = await waitForTurnstileToken({
+      const resultPromise = waitForTurnstileToken({
         requestId: "req-zero-max-attempts",
         timeoutMs: 500,
         preTrigger: {
-          kind: "checkinButton",
+          kind: TURNSTILE_PRE_TRIGGER_KINDS.CheckinButton,
           throttle: {
             maxAttempts: 0,
             minIntervalMs: 0,
           },
         },
       })
+      await vi.advanceTimersByTimeAsync(500)
+      const result = await resultPromise
 
       expect(result.status).toBe("not_present")
       expect(result.token).toBeNull()
@@ -645,11 +555,13 @@ describe("turnstileGuard", () => {
       })
       document.body.appendChild(button)
 
-      const result = await waitForTurnstileToken({
+      const resultPromise = waitForTurnstileToken({
         requestId: "   ",
         timeoutMs: 500,
-        preTrigger: { kind: "checkinButton" },
+        preTrigger: { kind: TURNSTILE_PRE_TRIGGER_KINDS.CheckinButton },
       })
+      await vi.advanceTimersByTimeAsync(500)
+      const result = await resultPromise
 
       expect(result.status).toBe("not_present")
       expect(result.token).toBeNull()
@@ -663,11 +575,13 @@ describe("turnstileGuard", () => {
       })
       document.body.appendChild(button)
 
-      const result = await waitForTurnstileToken({
+      const resultPromise = waitForTurnstileToken({
         requestId: "req-pretrigger-throttle",
         timeoutMs: 1000,
-        preTrigger: { kind: "checkinButton" },
+        preTrigger: { kind: TURNSTILE_PRE_TRIGGER_KINDS.CheckinButton },
       })
+      await vi.advanceTimersByTimeAsync(1100)
+      const result = await resultPromise
 
       expect(result.status).toBe("not_present")
       expect(result.token).toBeNull()
@@ -675,14 +589,16 @@ describe("turnstileGuard", () => {
     })
 
     it("returns not_present after timeout when preTrigger is enabled but no target can be found", async () => {
-      const result = await waitForTurnstileToken({
+      const resultPromise = waitForTurnstileToken({
         requestId: "req-missing-pretrigger",
         timeoutMs: 500,
         preTrigger: {
-          kind: "clickSelector",
+          kind: TURNSTILE_PRE_TRIGGER_KINDS.ClickSelector,
           selector: ".missing-turnstile-trigger",
         },
       })
+      await vi.advanceTimersByTimeAsync(500)
+      const result = await resultPromise
 
       expect(result.status).toBe("not_present")
       expect(result.token).toBeNull()
@@ -699,10 +615,12 @@ describe("turnstileGuard", () => {
       const firstAttempt = maybeAutoStartTurnstile({ requestId: "req-retry" })
       expect(firstAttempt.attempted).toBe(true)
 
-      const result = await waitForTurnstileToken({
+      const resultPromise = waitForTurnstileToken({
         requestId: "req-retry",
         timeoutMs: 100,
       })
+      await vi.advanceTimersByTimeAsync(500)
+      const result = await resultPromise
 
       expect(result.status).toBe("timeout")
 
@@ -726,11 +644,13 @@ describe("turnstileGuard", () => {
       const firstButton = createTrigger("token-first")
       document.body.appendChild(firstButton)
 
-      const firstResult = await waitForTurnstileToken({
+      const firstResultPromise = waitForTurnstileToken({
         requestId: "req-pretrigger-reset",
         timeoutMs: 1500,
-        preTrigger: { kind: "checkinButton" },
+        preTrigger: { kind: TURNSTILE_PRE_TRIGGER_KINDS.CheckinButton },
       })
+      await vi.advanceTimersByTimeAsync(600)
+      const firstResult = await firstResultPromise
 
       expect(firstResult.status).toBe("token_obtained")
       expect(firstButton.click).toHaveBeenCalledTimes(1)
@@ -740,11 +660,13 @@ describe("turnstileGuard", () => {
       const secondButton = createTrigger("token-second")
       document.body.appendChild(secondButton)
 
-      const secondResult = await waitForTurnstileToken({
+      const secondResultPromise = waitForTurnstileToken({
         requestId: "req-pretrigger-reset",
         timeoutMs: 1500,
-        preTrigger: { kind: "checkinButton" },
+        preTrigger: { kind: TURNSTILE_PRE_TRIGGER_KINDS.CheckinButton },
       })
+      await vi.advanceTimersByTimeAsync(600)
+      const secondResult = await secondResultPromise
 
       expect(secondResult.status).toBe("token_obtained")
       expect(secondResult.token).toBe("token-second")

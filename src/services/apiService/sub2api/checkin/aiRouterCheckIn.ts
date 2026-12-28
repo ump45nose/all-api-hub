@@ -1,19 +1,26 @@
 import { CHECK_IN_METHOD_DETECTION_OUTCOMES } from "~/constants/checkIn"
-import { executeAuthenticatedSub2ApiRequest } from "~/services/apiService/sub2api/auth/authLifecycle"
-import {
-  AI_ROUTER_DAILY_CHECK_IN_ENDPOINT,
-  createAiRouterCheckInStatusEndpoint,
-} from "~/services/apiService/sub2api/checkin/aiRouterCheckInProtocol"
+import { compareDecimal, parseDecimal } from "~/services/amounts/decimal"
+import { NATIVE_RESOURCE_MUTATION_CERTAINTIES } from "~/services/apiAdapters/contracts/resourceNative"
+import { postSub2ApiCheckIn } from "~/services/apiService/sub2api/checkin/mutationRequest"
 import {
   executeSub2ApiCheckInWithRecovery,
   type Sub2ApiCheckInRecoveryOptions,
 } from "~/services/apiService/sub2api/checkin/unauthorizedRecovery"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
-import { fetchApiResponse } from "~/services/apiTransport/request"
 import type {
   ApiServiceRequest,
   ApiTransportResponse,
 } from "~/services/apiTransport/type"
+
+import type { Sub2ApiCheckInStatusAuth } from "./statusAuthentication"
+import {
+  fetchAuthenticatedCheckInStatusText,
+  tryParseCheckInJson,
+} from "./textStatusRequest"
+import {
+  USER_DAILY_CHECK_IN_ENDPOINT as AI_ROUTER_DAILY_CHECK_IN_ENDPOINT,
+  createUserDailyCheckInStatusEndpoint,
+} from "./userCheckInProtocol"
 
 /**
  * AI-ROUTER (`https://ai-router.dev`) is a Sub2API fork that keeps the host's
@@ -34,7 +41,7 @@ import type {
  * this module addresses the path only.
  */
 
-export { AI_ROUTER_DAILY_CHECK_IN_ENDPOINT } from "~/services/apiService/sub2api/checkin/aiRouterCheckInProtocol"
+export { AI_ROUTER_DAILY_CHECK_IN_ENDPOINT }
 
 /**
  * The fork refuses a repeat claim with HTTP 409 and this reason. The claim is
@@ -63,20 +70,18 @@ export type AiRouterStatusProbe =
   | {
       outcome: typeof AI_ROUTER_STATUS_OUTCOMES.Unknown
       reason:
-        | "authentication_required"
-        | "permission_denied"
-        | "invalid_response"
+        "authentication_required" | "permission_denied" | "invalid_response"
     }
 
 export const AI_ROUTER_DAILY_CHECK_IN_RESULT_KINDS = {
-  Applied: "applied",
+  Applied: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
   AlreadyChecked: "already_checked",
 } as const
 
 export type AiRouterDailyCheckInResult =
   | {
       kind: typeof AI_ROUTER_DAILY_CHECK_IN_RESULT_KINDS.Applied
-      data: { rewardAmount: number }
+      data: { rewardAmount: number | string; checkinDate?: string }
     }
   | {
       kind: typeof AI_ROUTER_DAILY_CHECK_IN_RESULT_KINDS.AlreadyChecked
@@ -87,22 +92,16 @@ const toRecord = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null
 
-const tryParseJson = (body: string): unknown => {
-  try {
-    return JSON.parse(body) as unknown
-  } catch {
-    return undefined
-  }
-}
-
 /** Reads the deployment's decimal amounts, which mix numbers and strings. */
-const toAmount = (value: unknown): number | null => {
+const toAmount = (value: unknown): number | string | null => {
   if (typeof value === "number") {
-    return Number.isFinite(value) && value >= 0 ? value : null
+    return parseDecimal(value) !== undefined && value >= 0 ? value : null
   }
   if (typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value.trim())) {
-    const amount = Number(value.trim())
-    return Number.isFinite(amount) ? amount : null
+    const amount = parseDecimal(value)
+    return amount !== undefined && compareDecimal(amount, "0") >= 0
+      ? value.trim()
+      : null
   }
   return null
 }
@@ -116,7 +115,7 @@ const invalidResponse = (endpoint: string): ApiError =>
   )
 
 const createHttpError = (response: ApiTransportResponse<string>): ApiError => {
-  const envelope = toRecord(tryParseJson(response.body))
+  const envelope = toRecord(tryParseCheckInJson(response.body))
   const message =
     typeof envelope?.message === "string" && envelope.message.trim()
       ? envelope.message.trim()
@@ -137,7 +136,7 @@ const createHttpError = (response: ApiTransportResponse<string>): ApiError => {
 }
 
 const readFailureReason = (body: string): string => {
-  const reason = toRecord(tryParseJson(body))?.reason
+  const reason = toRecord(tryParseCheckInJson(body))?.reason
   return typeof reason === "string" ? reason : ""
 }
 
@@ -166,7 +165,7 @@ const classifyStatusResponse = (
     }
   }
 
-  const parsed = tryParseJson(response.body)
+  const parsed = tryParseCheckInJson(response.body)
   if (parsed === undefined) {
     // A deployment that does not serve this API answers with its own app shell,
     // which identifies the host rather than an instance of this app.
@@ -214,19 +213,14 @@ const classifyStatusResponse = (
  */
 export async function probeAiRouterDailyCheckInStatus(
   request: ApiServiceRequest,
+  auth?: Sub2ApiCheckInStatusAuth,
 ): Promise<AiRouterStatusProbe> {
-  return executeAuthenticatedSub2ApiRequest(
-    request,
-    AI_ROUTER_DAILY_CHECK_IN_ENDPOINT,
-    async (authenticatedRequest) => {
-      const response = await fetchApiResponse<string>(authenticatedRequest, {
-        endpoint: createAiRouterCheckInStatusEndpoint(),
-        options: { method: "GET", cache: "no-store" },
-        responseType: "text",
-      })
-      return classifyStatusResponse(response)
-    },
-    { proactiveRefresh: false, recoverUnauthorized: false },
+  return classifyStatusResponse(
+    await fetchAuthenticatedCheckInStatusText(
+      request,
+      createUserDailyCheckInStatusEndpoint(),
+      auth,
+    ),
   )
 }
 
@@ -244,7 +238,7 @@ const parseClaimResponse = (
     throw createHttpError(response)
   }
 
-  const envelope = toRecord(tryParseJson(response.body))
+  const envelope = toRecord(tryParseCheckInJson(response.body))
   if (envelope?.code !== 0 || typeof envelope.message !== "string") {
     throw invalidResponse(AI_ROUTER_DAILY_CHECK_IN_ENDPOINT)
   }
@@ -264,7 +258,12 @@ const parseClaimResponse = (
 
   return {
     kind: AI_ROUTER_DAILY_CHECK_IN_RESULT_KINDS.Applied,
-    data: { rewardAmount },
+    data: {
+      rewardAmount,
+      ...(typeof data.checkin_date === "string"
+        ? { checkinDate: data.checkin_date }
+        : {}),
+    },
   }
 }
 
@@ -285,11 +284,11 @@ export async function performAiRouterDailyCheckIn(
     request,
     AI_ROUTER_DAILY_CHECK_IN_ENDPOINT,
     async (authenticatedRequest) => {
-      const response = await fetchApiResponse<string>(authenticatedRequest, {
-        endpoint: AI_ROUTER_DAILY_CHECK_IN_ENDPOINT,
-        options: { method: "POST", cache: "no-store" },
-        responseType: "text",
-      })
+      const response = await postSub2ApiCheckIn<string>(
+        authenticatedRequest,
+        AI_ROUTER_DAILY_CHECK_IN_ENDPOINT,
+        { responseType: "text" },
+      )
       return parseClaimResponse(response)
     },
     async (recoveredRequest) => {

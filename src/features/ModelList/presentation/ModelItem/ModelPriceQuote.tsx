@@ -1,18 +1,29 @@
-import { useId, useState } from "react"
+import { useId, useMemo, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
 import { Badge } from "~/components/ui"
 import { ModelPriceCalculationDetails } from "~/features/ModelList/presentation/ModelItem/ModelPriceCalculationDetails"
 import { ModelPriceEvidenceBadge } from "~/features/ModelList/presentation/ModelItem/ModelPriceEvidenceBadge"
+import {
+  formatProjectedPrice,
+  projectPrice,
+  type PriceDisplay,
+} from "~/features/ModelList/presentation/priceDisplay"
+import { MODEL_PRICE_COMPARISON_WEIGHT_KEYS } from "~/features/ModelList/pricing/priceComparison"
 import { PricingConditionDetails } from "~/features/ModelList/pricing/PricingConditionDetails"
+import { PRICING_SCENARIO_EXTRA_FIELDS } from "~/features/ModelList/pricing/pricingScenarioFields"
 import {
   getPricingConditionTarget,
   getPricingConditionTargets,
   usePricingScenarioNavigation,
 } from "~/features/ModelList/pricing/pricingScenarioNavigation"
 import {
+  compactPricingRateUnitLabels,
+  formatRateLabel,
   pricingMeterLabels,
+  pricingQuoteUnitLabel,
   pricingRangeLabel,
+  pricingRateItemLabels,
   pricingScenarioOptions,
 } from "~/features/ModelList/pricing/pricingScenarioOptions"
 import {
@@ -23,6 +34,7 @@ import {
   PRICE_RATE_UNITS,
   PRICING_CONDITION_KINDS,
   PRICING_ISSUE_CODES,
+  PRICING_METERS,
   PRICING_RANGE_AXES,
   PRICING_SOURCE_KINDS,
   QUOTE_STATUSES,
@@ -31,35 +43,86 @@ import {
 } from "~/services/modelPricing/pricingConstants"
 import type {
   PriceMeter,
+  PriceRate,
   QuoteResult,
 } from "~/services/modelPricing/pricingPlan"
-import { normalizePublishedSchedule } from "~/services/modelPricing/publishedPricing"
+import {
+  normalizePublishedSchedule,
+  type PublishedPricing,
+} from "~/services/modelPricing/publishedPricing"
 import { formatPrice } from "~/services/models/utils/modelPricing"
+
+import { formatScenarioQuote, missingPriceMeters } from "../scenarioQuote"
 
 /** Displays a scenario quote and its calculation details. */
 export function ModelPriceQuote({
   quote,
+  priceDisplay,
+  exchangeRate,
+  calculationSchedule,
+  groupRateBasis,
+  summarySchedule,
   details = false,
   isLowestPrice = false,
+  metadata,
   showSummary = true,
-  onShowDetails,
+  showCalculationTrigger = true,
   sourceLabel,
   effectiveGroup,
+  groupMultiplier,
   pricePrecision,
+  isReferencePrice = false,
 }: {
   quote: QuoteResult
+  priceDisplay?: PriceDisplay
+  exchangeRate?: number
+  calculationSchedule?: QuoteResult["schedule"]
+  groupRateBasis?: PublishedPricing["groupRateBasis"]
+  summarySchedule?: QuoteResult["schedule"]
   details?: boolean
   isLowestPrice?: boolean
+  metadata?: ReactNode
   showSummary?: boolean
-  onShowDetails?: () => void
+  showCalculationTrigger?: boolean
   sourceLabel?: string
   effectiveGroup?: string
+  groupMultiplier?: number
   pricePrecision?: ModelPricePrecisionKind
+  isReferencePrice?: boolean
 }) {
   const [showCalculation, setShowCalculation] = useState(false)
   const calculationId = useId()
   const { t, i18n } = useTranslation("modelList")
-  const options = pricingScenarioOptions(t)
+  const quoteExchangeRate = quote.calculation?.cnyPerUsd ?? exchangeRate
+  const display = priceDisplay ?? { target: quote.currency }
+  const formattedQuoteAmount = formatScenarioQuote(
+    t,
+    quote,
+    display,
+    exchangeRate,
+  )
+  const publishedRate = (rate: PriceRate) => {
+    const { value, secondary } = formatProjectedPrice(
+      t,
+      projectPrice(rate, display, quoteExchangeRate),
+      (amount, currency) => formatPrice(amount, currency, 6),
+    )
+    return (
+      <>
+        {value} / {compactUnitLabels[rate.unit]}
+        {secondary && (
+          <span className="block">
+            {secondary} / {compactUnitLabels[rate.unit]}
+          </span>
+        )}
+      </>
+    )
+  }
+  const showsReferencePrice =
+    isReferencePrice ||
+    quote.issues.some(
+      (issue) => issue.code === PRICING_ISSUE_CODES.UNSUPPORTED_RULE,
+    )
   const navigation = usePricingScenarioNavigation()
   const conditionTarget = getPricingConditionTarget(quote)
   const conditionTargets = getPricingConditionTargets(quote)
@@ -68,14 +131,14 @@ export function ModelPriceQuote({
       ? t("scenario.input")
       : conditionTarget === PRICING_RANGE_AXES.OUTPUT_TOKENS
         ? t("scenario.output")
-        : conditionTarget === "at"
+        : conditionTarget === PRICING_SCENARIO_EXTRA_FIELDS.TIME
           ? t("scenario.pricingTime")
-          : conditionTarget === "cacheRead"
+          : conditionTarget === PRICING_METERS.CACHE_READ
             ? t("priceComparison.weights.cacheRead")
-            : conditionTarget === "cacheWrite"
+            : conditionTarget === PRICING_METERS.CACHE_WRITE
               ? t("priceComparison.weights.cacheWrite")
               : conditionTarget
-                ? options.labels[conditionTarget]
+                ? pricingScenarioOptions(t).labels[conditionTarget]
                 : undefined
   const canConfigure = quote.issues.some((issue) =>
     [
@@ -88,20 +151,20 @@ export function ModelPriceQuote({
       PRICING_ISSUE_CODES.PRICE_RANGE_UNAVAILABLE,
     ].some((code) => code === issue.code),
   )
-  const meterLabels = pricingMeterLabels(t)
-  const omittedMeters = [
-    ...new Set(
-      quote.issues.flatMap((issue) =>
-        issue.code === PRICING_ISSUE_CODES.PRICE_MISSING && issue.meter
-          ? [issue.meter]
-          : [],
-      ),
-    ),
-  ]
+  const meterLabels = useMemo(() => pricingMeterLabels(t), [t])
+  const itemLabels = useMemo(() => pricingRateItemLabels(t), [t])
+  const compactUnitLabels = useMemo(() => compactPricingRateUnitLabels(t), [t])
+  const omittedMeters = missingPriceMeters(quote)
+  const missingWeights =
+    quote.unit === QUOTE_UNITS.MILLION_SELECTED_TOKENS
+      ? MODEL_PRICE_COMPARISON_WEIGHT_KEYS.filter((key) =>
+          omittedMeters.includes(key),
+        )
+      : []
   const publishedSchedule = normalizePublishedSchedule(
     quote.publishedSchedule ?? [],
   )
-  const publishedBase = publishedSchedule.find(
+  const publishedBase = (summarySchedule ?? publishedSchedule).find(
     (rule) => rule.conditions.length === 0,
   )
   const hasPublishedPrices = publishedSchedule.length > 0
@@ -123,28 +186,30 @@ export function ModelPriceQuote({
     quote.unit === QUOTE_UNITS.IMAGE ||
     quote.unit === QUOTE_UNITS.MILLION_SELECTED_TOKENS ||
     quote.unit === QUOTE_UNITS.MILLION_VIDEO_OUTPUT_TOKENS
-  const indexUnitLabel =
-    quote.unit === QUOTE_UNITS.PAGE
-      ? t("scenario.page")
-      : quote.unit === QUOTE_UNITS.MEGAPIXEL
-        ? t("scenario.megapixel")
-        : quote.unit === QUOTE_UNITS.VIDEO_SECOND ||
-            quote.unit === QUOTE_UNITS.AUDIO_SECOND
-          ? t("scenario.second")
-          : quote.unit === QUOTE_UNITS.THOUSAND_CHARACTERS
-            ? t("scenario.thousandCharacters")
-            : quote.unit === QUOTE_UNITS.SEARCH_UNIT
-              ? t("scenario.searchUnit")
-              : quote.unit === QUOTE_UNITS.IMAGE
-                ? t("scenario.image")
-                : quote.unit === QUOTE_UNITS.MILLION_VIDEO_OUTPUT_TOKENS
-                  ? t("scenario.perMillionVideoTokens")
-                  : t("scenario.perMillionTokens")
+  const quoteUnitLabel =
+    pricingQuoteUnitLabel(t, quote.unit) || t("scenario.perMillionTokens")
   const hasContextTiers = displayedSchedule.some((rule) =>
     rule.conditions.some(
       (condition) => condition.kind === PRICING_CONDITION_KINDS.RANGE,
     ),
   )
+  const summaryUnitLabel =
+    quote.unit === QUOTE_UNITS.MILLION_SELECTED_TOKENS
+      ? "M"
+      : quote.unit === QUOTE_UNITS.IMAGE
+        ? compactUnitLabels.image
+        : quote.unit === QUOTE_UNITS.VIDEO_SECOND ||
+            quote.unit === QUOTE_UNITS.AUDIO_SECOND
+          ? compactUnitLabels.second
+          : quoteUnitLabel
+  const displayTokenRate = (rate: PriceRate) => {
+    const { main } = projectPrice(
+      { ...rate, amount: (rate.amount / rate.per) * TOKENS_PER_MILLION },
+      display,
+      quoteExchangeRate,
+    )
+    return formatPrice(main.amount, main.currency)
+  }
   const activeRanges = quote.matchedRules.flatMap((rule) =>
     rule.conditions.filter(
       (condition) => condition.kind === PRICING_CONDITION_KINDS.RANGE,
@@ -255,17 +320,23 @@ export function ModelPriceQuote({
     ),
   ]
   const configurationAction =
-    canConfigure && navigation ? (
+    (canConfigure || missingWeights.length > 0) && navigation ? (
       <button
         type="button"
         onClick={() =>
           navigation.configure(
-            conditionTargets.length ? conditionTargets : conditionTarget,
+            conditionTargets.length
+              ? conditionTargets
+              : (conditionTarget ?? missingWeights),
           )
         }
-        className="text-link max-w-full cursor-pointer text-xs font-medium underline underline-offset-2"
+        className="max-w-full cursor-pointer text-xs font-medium text-link underline underline-offset-2"
       >
-        {t("scenario.configure")}
+        {t(
+          missingWeights.length && !canConfigure
+            ? "priceComparison.customize"
+            : "scenario.configure",
+        )}
         {conditionLabel && ` · ${conditionLabel}`}
       </button>
     ) : null
@@ -273,13 +344,23 @@ export function ModelPriceQuote({
   return (
     <div className="mt-density-2 space-y-density-2 text-xs">
       {showSummary && (
-        <div className="gap-y-density-1 flex flex-wrap items-baseline gap-x-2">
-          {(hasKnownSubtotal || isPriceIndex) && (
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-density-1">
+          {(hasKnownSubtotal ||
+            isPriceIndex ||
+            (quote.unit === QUOTE_UNITS.REQUEST && formattedQuoteAmount)) && (
             <span>
               {quote.unit === QUOTE_UNITS.IMAGE
-                ? t("scenario.imagePrice")
+                ? quote.amount === null
+                  ? t("scenario.imagePrice")
+                  : t(
+                      hasKnownSubtotal
+                        ? "scenario.knownPrice"
+                        : "scenario.rateItems.image",
+                    )
                 : quote.unit === QUOTE_UNITS.REQUEST
-                  ? t("scenario.knownCost")
+                  ? hasKnownSubtotal
+                    ? t("scenario.knownCost")
+                    : itemLabels.request
                   : quote.unit === QUOTE_UNITS.MILLION_VIDEO_OUTPUT_TOKENS
                     ? t("scenario.videoPrice")
                     : t(
@@ -289,20 +370,46 @@ export function ModelPriceQuote({
                       )}
             </span>
           )}
-          <span className="text-foreground text-sm font-semibold tracking-tight">
-            {quote.amount === null
+          {hasKnownSubtotal && (
+            <span className="font-medium text-warning-text">
+              {t("scenario.notComparable")}
+              {omittedMeters.length > 0 &&
+                " · " +
+                  t("scenario.missingRateLabel") +
+                  " " +
+                  omittedMeters.map((meter) => meterLabels[meter]).join(", ")}
+            </span>
+          )}
+          <span
+            className={
+              hasKnownSubtotal
+                ? "text-muted-foreground"
+                : "text-sm font-semibold tracking-tight text-foreground"
+            }
+          >
+            {formattedQuoteAmount === undefined
               ? hasPublishedPrices
                 ? isPriceIndex
                   ? t("scenario.noComparisonPrice")
                   : t("scenario.noComparisonTotal")
                 : t("scenario.unavailable")
-              : formatPrice(quote.amount, quote.currency, 6)}
+              : formattedQuoteAmount?.value}
           </span>
-          {quote.amount !== null && (
-            <span>
-              {quote.unit === QUOTE_UNITS.REQUEST
-                ? t("scenario.perRequest")
-                : `/ ${indexUnitLabel}`}
+          {quote.amount !== null &&
+            quote.unit !== QUOTE_UNITS.MILLION_SELECTED_TOKENS && (
+              <span className="whitespace-nowrap text-muted-foreground">
+                / {summaryUnitLabel}
+              </span>
+            )}
+          {quote.amount !== null &&
+            quote.unit === QUOTE_UNITS.MILLION_SELECTED_TOKENS && (
+              <span className="whitespace-nowrap text-muted-foreground">
+                /M
+              </span>
+            )}
+          {formattedQuoteAmount?.secondary && (
+            <span className="text-muted-foreground">
+              {formattedQuoteAmount.secondary} /{summaryUnitLabel}
             </span>
           )}
           {configurationAction}
@@ -312,56 +419,71 @@ export function ModelPriceQuote({
               <Badge variant="warning">{t("scenario.partial")}</Badge>
             )}
           <ModelPriceEvidenceBadge
+            source={quote.source}
             kind={
               quote.source.kind === PRICING_SOURCE_KINDS.ESTIMATE
                 ? MODEL_PRICE_PRECISION_KINDS.ESTIMATED
                 : pricePrecision
             }
           />
-          {isLowestPrice && quote.status === QUOTE_STATUSES.COMPLETE && (
-            <Badge variant="success">{t("scenario.lowest")}</Badge>
+          {showsReferencePrice && (
+            <Badge
+              variant="warning"
+              title={t("unavailablePriceReasons.pricingRulesUnavailable")}
+            >
+              {t("referencePrice")}
+            </Badge>
           )}
+          {quote.status === QUOTE_STATUSES.COMPLETE &&
+            (metadata ??
+              (isLowestPrice && (
+                <Badge variant="success">{t("scenario.lowest")}</Badge>
+              )))}
         </div>
       )}
       {showSummary && !details && (
-        <div className="text-muted-foreground gap-y-density-1 flex flex-wrap items-center gap-x-3">
-          {quote.unit === QUOTE_UNITS.MILLION_SELECTED_TOKENS && (
-            <span>{t("scenario.calculationHint")}</span>
-          )}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-density-1 text-muted-foreground empty:hidden">
           {quote.unit === QUOTE_UNITS.MILLION_VIDEO_OUTPUT_TOKENS && (
             <span>{t("scenario.videoComparisonHint")}</span>
           )}
           {quote.calculation?.comparisonQuantity !== undefined && (
             <span>{t("scenario.taskBasis")}</span>
           )}
-          <button
-            type="button"
-            className="text-link cursor-pointer underline underline-offset-2"
-            aria-expanded={onShowDetails ? undefined : showCalculation}
-            aria-controls={onShowDetails ? undefined : calculationId}
-            onClick={() =>
-              onShowDetails
-                ? onShowDetails()
-                : setShowCalculation(!showCalculation)
-            }
-          >
-            {t("scenario.calculationDetails")}
-          </button>
+          {showCalculationTrigger && (
+            <button
+              type="button"
+              className="cursor-pointer text-link underline underline-offset-2"
+              aria-expanded={showCalculation}
+              aria-controls={calculationId}
+              onClick={() => setShowCalculation(!showCalculation)}
+            >
+              {t("scenario.calculationDetails")}
+            </button>
+          )}
         </div>
       )}
       {showSummary &&
+        !details &&
+        !showCalculation &&
+        quote.source.hasUnpricedCharges && (
+          <p className="text-muted-foreground">
+            {t("scenario.additionalChargesExcluded")}
+          </p>
+        )}
+      {showSummary &&
         publishedBase &&
         quote.status !== QUOTE_STATUSES.COMPLETE && (
-          <div className="text-muted-foreground gap-y-density-1 flex flex-wrap gap-x-4">
+          <div className="flex flex-wrap gap-x-4 gap-y-density-1 text-muted-foreground">
             <span>{t("scenario.publishedPrices")}</span>
-            <div className="gap-y-density-1 flex flex-wrap gap-x-4">
+            <div className="flex flex-wrap gap-x-4 gap-y-density-1">
               {Object.entries(publishedBase.rates).map(([meter, rate]) => (
                 <span key={meter}>
-                  {meterLabels[meter as PriceMeter]}:{" "}
-                  {formatPrice(rate.amount, rate.currency, 6)} /{" "}
-                  {rate.unit === PRICE_RATE_UNITS.TOKEN
-                    ? t("scenario.perMillionTokens")
-                    : t("scenario.perUnit")}
+                  {formatRateLabel(
+                    itemLabels[meter as PriceMeter],
+                    rate,
+                    i18n.language,
+                  )}
+                  : {publishedRate(rate)}
                 </span>
               ))}
             </div>
@@ -376,6 +498,11 @@ export function ModelPriceQuote({
           })}
         </p>
       )}
+      {showSummary && showsReferencePrice && (
+        <p className="text-muted-foreground">
+          {t("unavailablePriceReasons.pricingRulesUnavailable")}
+        </p>
+      )}
       {showSummary &&
         hasContextTiers &&
         activeRanges.length === 0 &&
@@ -385,7 +512,7 @@ export function ModelPriceQuote({
           </p>
         )}
       {showSummary && activeRanges.length > 0 && (
-        <div className="bg-primary-soft border-primary-soft-border space-y-density-1 py-density-1-5 rounded-r-md border-l-2 pr-2 pl-2.5">
+        <div className="space-y-density-1 rounded-r-md border-l-2 border-primary-soft-border bg-primary-soft py-density-1-5 pr-2 pl-2.5">
           <Badge variant="secondary">{t("scenario.tiered")}</Badge>
           {activeRanges.map((condition, index) => (
             <p key={index}>
@@ -415,14 +542,8 @@ export function ModelPriceQuote({
               <p key={line.meter}>
                 {t("scenario.rateChange", {
                   meter: meterLabels[line.meter],
-                  from: formatPrice(
-                    (base.amount / base.per) * TOKENS_PER_MILLION,
-                    base.currency,
-                  ),
-                  to: formatPrice(
-                    (current.amount / current.per) * TOKENS_PER_MILLION,
-                    current.currency,
-                  ),
+                  from: displayTokenRate(base),
+                  to: displayTokenRate(current),
                 })}
               </p>
             )
@@ -442,13 +563,21 @@ export function ModelPriceQuote({
       {(details || showCalculation) && (
         <ModelPriceCalculationDetails
           calculationId={calculationId}
+          priceDisplay={priceDisplay}
+          exchangeRate={exchangeRate}
           quote={quote}
-          displayedSchedule={displayedSchedule}
+          displayedSchedule={calculationSchedule ?? displayedSchedule}
+          groupRateBasis={
+            calculationSchedule || !groupRateBasis
+              ? groupRateBasis
+              : { ...groupRateBasis, included: !showsPublishedSchedule }
+          }
           showsPublishedSchedule={showsPublishedSchedule}
-          indexUnitLabel={indexUnitLabel}
+          indexUnitLabel={quoteUnitLabel}
           meterLabels={meterLabels}
           sourceLabel={sourceLabel}
           effectiveGroup={effectiveGroup}
+          groupMultiplier={groupMultiplier}
         />
       )}
     </div>

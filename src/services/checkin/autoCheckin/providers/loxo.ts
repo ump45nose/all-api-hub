@@ -1,26 +1,39 @@
 import {
   CHECK_IN_METHOD_AVAILABILITIES,
-  CHECK_IN_METHOD_STATUS_OUTCOMES,
   CHECK_IN_METHOD_TODAY_STATUSES,
 } from "~/constants/checkIn"
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { readAccountBrowserIdentityFromTab } from "~/services/accountBrowserSession/identityReader"
 import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
-import { fetchSub2ApiData } from "~/services/apiService/sub2api/account/dashboardRequest"
-import { parseSub2ApiEnvelope } from "~/services/apiService/sub2api/parsing"
-import { ApiError } from "~/services/apiTransport/errors"
-import { fetchApi } from "~/services/apiTransport/request"
 import {
-  LOXO_CHECKIN_ENDPOINT,
+  resolveAccountSiteRouteUrl,
+  SITE_ROUTE_KINDS,
+} from "~/services/accounts/utils/siteRouteResolver"
+import {
+  fetchLoxoCheckInStatus,
+  performLoxoCheckIn,
+} from "~/services/apiService/sub2api/checkin/loxoCheckIn"
+import {
+  LOXO_CHECK_IN_ENDPOINT,
+  LOXO_CHECK_IN_ERROR_CODES,
+} from "~/services/apiService/sub2api/checkin/loxoCheckInProtocol"
+import type { Sub2ApiCheckInStatusAuth } from "~/services/apiService/sub2api/checkin/statusAuthentication"
+import { ApiError } from "~/services/apiTransport/errors"
+import type { ApiServiceRequest } from "~/services/apiTransport/type"
+import {
+  LOXO_CHECKIN_ORIGIN,
   LOXO_CHECKIN_URL,
 } from "~/services/personalSites/sites"
-import { clickTurnstileWithBrowserRelay } from "~/services/protectionBypass/browserRelayTurnstile"
+import {
+  clickTurnstileWithBrowserRelay,
+  isBrowserRelayAvailable,
+} from "~/services/protectionBypass/browserRelayTurnstile"
 import type { SiteAccount } from "~/types"
 import {
   AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RESULT_STATUS,
+  getAutoCheckinSkipReasonTranslationKey,
 } from "~/types/autoCheckin"
-import type { CheckInMethodStatus } from "~/types/checkIn"
 import { TURNSTILE_PRE_TRIGGER_KINDS } from "~/types/turnstile"
 import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
 import { getAllTabs } from "~/utils/browser/tabs"
@@ -30,49 +43,36 @@ import { createLogger } from "~/utils/core/logger"
 import {
   AUTO_CHECKIN_ERROR_CATEGORIES,
   classifyAutoCheckinError,
-  getCheckInMethodUnknownReason,
 } from "../errors"
 import { recoverCheckinBrowserLogin } from "./checkinBrowserLoginRecovery"
 import type {
   AutoCheckinProvider,
   AutoCheckinProviderContext,
-  KnownCheckInMethodStatus,
+  AutoCheckinProviderReadContext,
 } from "./contracts"
-import { detectWithStatusReadback } from "./detection"
+import { clickNativeCheckInPageAction } from "./nativeCheckInPageAction"
 import {
+  CheckInPageRedirectError,
   prepareNewApiBrowserPage,
   withFocusedTab,
 } from "./newApiBrowserSession"
 import { AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS as messages } from "./shared"
+import {
+  getBoundCheckInPageHandoff,
+  withSub2ApiCheckInExecution,
+} from "./sub2apiExecution"
 import {
   createSub2ApiCheckInMutationRequest,
   createSub2ApiCheckInReadRequest,
   failedSub2ApiCheckIn,
   getSub2ApiCheckInReadiness,
   mapSub2ApiCheckInMutationError,
-  readUsdReward,
+  readUsdAwards,
   toSub2ApiCheckInStatus,
 } from "./sub2apiShared"
+import { resolveVerificationContinuation } from "./verificationContinuationPreference"
 
 const logger = createLogger("LoxoCheckIn")
-
-interface LoxoCheckInStatus {
-  enabled: boolean
-  checked_in_today: boolean
-  captcha_required: boolean
-  today_reward?: number
-}
-
-/**
- * The deployment's own refusal codes, verified 2026-12-11:
- * a claim without a token answers `CHECK_IN_CAPTCHA_REQUIRED`, a claim with a
- * rejected token answers `TURNSTILE_VERIFICATION_FAILED`. Both mean the site
- * wants its own Turnstile widget answered. Ordinary runs use the documented
- * trusted browser click on that widget and claim only after it issues a token.
- */
-const LOXO_CAPTCHA_REFUSAL_CODE = "CHECK_IN_CAPTCHA_REQUIRED"
-const LOXO_TURNSTILE_REFUSAL_CODE = "TURNSTILE_VERIFICATION_FAILED"
-
 /**
  * lOXO mounts its widget only after its own status read resolves.
  *
@@ -84,110 +84,15 @@ const LOXO_TURNSTILE_REFUSAL_CODE = "TURNSTILE_VERIFICATION_FAILED"
  */
 const LOXO_TURNSTILE_MOUNT_GRACE_MS = 10_000
 
-type LoxoStatusResult =
-  | (KnownCheckInMethodStatus & { todayRewardUsd?: number })
-  | Extract<
-      CheckInMethodStatus,
-      { outcome: typeof CHECK_IN_METHOD_STATUS_OUTCOMES.Unknown }
-    >
-
-const getStatus: NonNullable<AutoCheckinProvider["getStatus"]> = async (
-  context,
-): Promise<LoxoStatusResult> => {
-  const read = () =>
-    fetchSub2ApiData<LoxoCheckInStatus>(
-      createSub2ApiCheckInReadRequest(context),
-      LOXO_CHECKIN_ENDPOINT,
-      { method: "GET", cache: "no-store" },
-      undefined,
-      // Passive status probes stay read-only. During an actual execution the
-      // shared lifecycle may only re-sync a rejected saved token with the site
-      // session already signed in at this exact origin; it never logs in or
-      // creates a browser session here and never rotates a valid token.
-      context.forCheckInExecution === true
-        ? { recoverInvalidRefreshTokenViaBrowser: true }
-        : undefined,
-    )
-  const parseStatus = (
-    status: LoxoCheckInStatus | null | undefined,
-  ): LoxoStatusResult => {
-    if (
-      typeof status?.enabled !== "boolean" ||
-      typeof status.checked_in_today !== "boolean" ||
-      typeof status.captcha_required !== "boolean"
-    ) {
-      return {
-        outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Unknown,
-        reason: "invalid_response",
-        attemptedAt: context.observedAt,
-      }
-    }
-    return {
-      ...toSub2ApiCheckInStatus(
-        {
-          enabled: status.enabled,
-          checkedInToday: status.checked_in_today,
-        },
-        context.observedAt,
-      ),
-      requiresManualVerification: status.captcha_required,
-      // The official readback is also the only authoritative source for the
-      // day's award. Keep it for this local confirmation only.
-      todayRewardUsd: status.today_reward,
-    }
-  }
-  try {
-    return parseStatus(await read())
-  } catch (error) {
-    // A rejected saved token is known only from a real HTTP authentication
-    // failure. Network errors, timeouts and server failures are left alone.
-    if (
-      context.forCheckInExecution === true &&
-      classifyAutoCheckinError(error) ===
-        AUTO_CHECKIN_ERROR_CATEGORIES.AuthenticationRequired &&
-      context.account &&
-      (await recoverCheckinBrowserLogin({
-        purpose: "loxo",
-        expectedUserId: context.account.account_info?.id,
-      }))
-    ) {
-      try {
-        return parseStatus(await read())
-      } catch (retryError) {
-        return {
-          outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Unknown,
-          reason: getCheckInMethodUnknownReason(retryError),
-          attemptedAt: context.observedAt,
-        }
-      }
-    }
-    return {
-      outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Unknown,
-      reason: getCheckInMethodUnknownReason(error),
-      attemptedAt: context.observedAt,
-    }
-  }
-}
-
-/** The deployment's refusal reason, without its message text. */
-const refusalCode = (error: unknown): string | undefined =>
-  error instanceof ApiError ? error.upstreamCode ?? undefined : undefined
-
-const isCaptchaRefusal = (error: unknown): boolean => {
-  const code = refusalCode(error)
-  return (
-    code === LOXO_CAPTCHA_REFUSAL_CODE || code === LOXO_TURNSTILE_REFUSAL_CODE
-  )
-}
-
 const LOXO_CHECKIN_BUTTON_SELECTOR = '[data-testid="check-in-button"]'
 const LOXO_TURNSTILE_WAIT_MS = 30_000
 const LOXO_CONFIRMATION_TIMEOUT_MS = 12_000
 const LOXO_CONFIRMATION_INTERVAL_MS = 800
 
 /** The normal signed-out result used by the existing OAuth recovery branch. */
-function nativePageIdentityMissing() {
+function nativePageIdentityMissing(signedOut = false) {
   return {
+    signedOut,
     status: CHECKIN_RESULT_STATUS.FAILED as typeof CHECKIN_RESULT_STATUS.FAILED,
     reasonCode: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
     messageKey: messages.nativePageIdentityMissing,
@@ -209,6 +114,7 @@ function nativePageIdentityMissing() {
 async function claimOnCheckInPage(
   account: SiteAccount,
   context: AutoCheckinProviderContext,
+  request: ApiServiceRequest,
 ) {
   let resource: Awaited<ReturnType<typeof prepareNewApiBrowserPage>>
   try {
@@ -221,9 +127,8 @@ async function claimOnCheckInPage(
     // The site redirected our new check-in page to /login. This is the normal
     // signed-out signal and must reach the native OAuth recovery below rather
     // than escape as a generic upstream_error before any recovery is tried.
-    if (error instanceof Error && error.message === "checkin_page_redirected") {
-      return nativePageIdentityMissing()
-    }
+    if (error instanceof CheckInPageRedirectError)
+      return nativePageIdentityMissing(error.signedOut)
     throw error
   }
   try {
@@ -288,7 +193,7 @@ async function claimOnCheckInPage(
         success?: boolean
         status?: string
         token?: string
-      } | null = null
+      } | null
       try {
         tokenResponse = await sendTabMessageWithRetry<{
           success?: boolean
@@ -338,7 +243,14 @@ async function claimOnCheckInPage(
         success?: boolean
         clicked?: boolean
         reason?: string
-      } | null = null
+      } | null
+      if (
+        context.beforeRecoveredMutation &&
+        !(await context.beforeRecoveredMutation())
+      )
+        return failedSub2ApiCheckIn(
+          AUTO_CHECKIN_SKIP_REASON.ACCOUNT_UNAVAILABLE,
+        )
       try {
         if (context.mutationLifecycle)
           context.mutationLifecycle.dispatched = true
@@ -359,8 +271,6 @@ async function claimOnCheckInPage(
         trigger = null
       }
       if (trigger?.clicked !== true) {
-        if (context.mutationLifecycle)
-          context.mutationLifecycle.dispatched = false
         return {
           status: CHECKIN_RESULT_STATUS.UNCERTAIN,
           reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
@@ -371,17 +281,16 @@ async function claimOnCheckInPage(
 
       const deadline = Date.now() + LOXO_CONFIRMATION_TIMEOUT_MS
       while (Date.now() < deadline) {
-        const confirmed = await getStatus({ account, observedAt: Date.now() })
-        if (
-          confirmed?.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known &&
-          confirmed.today === CHECK_IN_METHOD_TODAY_STATUSES.Checked
-        ) {
-          const reward = readUsdReward(
-            (confirmed as { todayRewardUsd?: unknown }).todayRewardUsd,
-          )
+        const confirmed = await fetchLoxoCheckInStatus(request).catch(
+          () => undefined,
+        )
+        if (confirmed?.checkedInToday) {
           return {
             status: CHECKIN_RESULT_STATUS.SUCCESS,
-            ...(reward === undefined ? {} : { reward }),
+            awards: readUsdAwards(account, confirmed.todayReward, {
+              operation: LOXO_CHECK_IN_ENDPOINT,
+              field: "today_reward",
+            }),
           }
         }
         await new Promise((resolve) =>
@@ -400,81 +309,29 @@ async function claimOnCheckInPage(
   }
 }
 
-export const loxoProvider: AutoCheckinProvider = {
-  requiresAuthoritativeStatusBeforeMutation: true,
-  getReadiness: getSub2ApiCheckInReadiness,
-  getStatus,
-  detect: (context) => detectWithStatusReadback(context, getStatus),
+/** Recover only a signed-out page and never replay an uncertain claim. */
+async function claimWithBrowserRecovery(
+  account: SiteAccount,
+  context: AutoCheckinProviderContext,
+  request: ApiServiceRequest,
+) {
+  const firstAttempt = await claimOnCheckInPage(account, context, request)
+  if (
+    firstAttempt.status !== CHECKIN_RESULT_STATUS.FAILED ||
+    firstAttempt.reasonCode !==
+      AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED ||
+    firstAttempt.messageKey !== messages.nativePageIdentityMissing
+  ) {
+    return firstAttempt
+  }
 
-  async checkIn(account, context) {
-    const status = context.statusProof
-    if (
-      status?.availability !== CHECK_IN_METHOD_AVAILABILITIES.Enabled ||
-      status.today !== CHECK_IN_METHOD_TODAY_STATUSES.NotChecked
-    )
-      return failedSub2ApiCheckIn(AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE)
-
-    // A plain claim is the cheapest proof: on a deployment that stopped gating
-    // check-in it succeeds without touching the widget at all.
-    if (status.requiresManualVerification === false) {
-      try {
-        const response = await fetchApi<unknown>(
-          createSub2ApiCheckInMutationRequest(account as SiteAccount, context),
-          {
-            endpoint: LOXO_CHECKIN_ENDPOINT,
-            options: { method: "POST", body: "{}" },
-          },
-        )
-        const result = parseSub2ApiEnvelope<Partial<LoxoCheckInStatus>>(
-          response,
-          LOXO_CHECKIN_ENDPOINT,
-        )
-        const confirmed = await getStatus({
-          request: createSub2ApiCheckInMutationRequest(
-            account as SiteAccount,
-            context,
-          ),
-          observedAt: Date.now(),
-        })
-        if (
-          confirmed?.outcome !== CHECK_IN_METHOD_STATUS_OUTCOMES.Known ||
-          confirmed.today !== CHECK_IN_METHOD_TODAY_STATUSES.Checked
-        )
-          return {
-            status: CHECKIN_RESULT_STATUS.UNCERTAIN,
-            reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
-          }
-        return {
-          status: CHECKIN_RESULT_STATUS.SUCCESS,
-          reward: readUsdReward(result?.today_reward),
-        }
-      } catch (error) {
-        if (!isCaptchaRefusal(error)) {
-          return mapSub2ApiCheckInMutationError(error, context)
-        }
-        // The site now gates the claim after all; fall through to the widget.
-      }
-    }
-
-    const firstAttempt = await claimOnCheckInPage(
-      account as SiteAccount,
-      context,
-    )
-    if (
-      firstAttempt.status !== CHECKIN_RESULT_STATUS.FAILED ||
-      firstAttempt.reasonCode !==
-        AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED ||
-      firstAttempt.messageKey !== messages.nativePageIdentityMissing
-    ) {
-      return firstAttempt
-    }
-
-    // An expired website session redirects its own page to /login. Only that
-    // explicit signed-in-page proof triggers an official OAuth re-login; a
-    // missing identity caused by a transient messaging failure must not sign
-    // the user out. No widget or claim has been touched before this point.
-    const tabs = await getAllTabs()
-    const loginPage = tabs.some((tab) => {
+  // An expired website session redirects its own page to /login. Only that
+  // explicit signed-in-page proof triggers an official OAuth re-login; a
+  // missing identity caused by a transient messaging failure must not sign
+  // the user out. No widget or claim has been touched before this point.
+  const loginPage =
+    ("signedOut" in firstAttempt && firstAttempt.signedOut) ||
+    (await getAllTabs()).some((tab) => {
       try {
         if (!tab.url || tab.incognito === true) return false
         const url = new URL(tab.url)
@@ -486,15 +343,161 @@ export const loxoProvider: AutoCheckinProvider = {
         return false
       }
     })
-    if (
-      !loginPage ||
-      !(await recoverCheckinBrowserLogin({
-        purpose: "loxo",
-        expectedUserId: account.account_info?.id,
-      }))
-    ) {
-      return firstAttempt
-    }
-    return await claimOnCheckInPage(account as SiteAccount, context)
-  },
+  if (
+    !loginPage ||
+    !(await recoverCheckinBrowserLogin({
+      purpose: "loxo",
+      expectedUserId: account.account_info?.id,
+    }))
+  ) {
+    return firstAttempt
+  }
+  return claimOnCheckInPage(account, context, request)
 }
+const readStatus = async (
+  context: AutoCheckinProviderReadContext,
+  auth?: Sub2ApiCheckInStatusAuth,
+) => {
+  const request = createSub2ApiCheckInReadRequest(context)
+  const status = await fetchLoxoCheckInStatus(request, auth).catch(
+    async (error) => {
+      const site = context.account
+      if (
+        !site ||
+        new URL(site.site_url).origin !== LOXO_CHECKIN_ORIGIN ||
+        !(auth?.allowAuthenticationRecovery ?? context.forCheckInExecution) ||
+        classifyAutoCheckinError(error) !==
+          AUTO_CHECKIN_ERROR_CATEGORIES.AuthenticationRequired ||
+        getBoundCheckInPageHandoff(request, LOXO_CHECKIN_URL) ||
+        !(await recoverCheckinBrowserLogin({
+          purpose: "loxo",
+          expectedUserId: site.account_info?.id,
+        }))
+      )
+        throw error
+      return fetchLoxoCheckInStatus(
+        { ...request, allowAccountCredentialRecovery: true },
+        { ...auth, allowAuthenticationRecovery: true },
+      )
+    },
+  )
+  return {
+    ...toSub2ApiCheckInStatus(status, context.observedAt),
+    requiresManualVerification: status.requiresManualVerification,
+  }
+}
+
+/** Continue this attempt through the shared preference, native page and reminders. */
+async function continueVerification(
+  account: SiteAccount,
+  context: AutoCheckinProviderContext,
+  request?: ApiServiceRequest,
+) {
+  const checkInUrl = await resolveAccountSiteRouteUrl(
+    {
+      baseUrl: account.site_url,
+      siteType: account.site_type,
+      checkIn: account.checkIn,
+    },
+    SITE_ROUTE_KINDS.CheckIn,
+  )
+  if (
+    new URL(account.site_url).origin === LOXO_CHECKIN_ORIGIN &&
+    checkInUrl === LOXO_CHECKIN_URL &&
+    account.checkIn?.continueWhenVerificationRequired !== false &&
+    !getBoundCheckInPageHandoff(request, checkInUrl) &&
+    (await isBrowserRelayAvailable())
+  ) {
+    if (
+      context.beforeRecoveredMutation &&
+      !(await context.beforeRecoveredMutation())
+    )
+      return failedSub2ApiCheckIn(AUTO_CHECKIN_SKIP_REASON.ACCOUNT_UNAVAILABLE)
+    return claimWithBrowserRecovery(
+      account,
+      context,
+      request ?? createSub2ApiCheckInMutationRequest(account, context),
+    )
+  }
+  if (!(await resolveVerificationContinuation(account.checkIn)))
+    return {
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+      messageKey: getAutoCheckinSkipReasonTranslationKey(
+        AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+      ),
+      messageParams: { checkInUrl },
+    }
+  const handoff = getBoundCheckInPageHandoff(request, checkInUrl ?? "")
+  if (handoff) return handoff
+  return clickNativeCheckInPageAction(account, context, {
+    selector: 'button[data-testid="check-in-button"]',
+    requestIdPrefix: "loxo-checkin",
+    waitForVerificationBeforeClick: true,
+    request,
+    readStatus: fetchLoxoCheckInStatus,
+    readAwards: (status) =>
+      readUsdAwards(account, status.todayReward, {
+        operation: LOXO_CHECK_IN_ENDPOINT,
+        field: "today_reward",
+      }),
+  })
+}
+
+export const loxoProvider: AutoCheckinProvider = withSub2ApiCheckInExecution({
+  requiresAuthoritativeStatusBeforeMutation: true,
+  getReadiness: getSub2ApiCheckInReadiness,
+  getStatus: readStatus,
+  async checkIn(account, context, attempt) {
+    const status = context.statusProof
+    if (
+      status?.availability !== CHECK_IN_METHOD_AVAILABILITIES.Enabled ||
+      status.today !== CHECK_IN_METHOD_TODAY_STATUSES.NotChecked ||
+      typeof status.requiresManualVerification !== "boolean"
+    )
+      return failedSub2ApiCheckIn(AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE)
+    const site = account as SiteAccount
+    if (status.requiresManualVerification)
+      return continueVerification(site, context, attempt?.request)
+    try {
+      if (
+        context.beforeRecoveredMutation &&
+        !(await context.beforeRecoveredMutation())
+      )
+        return failedSub2ApiCheckIn(
+          AUTO_CHECKIN_SKIP_REASON.ACCOUNT_UNAVAILABLE,
+        )
+      const data = await performLoxoCheckIn(
+        attempt?.request ?? createSub2ApiCheckInMutationRequest(site, context),
+      )
+      // The native page displays this grant as USD balance; it supplies no claim date.
+      return {
+        status: CHECKIN_RESULT_STATUS.SUCCESS,
+        messageKey: messages.checkinSuccessful,
+        awards: readUsdAwards(site, data.reward, {
+          operation: LOXO_CHECK_IN_ENDPOINT,
+          field: "reward",
+        }),
+        data,
+      }
+    } catch (error) {
+      if (error instanceof ApiError && !error.unattributedMessage) {
+        switch (error.upstreamCode) {
+          case LOXO_CHECK_IN_ERROR_CODES.AlreadyDone:
+            return {
+              status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
+              messageKey: messages.alreadyCheckedToday,
+            }
+          case "TURNSTILE_VERIFICATION_FAILED":
+          case LOXO_CHECK_IN_ERROR_CODES.CaptchaRequired:
+            return continueVerification(site, context, attempt?.request)
+          case LOXO_CHECK_IN_ERROR_CODES.Disabled:
+            return failedSub2ApiCheckIn(
+              AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED,
+            )
+        }
+      }
+      return mapSub2ApiCheckInMutationError(error, context, site)
+    }
+  },
+})

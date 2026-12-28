@@ -45,6 +45,7 @@ const {
   mockOpenWithAccount,
   mockOpenDefaultTokenQuickCreateDialogForAccount,
   mockCheckSiteTypeMismatch,
+  mockAnalyticsComplete,
 } = vi.hoisted(() => ({
   mockAutoDetectAccount: vi.fn(),
   mockDiscoverCheckInMethods: vi.fn(),
@@ -53,11 +54,13 @@ const {
   mockCheckSiteTypeMismatch: vi.fn(),
   mockRecordSiteTypeObservation: vi.fn(),
   mockClearSiteTypeObservation: vi.fn(),
+  mockAnalyticsComplete: vi.fn(),
 }))
 
 vi.mock("~/lib/notify", () => ({
   default: Object.assign(vi.fn(), {
     success: vi.fn(),
+    info: vi.fn(),
     error: vi.fn(),
     loading: vi.fn(),
   }),
@@ -79,7 +82,7 @@ vi.mock("~/services/productAnalytics/actions", async (importOriginal) => {
   return {
     ...actual,
     startProductAnalyticsAction: vi.fn(() => ({
-      complete: vi.fn(),
+      complete: mockAnalyticsComplete,
     })),
   }
 })
@@ -167,6 +170,86 @@ describe("useAccountDialog re-detect preservation", () => {
     await accountStorage.clearAllData()
   })
 
+  it.each([DIALOG_MODES.ADD, DIALOG_MODES.EDIT])(
+    "connects the Luna browser session only on command in %s mode",
+    async (mode) => {
+      const url = "https://luna-ai.shop"
+      const siteType = SITE_TYPES.SUB2API
+      const id = await accountStorage.addAccount(
+        buildSiteAccount({
+          site_url: url,
+          site_type: siteType,
+          authType: AuthTypeEnum.Cookie,
+          account_info: {
+            ...buildSiteAccount().account_info,
+            id: "42",
+            access_token: "",
+          },
+        }),
+      )
+      const account =
+        mode === DIALOG_MODES.EDIT
+          ? buildDisplaySiteData({ id, baseUrl: url, siteType, userId: "42" })
+          : undefined
+      const { result } = renderHook(() =>
+        useAccountDialog({ mode, account, isOpen: true, onClose: vi.fn() }),
+      )
+      await waitFor(() => expect(result.current).toBeTruthy())
+      if (!account) act(() => result.current.handlers.handleUrlChange(url))
+      await waitFor(() =>
+        expect(result.current.state.authType).toBe(AuthTypeEnum.Cookie),
+      )
+      expect(mockAutoDetectAccount).not.toHaveBeenCalled()
+      mockAutoDetectAccount.mockResolvedValueOnce({
+        kind: "detected",
+        success: false,
+        message: "Sign in",
+      })
+      await act(async () => {
+        await result.current.handlers.handleAutoDetect()
+      })
+      expect(mockAutoDetectAccount).toHaveBeenCalledWith(
+        url,
+        AuthTypeEnum.Cookie,
+        expect.anything(),
+        undefined,
+        expect.objectContaining({
+          connectBrowserCookieSession: true,
+          ...(account
+            ? { existingAccount: expect.objectContaining({ userId: "42" }) }
+            : {}),
+        }),
+      )
+    },
+  )
+
+  it("keeps the AIMLAPI first connection flow separate from Luna session detection", async () => {
+    mockAutoDetectAccount.mockResolvedValueOnce({
+      kind: "detected",
+      success: false,
+      message: "Verification failed",
+    })
+    const { result } = renderHook(() =>
+      useAccountDialog({
+        mode: DIALOG_MODES.ADD,
+        isOpen: true,
+        onClose: vi.fn(),
+      }),
+    )
+    await waitFor(() => expect(result.current).toBeTruthy())
+    act(() => result.current.handlers.handleUrlChange("https://aimlapi.com"))
+    await act(async () => {
+      await result.current.handlers.handleAutoDetect()
+    })
+    expect(mockAutoDetectAccount).toHaveBeenCalledWith(
+      "https://aimlapi.com",
+      expect.anything(),
+      expect.anything(),
+      undefined,
+      { allowCredentialCreation: true, isCurrent: expect.any(Function) },
+    )
+  })
+
   it("passes the edited secondary AIMLAPI key into credential detection", async () => {
     mockAutoDetectAccount.mockResolvedValueOnce({
       kind: "detected",
@@ -196,6 +279,7 @@ describe("useAccountDialog re-detect preservation", () => {
       expect.anything(),
       undefined,
       expect.objectContaining({
+        isCurrent: expect.any(Function),
         allowCredentialCreation: false,
         existingAccount: expect.objectContaining({
           siteType: SITE_TYPES.AIMLAPI,
@@ -238,6 +322,7 @@ describe("useAccountDialog re-detect preservation", () => {
       expect.anything(),
       undefined,
       {
+        isCurrent: expect.any(Function),
         allowCredentialCreation: false,
         existingAccount: {
           aimlApiKey: "",
@@ -284,6 +369,7 @@ describe("useAccountDialog re-detect preservation", () => {
       expect.anything(),
       undefined,
       {
+        isCurrent: expect.any(Function),
         allowCredentialCreation: false,
         existingAccount: {
           aimlApiKey: "",
@@ -297,6 +383,41 @@ describe("useAccountDialog re-detect preservation", () => {
     )
     expect(result.current.state.accessToken).toBe("draft-pat")
   })
+
+  it.each([
+    [SITE_TYPES.XIAOEN, 200],
+    [SITE_TYPES.NEW_API, undefined],
+  ] as const)(
+    "keeps discovery on a dashboard path only for origin-only sites (%s)",
+    async (siteType, timestamp) => {
+      const { result } = renderHook(() =>
+        useAccountDialog({
+          mode: DIALOG_MODES.ADD,
+          isOpen: true,
+          onClose: vi.fn(),
+        }),
+      )
+      await waitFor(() => expect(result.current).toBeTruthy())
+      act(() => {
+        result.current.setters.setUrl("https://go.toter.me")
+        result.current.setters.setSiteType(siteType)
+      })
+      act(() => {
+        result.current.setters.setCheckIn({
+          ...result.current.state.checkIn,
+          methodKnowledge: { methods: {}, lastFullDiscoveryAt: 200 },
+        })
+      })
+      act(() => result.current.setters.setUrl("https://go.toter.me/dashboard"))
+      expect(
+        result.current.state.checkIn.methodKnowledge.lastFullDiscoveryAt,
+      ).toBe(timestamp)
+      act(() => result.current.setters.setUrl("https://free.supxh.xin"))
+      expect(
+        result.current.state.checkIn.methodKnowledge.lastFullDiscoveryAt,
+      ).toBeUndefined()
+    },
+  )
 
   it.each(["token", "identity", "auth", "cookie", "url"])(
     "invalidates completed draft discovery when the user changes %s before saving",
@@ -396,6 +517,7 @@ describe("useAccountDialog re-detect preservation", () => {
       expect.anything(),
       undefined,
       {
+        isCurrent: expect.any(Function),
         allowCredentialCreation: false,
         existingAccount: {
           aimlApiKey: "",
@@ -450,6 +572,7 @@ describe("useAccountDialog re-detect preservation", () => {
         expect.anything(),
         "session=current",
         {
+          isCurrent: expect.any(Function),
           allowCredentialCreation: false,
           existingAccount: {
             aimlApiKey: "",
@@ -511,6 +634,7 @@ describe("useAccountDialog re-detect preservation", () => {
       expect.anything(),
       undefined,
       {
+        isCurrent: expect.any(Function),
         allowCredentialCreation: false,
         existingAccount: {
           aimlApiKey: "",
@@ -591,6 +715,7 @@ describe("useAccountDialog re-detect preservation", () => {
       expect.anything(),
       undefined,
       {
+        isCurrent: expect.any(Function),
         allowCredentialCreation: false,
         existingAccount: {
           aimlApiKey: "",
@@ -648,6 +773,7 @@ describe("useAccountDialog re-detect preservation", () => {
       expect.anything(),
       undefined,
       {
+        isCurrent: expect.any(Function),
         allowCredentialCreation: false,
         existingAccount: {
           aimlApiKey: "",
@@ -882,6 +1008,172 @@ describe("useAccountDialog re-detect preservation", () => {
     expect(result.current.state.checkInRedetectionFeedback).toBeNull()
   })
 
+  it("does not publish a suggestion that goes stale while its observation is recorded", async () => {
+    const accountId = await accountStorage.addAccount(
+      buildSiteAccount({
+        site_url: "https://new-api.example.invalid",
+        site_type: SITE_TYPES.NEW_API,
+        checkIn: buildCheckInConfig({ automaticExecutionEnabled: true }),
+      }),
+    )
+    const recordDeferred = createDeferred<void>()
+    mockRecordSiteTypeObservation.mockReturnValueOnce(recordDeferred.promise)
+    mockDiscoverCheckInMethods.mockResolvedValueOnce({
+      config: buildCheckInConfig({ automaticExecutionEnabled: true }),
+      decision: { outcome: "unknown" },
+      detections: {},
+      timedOutMethodIds: [],
+    })
+    mockCheckSiteTypeMismatch.mockResolvedValueOnce({
+      outcome: SITE_TYPE_MISMATCH_OUTCOMES.Mismatch,
+      mismatch: {
+        storedSiteType: SITE_TYPES.NEW_API,
+        suggestedSiteType: SITE_TYPES.WONG_GONGYI,
+      },
+    })
+
+    const account = buildDisplaySiteData({
+      id: accountId,
+      baseUrl: "https://api.example.com",
+      siteType: SITE_TYPES.NEW_API,
+      userId: "1",
+      token: "token",
+    })
+    const { result } = renderHook(() =>
+      useAccountDialog({
+        mode: DIALOG_MODES.EDIT,
+        account,
+        isOpen: true,
+        onClose: vi.fn(),
+        onSuccess: vi.fn(),
+      }),
+    )
+    await waitFor(() => {
+      expect(result.current.state.url).toBe("https://new-api.example.invalid")
+    })
+
+    let redetection!: Promise<void>
+    await act(async () => {
+      redetection = result.current.handlers.handleRedetectCheckInMethods()
+    })
+    await waitFor(() =>
+      expect(mockRecordSiteTypeObservation).toHaveBeenCalled(),
+    )
+    act(() => {
+      result.current.setters.setUrl("https://other.example.invalid")
+    })
+    recordDeferred.resolve()
+    await act(async () => {
+      await redetection
+    })
+
+    expect(result.current.state.checkInRedetectionFeedback).toBeNull()
+    expect(mockAnalyticsComplete).toHaveBeenCalledTimes(1)
+  })
+
+  it("supersedes earlier check-in feedback when full detection succeeds", async () => {
+    const discovery = {
+      config: buildCheckInConfig({ automaticExecutionEnabled: true }),
+      decision: { outcome: "unknown" },
+      detections: {},
+      timedOutMethodIds: [],
+    }
+    const siteTypeCheck = {
+      outcome: SITE_TYPE_MISMATCH_OUTCOMES.Agrees,
+    }
+    mockDiscoverCheckInMethods.mockResolvedValueOnce(discovery)
+    mockCheckSiteTypeMismatch.mockResolvedValueOnce(siteTypeCheck)
+    mockAutoDetectAccount.mockResolvedValueOnce({
+      kind: "detected",
+      success: true,
+      message: "ok",
+      data: {
+        username: "detected-user",
+        accessToken: "detected-token",
+        userId: "7",
+        exchangeRate: 7,
+        siteName: "Detected New API",
+        checkIn: buildCheckInConfig({ automaticExecutionEnabled: true }),
+        siteType: SITE_TYPES.NEW_API,
+      },
+    })
+
+    const result = await runBasicAddModeRedetection()
+
+    expect(result.current.state.checkInRedetectionFeedback).toMatchObject({
+      kind: "completed",
+      siteTypeCheckOutcome: SITE_TYPE_MISMATCH_OUTCOMES.Agrees,
+    })
+    const previousRevision = result.current.state.detectionRevision
+
+    await act(async () => {
+      await result.current.handlers.handleAutoDetect()
+    })
+
+    expect(result.current.state.detectionRevision).toBe(previousRevision + 1)
+    expect(result.current.state.checkInRedetectionFeedback).toBeNull()
+
+    mockDiscoverCheckInMethods.mockResolvedValueOnce(discovery)
+    mockCheckSiteTypeMismatch.mockResolvedValueOnce(siteTypeCheck)
+
+    await act(async () => {
+      await result.current.handlers.handleRedetectCheckInMethods()
+    })
+
+    expect(result.current.state.checkInRedetectionFeedback).toMatchObject({
+      kind: "completed",
+      siteTypeCheckOutcome: SITE_TYPE_MISMATCH_OUTCOMES.Agrees,
+    })
+  })
+
+  it("preserves a custom check-in URL across a failed retry and recovery in Add mode", async () => {
+    const data = {
+      username: "detected-user",
+      accessToken: "detected-token",
+      userId: "7",
+      exchangeRate: 7,
+      siteName: "Gateway",
+      siteType: SITE_TYPES.UNKNOWN,
+      checkIn: buildCheckInConfig(),
+    }
+    mockAutoDetectAccount
+      .mockResolvedValueOnce({ success: true, data })
+      .mockResolvedValueOnce({ success: false, message: "offline" })
+      .mockResolvedValueOnce({
+        success: true,
+        data: { ...data, siteType: SITE_TYPES.NEW_API },
+      })
+    const { result } = renderHook(() =>
+      useAccountDialog({
+        mode: DIALOG_MODES.ADD,
+        isOpen: true,
+        onClose: vi.fn(),
+        onSuccess: vi.fn(),
+      }),
+    )
+    await waitFor(() => expect(result.current).toBeTruthy())
+    const detect = () =>
+      act(async () => {
+        await result.current.handlers.handleAutoDetect()
+      })
+    act(() => result.current.setters.setUrl("https://gateway.example.com"))
+    await detect()
+    expect(result.current.state.isDetected).toBe(true)
+    const url = "https://gateway.example.com/custom-check-in"
+    act(() =>
+      result.current.setters.setCheckIn({
+        ...result.current.state.checkIn,
+        customCheckIn: { ...result.current.state.checkIn.customCheckIn, url },
+      }),
+    )
+    await detect()
+    expect(result.current.state.isDetected).toBe(false)
+    expect(result.current.state.checkIn.customCheckIn?.url).toBe(url)
+    await detect()
+    expect(result.current.state.siteType).toBe(SITE_TYPES.NEW_API)
+    expect(result.current.state.checkIn.customCheckIn?.url).toBe(url)
+  })
+
   it("prefills detected check-in support on the first add-account auto-detect", async () => {
     mockAutoDetectAccount.mockResolvedValueOnce({
       success: true,
@@ -922,11 +1214,15 @@ describe("useAccountDialog re-detect preservation", () => {
       result.current.setters.setUrl("https://new-api.example.com")
     })
 
+    const detectionRevisionBefore = result.current.state.detectionRevision
     await act(async () => {
       await result.current.handlers.handleAutoDetect()
     })
 
     expect(result.current.state.isDetected).toBe(true)
+    expect(result.current.state.detectionRevision).toBe(
+      detectionRevisionBefore + 1,
+    )
     expect(result.current.state.siteType).toBe(SITE_TYPES.NEW_API)
     expect(result.current.state.checkIn.automaticExecutionEnabled).toBe(true)
   })
@@ -1088,6 +1384,7 @@ describe("useAccountDialog re-detect preservation", () => {
       kind: "completed",
       decisionOutcome: "resolved",
       selectedMethodDisabled: true,
+      disabledMethodId: "new-api:daily-checkin",
       saveRequired: false,
       unknownReasons: [],
     })
@@ -1123,11 +1420,18 @@ describe("useAccountDialog re-detect preservation", () => {
         selectedMethodDisabled: false,
         saveRequired: false,
         unknownReasons: [],
+        siteTypeCheckOutcome: SITE_TYPE_MISMATCH_OUTCOMES.Undetermined,
       })
     },
   )
 
   it("stores an unsupported redetection result", async () => {
+    server.use(
+      http.get("https://new-api.example.invalid/api/status", () =>
+        HttpResponse.error(),
+      ),
+      http.get("https://new-api.example.invalid/", () => HttpResponse.error()),
+    )
     const unsupportedCheckIn = buildCheckInConfig({
       automaticExecutionEnabled: true,
       methodKnowledge: {
@@ -1162,6 +1466,7 @@ describe("useAccountDialog re-detect preservation", () => {
       selectedMethodDisabled: false,
       saveRequired: false,
       unknownReasons: [],
+      siteTypeCheckOutcome: SITE_TYPE_MISMATCH_OUTCOMES.Undetermined,
     })
   })
 
@@ -1199,6 +1504,7 @@ describe("useAccountDialog re-detect preservation", () => {
       selectedMethodDisabled: false,
       saveRequired: false,
       unknownReasons: [],
+      siteTypeCheckOutcome: SITE_TYPE_MISMATCH_OUTCOMES.Mismatch,
       siteTypeSuggestion: {
         storedSiteType: SITE_TYPES.NEW_API,
         suggestedSiteType: SITE_TYPES.WONG_GONGYI,
@@ -1308,7 +1614,13 @@ describe("useAccountDialog re-detect preservation", () => {
       },
     })
 
-    const account = { id: accountId } as any
+    const account = buildDisplaySiteData({
+      id: accountId,
+      baseUrl: "https://api.example.com",
+      siteType: SITE_TYPES.NEW_API,
+      userId: "1",
+      token: "token",
+    })
     const { result } = renderHook(() =>
       useAccountDialog({
         mode: DIALOG_MODES.EDIT,
@@ -1438,6 +1750,7 @@ describe("useAccountDialog re-detect preservation", () => {
       selectedMethodDisabled: false,
       saveRequired: false,
       unknownReasons: ["timeout"],
+      siteTypeCheckOutcome: SITE_TYPE_MISMATCH_OUTCOMES.Undetermined,
     })
   })
 
@@ -1452,7 +1765,7 @@ describe("useAccountDialog re-detect preservation", () => {
         testI18n.getFixedT("en", "accountDialog"),
         result.current.state.checkInRedetectionFeedback,
       )?.title,
-    ).toBe("accountDialog:messages.operationFailed")
+    ).toBe("common:feedback.operationFailed")
     testI18n.addResourceBundle(
       "zh-CN",
       "accountDialog",
@@ -1468,7 +1781,7 @@ describe("useAccountDialog re-detect preservation", () => {
           result.current.state.checkInRedetectionFeedback,
         )?.title,
       ).toBe(
-        testI18n.t("accountDialog:messages.operationFailed", {
+        testI18n.t("common:feedback.operationFailed", {
           error: "network down",
         }),
       )
@@ -1535,7 +1848,7 @@ describe("useAccountDialog re-detect preservation", () => {
       site_name: "Test",
       site_url: "https://api.example.com",
       health: { status: SiteHealthStatus.Healthy },
-      site_type: "unknown",
+      site_type: SITE_TYPES.NEW_API,
       exchange_rate: 7,
       account_info: {
         id: "1",
@@ -1592,7 +1905,13 @@ describe("useAccountDialog re-detect preservation", () => {
       },
     })
 
-    const account = { id: accountId } as any
+    const account = buildDisplaySiteData({
+      id: accountId,
+      baseUrl: "https://api.example.com",
+      siteType: SITE_TYPES.NEW_API,
+      userId: "1",
+      token: "token",
+    })
     const onClose = vi.fn()
     const onSuccess = vi.fn()
 
@@ -1865,7 +2184,7 @@ describe("useAccountDialog re-detect preservation", () => {
         accessToken: "",
         isDetected: false,
         detectionError: expect.objectContaining({
-          type: AutoDetectErrorType.INVALID_RESPONSE,
+          type: AutoDetectErrorType.IDENTITY_MISMATCH,
         }),
       },
     },
@@ -1892,6 +2211,14 @@ describe("useAccountDialog re-detect preservation", () => {
       mockDiscoverCheckInMethods.mockReset()
     })
     server.use(
+      http.get(
+        "https://api.example.com/api/health",
+        () => new HttpResponse(null, { status: 404 }),
+      ),
+      http.get(
+        "https://api.example.com/api/user/xingya-checkin",
+        () => new HttpResponse(null, { status: 404 }),
+      ),
       http.get("https://api.example.com/", () =>
         HttpResponse.html("<title>New API</title>"),
       ),
@@ -1972,23 +2299,63 @@ describe("useAccountDialog re-detect preservation", () => {
     expect(result.current.state).toMatchObject(expected)
   })
 
+  it("clears a failed detection only when the normalized site URL changes", async () => {
+    const detailedError = {
+      type: AutoDetectErrorType.UNKNOWN,
+      message: "Unable to identify the gateway",
+    }
+    mockAutoDetectAccount.mockResolvedValueOnce({
+      success: false,
+      detailedError,
+    })
+    const { result } = renderHook(() =>
+      useAccountDialog({
+        mode: DIALOG_MODES.ADD,
+        isOpen: true,
+        onClose: vi.fn(),
+      }),
+    )
+    await waitFor(() => expect(result.current.state).toBeTruthy())
+    const url = "https://gateway.example.org"
+    act(() => result.current.handlers.handleUrlChange(url))
+    await act(() => result.current.handlers.handleAutoDetect())
+    expect(result.current.state.detectionError).toEqual(detailedError)
+
+    act(() => result.current.handlers.handleUrlChange(`${url}/console`))
+    expect(result.current.state.detectionError).toEqual(detailedError)
+    act(() =>
+      result.current.handlers.handleUrlChange("https://other.example.org"),
+    )
+    expect(result.current.state.detectionError).toBeNull()
+  })
+
   it.each([
-    [SITE_TYPES.NEW_API, "url"],
-    [SITE_TYPES.NEW_API, "site type"],
-    [SITE_TYPES.NEW_API, "auth type"],
-    [SITE_TYPES.APIYI, "url"],
-    [SITE_TYPES.APIYI, "site type"],
-    [SITE_TYPES.APIYI, "auth type"],
-    [SITE_TYPES.LAOZHANG, "url"],
-    [SITE_TYPES.LAOZHANG, "site type"],
-    [SITE_TYPES.LAOZHANG, "auth type"],
+    [SITE_TYPES.NEW_API, "url", "verification"],
+    [SITE_TYPES.NEW_API, "site type", "verification"],
+    [SITE_TYPES.NEW_API, "auth type", "verification"],
+    [SITE_TYPES.APIYI, "url", "verification"],
+    [SITE_TYPES.APIYI, "site type", "verification"],
+    [SITE_TYPES.APIYI, "auth type", "verification"],
+    [SITE_TYPES.LAOZHANG, "url", "verification"],
+    [SITE_TYPES.LAOZHANG, "site type", "verification"],
+    [SITE_TYPES.LAOZHANG, "auth type", "verification"],
+    [SITE_TYPES.NEW_API, "url", "manual"],
+    [SITE_TYPES.NEW_API, "site type", "manual"],
+    [SITE_TYPES.NEW_API, "auth type", "manual"],
   ] as const)(
-    "keeps %s manual token recovery until the %s changes",
-    async (siteType, changedField) => {
-      const detailedError = {
-        type: AutoDetectErrorType.ACCESS_TOKEN_VERIFICATION_REQUIRED,
-        message: "Security verification required",
-      }
+    "clears %s manual token recovery guidance when the %s changes (%s)",
+    async (siteType, changedField, recoveryMode) => {
+      const detailedError =
+        recoveryMode === "manual"
+          ? {
+              type: AutoDetectErrorType.UNKNOWN,
+              message: "Copy an account token to continue",
+              recoveryAction: "access_token" as const,
+            }
+          : {
+              type: AutoDetectErrorType.ACCESS_TOKEN_VERIFICATION_REQUIRED,
+              message: "Security verification required",
+            }
       mockAutoDetectAccount.mockResolvedValueOnce({
         success: false,
         detailedError,
@@ -2050,9 +2417,144 @@ describe("useAccountDialog re-detect preservation", () => {
         }
       })
       expect(result.current.state.detectionError).toBeNull()
-      expect(result.current.state.tokenRecoveryState).toBeNull()
+      const {
+        siteType: currentSiteType,
+        authType,
+        url,
+        tokenRecoveryState,
+      } = result.current.state
+      if (
+        currentSiteType === SITE_TYPES.NEW_API &&
+        authType === AuthTypeEnum.AccessToken
+      ) {
+        // A changed target clears the error. A fresh New API draft can still
+        // be handed off if a later token verification needs recovery.
+        expect(tokenRecoveryState).toMatchObject({
+          url,
+          draft: { siteType: SITE_TYPES.NEW_API },
+        })
+        expect(tokenRecoveryState).not.toHaveProperty("detectionError")
+      } else {
+        expect(tokenRecoveryState).toBeNull()
+      }
     },
   )
+
+  it("preserves the concrete credential failure when the language changes", async () => {
+    const originalLanguage = testI18n.language
+    const detailedError = {
+      type: AutoDetectErrorType.UNKNOWN,
+      message: "messages:operations.detection.getAccessTokenFailedDetailed",
+      recoveryAction: "access_token" as const,
+    }
+    mockAutoDetectAccount.mockResolvedValueOnce({
+      success: false,
+      detailedError,
+      autoDetectFailureReason: "token_fetch_failed",
+      autoDetectContext: { siteType: SITE_TYPES.NEW_API },
+      recoveryData: {
+        siteType: SITE_TYPES.NEW_API,
+        userId: "42",
+        username: "owner",
+        authType: AuthTypeEnum.AccessToken,
+      },
+    })
+    const { result, unmount } = renderHook(() =>
+      useAccountDialog({
+        mode: DIALOG_MODES.ADD,
+        isOpen: true,
+        onClose: vi.fn(),
+      }),
+    )
+    await waitFor(() => expect(result.current.state).toBeTruthy())
+    act(() => result.current.setters.setUrl("https://new-api.example.invalid"))
+    await act(async () => {
+      await result.current.handlers.handleAutoDetect()
+    })
+    expect(result.current.state.detectionError).toEqual(detailedError)
+
+    try {
+      await act(async () => {
+        await testI18n.changeLanguage(originalLanguage === "ja" ? "en" : "ja")
+      })
+      expect(result.current.state.detectionError).toEqual(detailedError)
+    } finally {
+      unmount()
+      await testI18n.changeLanguage(originalLanguage)
+    }
+  })
+
+  it("explains when successful cookie detection switches to an access token", async () => {
+    mockAutoDetectAccount.mockResolvedValueOnce({
+      success: true,
+      data: {
+        siteType: SITE_TYPES.NEW_API,
+        userId: "42",
+        username: "user",
+        siteName: "Portal",
+        exchangeRate: 7,
+        checkIn: buildCheckInConfig(),
+        accessToken: "token",
+        authType: AuthTypeEnum.AccessToken,
+      },
+    })
+    const { result } = renderHook(() =>
+      useAccountDialog({
+        mode: DIALOG_MODES.ADD,
+        isOpen: true,
+        onClose: vi.fn(),
+      }),
+    )
+    await waitFor(() => expect(result.current).toBeTruthy())
+    await act(async () => {
+      result.current.setters.setUrl("https://cookie.example.invalid")
+      result.current.setters.setAuthType(AuthTypeEnum.Cookie)
+    })
+    await act(async () => {
+      await result.current.handlers.handleAutoDetect()
+    })
+    expect(result.current.state.authType).toBe(AuthTypeEnum.AccessToken)
+    expect(toast.info).toHaveBeenCalledWith(
+      "accountDialog:messages.authTypeChangedToAccessToken",
+    )
+  })
+
+  it("keeps the cookie session choice when detection reports a rejected cookie", async () => {
+    const detailedError = {
+      type: AutoDetectErrorType.COOKIE_SESSION_REJECTED,
+      message: "messages:operations.detection.cookieSessionRejected",
+    }
+    mockAutoDetectAccount.mockResolvedValueOnce({
+      success: false,
+      detailedError,
+      autoDetectFailureReason: "cookie_session_rejected",
+      autoDetectContext: { siteType: SITE_TYPES.NEW_API },
+      recoveryData: {
+        siteType: SITE_TYPES.NEW_API,
+        userId: "42",
+        username: "detected-user",
+        authType: AuthTypeEnum.Cookie,
+      },
+    })
+    const { result } = renderHook(() =>
+      useAccountDialog({
+        mode: DIALOG_MODES.ADD,
+        isOpen: true,
+        onClose: vi.fn(),
+      }),
+    )
+    await waitFor(() => expect(result.current.state).toBeTruthy())
+    await act(async () => {
+      result.current.setters.setUrl("https://cookie.example.invalid")
+      result.current.setters.setAuthType(AuthTypeEnum.Cookie)
+    })
+    await act(async () => {
+      await result.current.handlers.handleAutoDetect()
+    })
+
+    expect(result.current.state.authType).toBe(AuthTypeEnum.Cookie)
+    expect(result.current.state.detectionError).toEqual(detailedError)
+  })
 
   it("uses a detected site type to prepare manual completion after auto-detect fails", async () => {
     const detailedError = {
@@ -2133,9 +2635,8 @@ describe("useAccountDialog re-detect preservation", () => {
     expect(result.current.state.isDetected).toBe(false)
     expect(result.current.state.isDetecting).toBe(false)
 
-    const { sendRuntimeMessage } = await import(
-      "~/utils/browser/runtimeMessages"
-    )
+    const { sendRuntimeMessage } =
+      await import("~/utils/browser/runtimeMessages")
     vi.mocked(sendRuntimeMessage).mockResolvedValueOnce({
       success: true,
       data: "session=manual-cookie",
@@ -2184,12 +2685,16 @@ describe("useAccountDialog re-detect preservation", () => {
         AuthTypeEnum.AccessToken,
         expect.anything(),
         undefined,
+        { isCurrent: expect.any(Function) },
       )
     })
 
+    const isCurrent = mockAutoDetectAccount.mock.lastCall?.[4].isCurrent
+    expect(isCurrent()).toBe(true)
     act(() => {
       result.current.setters.setUrl("https://second.example.invalid")
     })
+    expect(isCurrent()).toBe(false)
     detectDeferred.resolve({
       kind: "detected",
       success: false,
@@ -2250,6 +2755,79 @@ describe("useAccountDialog re-detect preservation", () => {
     expect(result.current.state.url).toBe("https://second.example.invalid")
     expect(result.current.state.showManualForm).toBe(false)
     expect(result.current.state.detectionError).toBeNull()
+  })
+
+  it("does not confirm a site migration after the detection URL changes", async () => {
+    const detectDeferred = createDeferred<AccountAutoDetectResponse>()
+    mockAutoDetectAccount.mockReturnValueOnce(detectDeferred.promise)
+    const savedAccount = buildSiteAccount({
+      site_name: "Existing account",
+      site_url: "https://api.example.com",
+      site_type: SITE_TYPES.ONE_API,
+      account_info: {
+        ...buildSiteAccount().account_info,
+        id: "1",
+        access_token: "old-token",
+      },
+    })
+    const accountId = await accountStorage.addAccount(savedAccount)
+    const account = buildDisplaySiteData({
+      id: accountId,
+      baseUrl: savedAccount.site_url,
+      siteType: SITE_TYPES.ONE_API,
+      userId: "1",
+      token: "old-token",
+    })
+    const { result } = renderHook(() =>
+      useAccountDialog({
+        mode: DIALOG_MODES.EDIT,
+        account,
+        isOpen: true,
+        onClose: vi.fn(),
+        onSuccess: vi.fn(),
+      }),
+    )
+    await waitFor(() => expect(result.current.state.url).toBe(account.baseUrl))
+
+    let detectPromise!: Promise<void>
+    await act(async () => {
+      detectPromise = result.current.handlers.handleAutoDetect()
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(mockAutoDetectAccount).toHaveBeenCalledOnce())
+    detectDeferred.resolve({
+      kind: "detected",
+      success: true,
+      message: "Detected account",
+      data: {
+        username: "user",
+        userId: "1",
+        siteName: "Detected API",
+        exchangeRate: 7,
+        accessToken: "new-token",
+        authType: AuthTypeEnum.AccessToken,
+        siteType: SITE_TYPES.NEW_API,
+        checkIn: buildCheckInConfig(),
+      },
+    })
+    await act(async () => detectPromise)
+    expect(result.current.handlers.detectionFeedback?.kind).toBe(
+      "pending_migration",
+    )
+
+    await act(async () => {
+      result.current.setters.setUrl("https://next.example.com")
+    })
+    await act(async () => {
+      await result.current.handlers.confirmMigration()
+    })
+
+    expect(result.current.state.url).toBe("https://next.example.com")
+    expect(result.current.state.siteType).toBe(SITE_TYPES.ONE_API)
+    expect(result.current.state.accessToken).toBe("old-token")
+    expect(result.current.handlers.detectionFeedback?.kind).toBe(
+      "pending_migration",
+    )
   })
 
   it("ignores recovery from an auto-detect request after the dialog is externally closed", async () => {
@@ -2521,9 +3099,8 @@ describe("useAccountDialog re-detect preservation", () => {
   it.each(["url", "close", "cookie"] as const)(
     "ignores automatic cookie completion after changing %s",
     async (change) => {
-      const { sendRuntimeMessage } = await import(
-        "~/utils/browser/runtimeMessages"
-      )
+      const { sendRuntimeMessage } =
+        await import("~/utils/browser/runtimeMessages")
       let resolveCookie!: (response: { success: boolean; data: string }) => void
       vi.mocked(sendRuntimeMessage).mockReturnValueOnce(
         new Promise((resolve) => {
@@ -2587,9 +3164,8 @@ describe("useAccountDialog re-detect preservation", () => {
   )
 
   it("auto-imports cookie auth headers after a successful cookie-based auto-detect", async () => {
-    const { sendRuntimeMessage } = await import(
-      "~/utils/browser/runtimeMessages"
-    )
+    const { sendRuntimeMessage } =
+      await import("~/utils/browser/runtimeMessages")
     vi.mocked(sendRuntimeMessage).mockResolvedValueOnce({
       success: true,
       data: " session=abc123 ",
@@ -2677,9 +3253,8 @@ describe("useAccountDialog re-detect preservation", () => {
   })
 
   it("shows backend cookie import errors and toggles manual form visibility", async () => {
-    const { sendRuntimeMessage } = await import(
-      "~/utils/browser/runtimeMessages"
-    )
+    const { sendRuntimeMessage } =
+      await import("~/utils/browser/runtimeMessages")
     vi.mocked(sendRuntimeMessage).mockResolvedValueOnce({
       success: false,
       error: "blocked by browser",
@@ -2721,9 +3296,8 @@ describe("useAccountDialog re-detect preservation", () => {
   })
 
   it("switches AIHubMix auto-detect results to access-token mode and skips cookie import", async () => {
-    const { sendRuntimeMessage } = await import(
-      "~/utils/browser/runtimeMessages"
-    )
+    const { sendRuntimeMessage } =
+      await import("~/utils/browser/runtimeMessages")
     mockAutoDetectAccount.mockResolvedValueOnce({
       success: true,
       message: "ok",
@@ -2770,9 +3344,8 @@ describe("useAccountDialog re-detect preservation", () => {
   })
 
   it("keeps detection successful but shows the permission warning when cookie auto-import is denied", async () => {
-    const { sendRuntimeMessage } = await import(
-      "~/utils/browser/runtimeMessages"
-    )
+    const { sendRuntimeMessage } =
+      await import("~/utils/browser/runtimeMessages")
     vi.mocked(sendRuntimeMessage).mockResolvedValueOnce({
       success: false,
       errorCode: COOKIE_IMPORT_FAILURE_REASONS.PermissionDenied,

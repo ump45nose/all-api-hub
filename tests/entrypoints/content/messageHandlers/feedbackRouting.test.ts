@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { RuntimeActionIds } from "~/constants/runtimeActions"
@@ -7,8 +8,10 @@ import { atIndex } from "~~/tests/test-utils/indexedAccess"
 const mocks = vi.hoisted(() => ({
   register: vi.fn(),
   inspectCredential: vi.fn(),
+  inspectCheckinPage: vi.fn(),
   requesty: vi.fn(),
   newApiPasswordUi: vi.fn(),
+  dashboardSession: vi.fn(),
   sub2ApiPasswordUi: vi.fn(),
   newApiPasswordLogin: vi.fn(),
   clearNewApiPassword: vi.fn(),
@@ -27,6 +30,7 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock("~/services/apiService/newApiFamily/passwordUi", () => ({
   handleNewApiPasswordUi: mocks.newApiPasswordUi,
+  readNewApiDashboardSessionAuth: mocks.dashboardSession,
 }))
 vi.mock("~/services/apiService/sub2api/auth/passwordUi", () => ({
   handleSub2ApiPasswordUi: mocks.sub2ApiPasswordUi,
@@ -44,6 +48,7 @@ vi.mock("~/utils/browser/runtimeMessages", () => ({
 }))
 vi.mock("~/entrypoints/content/messageHandlers/handlers", () => ({
   handleRequestyManagementKeyAction: mocks.requesty,
+  handleInspectCheckinPage: mocks.inspectCheckinPage,
 }))
 vi.mock("~/services/apiService/sub2api/oauth/content", () => ({
   handlePrepareSub2ApiOAuth: mocks.prepareSub2Api,
@@ -75,6 +80,56 @@ vi.mock(
   () => ({ handleInspectCredentialPage: mocks.inspectCredential }),
 )
 beforeEach(() => vi.resetAllMocks())
+
+it("reports the current document's readiness and identity to the background", () => {
+  setupContentMessageHandlers()
+  const listener = atIndex(mocks.register.mock.calls, 0)[0]
+  const reply = vi.fn()
+  expect(
+    listener({ action: RuntimeActionIds.ContentGetDocumentState }, {}, reply),
+  ).toBe(false)
+  expect(reply).toHaveBeenCalledExactlyOnceWith({
+    url: window.location.href,
+    readyState: document.readyState,
+    timeOrigin: performance.timeOrigin,
+  })
+})
+
+it("routes native page discovery to the read-only inspector", () => {
+  mocks.inspectCheckinPage.mockReturnValue(true)
+  setupContentMessageHandlers()
+  const listener = atIndex(mocks.register.mock.calls, 0)[0]
+  const reply = vi.fn()
+  const request = { action: RuntimeActionIds.ContentInspectCheckinPage }
+  expect(listener(request, {}, reply)).toBe(true)
+  expect(mocks.inspectCheckinPage).toHaveBeenCalledExactlyOnceWith(
+    request,
+    reply,
+  )
+})
+
+it("replies with document-scoped dashboard authentication for the requested origin", () => {
+  setupContentMessageHandlers()
+  const listener = mocks.register.mock.calls[0]![0]
+  const reply = vi.fn()
+  mocks.dashboardSession.mockReturnValue({
+    success: true,
+    data: { access_token: "fixture" },
+  })
+  listener(
+    {
+      action: RuntimeActionIds.ContentNewApiDashboardSessionAuth,
+      expectedOrigin: "https://site.example",
+    },
+    {},
+    reply,
+  )
+  expect(mocks.dashboardSession).toHaveBeenCalledWith("https://site.example")
+  expect(reply).toHaveBeenCalledWith({
+    success: true,
+    data: { access_token: "fixture" },
+  })
+})
 
 it("routes Requesty creation to its content handler and preserves the asynchronous reply contract", () => {
   mocks.requesty.mockReturnValue(true)
@@ -270,3 +325,32 @@ it("keeps the credential inspection reply port open and forwards its response", 
     expect(reply).toHaveBeenCalledWith({ success: true, state: "credential" }),
   )
 })
+
+it.each([false, true])(
+  "routes the live Aliyun guard without disclosing document content (challenge=%s)",
+  (challenged) => {
+    const page = document.implementation.createHTMLDocument()
+    page.documentElement.innerHTML = challenged
+      ? '<meta name="aliyun_waf_aa" content="private">'
+      : "<form>Login</form>"
+    vi.stubGlobal("document", page)
+    try {
+      setupContentMessageHandlers()
+      const reply = vi.fn()
+      expect(
+        mocks.register.mock.calls[0]![0](
+          { action: RuntimeActionIds.ContentCheckAliyunGuard },
+          {},
+          reply,
+        ),
+      ).toBe(true)
+      expect(reply).toHaveBeenCalledExactlyOnceWith({
+        success: true,
+        passed: !challenged,
+        detection: { isChallenge: challenged },
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  },
+)

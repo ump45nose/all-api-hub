@@ -1,7 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { CURRENCIES } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
+import { accountBalanceScope } from "~/services/accounts/balanceSnapshot"
+import type { Asset } from "~/services/amounts/assets"
+import { confirmedAward } from "~/services/amounts/awards"
+import {
+  ASSET_KINDS,
+  AWARD_FULFILLMENT,
+  AWARD_TARGETS,
+  EVIDENCE_KINDS,
+} from "~/services/amounts/financialConstants"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
+import { RedemptionOutcomeUncertainError } from "~/services/redemption/errors"
 import {
   redeemService,
   REDEMPTION_RESULT_CODES,
@@ -28,9 +39,106 @@ vi.mock("~/services/apiAdapters/registry", () => ({
   getSiteTypeCapabilities: vi.fn(),
 }))
 
+const grant = (
+  value: unknown,
+  asset: Asset = { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+) =>
+  confirmedAward({
+    id: "credit",
+    asset,
+    value,
+    source: {
+      adapter: "fixture",
+      operation: "redeem",
+      contractVersion: "1",
+      kind: EVIDENCE_KINDS.Reported,
+    },
+    scope: accountBalanceScope({
+      baseUrl: "https://example.com",
+      accountId: "account-1",
+    }),
+    observedAt: 1,
+    fulfillment: AWARD_FULFILLMENT.Credited,
+    target: AWARD_TARGETS.Wallet,
+  })
+
 describe("redeemService.redeemCodeForAccount", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it("preserves an uncertain claim as unconfirmed without inviting retry", async () => {
+    vi.mocked(accountStorage.getAccountById).mockResolvedValueOnce(
+      buildSiteAccount({ id: "target", site_type: SITE_TYPES.PMPLAN }),
+    )
+    vi.mocked(getSiteTypeCapabilities).mockReturnValue({
+      account: {
+        redemption: {
+          redeem: vi
+            .fn()
+            .mockRejectedValue(
+              new RedemptionOutcomeUncertainError("Check native cards"),
+            ),
+        },
+      },
+    } as any)
+    expect(
+      await redeemService.redeemCodeForAccount(
+        "target",
+        "PMRC-ABCD-EFGH-JKMN-PQRS",
+      ),
+    ).toMatchObject({
+      success: false,
+      code: "OUTCOME_UNCERTAIN",
+      message: "Check native cards",
+      retryable: false,
+    })
+  })
+
+  it.each([
+    {
+      siteType: SITE_TYPES.NEW_API,
+      code: "PMRC-ABCD-EFGH-JKMN-PQRS",
+    },
+    {
+      siteType: SITE_TYPES.PMPLAN,
+      code: "a".repeat(32),
+    },
+  ])(
+    "rejects incompatible codes before dispatch to $siteType",
+    async ({ siteType, code }) => {
+      vi.mocked(accountStorage.getAccountById).mockResolvedValueOnce(
+        buildSiteAccount({ id: "target", site_type: siteType }),
+      )
+      const redeem = vi.fn()
+      vi.mocked(getSiteTypeCapabilities).mockReturnValue({
+        account: { redemption: { redeem } },
+      } as any)
+      expect(
+        await redeemService.redeemCodeForAccount("target", code),
+      ).toMatchObject({ success: false, code: "INCOMPATIBLE_CODE_KIND" })
+      expect(redeem).not.toHaveBeenCalled()
+    },
+  )
+
+  it("keeps confirmed awards when the post-redemption display read fails", async () => {
+    const account = buildSiteAccount({ id: "account-1", site_type: "new-api" })
+    const display = buildDisplaySiteData({ id: "account-1" })
+    const awards = [grant("2")]
+    const redeem = vi.fn().mockResolvedValue({ awards })
+    vi.mocked(accountStorage.getAccountById).mockResolvedValueOnce(account)
+    vi.mocked(accountStorage.getDisplayDataById).mockRejectedValueOnce(
+      new Error("storage unavailable"),
+    )
+    ;(
+      accountStorage.convertToDisplayData as ReturnType<typeof vi.fn>
+    ).mockReturnValueOnce(display)
+    vi.mocked(getSiteTypeCapabilities).mockReturnValue({
+      account: { redemption: { redeem } },
+    } as any)
+    const result = await redeemService.redeemCodeForAccount("account-1", "CODE")
+    expect(result).toMatchObject({ success: true, awards, account: display })
+    expect(redeem).toHaveBeenCalledTimes(1)
   })
 
   it("returns a localized error when the account is missing", async () => {
@@ -83,7 +191,8 @@ describe("redeemService.redeemCodeForAccount", () => {
       id: "account-1",
       site_name: "Example Site",
     }
-    const redeem = vi.fn().mockResolvedValue(12345)
+    const awards = [grant("0.02469")]
+    const redeem = vi.fn().mockResolvedValue({ awards })
 
     ;(
       accountStorage.getAccountById as unknown as ReturnType<typeof vi.fn>
@@ -106,6 +215,8 @@ describe("redeemService.redeemCodeForAccount", () => {
     expect(getSiteTypeCapabilities).toHaveBeenCalledWith("new-api")
     expect(redeem).toHaveBeenCalledWith({
       request: {
+        directRequestReason: "caller_managed" as const,
+        allowAccountCredentialRecovery: true,
         baseUrl: "https://example.com",
         managementApiBaseUrl: "https://example.com",
         accountId: "account-1",
@@ -124,13 +235,16 @@ describe("redeemService.redeemCodeForAccount", () => {
     expect(result).toEqual({
       success: true,
       message: "redemptionAssist:messages.redeemSuccess",
-      creditedAmount: 12345,
+      awards,
       account: displayData,
     })
   })
 
   it("preserves confirmed non-cash RelayFor benefits in shared redemption feedback", async () => {
-    const benefits = { message: "Monthly subscription · expires 2099-01-01" }
+    const benefits = {
+      message: "Monthly subscription · expires 2099-01-01",
+      awards: [grant(undefined, { kind: "unknown" })],
+    }
     vi.mocked(accountStorage.getAccountById).mockResolvedValueOnce({
       id: "relayfor",
       site_type: SITE_TYPES.RELAYFOR,
@@ -151,10 +265,10 @@ describe("redeemService.redeemCodeForAccount", () => {
     )
     expect(result.success).toBe(true)
     expect(result.message).toBe(benefits.message)
-    expect(result.creditedAmount).toEqual(benefits)
+    expect(result.awards).toEqual(benefits.awards)
   })
 
-  it("falls back to converted display data and supports non-numeric credited amounts", async () => {
+  it("falls back to converted display data and preserves unknown grant amounts", async () => {
     const account = {
       id: "account-2",
       disabled: false,
@@ -170,7 +284,8 @@ describe("redeemService.redeemCodeForAccount", () => {
       id: "account-2",
       site_name: "Converted Site",
     }
-    const redeem = vi.fn().mockResolvedValue("unexpected")
+    const awards = [grant(undefined)]
+    const redeem = vi.fn().mockResolvedValue({ awards })
 
     ;(
       accountStorage.getAccountById as unknown as ReturnType<typeof vi.fn>
@@ -195,6 +310,8 @@ describe("redeemService.redeemCodeForAccount", () => {
 
     expect(redeem).toHaveBeenCalledWith({
       request: {
+        directRequestReason: "caller_managed" as const,
+        allowAccountCredentialRecovery: true,
         baseUrl: "https://one-api.example.com",
         managementApiBaseUrl: "https://one-api.example.com",
         accountId: "account-2",
@@ -212,7 +329,7 @@ describe("redeemService.redeemCodeForAccount", () => {
     expect(result).toEqual({
       success: true,
       message: "redemptionAssist:messages.redeemSuccess",
-      creditedAmount: "unexpected",
+      awards,
       account: convertedDisplayData,
     })
   })
@@ -251,6 +368,56 @@ describe("redeemService.redeemCodeForAccount", () => {
       message: "backend exploded",
     })
   })
+
+  it.each([
+    {
+      description: "numeric message",
+      error: { message: 429 },
+      expected: { message: "429" },
+    },
+    {
+      description: "object message",
+      error: { message: { detail: "Redemption rejected" } },
+      expected: { message: "[object Object]" },
+    },
+    {
+      description: "whitespace-only message",
+      error: { message: " \t\n " },
+      expected: { message: "redemptionAssist:messages.redeemFailed" },
+    },
+    {
+      description: "whitespace-only Error",
+      error: new Error(" \t\n "),
+      expected: { message: "redemptionAssist:messages.redeemFailed" },
+    },
+    {
+      description: "uncertain outcome with a whitespace-only message",
+      error: new RedemptionOutcomeUncertainError(" \t\n "),
+      expected: {
+        message: "redemptionAssist:messages.redeemFailed",
+        retryable: false,
+        code: REDEMPTION_RESULT_CODES.OutcomeUncertain,
+      },
+    },
+  ])(
+    "returns displayable failure text for $description",
+    async ({ error, expected }) => {
+      vi.mocked(accountStorage.getAccountById).mockResolvedValueOnce(
+        buildSiteAccount({
+          id: "normalization",
+          site_type: SITE_TYPES.NEW_API,
+        }),
+      )
+      vi.mocked(getSiteTypeCapabilities).mockReturnValue({
+        siteType: SITE_TYPES.NEW_API,
+        account: { redemption: { redeem: vi.fn().mockRejectedValue(error) } },
+      })
+
+      expect(
+        await redeemService.redeemCodeForAccount("normalization", "CODE"),
+      ).toEqual({ success: false, ...expected })
+    },
+  )
 
   it("falls back to the localized failure message when the thrown error message is blank", async () => {
     const account = {
@@ -373,20 +540,24 @@ it("shows a redeemed native asset in its own units rather than the monetary quot
       siteType: SITE_TYPES.EMRANK,
       account: {
         redemption: {
-          quotaAsset: {
-            id: "test:points",
-            label: "Points",
-            displayScale: 1000,
-            displayLabel: "K Points",
-          },
-          redeem: vi.fn().mockResolvedValue(2000),
+          redeem: vi.fn().mockResolvedValue({
+            awards: [
+              grant("2000", {
+                kind: ASSET_KINDS.Quota,
+                id: "test:points",
+                label: "Points",
+                displayScale: 1000,
+                displayLabel: "K Points",
+              }),
+            ],
+          }),
         },
       },
     })
     const result = await redeemService.redeemCodeForAccount("points", "CODE")
     expect(result).toMatchObject({
       success: true,
-      creditedAmount: 2000,
+      awards: [{ amount: { status: "known", value: "2000" } }],
       message: "Credited: 2 K Points",
     })
   } finally {

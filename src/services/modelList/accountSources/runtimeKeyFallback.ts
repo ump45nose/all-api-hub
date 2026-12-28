@@ -9,7 +9,12 @@ import {
   buildApiCredentialProfilePricingResponse,
   fetchApiCredentialModelIds,
 } from "~/services/apiCredentialProfiles/modelCatalog"
-import { createAccountModelPricingRequest } from "~/services/modelCatalog/accountRequest"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
+import {
+  createAccountModelPricingRequest,
+  modelListReadExecution,
+  type AccountModelPricingSource,
+} from "~/services/modelCatalog/accountRequest"
 import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
 import {
   MODEL_LIST_ACCOUNT_SOURCE_ROUTES,
@@ -26,19 +31,10 @@ import {
   isAbortError,
   toSanitizedErrorSummary,
 } from "~/services/verification/aiApiVerification/utils"
-import { AuthTypeEnum, type DisplaySiteData } from "~/types"
+import { AuthTypeEnum } from "~/types"
 
 interface LoadAccountRuntimeKeyFallbackPricingParams {
-  account: Pick<
-    DisplaySiteData,
-    | "siteType"
-    | "baseUrl"
-    | "id"
-    | "authType"
-    | "userId"
-    | "token"
-    | "cookieAuthSessionCookie"
-  >
+  account: AccountModelPricingSource
   runtimeKey: AccountRuntimeKey
   abortSignal?: AbortSignal
 }
@@ -50,22 +46,22 @@ const createUnsupportedModelListSourceError = (siteType: string) =>
   new Error(`No model-list source capability is registered for ${siteType}`)
 
 const createRuntimeCatalogRequest = (
-  account: LoadAccountRuntimeKeyFallbackPricingParams["account"],
+  account: AccountModelPricingSource,
   runtimeKey: AccountRuntimeKey,
-  apiKey: string,
   abortSignal?: AbortSignal,
 ): ModelCatalogRequest => ({
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: runtimeKey.baseUrl || account.baseUrl,
   accountId: account.id,
   abortSignal,
   auth: {
     authType: AuthTypeEnum.AccessToken,
-    apiKey,
+    apiKey: runtimeKey.secret,
   },
 })
 
 const buildRuntimeModelCatalogPricingResponse = (
-  account: LoadAccountRuntimeKeyFallbackPricingParams["account"],
+  account: AccountModelPricingSource,
   models: readonly ModelDescriptor[],
   unavailableReason: (typeof MODEL_UNAVAILABLE_PRICE_REASONS)[keyof typeof MODEL_UNAVAILABLE_PRICE_REASONS] = MODEL_UNAVAILABLE_PRICE_REASONS.MODEL_LIST_ONLY,
 ): ModelCatalogSnapshot =>
@@ -93,11 +89,14 @@ const resolveFallbackRuntimeKeySecret = async (
     return params.runtimeKey
   }
 
-  return params.abortSignal
-    ? resolveDisplayAccountRuntimeKeySecret(params.account, params.runtimeKey, {
-        abortSignal: params.abortSignal,
-      })
-    : resolveDisplayAccountRuntimeKeySecret(params.account, params.runtimeKey)
+  return resolveDisplayAccountRuntimeKeySecret(
+    params.account,
+    params.runtimeKey,
+    {
+      abortSignal: params.abortSignal,
+      protectionBypassExecution: modelListReadExecution,
+    },
+  )
 }
 
 /**
@@ -118,9 +117,17 @@ export async function loadAccountRuntimeKeyFallbackPricingResponse(
       readiness.modelPricing.runtimeKeyFallback ===
         MODEL_PRICING_RUNTIME_KEY_FALLBACKS.ACCOUNT_PRICING
     ) {
-      return await readiness.modelPricing.fetchPricing(
-        createAccountModelPricingRequest(params.account, params.abortSignal),
+      const request = createAccountModelPricingRequest(
+        params.account,
+        params.abortSignal,
       )
+      const groups = params.runtimeKey.modelAccess.groups
+      if (groups != null && readiness.modelPricing.fetchPricingForGroups)
+        return await readiness.modelPricing.fetchPricingForGroups(
+          request,
+          groups,
+        )
+      return await readiness.modelPricing.fetchPricing(request)
     }
 
     if (readiness.route === MODEL_LIST_ACCOUNT_SOURCE_ROUTES.Unsupported) {
@@ -136,19 +143,17 @@ export async function loadAccountRuntimeKeyFallbackPricingResponse(
       resolvedRuntimeKey,
     ])
 
-    if (
-      readiness.route ===
-      MODEL_LIST_ACCOUNT_SOURCE_ROUTES.TokenScopedRuntimeCatalog
-    ) {
+    const keyCatalog =
+      "modelCatalog" in readiness ? readiness.modelCatalog : undefined
+    if (keyCatalog) {
       const accountRequest = createAccountModelPricingRequest(
         params.account,
         params.abortSignal,
       )
-      const catalogResult = await readiness.modelCatalog.fetchModels(
+      const catalogResult = await keyCatalog.fetchModels(
         createRuntimeCatalogRequest(
           params.account,
           resolvedRuntimeKey,
-          resolvedRuntimeKey.secret,
           params.abortSignal,
         ),
         { accountRequest },
@@ -158,8 +163,8 @@ export async function loadAccountRuntimeKeyFallbackPricingResponse(
         ? catalogResult
         : catalogResult.models
 
-      const snapshot = readiness.modelCatalog.enrichPricing
-        ? await readiness.modelCatalog.enrichPricing({
+      const snapshot = keyCatalog.enrichPricing
+        ? await keyCatalog.enrichPricing({
             accountRequest,
             runtimeKey: resolvedRuntimeKey,
             models: runtimeModels,

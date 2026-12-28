@@ -1,10 +1,13 @@
-import { executeAuthenticatedSub2ApiRequest } from "~/services/apiService/sub2api/auth/authLifecycle"
+import { NATIVE_RESOURCE_MUTATION_CERTAINTIES } from "~/services/apiAdapters/contracts/resourceNative"
+import { postSub2ApiCheckIn } from "~/services/apiService/sub2api/checkin/mutationRequest"
 import {
   executeSub2ApiCheckInWithRecovery,
   SUB2API_CHECK_IN_RECOVERY_REASONS,
+  type Sub2ApiCheckInRecoveryObservation,
   type Sub2ApiCheckInRecoveryOptions,
   type Sub2ApiCheckInRecoveryReason,
 } from "~/services/apiService/sub2api/checkin/unauthorizedRecovery"
+import { readSub2ApiSessionBindingMismatch } from "~/services/apiService/sub2api/responseError"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
 import {
   fetchApiResponse,
@@ -14,6 +17,13 @@ import type {
   ApiServiceRequest,
   ApiTransportResponse,
 } from "~/services/apiTransport/type"
+import { isRecord } from "~/utils/core/object"
+
+import { getHttpErrorCode, InvalidCheckInResponseError } from "./codeEnvelope"
+import {
+  readAuthenticatedCheckInStatus,
+  type Sub2ApiCheckInStatusAuth,
+} from "./statusAuthentication"
 
 export const DENXIO_DAILY_CHECK_IN_STATUS_ENDPOINT =
   "/api/v1/tbe-sponsor-checkin/status"
@@ -31,7 +41,7 @@ export const DENXIO_DAILY_CHECK_IN_ERROR_CODES = {
 } as const
 
 export const DENXIO_DAILY_CHECK_IN_RESULT_KINDS = {
-  Applied: "applied",
+  Applied: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
   AlreadyChecked: "already_checked",
   Disabled: "disabled",
   RecoveryStatusUnavailable: "recovery_status_unavailable",
@@ -54,8 +64,12 @@ type DenxioDailyCheckInOperationResult =
   | {
       kind: typeof DENXIO_DAILY_CHECK_IN_RESULT_KINDS.Applied
       rewardAmount: number
+      rewardRecordId?: string
     }
-  | { kind: typeof DENXIO_DAILY_CHECK_IN_RESULT_KINDS.AlreadyChecked }
+  | {
+      kind: typeof DENXIO_DAILY_CHECK_IN_RESULT_KINDS.AlreadyChecked
+      statusObservation?: Sub2ApiCheckInRecoveryObservation
+    }
   | { kind: typeof DENXIO_DAILY_CHECK_IN_RESULT_KINDS.Disabled }
   | {
       kind: typeof DENXIO_DAILY_CHECK_IN_RESULT_KINDS.RecoveryStatusUnavailable
@@ -64,32 +78,17 @@ type DenxioDailyCheckInOperationResult =
       kind: typeof DENXIO_DAILY_CHECK_IN_RESULT_KINDS.RecoveryPreconditionFailed
     }
 
-const toRecord = (value: unknown): Record<string, unknown> | null =>
-  value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null
-
-const getHttpErrorCode = (status: number) => {
-  if (status === 401) return API_ERROR_CODES.HTTP_401
-  if (status === 403) return API_ERROR_CODES.HTTP_403
-  if (status === 429) return API_ERROR_CODES.HTTP_429
-  return API_ERROR_CODES.HTTP_OTHER
-}
-
-const createInvalidResponseError = (endpoint: string) =>
-  new ApiError(
-    "Invalid Denxio daily check-in response",
-    undefined,
-    endpoint,
-    API_ERROR_CODES.JSON_PARSE_ERROR,
-  )
+const createInvalidResponseError = (
+  endpoint: string,
+  responseStatus?: number,
+) => new InvalidCheckInResponseError("Denxio", endpoint, responseStatus)
 
 const parseEnvelopeData = (
   response: ApiTransportResponse<unknown>,
   endpoint: string,
 ): Record<string, unknown> => {
-  const envelope = toRecord(response.body)
-  if (!envelope) {
+  const envelope = response.body
+  if (!isRecord(envelope)) {
     if (!response.ok) {
       throw new ApiError(
         `Denxio daily check-in request failed with HTTP ${response.status}`,
@@ -103,9 +102,10 @@ const parseEnvelopeData = (
 
   if (
     (typeof envelope.code !== "string" && typeof envelope.code !== "number") ||
-    typeof envelope.message !== "string"
+    (typeof envelope.message !== "string" &&
+      !(response.status === 401 && readSub2ApiSessionBindingMismatch(envelope)))
   ) {
-    throw createInvalidResponseError(endpoint)
+    throw createInvalidResponseError(endpoint, response.status)
   }
 
   const upstreamCode = String(envelope.code)
@@ -128,9 +128,8 @@ const parseEnvelopeData = (
     )
   }
 
-  const data = toRecord(envelope.data)
-  if (!data) throw createInvalidResponseError(endpoint)
-  return data
+  if (!isRecord(envelope.data)) throw createInvalidResponseError(endpoint)
+  return envelope.data
 }
 
 /**
@@ -145,10 +144,11 @@ export function parseDenxioDailyCheckInStatusResponse(
     response,
     DENXIO_DAILY_CHECK_IN_STATUS_ENDPOINT,
   )
-  const config = toRecord(data.config)
+  const config = data.config
   if (
     typeof data.normal_done !== "boolean" ||
-    typeof config?.normal_checkin_enabled !== "boolean"
+    !isRecord(config) ||
+    typeof config.normal_checkin_enabled !== "boolean"
   ) {
     throw createInvalidResponseError(DENXIO_DAILY_CHECK_IN_STATUS_ENDPOINT)
   }
@@ -182,13 +182,28 @@ export function parseDenxioDailyCheckInBeginResponse(
 /** Parses the claim result and keeps only the product-relevant reward amount. */
 export function parseDenxioDailyCheckInClaimResponse(
   response: ApiTransportResponse<unknown>,
-): { rewardAmount: number } {
+): { rewardAmount: number; rewardRecordId?: string } {
   const data = parseEnvelopeData(response, DENXIO_DAILY_CHECK_IN_CLAIM_ENDPOINT)
-  const record = toRecord(data.record)
-  if (typeof record?.amount !== "number" || !Number.isFinite(record.amount)) {
+  const record = data.record
+  if (
+    !isRecord(record) ||
+    typeof record.amount !== "number" ||
+    !Number.isFinite(record.amount)
+  ) {
     throw createInvalidResponseError(DENXIO_DAILY_CHECK_IN_CLAIM_ENDPOINT)
   }
-  return { rewardAmount: record.amount }
+  const rewardRecordId =
+    typeof record.id === "string" && record.id.trim()
+      ? record.id.trim()
+      : typeof record.id === "number" &&
+          Number.isSafeInteger(record.id) &&
+          record.id >= 0
+        ? String(record.id)
+        : undefined
+  return {
+    rewardAmount: record.amount,
+    ...(rewardRecordId ? { rewardRecordId } : {}),
+  }
 }
 
 const resolveTimezone = (): string => {
@@ -213,14 +228,15 @@ const fetchStatusWithRequest = async (
 /** Reads status without turning a passive probe into browser-auth recovery. */
 export async function fetchDenxioDailyCheckInStatus(
   request: ApiServiceRequest,
+  auth?: Sub2ApiCheckInStatusAuth,
 ): Promise<DenxioDailyCheckInStatus> {
   const timezone = resolveTimezone()
-  return executeAuthenticatedSub2ApiRequest(
+  return readAuthenticatedCheckInStatus(
     request,
     DENXIO_DAILY_CHECK_IN_STATUS_ENDPOINT,
     (authenticatedRequest) =>
       fetchStatusWithRequest(authenticatedRequest, timezone),
-    { proactiveRefresh: false, recoverUnauthorized: false },
+    auth,
   )
 }
 
@@ -252,8 +268,12 @@ export async function performDenxioDailyCheckIn(
   } = {},
 ): Promise<DenxioDailyCheckInOperationResult> {
   const timezone = resolveTimezone()
-  const blocked = (reason: Sub2ApiCheckInRecoveryReason) =>
+  const blocked = (
+    reason: Sub2ApiCheckInRecoveryReason,
+    statusObservation?: Sub2ApiCheckInRecoveryObservation,
+  ) =>
     new DenxioRecoveredMutationBlockedError({
+      ...(statusObservation ? { statusObservation } : {}),
       kind: {
         [SUB2API_CHECK_IN_RECOVERY_REASONS.AlreadyChecked]:
           DENXIO_DAILY_CHECK_IN_RESULT_KINDS.AlreadyChecked,
@@ -271,14 +291,11 @@ export async function performDenxioDailyCheckIn(
       request,
       DENXIO_DAILY_CHECK_IN_BEGIN_ENDPOINT,
       async (authenticatedRequest) => {
-        const response = await fetchApiResponse<unknown>(authenticatedRequest, {
-          endpoint: `${DENXIO_DAILY_CHECK_IN_BEGIN_ENDPOINT}?timezone=${encodeURIComponent(timezone)}`,
-          options: {
-            method: "POST",
-            cache: "no-store",
-            body: JSON.stringify({ timezone }),
-          },
-        })
+        const response = await postSub2ApiCheckIn(
+          authenticatedRequest,
+          `${DENXIO_DAILY_CHECK_IN_BEGIN_ENDPOINT}?timezone=${encodeURIComponent(timezone)}`,
+          { body: JSON.stringify({ timezone }) },
+        )
         return {
           challenge: parseDenxioDailyCheckInBeginResponse(response),
           request: authenticatedRequest,
@@ -309,17 +326,16 @@ export async function performDenxioDailyCheckIn(
       beginSession.request,
       DENXIO_DAILY_CHECK_IN_CLAIM_ENDPOINT,
       async (authenticatedRequest) => {
-        const response = await fetchApiResponse<unknown>(authenticatedRequest, {
-          endpoint: DENXIO_DAILY_CHECK_IN_CLAIM_ENDPOINT,
-          options: {
-            method: "POST",
-            cache: "no-store",
+        const response = await postSub2ApiCheckIn(
+          authenticatedRequest,
+          DENXIO_DAILY_CHECK_IN_CLAIM_ENDPOINT,
+          {
             body: JSON.stringify({
               token: beginSession.challenge.token,
               timezone,
             }),
           },
-        })
+        )
         return parseDenxioDailyCheckInClaimResponse(response)
       },
       (recoveredRequest) => fetchStatusWithRequest(recoveredRequest, timezone),
@@ -329,7 +345,7 @@ export async function performDenxioDailyCheckIn(
 
     return {
       kind: DENXIO_DAILY_CHECK_IN_RESULT_KINDS.Applied,
-      rewardAmount: claim.rewardAmount,
+      ...claim,
     }
   } catch (error) {
     if (error instanceof DenxioRecoveredMutationBlockedError) {

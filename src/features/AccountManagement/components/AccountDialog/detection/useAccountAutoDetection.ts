@@ -2,56 +2,56 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react"
 import { useTranslation } from "react-i18next"
 
+import { AUTO_DETECT_RECOVERY_ACTIONS } from "~/constants/autoDetect"
 import { DIALOG_MODES, type DialogMode } from "~/constants/dialogModes"
 import { isAccountSiteType, type AccountSiteType } from "~/constants/siteType"
 import {
   AccountDetectionAttempts,
   type AccountDetectionAttempt,
 } from "~/features/AccountManagement/components/AccountDialog/detection/accountDetectionAttempts"
+import { resolveRequestyAccessToken } from "~/features/AccountManagement/components/AccountDialog/form/accountCredentialEvidence"
 import {
   type OpenRouterOnboardingStart,
   type useOpenRouterAccountOnboarding,
 } from "~/features/AccountManagement/components/AccountDialog/form/useOpenRouterAccountOnboarding"
-import { type AccountDialogDraft } from "~/features/AccountManagement/components/AccountDialog/models"
+import {
+  ACCOUNT_CREDENTIAL_OPERATIONS,
+  ACCOUNT_CREDENTIAL_VERIFICATION_STATUSES,
+  type AccountCredentialOperation,
+  type AccountCredentialVerificationStatus,
+  type AccountDialogDraft,
+} from "~/features/AccountManagement/components/AccountDialog/models"
 import notify from "~/lib/notify"
 import { autoDetectAccount } from "~/services/accounts/accountAutoDetection"
 import type { AccountAutoDetectRecoveryData } from "~/services/accounts/autoDetect/recovery"
 import {
   analyzeAutoDetectError,
   AutoDetectErrorType,
-  isIdentityKnownAutoDetectFailureReason,
+  isAccessTokenRecoveryError,
   type AutoDetectError,
 } from "~/services/accounts/utils/autoDetectUtils"
 import {
   isCanonicalAimlApiUrl,
   isCanonicalNovitaUrl,
   isCanonicalOpenRouterUrl,
+  isCanonicalTeamorouterUrl,
 } from "~/services/accountSiteDefinitions/identifiers"
+import { getSub2ApiBrowserSessionPolicy } from "~/services/accountSiteDefinitions/sub2apiBrowserSessions"
 import {
   isCanonicalRequestyUrl,
   onboardRequestyAccount,
   requestyOnboardingDefaults,
 } from "~/services/apiAdapters/requesty/account/accountOnboarding"
 import { isNovitaConsoleCredential } from "~/services/apiService/novita/constants"
-import { inspectAccountCheckIn } from "~/services/checkin/autoCheckin/discovery/inspection"
-import { getAutoCheckinCandidateMethodIds } from "~/services/checkin/autoCheckin/providers/registry"
 import {
-  resolveProductAnalyticsErrorCategoryFromError,
-  type ProductAnalyticsActionInsights,
-} from "~/services/productAnalytics/actions"
-import {
-  PRODUCT_ANALYTICS_ERROR_CATEGORIES,
-  PRODUCT_ANALYTICS_FAILURE_REASONS,
   PRODUCT_ANALYTICS_FAILURE_STAGES,
   PRODUCT_ANALYTICS_RESULTS,
-  PRODUCT_ANALYTICS_SITE_TYPES,
-  type ProductAnalyticsErrorCategory,
-  type ProductAnalyticsSiteType,
 } from "~/services/productAnalytics/contracts"
 import { buildActionFailureDiagnostics } from "~/services/productAnalytics/diagnostics/diagnosticsError"
 import { withProtectionBypassUserCommand } from "~/services/protectionBypass/client"
@@ -59,6 +59,13 @@ import { PROTECTION_BYPASS_USER_COMMANDS } from "~/services/protectionBypass/con
 import { AuthTypeEnum } from "~/types"
 import { getCurrentTempWindowRequestSource } from "~/utils/browser/tempWindowRequestSource"
 import { createLogger } from "~/utils/core/logger"
+
+import {
+  buildAutoDetectAnalyticsInsights,
+  buildAutoDetectFailureCompletion,
+  getAutoDetectAnalyticsErrorCategory,
+  type AccountDetectionAnalyticsResult,
+} from "./analytics"
 
 const AUTO_DETECT_SLOW_HINT_DELAY_MS = 10_000
 const logger = createLogger("AccountDialogHook")
@@ -69,7 +76,7 @@ type DetectedAccount = NonNullable<
 /** Transient evidence for the exact credential and identity accepted by detection. */
 export type AccountCredentialVerification = {
   aimlApiKey?: string
-  status: "success" | "error"
+  status: AccountCredentialVerificationStatus
   accessToken: string
   siteType: AccountSiteType
   userId: string
@@ -93,7 +100,9 @@ interface DetectionInvocation {
     applyRecovery: (
       data: AccountAutoDetectRecoveryData | undefined,
       siteType: AccountSiteType | undefined,
-    ) => void
+      accessTokenVerificationRequired?: boolean,
+      isCurrent?: () => boolean,
+    ) => boolean
     enterManual: () => void
     setAccessToken: (value: string) => void
     beforeDetect: () => void
@@ -121,17 +130,29 @@ export function useAccountAutoDetection({
   mode: DialogMode
   accountId?: string
 }) {
-  const { t, i18n } = useTranslation("accountDialog")
+  const { t } = useTranslation("accountDialog")
   const [isDetecting, setIsDetecting] = useState(false)
   const [isDetectingSlow, setIsDetectingSlow] = useState(false)
-  const [detectionError, setDetectionError] = useState<AutoDetectError | null>(
-    null,
+  const [detectionErrorState, setDetectionError] = useState<
+    AutoDetectError | typeof AUTO_DETECT_RECOVERY_ACTIONS.AccessToken | null
+  >(null)
+  // Older handoffs without a failure still use localized generic guidance.
+  const detectionError = useMemo<AutoDetectError | null>(
+    () =>
+      detectionErrorState === AUTO_DETECT_RECOVERY_ACTIONS.AccessToken
+        ? {
+            type: AutoDetectErrorType.UNKNOWN,
+            recoveryAction: AUTO_DETECT_RECOVERY_ACTIONS.AccessToken,
+            message: t("accessTokenVerification.description"),
+          }
+        : detectionErrorState,
+    [detectionErrorState, t],
   )
   const [attempts] = useState(() => new AccountDetectionAttempts())
   const [credentialVerification, setCredentialVerification] =
     useState<AccountCredentialVerification | null>(null)
   const [novitaCredentialOperation, setNovitaCredentialOperation] = useState<
-    "console" | "api-key" | "account" | undefined
+    AccountCredentialOperation | undefined
   >()
   const detectSlowHintTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
@@ -148,29 +169,29 @@ export function useAccountAutoDetection({
     invalidate()
     setDetectionError(null)
   }, [invalidate])
-  const clearVerificationError = useCallback(() => {
+  const clearAccessTokenRecovery = useCallback(() => {
     setDetectionError((current) =>
-      current?.type === AutoDetectErrorType.ACCESS_TOKEN_VERIFICATION_REQUIRED
+      current === AUTO_DETECT_RECOVERY_ACTIONS.AccessToken ||
+      isAccessTokenRecoveryError(current)
         ? null
         : current,
     )
   }, [])
-  const requireAccessTokenVerification = useCallback(() => {
-    setDetectionError({
-      type: AutoDetectErrorType.ACCESS_TOKEN_VERIFICATION_REQUIRED,
-      message: i18n.t("accountDialog:accessTokenVerification.description"),
-    })
-  }, [i18n])
-  useEffect(() => {
-    const message = t("accessTokenVerification.description")
-    setDetectionError((current) =>
-      current?.type ===
-        AutoDetectErrorType.ACCESS_TOKEN_VERIFICATION_REQUIRED &&
-      current.message !== message
-        ? { ...current, message }
-        : current,
-    )
-  }, [t])
+  const clearDetectionError = useCallback(() => setDetectionError(null), [])
+  const requireAccessTokenRecovery = useCallback(
+    (error?: Pick<AutoDetectError, "type" | "message">) => {
+      setDetectionError(
+        error
+          ? {
+              ...error,
+              recoveryAction: AUTO_DETECT_RECOVERY_ACTIONS.AccessToken,
+              canUseApiCredentialFallback: false,
+            }
+          : AUTO_DETECT_RECOVERY_ACTIONS.AccessToken,
+      )
+    },
+    [],
+  )
   useEffect(
     () => () => {
       invalidate()
@@ -223,93 +244,15 @@ export function useAccountAutoDetection({
       const requestedUrl = url.trim()
       const isCurrentAutoDetectRun = attempt.isCurrent
       const analyticsAction = attempt.beginDetection()
-      const checkInDiscoveryTrigger =
-        mode === DIALOG_MODES.EDIT || isDetected
-          ? "redetect"
-          : "initial_detection"
       const createAutoDetectAnalyticsInsights = (
-        result?:
-          | Awaited<ReturnType<typeof autoDetectAccount>>
-          | Awaited<ReturnType<OpenRouterOnboardingStart>>,
+        result?: AccountDetectionAnalyticsResult,
         fallbackUsed = false,
-      ): ProductAnalyticsActionInsights => {
-        const resultData = result && "data" in result ? result.data : undefined
-        const autoDetectContext =
-          result && "autoDetectContext" in result
-            ? result.autoDetectContext ?? resultData?.autoDetectContext
-            : resultData?.autoDetectContext
-        const candidateSiteType =
-          result && "siteType" in result
-            ? result.siteType
-            : resultData?.siteType ?? autoDetectContext?.siteType
-        const analyticsSiteType = isProductAnalyticsSiteType(candidateSiteType)
-          ? candidateSiteType
-          : undefined
-        const attemptOutcome =
-          result && "attemptOutcome" in result
-            ? result.attemptOutcome
-            : undefined
-        const checkInSiteType =
-          resultData && isAccountSiteType(candidateSiteType)
-            ? candidateSiteType
-            : undefined
-        const candidateMethodIds = checkInSiteType
-          ? getAutoCheckinCandidateMethodIds(checkInSiteType, url)
-          : []
-        const checkInInspection =
-          resultData && checkInSiteType
-            ? inspectAccountCheckIn({
-                config: resultData.checkIn,
-                siteType: checkInSiteType,
-                siteUrl: url,
-              })
-            : undefined
-
-        return {
-          requestedAuthMode: authType,
+      ) =>
+        buildAutoDetectAnalyticsInsights(
+          { mode, isDetected, authType, url },
+          result,
           fallbackUsed,
-          ...(result &&
-          "autoDetectFailureReason" in result &&
-          result.success === false
-            ? {
-                accountAutoDetectIdentityDetected:
-                  isIdentityKnownAutoDetectFailureReason(
-                    result.autoDetectFailureReason,
-                  ),
-              }
-            : {}),
-          ...(checkInInspection
-            ? {
-                checkInDiscoveryTrigger,
-                checkInDiscoveryDecision: checkInInspection.decision.outcome,
-                checkInCandidateCount: candidateMethodIds.length,
-                checkInSelectionSource: resultData?.checkIn.selection.methodId
-                  ? resultData.checkIn.selection.mode
-                  : ("none" as const),
-              }
-            : {}),
-          ...(attemptOutcome
-            ? { accountAutoDetectAttemptOutcome: attemptOutcome }
-            : {}),
-          ...(autoDetectContext?.strategy
-            ? { autoDetectStrategy: autoDetectContext.strategy }
-            : {}),
-          ...(autoDetectContext?.fetchContextKind
-            ? { fetchContextKind: autoDetectContext.fetchContextKind }
-            : {}),
-          ...(typeof autoDetectContext?.incognitoContextUsed === "boolean"
-            ? {
-                incognitoContextUsed: autoDetectContext.incognitoContextUsed,
-              }
-            : {}),
-          ...(typeof autoDetectContext?.currentTabMatched === "boolean"
-            ? {
-                currentTabMatched: autoDetectContext.currentTabMatched,
-              }
-            : {}),
-          ...(analyticsSiteType ? { siteType: analyticsSiteType } : {}),
-        }
-      }
+        )
 
       if (!requestedUrl) {
         analyticsAction.complete(PRODUCT_ANALYTICS_RESULTS.Skipped, {
@@ -326,10 +269,10 @@ export function useAccountAutoDetection({
       setIsDetecting(true)
       setNovitaCredentialOperation(
         input.novitaAcquireConsole
-          ? "console"
+          ? ACCOUNT_CREDENTIAL_OPERATIONS.Console
           : input.novitaVerifyCredential
-            ? "api-key"
-            : "account",
+            ? ACCOUNT_CREDENTIAL_OPERATIONS.ApiKey
+            : ACCOUNT_CREDENTIAL_OPERATIONS.Account,
       )
       setCredentialVerification(null)
       setDetectionError(null)
@@ -442,6 +385,8 @@ export function useAccountAutoDetection({
                   authType: AuthTypeEnum.AccessToken,
                 },
                 requestyOnboardingDefaults.siteType,
+                undefined,
+                isCurrentAutoDetectRun,
               )
               attempt.acceptNormalization()
             }
@@ -451,18 +396,17 @@ export function useAccountAutoDetection({
               (protectionBypassExecution) =>
                 requestyOnboarding
                   ? onboardRequestyAccount({
-                      accessToken:
-                        !credentialScope ||
-                        (isCanonicalRequestyUrl(credentialScope.url) &&
-                          credentialScope.siteType ===
-                            requestyOnboardingDefaults.siteType)
-                          ? accessToken
-                          : undefined,
+                      accessToken: resolveRequestyAccessToken(
+                        accessToken,
+                        credentialScope,
+                      ),
                       protectionBypassExecution,
                       onCredentialCreated: (credential) => {
                         if (!isCurrentAutoDetectRun()) {
                           notify.warning(
-                            t("form.autoCreateAccessTokenUnconfirmed"),
+                            t(
+                              "accountDialog:form.credentials.creation.unconfirmed",
+                            ),
                           )
                           return
                         }
@@ -478,41 +422,66 @@ export function useAccountAutoDetection({
                       authType,
                       protectionBypassExecution,
                       cookieAuthSessionCookie.trim() || undefined,
-                      ...((userId.trim() ||
-                        (isCanonicalAimlApiUrl(requestedUrl) &&
-                          accessToken.trim()) ||
-                        (isCanonicalNovitaUrl(requestedUrl) &&
-                          (accessToken.trim() ||
-                            input.novitaAcquireConsole ||
-                            draft.novitaCredentialMode === "api-key"))) &&
-                      (mode === DIALOG_MODES.EDIT ||
-                        accessToken.trim() ||
-                        cookieAuthSessionCookie.trim() ||
-                        sub2apiRefreshToken.trim() ||
-                        input.novitaAcquireConsole ||
-                        draft.novitaCredentialMode === "api-key")
-                        ? [
-                            {
-                              allowCredentialCreation:
-                                isCanonicalAimlApiUrl(requestedUrl) &&
-                                !accessToken.trim(),
-                              existingAccount: {
-                                url: credentialScope?.url || requestedUrl,
-                                siteType: credentialScope?.siteType ?? siteType,
-                                userId: userId.trim(),
-                                accessToken,
-                                aimlApiKey: draft.aimlApiKey,
-                                novitaCredentialMode: input.novitaAcquireConsole
-                                  ? ("console" as const)
-                                  : input.novitaVerifyCredential
-                                    ? ("api-key" as const)
-                                    : undefined,
-                              },
-                            },
-                          ]
-                        : isCanonicalAimlApiUrl(requestedUrl)
-                          ? [{ allowCredentialCreation: !accessToken.trim() }]
-                          : []),
+                      {
+                        isCurrent: isCurrentAutoDetectRun,
+                        ...(getSub2ApiBrowserSessionPolicy({
+                          url: requestedUrl,
+                          authType,
+                          siteType,
+                        })?.browserOwnedCookieSession
+                          ? {
+                              connectBrowserCookieSession: true,
+                              ...(mode === DIALOG_MODES.EDIT && userId.trim()
+                                ? {
+                                    existingAccount: {
+                                      url: requestedUrl,
+                                      siteType,
+                                      userId: userId.trim(),
+                                      accessToken,
+                                    },
+                                  }
+                                : {}),
+                            }
+                          : (userId.trim() ||
+                                (isCanonicalTeamorouterUrl(requestedUrl) &&
+                                  accessToken.trim()) ||
+                                (isCanonicalAimlApiUrl(requestedUrl) &&
+                                  accessToken.trim()) ||
+                                (isCanonicalNovitaUrl(requestedUrl) &&
+                                  (accessToken.trim() ||
+                                    input.novitaAcquireConsole ||
+                                    draft.novitaCredentialMode ===
+                                      ACCOUNT_CREDENTIAL_OPERATIONS.ApiKey))) &&
+                              (mode === DIALOG_MODES.EDIT ||
+                                accessToken.trim() ||
+                                cookieAuthSessionCookie.trim() ||
+                                sub2apiRefreshToken.trim() ||
+                                input.novitaAcquireConsole ||
+                                draft.novitaCredentialMode ===
+                                  ACCOUNT_CREDENTIAL_OPERATIONS.ApiKey)
+                            ? {
+                                allowCredentialCreation:
+                                  isCanonicalAimlApiUrl(requestedUrl) &&
+                                  !accessToken.trim(),
+                                existingAccount: {
+                                  url: credentialScope?.url || requestedUrl,
+                                  siteType:
+                                    credentialScope?.siteType ?? siteType,
+                                  userId: userId.trim(),
+                                  accessToken,
+                                  aimlApiKey: draft.aimlApiKey,
+                                  novitaCredentialMode:
+                                    input.novitaAcquireConsole
+                                      ? ACCOUNT_CREDENTIAL_OPERATIONS.Console
+                                      : input.novitaVerifyCredential
+                                        ? ACCOUNT_CREDENTIAL_OPERATIONS.ApiKey
+                                        : undefined,
+                                },
+                              }
+                            : isCanonicalAimlApiUrl(requestedUrl)
+                              ? { allowCredentialCreation: !accessToken.trim() }
+                              : {}),
+                      },
                     ),
             )
             if (!isCurrentAutoDetectRun()) {
@@ -522,13 +491,16 @@ export function useAccountAutoDetection({
               return
             }
             if (!result.success) {
-              form.applyRecovery(
+              const recoveryApplied = form.applyRecovery(
                 result.recoveryData,
                 result.autoDetectContext?.siteType,
+                result.detailedError?.type ===
+                  AutoDetectErrorType.ACCESS_TOKEN_VERIFICATION_REQUIRED,
+                isCurrentAutoDetectRun,
               )
               if (
-                result.detailedError?.type ===
-                AutoDetectErrorType.ACCESS_TOKEN_VERIFICATION_REQUIRED
+                recoveryApplied &&
+                isAccessTokenRecoveryError(result.detailedError)
               ) {
                 setAuthType(AuthTypeEnum.AccessToken)
               }
@@ -536,40 +508,17 @@ export function useAccountAutoDetection({
               setDetectionError(result.detailedError || null)
               if (accessToken.trim())
                 setCredentialVerification({
-                  status: "error",
+                  status: ACCOUNT_CREDENTIAL_VERIFICATION_STATUSES.Error,
                   accessToken,
                   siteType,
                   userId,
                   message: result.detailedError?.message || result.message,
                 })
-              analyticsAction.complete(PRODUCT_ANALYTICS_RESULTS.Failure, {
-                diagnostics: {
-                  failure: {
-                    ...buildActionFailureDiagnostics({
-                      errorCategory: getAutoDetectAnalyticsErrorCategory(
-                        result.detailedError?.type,
-                      ),
-                      stage: PRODUCT_ANALYTICS_FAILURE_STAGES.Detection,
-                      reason: PRODUCT_ANALYTICS_FAILURE_REASONS.Unknown,
-                    }),
-                    ...(result.autoDetectFailureReason
-                      ? {
-                          accountAutoDetectFailureReason:
-                            result.autoDetectFailureReason,
-                        }
-                      : {}),
-                  },
-                },
-                insights: {
-                  ...createAutoDetectAnalyticsInsights(result, true),
-                  ...(result.autoDetectFailureReason
-                    ? {
-                        accountAutoDetectFailureReason:
-                          result.autoDetectFailureReason,
-                      }
-                    : {}),
-                },
-              })
+              const completion = buildAutoDetectFailureCompletion(
+                result,
+                createAutoDetectAnalyticsInsights(result, true),
+              )
+              analyticsAction.complete(completion.result, completion.options)
               return
             }
 
@@ -585,15 +534,21 @@ export function useAccountAutoDetection({
                 })
                 return
               }
+              if (
+                draft.authType === AuthTypeEnum.Cookie &&
+                resultData.authType === AuthTypeEnum.AccessToken
+              ) {
+                notify.info(t("messages.authTypeChangedToAccessToken"))
+              }
               setNovitaCredentialOperation(
                 input.novitaVerifyCredential
-                  ? "api-key"
+                  ? ACCOUNT_CREDENTIAL_OPERATIONS.ApiKey
                   : isNovitaConsoleCredential(resultData.accessToken)
-                    ? "console"
-                    : "api-key",
+                    ? ACCOUNT_CREDENTIAL_OPERATIONS.Console
+                    : ACCOUNT_CREDENTIAL_OPERATIONS.ApiKey,
               )
               setCredentialVerification({
-                status: "success",
+                status: ACCOUNT_CREDENTIAL_VERIFICATION_STATUSES.Success,
                 aimlApiKey: resultData.aimlApiAuth?.apiKey ?? draft.aimlApiKey,
                 accessToken: resultData.accessToken,
                 siteType: isAccountSiteType(resultData.siteType)
@@ -631,7 +586,7 @@ export function useAccountAutoDetection({
             setDetectionError(detectionError)
             if (accessToken.trim())
               setCredentialVerification({
-                status: "error",
+                status: ACCOUNT_CREDENTIAL_VERIFICATION_STATUSES.Error,
                 accessToken,
                 siteType,
                 userId,
@@ -713,51 +668,8 @@ export function useAccountAutoDetection({
     run,
     invalidate,
     reset,
-    clearVerificationError,
-    requireAccessTokenVerification,
+    clearAccessTokenRecovery,
+    clearDetectionError,
+    requireAccessTokenRecovery,
   }
 }
-/** Maps detection errors onto safe analytics categories. */
-function getAutoDetectAnalyticsErrorCategory(
-  errorType?: AutoDetectErrorType,
-  structuredError?: unknown,
-): ProductAnalyticsErrorCategory {
-  switch (errorType) {
-    case AutoDetectErrorType.ACCESS_TOKEN_VERIFICATION_REQUIRED:
-    case AutoDetectErrorType.UNAUTHORIZED:
-    case AutoDetectErrorType.FORBIDDEN:
-      return PRODUCT_ANALYTICS_ERROR_CATEGORIES.Auth
-    case AutoDetectErrorType.TIMEOUT:
-      return PRODUCT_ANALYTICS_ERROR_CATEGORIES.Timeout
-    case AutoDetectErrorType.NETWORK_ERROR:
-    case AutoDetectErrorType.SERVER_ERROR:
-      return PRODUCT_ANALYTICS_ERROR_CATEGORIES.Network
-    case AutoDetectErrorType.INVALID_RESPONSE:
-      return PRODUCT_ANALYTICS_ERROR_CATEGORIES.Validation
-    case AutoDetectErrorType.NOT_FOUND:
-    case AutoDetectErrorType.CURRENT_TAB_RELOAD_REQUIRED:
-      return PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unsupported
-    case AutoDetectErrorType.UNKNOWN:
-    default:
-      if (structuredError !== undefined) {
-        return resolveProductAnalyticsErrorCategoryFromError(structuredError)
-      }
-      return PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unknown
-  }
-}
-
-/**
- * Checks whether a detected site type is accepted by the analytics whitelist.
- */
-function isProductAnalyticsSiteType(
-  value: unknown,
-): value is ProductAnalyticsSiteType {
-  return (
-    typeof value === "string" &&
-    (PRODUCT_ANALYTICS_SITE_TYPES as readonly string[]).includes(value)
-  )
-}
-
-/**
- * Resolves the initial flow state for add and edit dialog modes.
- */

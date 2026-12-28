@@ -5,11 +5,27 @@ import os from "node:os"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
 
+import {
+  FIXTURE_REPORT_ROOT as fixtureRoot,
+  SMOKE_COMMAND,
+  type SmokeCommand,
+} from "../safariNativeCookie/fixtureControl.ts"
 import { verifyNativeCookieObservations } from "../safariNativeCookie/verify.ts"
 import {
   decodeHostedRunnerPassword,
+  SAFARI_SETTINGS,
   unsignedExtensionPasswordDialog,
+  unsignedExtensionSheetDismissed,
+  waitForUnsignedExtensionDialog,
 } from "./authorization.ts"
+
+export const UNSIGNED_EXTENSION_STEP = {
+  Enable: "enable",
+  Toolbar: "toolbar",
+} as const
+
+type UnsignedExtensionStep =
+  (typeof UNSIGNED_EXTENSION_STEP)[keyof typeof UNSIGNED_EXTENSION_STEP]
 
 /** A failed prerequisite is evidence of failure, never a passing Safari smoke. */
 type Check = { name: string; status: string; error?: string }
@@ -28,7 +44,12 @@ export async function runSafariSmoke({
       file === "osascript" ? ["e2e/safari/authorization.ts", ...args] : args,
       {
         encoding: "utf8",
-        timeout: file === "osascript" ? 30000 : 600000,
+        timeout:
+          file === "screencapture"
+            ? 10000
+            : file === "osascript"
+              ? 30000
+              : 600000,
         maxBuffer: 16 * 1024 * 1024,
       },
     ),
@@ -50,6 +71,28 @@ export async function runSafariSmoke({
       path.join(output, "report.json"),
       JSON.stringify(report, null, 2),
     )
+  const capture = async (filename: string) => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        command("screencapture", ["-x", path.join(output, filename)])
+        return
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        fs.appendFileSync(
+          path.join(output, `${filename}.log`),
+          `Attempt ${attempt}: ${message}\n`,
+        )
+        // Display capture can briefly fail while Safari restarts. Keep the
+        // screenshot required and retain every failure even after recovery.
+        if (
+          attempt >= 3 ||
+          !message.includes("could not create image from display")
+        )
+          throw error
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
+    }
+  }
   const check = async (name: string, action: () => unknown) => {
     const row: Check = { name, status: "running" }
     console.log(`[Safari] ${name}`)
@@ -69,23 +112,50 @@ export async function runSafariSmoke({
   let appName = ""
   let appPath = ""
   const driver = path.join(output, "accessibility")
-  const fixtureRoot = "http://localhost:41672/safari1669native"
+  const readSafariDialogs = () => command(driver, ["dialogs", "Safari"])
   const requestFixture = (args: string[]) =>
     command("curl", ["-fsS", "--max-time", "10", ...args])
+  const sendFixtureCommand = (command: SmokeCommand) =>
+    requestFixture([
+      "-X",
+      "POST",
+      "-H",
+      "Content-Type: application/json",
+      "-d",
+      JSON.stringify({ command }),
+      fixtureRoot + "/control",
+    ])
   const readFixtureObservations = () =>
     JSON.parse(requestFixture([fixtureRoot + "/status"]))
+  const isCurrentTrialStart = (event: { stage: string; recordedAt?: number }) =>
+    event.stage === "trial-start" && isCurrentRunEvent(event)
   const openSettings = () => {
     // The generated host takes foreground after launch. LaunchServices can
     // reactivate Safari when NSRunningApplication.activate is ignored.
     command("open", ["-a", "Safari"])
     return command(driver, ["open-settings", "Safari"])
   }
-  const allowUnsigned = () => {
-    try {
-      command(driver, ["enable", "Safari", "Allow unsigned extensions"])
-    } catch (error) {
-      const dialogs = JSON.parse(command(driver, ["dialogs", "Safari"]))
-      if (!unsignedExtensionPasswordDialog(dialogs)) throw error
+  const registerAndOpenExtensions = async (
+    extension: string,
+    registrationFile: string,
+  ) => {
+    const enable = () =>
+      command(driver, ["enable", "Safari", SAFARI_SETTINGS.UnsignedExtensions])
+    let authenticated = false
+    const authenticate = async (
+      error: unknown,
+      blocked: UnsignedExtensionStep,
+    ) => {
+      if (authenticated) throw error
+      // The first accessibility snapshot can precede the complete sheet.
+      const reads = await waitForUnsignedExtensionDialog(
+        readSafariDialogs,
+        unsignedExtensionPasswordDialog,
+        error,
+      )
+      console.log(
+        `[Safari] Unsigned-extension sheet blocked ${blocked} (snapshot ${reads})`,
+      )
       assert(
         process.env.AAH_SAFARI_CI_PASSWORD,
         "Missing disposable Safari runner password",
@@ -94,7 +164,42 @@ export async function runSafariSmoke({
         input: process.env.AAH_SAFARI_CI_PASSWORD + "\n",
         timeout: 10000,
       })
-      command(driver, ["enable", "Safari", "Allow unsigned extensions"])
+      authenticated = true
+      // AXPress on OK only submits the sheet. Don't touch the checkbox again
+      // while Safari is still processing that request.
+      const settled = await waitForUnsignedExtensionDialog(
+        readSafariDialogs,
+        unsignedExtensionSheetDismissed,
+        new Error("Safari unsigned-extension authorization did not settle"),
+      )
+      console.log(
+        `[Safari] Unsigned-extension sheet dismissed (snapshot ${settled})`,
+      )
+      enable()
+    }
+    try {
+      enable()
+    } catch (error) {
+      await authenticate(error, UNSIGNED_EXTENSION_STEP.Enable)
+    }
+    command("pluginkit", ["-a", extension])
+    fs.writeFileSync(
+      path.join(output, registrationFile),
+      command("pluginkit", ["-mAvvv", "-p", "com.apple.Safari.web-extension"]),
+    )
+    const navigate = () =>
+      command(driver, [
+        "press",
+        "Safari",
+        SAFARI_SETTINGS.Extensions,
+        "toolbar",
+      ])
+    try {
+      navigate()
+    } catch (error) {
+      // AXValue can already be 1 while the password sheet blocks the toolbar.
+      await authenticate(error, UNSIGNED_EXTENSION_STEP.Toolbar)
+      navigate()
     }
   }
   const activateAccountManager = () =>
@@ -107,11 +212,7 @@ export async function runSafariSmoke({
       assert.equal(platform, "darwin", "Safari E2E requires macOS"),
     )
     await check("Accessibility driver build", () =>
-      command("swiftc", [
-        "e2e/safari/accessibility.swift",
-        "-o",
-        path.join(output, "accessibility"),
-      ]),
+      command("swiftc", ["e2e/safari/accessibility.swift", "-o", driver]),
     )
     await check("Accessibility driver input validation", () => {
       for (const args of [[], ["activate"], ["open-settings"]])
@@ -135,7 +236,7 @@ export async function runSafariSmoke({
       )
       command("open", ["-a", "Safari"])
       command(driver, ["activate", "Safari"])
-      const windows = command(driver, ["dialogs", "Safari"])
+      const windows = readSafariDialogs()
       fs.writeFileSync(path.join(output, "safari-windows.txt"), windows)
       fs.writeFileSync(
         path.join(output, "safari-version.txt"),
@@ -204,36 +305,20 @@ export async function runSafariSmoke({
         JSON.stringify(identity, null, 2),
       )
     })
-    await check("Safari settings accessibility", () => {
+    await check("Safari settings accessibility", async () => {
       openSettings()
       fs.writeFileSync(
         path.join(output, "settings-before.json"),
-        command(path.join(output, "accessibility"), ["dialogs", "Safari"]),
+        readSafariDialogs(),
       )
-      command(path.join(output, "accessibility"), [
-        "press",
-        "Safari",
-        "Advanced",
-      ])
-      command(path.join(output, "accessibility"), [
-        "enable",
-        "Safari",
-        "Show features for web developers",
-      ])
-      command(path.join(output, "accessibility"), [
-        "press",
-        "Safari",
-        "Developer",
-      ])
-      const tree = command(path.join(output, "accessibility"), [
-        "dialogs",
-        "Safari",
-      ])
+      command(driver, ["press", "Safari", "Advanced"])
+      command(driver, ["enable", "Safari", "Show features for web developers"])
+      command(driver, ["press", "Safari", "Developer"])
+      const tree = readSafariDialogs()
       fs.writeFileSync(path.join(output, "safari-settings.txt"), tree)
-      command("screencapture", ["-x", path.join(output, "safari-settings.png")])
+      await capture("safari-settings.png")
     })
     await check("Trial extension activation", async () => {
-      allowUnsigned()
       const extension = path.join(
         appPath,
         "Contents/PlugIns",
@@ -249,20 +334,7 @@ export async function runSafariSmoke({
           path.join(extension, "Contents/Info.plist"),
         ]),
       )
-      command("pluginkit", ["-a", extension])
-      fs.writeFileSync(
-        path.join(output, "native-registration.txt"),
-        command("pluginkit", [
-          "-mAvvv",
-          "-p",
-          "com.apple.Safari.web-extension",
-        ]),
-      )
-      command(path.join(output, "accessibility"), [
-        "press",
-        "Safari",
-        "Extensions",
-      ])
+      await registerAndOpenExtensions(extension, "native-registration.txt")
       assert(appName, "Missing trial extension name")
       const statePath = path.join(
         os.homedir(),
@@ -285,17 +357,10 @@ export async function runSafariSmoke({
       command("open", ["-a", "Safari"])
       openSettings()
       command(driver, ["press", "Safari", "Developer"])
-      allowUnsigned()
-      command("pluginkit", ["-a", extension])
-      fs.writeFileSync(
-        path.join(output, "native-registration-after.txt"),
-        command("pluginkit", [
-          "-mAvvv",
-          "-p",
-          "com.apple.Safari.web-extension",
-        ]),
+      await registerAndOpenExtensions(
+        extension,
+        "native-registration-after.txt",
       )
-      command(driver, ["press", "Safari", "Extensions"])
       fs.writeFileSync(
         path.join(output, "extension-state-after.xml"),
         command("plutil", ["-convert", "xml1", "-o", "-", statePath]),
@@ -312,21 +377,18 @@ export async function runSafariSmoke({
       }
       fs.writeFileSync(
         path.join(output, "extension-settings.json"),
-        command(path.join(output, "accessibility"), ["dialogs", "Safari"]),
+        readSafariDialogs(),
       )
-      command("screencapture", [
-        "-x",
-        path.join(output, "extension-settings.png"),
-      ])
+      await capture("extension-settings.png")
     })
     await check("Native Cookie evidence", async () => {
+      command(driver, ["close-window", "Safari", SAFARI_SETTINGS.Extensions])
+      command(driver, ["activate", "Safari"])
+      sendFixtureCommand(SMOKE_COMMAND.Run)
       const deadline = Date.now() + 90000
       while (Date.now() < deadline) {
         const data = readFixtureObservations()
-        const start = data.events.findLastIndex(
-          (event: { stage: string; recordedAt?: number }) =>
-            event.stage === "trial-start" && isCurrentRunEvent(event),
-        )
+        const start = data.events.findLastIndex(isCurrentTrialStart)
         const current =
           start < 0
             ? []
@@ -361,28 +423,18 @@ export async function runSafariSmoke({
       )
     })
     await check("CI UI fixture", async () => {
-      requestFixture([
-        "-X",
-        "POST",
-        "-H",
-        "Content-Type: application/json",
-        "-d",
-        JSON.stringify({ command: "ci-ui-fixture" }),
-        fixtureRoot + "/control",
-      ])
+      sendFixtureCommand(SMOKE_COMMAND.PrepareUi)
       const deadline = Date.now() + 20000
       while (Date.now() < deadline) {
         const data = readFixtureObservations()
-        const start = data.events.findLastIndex(
-          (event: { stage: string; recordedAt?: number }) =>
-            event.stage === "trial-start" && isCurrentRunEvent(event),
-        )
+        const start = data.events.findLastIndex(isCurrentTrialStart)
         assert(start >= 0, "Missing native run before CI UI fixture")
         const fixture = data.events
           .slice(start)
           .findLast(
             (event: { stage: string; recordedAt?: number }) =>
-              event.stage === "ci-ui-fixture" && isCurrentRunEvent(event),
+              event.stage === SMOKE_COMMAND.PrepareUi &&
+              isCurrentRunEvent(event),
           )
         if (fixture) {
           assert.equal(
@@ -403,7 +455,6 @@ export async function runSafariSmoke({
       throw new Error("CI UI fixture incomplete")
     })
     await check("Toolbar Popup UI", async () => {
-      command(driver, ["close-window", "Safari", "Extensions"])
       command(driver, ["activate", "Safari"])
       command(driver, ["press", "Safari", "All API Hub", "toolbar"])
       const deadline = Date.now() + 10000
@@ -422,7 +473,7 @@ export async function runSafariSmoke({
           )
         ) {
           fs.writeFileSync(path.join(output, "popup.json"), snapshot)
-          command("screencapture", ["-x", path.join(output, "popup.png")])
+          await capture("popup.png")
           return
         }
         await new Promise((resolve) => setTimeout(resolve, 250))
@@ -430,7 +481,6 @@ export async function runSafariSmoke({
       throw new Error("Toolbar Popup did not render its management controls")
     })
     await check("Popup to Options navigation", async () => {
-      const driver = path.join(output, "accessibility")
       command(driver, ["press", "Safari", "Account Management", "popover"])
       const deadline = Date.now() + 20000
       while (Date.now() < deadline) {
@@ -442,9 +492,9 @@ export async function runSafariSmoke({
           fs.writeFileSync(path.join(output, "options-url.txt"), url)
           fs.writeFileSync(
             path.join(output, "options-ui.json"),
-            command(driver, ["dialogs", "Safari"]),
+            readSafariDialogs(),
           )
-          command("screencapture", ["-x", path.join(output, "options.png")])
+          await capture("options.png")
           return
         }
         await new Promise((resolve) => setTimeout(resolve, 250))
@@ -452,12 +502,11 @@ export async function runSafariSmoke({
       throw new Error("Popup did not navigate to the Options account manager")
     })
     await check("Options account manager UI", async () => {
-      const driver = path.join(output, "accessibility")
       const deadline = Date.now() + 20000
       let welcomeDismissed = false
       while (Date.now() < deadline) {
         activateAccountManager()
-        const snapshot = command(driver, ["dialogs", "Safari"])
+        const snapshot = readSafariDialogs()
         const panels = JSON.parse(snapshot) as {
           text: string
           buttons: string[]
@@ -484,7 +533,7 @@ export async function runSafariSmoke({
           )
         ) {
           fs.writeFileSync(path.join(output, "options-ui.json"), snapshot)
-          command("screencapture", ["-x", path.join(output, "options.png")])
+          await capture("options.png")
           return
         }
         await new Promise((resolve) => setTimeout(resolve, 250))
@@ -499,9 +548,9 @@ export async function runSafariSmoke({
       try {
         fs.writeFileSync(
           path.join(output, "failure-ui.json"),
-          command(path.join(output, "accessibility"), ["dialogs"]),
+          command(driver, ["dialogs"]),
         )
-        command("screencapture", ["-x", path.join(output, "failure.png")])
+        await capture("failure.png")
       } catch {
         // Preserve the original failed check when screenshot capture also fails.
       }

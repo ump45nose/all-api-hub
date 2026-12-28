@@ -510,7 +510,7 @@ describe("mergeWebdavBackupPayloadBySelection", () => {
     expect(payload.version).toBe("4.0")
     expect((payload.accounts as any).accounts[0]).toMatchObject({
       id: "remote-account",
-      configVersion: 8,
+      configVersion: 9,
       checkIn: {
         automaticExecutionEnabled: true,
         selection: { methodId: "new-api:daily-checkin" },
@@ -1282,7 +1282,7 @@ describe("createWebdavImportPayloadBySelection", () => {
 
 describe("buildWebdavImportPayloadBySelection", () => {
   it("propagates migration deferral before reading local backup state", async () => {
-    const exportAccounts = vi.spyOn(accountDataTransfer, "exportData")
+    const exportAccounts = vi.spyOn(accountDataTransfer, "exportDataWithTags")
     ensureLegacyChannelConfigMigrationReadyMock.mockRejectedValueOnce(
       new Error("migration deferred"),
     )
@@ -1506,6 +1506,7 @@ describe("WebDAV preference convergence", () => {
           redemption_assist: true,
           ldoh_site_lookup: true,
           key_management: true,
+          model_list: true,
           managed_site_channels: true,
           managed_site_model_sync: true,
         },

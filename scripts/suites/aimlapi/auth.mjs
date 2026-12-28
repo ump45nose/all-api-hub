@@ -39,24 +39,14 @@ export async function openAimlapiAuthForm({
     await acquisition.click()
     const keysPage = await opened
     try {
-      await expect
-        .poll(
-          () => {
-            try {
-              const url = new URL(keysPage.url())
-              return (
-                url.origin === "https://aimlapi.com" &&
-                (url.pathname === "/app/keys" ||
-                  (url.pathname === "/app/auth" &&
-                    url.searchParams.get("returnTo") === "/keys"))
-              )
-            } catch {
-              return false
-            }
-          },
-          { timeout: 30000 },
-        )
-        .toBe(true)
+      await expect(keysPage).toHaveURL(
+        (url) =>
+          url.origin === "https://aimlapi.com" &&
+          (url.pathname === "/app/keys" ||
+            (["/app/auth", "/app/auth/login"].includes(url.pathname) &&
+              url.searchParams.get("returnTo") === "/keys")),
+        { timeout: 30000 },
+      )
     } finally {
       await keysPage.close()
     }
@@ -274,10 +264,10 @@ export async function runAimlapiAuthMatrix(options) {
     await expect(form.primary).toHaveValue("")
     await expect(form.regular).toHaveValue("")
     await expect(form.dialog).toContainText("Use an AI/ML API management key")
-    await expect(form.save).toHaveCount(0)
+    await expect(form.save).toBeDisabled()
     if (options.apiKey) {
       await form.regular.fill(options.apiKey)
-      await expect(form.save).toHaveCount(0)
+      await expect(form.save).toBeDisabled()
     }
     results.push({ name: "missing-primary-is-blocked", status: "passed" })
   } finally {

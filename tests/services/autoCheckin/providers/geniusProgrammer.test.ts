@@ -6,7 +6,6 @@ import {
   CHECK_IN_METHOD_STATUS_OUTCOMES,
   CHECK_IN_METHOD_TODAY_STATUSES,
 } from "~/constants/checkIn"
-import { QUOTA_PER_USD } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
 import { ForeignCheckInContractError } from "~/services/apiService/sub2api/checkin/foreignCheckInContract"
 import {
@@ -15,6 +14,7 @@ import {
   performGeniusProgrammerDailyCheckIn,
 } from "~/services/apiService/sub2api/checkin/geniusProgrammerCheckIn"
 import { ApiError } from "~/services/apiTransport/errors"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { executeSelectedCheckIn } from "~/services/checkin/autoCheckin/methods"
 import { autoCheckinMethodRegistry } from "~/services/checkin/autoCheckin/providers"
 import { geniusProgrammerProvider } from "~/services/checkin/autoCheckin/providers/geniusProgrammer"
@@ -139,6 +139,7 @@ describe("Genius Programmer check-in integration", () => {
     const originalSignal = new AbortController().signal
     const signal = new AbortController().signal
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://provided.example",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -152,10 +153,10 @@ describe("Genius Programmer check-in integration", () => {
       signal,
       observedAt: 200,
     })
-    expect(fetchGeniusProgrammerDailyCheckInStatus).toHaveBeenCalledWith({
-      ...request,
-      abortSignal: signal,
-    })
+    expect(fetchGeniusProgrammerDailyCheckInStatus).toHaveBeenCalledWith(
+      { ...request, abortSignal: signal },
+      undefined,
+    )
     expect(request.abortSignal).toBe(originalSignal)
   })
 
@@ -256,7 +257,7 @@ describe("Genius Programmer check-in integration", () => {
           : CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
     })
   })
-  it("reports the awarded USD amount as a quota reward", async () => {
+  it("reports the awarded USD amount as a native USD award", async () => {
     vi.mocked(performGeniusProgrammerDailyCheckIn).mockResolvedValue({
       kind: GENIUS_PROGRAMMER_DAILY_CHECK_IN_RESULT_KINDS.Applied,
       data: { rewardAmount: 0.05 },
@@ -268,7 +269,12 @@ describe("Genius Programmer check-in integration", () => {
       }),
     ).resolves.toMatchObject({
       status: CHECKIN_RESULT_STATUS.SUCCESS,
-      reward: { quota: 0.05 * QUOTA_PER_USD },
+      awards: [
+        {
+          asset: { kind: "currency", code: "USD" },
+          amount: { status: "known", value: "0.05" },
+        },
+      ],
     })
   })
   it("marks a dispatched malformed or lost response uncertain", async () => {

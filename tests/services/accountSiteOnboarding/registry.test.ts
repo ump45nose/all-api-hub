@@ -157,10 +157,14 @@ describe("account site onboarding registry", () => {
     expect(
       getContentSessionExtractors().map((extractor) => extractor.id),
     ).toEqual([
+      "pmplan",
       "krill",
       "daya",
       "pmapi",
+      "bananarouter",
+      "refable",
       "xiaoen",
+      "weiwan",
       "foxcode",
       "cubence",
       "freemodel",
@@ -173,7 +177,9 @@ describe("account site onboarding registry", () => {
       "right-code",
       "relayfor",
       "image-rewards",
+      "routerpark",
       "grsai",
+      "gptgod",
       "vercel",
       "nanogpt",
       "v-api",
@@ -181,6 +187,8 @@ describe("account site onboarding registry", () => {
       "new-api-auth-bundle",
       "novita",
       "aimlapi",
+      "teamorouter",
+      "midcode",
       "compatible-user",
     ])
   })

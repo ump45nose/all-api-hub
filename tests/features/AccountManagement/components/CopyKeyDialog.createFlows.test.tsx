@@ -1,11 +1,12 @@
 import "./copyKeyDialogMocks"
 
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import CopyKeyDialog from "~/features/AccountManagement/components/CopyKeyDialog"
 import { useCopyKeyDialog } from "~/features/AccountManagement/components/CopyKeyDialog/hooks/useCopyKeyDialog"
 import type { AccountKeyCreationResult } from "~/services/accounts/keys/accountKeyCreation"
+import * as keyInventory from "~/services/accounts/keys/accountKeyResourceInventory"
 import { createUnattributedAccountCreatedRuntimeSecret } from "~/services/accounts/keys/createdRuntimeSecret"
 import { AccountKeyResourceError } from "~/services/apiAdapters/contracts/accountKeyResource"
 import { buildNewApiKeyCreationResult } from "~~/tests/test-utils/accountKeyFixtures"
@@ -20,6 +21,7 @@ import {
 import {
   fetchAccountTokensMock,
   resolveApiTokenKeyMock,
+  toastErrorMock,
   toastSuccessMock,
 } from "./copyKeyDialogMocks"
 import {
@@ -53,7 +55,9 @@ const start = async () => {
     .mockResolvedValue(undefined)
   render(<CopyKeyDialog isOpen onClose={() => {}} account={ACCOUNT} />)
   await user.click(
-    await screen.findByRole("button", { name: "ui:dialog.copyKey.createKey" }),
+    await screen.findByRole("button", {
+      name: "keyManagement:copyKeyDialog.createKey",
+    }),
   )
   return { user, writeText }
 }
@@ -81,6 +85,70 @@ describe("CopyKeyDialog native creation handoff", () => {
     expect(fetchAccountTokensMock).toHaveBeenCalledTimes(2)
   })
 
+  it.each(["creation", "refresh"])(
+    "skips automatic copy when Qulink marks the created key unreadable on %s",
+    async (stage) => {
+      const account = {
+        ...ACCOUNT,
+        siteType: "qulink",
+        baseUrl: "https://qulink.cyou",
+      }
+      const ref = {
+        accountId: account.id,
+        siteType: account.siteType,
+        scopeKey: "account",
+        resourceId: "free:1",
+      }
+      const facts = {
+        ref,
+        displayName: "Studio",
+        maskedLabel: "sk-••••",
+        status: "enabled" as const,
+        fields: [],
+        actions: { canUpdate: true, canDelete: true },
+        runtimeKey: {
+          modelAccess: {
+            groups: null,
+            allowedModelIds: ["gpt-5.6"],
+            suggestedModelIds: [],
+          },
+        },
+      }
+      const hidden = {
+        ...facts,
+        runtimeKey: { ...facts.runtimeKey, secretAvailable: false },
+      }
+      const scope = {
+        scopeKey: "account",
+        routeKey: "account",
+        displayName: "Account",
+        isDefault: true,
+      }
+      const inventory = vi
+        .spyOn(keyInventory, "fetchDisplayAccountKeyResourceInventory")
+        .mockResolvedValueOnce({ scope, items: [] })
+        .mockResolvedValue({
+          scope,
+          items: [stage === "refresh" ? hidden : facts],
+        })
+      onTestFinished(() => inventory.mockRestore())
+      const { result } = renderHook(() => useCopyKeyDialog(true, account))
+      await waitFor(() => expect(result.current.isLoading).toBe(false))
+      await act(() =>
+        result.current.refreshRuntimeKeysAfterCreate({
+          ref,
+          facts: stage === "creation" ? hidden : facts,
+        }),
+      )
+      expect(result.current.nativeKeyRows).toHaveLength(1)
+      expect(resolveApiTokenKeyMock).not.toHaveBeenCalled()
+      expect(toastErrorMock).not.toHaveBeenCalled()
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "keyManagement:copyKeyDialog.createSuccess",
+      )
+    },
+  )
+
   it("recovers only the returned reference and never guesses from a single unrelated key", async () => {
     fetchAccountTokensMock
       .mockResolvedValueOnce([])
@@ -88,7 +156,9 @@ describe("CopyKeyDialog native creation handoff", () => {
     plan({ ref: creation.ref, facts: null })
     const { writeText } = await start()
     expect(
-      await screen.findByText("ui:dialog.copyKey.noKeyFoundAfterCreate"),
+      await screen.findByText(
+        "keyManagement:copyKeyDialog.noKeyFoundAfterCreate",
+      ),
     ).toBeVisible()
     expect(writeText).not.toHaveBeenCalled()
   })
@@ -125,12 +195,63 @@ describe("CopyKeyDialog native creation handoff", () => {
     )
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.copyKey.createKey",
+        name: "keyManagement:copyKeyDialog.createKey",
       }),
     )
     expect(await screen.findByDisplayValue("sk-one-time-example")).toBeVisible()
     await waitFor(() => expect(fetchAccountTokensMock).toHaveBeenCalledTimes(2))
     expect(screen.getByDisplayValue("sk-one-time-example")).toBeVisible()
+  })
+
+  it("confirms an AIHubMix key creation without copying when the response omits plaintext", async () => {
+    const ref = {
+      accountId: AIHUBMIX_ACCOUNT.id,
+      siteType: AIHUBMIX_ACCOUNT.siteType,
+      scopeKey: "account",
+      resourceId: "14",
+    }
+    plan({
+      ref,
+      facts: {
+        ref,
+        displayName: "Created key",
+        maskedLabel: "",
+        status: "enabled",
+        runtimeKey: {
+          legacyTokenId: 14,
+          modelAccess: {
+            groups: null,
+            allowedModelIds: null,
+            suggestedModelIds: [],
+          },
+        },
+        fields: [],
+        actions: { canUpdate: true, canDelete: true },
+      },
+    })
+    fetchAccountTokensMock
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([{ ...TOKEN, id: 14, key: "", name: "Created key" }])
+    const user = userEvent.setup()
+    const writeText = vi.spyOn(navigator.clipboard, "writeText")
+    render(
+      <CopyKeyDialog isOpen onClose={() => {}} account={AIHUBMIX_ACCOUNT} />,
+    )
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "keyManagement:copyKeyDialog.createKey",
+      }),
+    )
+
+    await waitFor(() =>
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        "keyManagement:copyKeyDialog.createSuccess",
+      ),
+    )
+    expect(screen.getByText("Created key")).toBeVisible()
+    expect(writeText).not.toHaveBeenCalled()
+    writeText.mockRestore()
   })
 
   it("keeps a definitive failure retryable but never repeats an uncertain write", async () => {
@@ -143,16 +264,20 @@ describe("CopyKeyDialog native creation handoff", () => {
       )
     const { user } = await start()
     expect(
-      await screen.findByText(/ui:dialog.copyKey.createFailed/),
+      await screen.findByText(/keyManagement:copyKeyDialog.createFailed/),
     ).toBeVisible()
     await user.click(
-      screen.getByRole("button", { name: "ui:dialog.copyKey.createKey" }),
+      screen.getByRole("button", {
+        name: "keyManagement:copyKeyDialog.createKey",
+      }),
     )
     expect(
       await screen.findByText("keyManagement:native.editor.feedback.uncertain"),
     ).toBeVisible()
     await user.click(
-      screen.getByRole("button", { name: "ui:dialog.copyKey.createKey" }),
+      screen.getByRole("button", {
+        name: "keyManagement:copyKeyDialog.createKey",
+      }),
     )
     expect(create).toHaveBeenCalledTimes(2)
   })
@@ -188,7 +313,7 @@ describe("CopyKeyDialog native creation handoff", () => {
       )
       await user.click(
         await screen.findByRole("button", {
-          name: "ui:dialog.copyKey.createKey",
+          name: "keyManagement:copyKeyDialog.createKey",
         }),
       )
       await user.click(
@@ -233,7 +358,9 @@ describe("CopyKeyDialog native creation handoff", () => {
     })
     expect(createButton).toBeDisabled()
     expect(
-      screen.getByRole("button", { name: "ui:dialog.copyKey.createCustomKey" }),
+      screen.getByRole("button", {
+        name: "keyManagement:copyKeyDialog.createCustomKey",
+      }),
     ).toBeDisabled()
     expect(createButton).toHaveAttribute("aria-busy", "true")
 
@@ -252,7 +379,7 @@ describe("CopyKeyDialog native creation handoff", () => {
     const user = userEvent.setup()
     render(<CopyKeyDialog isOpen onClose={() => {}} account={ACCOUNT} />)
     const custom = await screen.findByRole("button", {
-      name: "ui:dialog.copyKey.createCustomKey",
+      name: "keyManagement:copyKeyDialog.createCustomKey",
     })
     await user.click(custom)
     expect(custom).toHaveAccessibleName(
@@ -261,14 +388,18 @@ describe("CopyKeyDialog native creation handoff", () => {
     expect(custom).toHaveAttribute("aria-busy", "true")
     expect(custom).toBeDisabled()
     expect(
-      screen.getByRole("button", { name: "ui:dialog.copyKey.createKey" }),
+      screen.getByRole("button", {
+        name: "keyManagement:copyKeyDialog.createKey",
+      }),
     ).toBeDisabled()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     act(() => manualProps.mock.lastCall?.[0].onClose())
     expect(
       screen.queryByRole("button", { name: "Submit native editor" }),
     ).toBeNull()
-    expect(custom).toHaveAccessibleName("ui:dialog.copyKey.createCustomKey")
+    expect(custom).toHaveAccessibleName(
+      "keyManagement:copyKeyDialog.createCustomKey",
+    )
     expect(custom).not.toBeDisabled()
   })
 
@@ -284,7 +415,7 @@ describe("CopyKeyDialog native creation handoff", () => {
     )
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.copyKey.createKey",
+        name: "keyManagement:copyKeyDialog.createKey",
       }),
     )
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1))

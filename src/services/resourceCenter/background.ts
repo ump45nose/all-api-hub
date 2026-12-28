@@ -92,7 +92,8 @@ async function send(
     },
     body: JSON.stringify(data),
   })
-  if (!response.ok) throw new Error(`Resource Center ${route} HTTP ${response.status}`)
+  if (!response.ok)
+    throw new Error(`Resource Center ${route} HTTP ${response.status}`)
 }
 
 /** Projects account details without including a provider session or key. */
@@ -370,11 +371,17 @@ export async function initializeResourceCenter() {
       return
     void syncCenter().then(
       (ok) => respond({ ok }),
-      (error) => respond({
-        ok: false,
-        error: error instanceof Error && /^Resource Center (inventory|credentials) HTTP \d{3}$/.test(error.message)
-          ? error.message : "Resource Center sync failed",
-      }),
+      (error) =>
+        respond({
+          ok: false,
+          error:
+            error instanceof Error &&
+            /^Resource Center (inventory|credentials) HTTP \d{3}$/.test(
+              error.message,
+            )
+              ? error.message
+              : "Resource Center sync failed",
+        }),
     )
     return true
   })

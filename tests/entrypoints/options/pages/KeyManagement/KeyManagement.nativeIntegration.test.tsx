@@ -31,6 +31,7 @@ import {
   OPENROUTER_KEY_LIMIT_RESETS,
 } from "~/services/apiAdapters/openrouter/keys/keyResourceFields"
 import * as capabilityRegistry from "~/services/apiAdapters/registry"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
@@ -42,6 +43,7 @@ import {
   PRODUCT_ANALYTICS_SURFACE_IDS,
 } from "~/services/productAnalytics/contracts"
 import { API_TYPES } from "~/services/verification/aiApiVerification"
+import { AuthTypeEnum } from "~/types"
 import * as browserTabs from "~/utils/browser/tabs"
 import { testI18n } from "~~/tests/test-utils/i18n"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
@@ -51,12 +53,35 @@ import {
   createToken,
 } from "~~/tests/utils/keyManagementFactories"
 
+const newApiEditorForAccount = (account: ReturnType<typeof createAccount>) =>
+  createNewApiKeyEditor(
+    {
+      ...resolveNewApiKeyVariant(SITE_TYPES.NEW_API),
+      transport: {
+        fetchUserGroups: vi.fn().mockResolvedValue({}),
+        fetchAccountAvailableModels: vi.fn().mockResolvedValue([]),
+      } as never,
+    },
+    {
+      baseUrl: account.baseUrl,
+      siteType: SITE_TYPES.NEW_API,
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
+      auth: {
+        authType: AuthTypeEnum.AccessToken,
+        accessToken: account.token,
+        userId: account.userId,
+      },
+    },
+  )
+
 const {
   accountKeyResourceControllerOptionsSpy,
   accountKeyResourceControllerReplaceRouteSpy,
   accountKeyResourceEditorDialogPropsSpy,
   accountSelectorPanelPropsSpy,
   accountSummaryBarPropsSpy,
+  countSummaryPropsSpy,
+  tokenListPropsSpy,
   addTokenDialogPropsSpy,
   createDisplayAccountApiContextMock,
   captureProfileFromAccountTokenMock,
@@ -81,6 +106,8 @@ const {
   accountKeyResourceEditorDialogPropsSpy: vi.fn(),
   accountSelectorPanelPropsSpy: vi.fn(),
   accountSummaryBarPropsSpy: vi.fn(),
+  countSummaryPropsSpy: vi.fn(),
+  tokenListPropsSpy: vi.fn(),
   addTokenDialogPropsSpy: vi.fn(),
   createDisplayAccountApiContextMock: vi.fn(),
   captureProfileFromAccountTokenMock: vi.fn(),
@@ -161,6 +188,45 @@ vi.mock(
       AccountSummaryBar: (props: unknown) => {
         accountSummaryBarPropsSpy(props)
         return React.createElement(actual.AccountSummaryBar, props as never)
+      },
+    }
+  },
+)
+
+vi.mock(
+  "~/features/KeyManagement/inventory/TokenList",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("~/features/KeyManagement/inventory/TokenList")
+      >()
+    const React = await import("react")
+    return {
+      ...actual,
+      TokenList: (props: unknown) => {
+        tokenListPropsSpy(props)
+        return React.createElement(actual.TokenList, props as never)
+      },
+    }
+  },
+)
+
+vi.mock(
+  "~/features/KeyManagement/inventory/KeyInventoryCountSummary",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("~/features/KeyManagement/inventory/KeyInventoryCountSummary")
+      >()
+    const React = await import("react")
+    return {
+      ...actual,
+      KeyInventoryCountSummary: (props: unknown) => {
+        countSummaryPropsSpy(props)
+        return React.createElement(
+          actual.KeyInventoryCountSummary,
+          props as never,
+        )
       },
     }
   },
@@ -728,6 +794,142 @@ function expectSecretActionTelemetry(
 }
 
 describe("KeyManagement native page integration", () => {
+  it("keeps association scope and status selections unchanged during native creation", async () => {
+    const user = userEvent.setup()
+    const account = createAccount({
+      id: "pending-account",
+      siteType: SITE_TYPES.OPENROUTER,
+    })
+    const first = createScope("first", "first", "First workspace", true)
+    const second = createScope("second", "second", "Second workspace", false)
+    const submitted = deferred<any>()
+    const submit = vi.fn(() => submitted.promise)
+    const editor = createOpenRouterEditor({
+      scopes: [first, second],
+      destinationScopeKey: first.scopeKey,
+      submit,
+    })
+    const { session } = createNativeSession({
+      scopes: [first, second],
+      createEditor: editor,
+    })
+    createDisplayAccountApiContextMock.mockReturnValue({
+      accountKeyResources: { open: vi.fn().mockResolvedValue(session) },
+      request: {},
+    })
+    legacyHarnessConfig = {
+      accounts: [account],
+      initialSelectedAccount: account.id,
+    }
+    const view = render(
+      <KeyManagement
+        routeParams={{
+          accountId: account.id,
+          workspace: first.routeKey,
+        }}
+      />,
+    )
+    const status = await screen.findByTestId(
+      KEY_MANAGEMENT_TEST_IDS.nativeStatusFilter,
+    )
+    await user.click(status)
+    await user.click(
+      await screen.findByRole("option", {
+        name: "keyManagement:native.status.enabled",
+      }),
+    )
+    expect(status).toHaveTextContent("keyManagement:native.status.enabled")
+    const search = screen.getByPlaceholderText(
+      "keyManagement:searchPlaceholder",
+    )
+    fireEvent.change(search, { target: { value: "pending search" } })
+    expect(search).toHaveValue("pending search")
+    view.rerender(
+      <KeyManagement
+        routeParams={{
+          accountId: account.id,
+          workspace: first.routeKey,
+          associationId: "missing-association",
+        }}
+      />,
+    )
+    const add = await screen.findByTestId(
+      KEY_MANAGEMENT_TEST_IDS.addTokenButton,
+    )
+    await waitFor(() => expect(add).toBeEnabled())
+    await user.click(add)
+    await user.click(
+      await screen.findByTestId(
+        KEY_MANAGEMENT_TEST_IDS.nativeEditorSubmitButton,
+      ),
+    )
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+    replaceWithinOptionsPageMock.mockClear()
+    const scope = screen.getByTestId(KEY_MANAGEMENT_TEST_IDS.nativeScopeSelect)
+    const currentStatus = screen.getByTestId(
+      KEY_MANAGEMENT_TEST_IDS.nativeStatusFilter,
+    )
+    const initialScope = scope.textContent
+    const initialStatus = currentStatus.textContent
+    // Component-level event wiring complements Chromium's real keyboard reproduction.
+    await user.click(scope)
+    await user.click(
+      await screen.findByRole("option", { name: /Second workspace/ }),
+    )
+    await user.click(currentStatus)
+    await user.click(
+      await screen.findByRole("option", {
+        name: "keyManagement:native.status.enabled",
+      }),
+    )
+    expect(scope).toHaveTextContent(initialScope!)
+    expect(currentStatus).toHaveTextContent(initialStatus!)
+    expect(replaceWithinOptionsPageMock).not.toHaveBeenCalled()
+    act(() => {
+      tokenListPropsSpy.mock.lastCall?.[0].onClearStatusFilter()
+    })
+    expect(currentStatus).toHaveTextContent(initialStatus!)
+    act(() => {
+      tokenListPropsSpy.mock.lastCall?.[0].onClearSearch()
+    })
+    expect(search).toHaveValue("pending search")
+    expect(replaceWithinOptionsPageMock).not.toHaveBeenCalled()
+    await act(async () =>
+      submitted.reject(
+        new AccountKeyResourceError({
+          code: ACCOUNT_KEY_RESOURCE_FAILURE_CODES.Unavailable,
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByTestId(KEY_MANAGEMENT_TEST_IDS.nativeEditorSubmitButton),
+      ).toBeEnabled(),
+    )
+    await user.click(
+      screen.getByRole("button", {
+        name: "common:actions.cancel",
+      }),
+    )
+    await user.click(currentStatus)
+    await user.click(
+      await screen.findByRole("option", {
+        name: "keyManagement:native.status.enabled",
+      }),
+    )
+    expect(currentStatus).toHaveTextContent(
+      "keyManagement:native.status.enabled",
+    )
+    expect(replaceWithinOptionsPageMock).toHaveBeenCalledWith("#keys", {
+      accountId: account.id,
+    })
+    expect(submit).toHaveBeenCalledTimes(1)
+    act(() => {
+      tokenListPropsSpy.mock.lastCall?.[0].onClearStatusFilter()
+    })
+    expect(currentStatus).toHaveTextContent("keyManagement:native.status.all")
+  })
+
   afterEach(() => vi.restoreAllMocks())
 
   it.each(["default", "all-groups"] as const)(
@@ -823,6 +1025,8 @@ describe("KeyManagement native page integration", () => {
     accountKeyResourceEditorDialogPropsSpy.mockReset()
     accountSelectorPanelPropsSpy.mockReset()
     accountSummaryBarPropsSpy.mockReset()
+    countSummaryPropsSpy.mockReset()
+    tokenListPropsSpy.mockReset()
     addTokenDialogPropsSpy.mockReset()
     createDisplayAccountApiContextMock.mockReset()
     captureProfileFromAccountTokenMock.mockReset()
@@ -1682,16 +1886,7 @@ describe("KeyManagement native page integration", () => {
         submit: vi.fn(),
       })
       if (siteType === SITE_TYPES.NEW_API) {
-        const nativeEditor = createNewApiKeyEditor(
-          {
-            ...resolveNewApiKeyVariant(siteType),
-            transport: {
-              fetchUserGroups: vi.fn().mockResolvedValue({}),
-              fetchAccountAvailableModels: vi.fn().mockResolvedValue([]),
-            } as never,
-          },
-          {} as never,
-        )
+        const nativeEditor = newApiEditorForAccount(account)
         Object.assign(createEditor, nativeEditor)
       }
       const { session } = createNativeSession({
@@ -1860,16 +2055,7 @@ describe("KeyManagement native page integration", () => {
       siteType: SITE_TYPES.NEW_API,
     })
     const scope = createScope("account", "account", "Account", true)
-    const createEditor = createNewApiKeyEditor(
-      {
-        ...resolveNewApiKeyVariant(SITE_TYPES.NEW_API),
-        transport: {
-          fetchUserGroups: vi.fn().mockResolvedValue({}),
-          fetchAccountAvailableModels: vi.fn().mockResolvedValue([]),
-        } as never,
-      },
-      {} as never,
-    )
+    const createEditor = newApiEditorForAccount(account)
     const { session } = createNativeSession({
       scopes: [scope],
       createEditor: { ...createEditor, submit: vi.fn() },
@@ -1986,6 +2172,20 @@ describe("KeyManagement native page integration", () => {
     render(<KeyManagement routeParams={{ accountId: account.id }} />)
 
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1))
+    expect(
+      await screen.findByText("keyManagement:loadError.title"),
+    ).toBeVisible()
+    expect(screen.queryByText("keyManagement:native.scope.error")).toBeNull()
+    expect(
+      screen.queryByText("keyManagement:openRouter.workspace.error"),
+    ).toBeNull()
+    expect(
+      screen.queryByRole("combobox", {
+        name: "keyManagement:openRouter.workspace.label",
+      }),
+    ).toBeNull()
+    expect(screen.queryByText("keyManagement:noKeys")).toBeNull()
+    expect(screen.queryByText("keyManagement:createFirstKey")).toBeNull()
     const addButton = screen.getByTestId(KEY_MANAGEMENT_TEST_IDS.addTokenButton)
     expect(addButton).toBeDisabled()
     await user.click(addButton)
@@ -1997,77 +2197,84 @@ describe("KeyManagement native page integration", () => {
     })
   })
 
-  it("retries a terminal native load from the workspace error and restores its rows", async () => {
-    const user = userEvent.setup()
-    const account = createAccount({
-      id: "native-retry-account",
-      name: "Native retry account",
-      siteType: SITE_TYPES.OPENROUTER,
-      baseUrl: "https://native-retry.example.invalid",
-    })
-    const scope = createScope(
-      "workspace-retry-id",
-      "retry-workspace",
-      "Retry workspace",
-      true,
-    )
-    const facts = createFacts(
-      account.id,
-      scope.scopeKey,
-      "retry-resource-example",
-      "Recovered native key",
-    )
-    const { session } = createNativeSession({ scopes: [scope], rows: [facts] })
-    const open = vi
-      .fn()
-      .mockRejectedValueOnce(
-        new AccountKeyResourceError({
-          code: ACCOUNT_KEY_RESOURCE_FAILURE_CODES.AuthenticationFailed,
+  it.each([
+    ACCOUNT_KEY_RESOURCE_FAILURE_CODES.AuthenticationFailed,
+    ACCOUNT_KEY_RESOURCE_FAILURE_CODES.PermissionDenied,
+    ACCOUNT_KEY_RESOURCE_FAILURE_CODES.Unavailable,
+  ])(
+    "retries a workspace scope request after %s without showing a second key load error",
+    async (code) => {
+      const user = userEvent.setup()
+      const account = createAccount({
+        id: "native-retry-account",
+        name: "Native retry account",
+        siteType: SITE_TYPES.OPENROUTER,
+        baseUrl: "https://native-retry.example.invalid",
+      })
+      const scope = createScope(
+        "workspace-retry-id",
+        "retry-workspace",
+        "Retry workspace",
+        true,
+      )
+      const facts = createFacts(
+        account.id,
+        scope.scopeKey,
+        "retry-resource-example",
+        "Recovered native key",
+      )
+      const { session } = createNativeSession({
+        scopes: [scope],
+        rows: [facts],
+      })
+      session.listScopes.mockRejectedValueOnce(
+        new AccountKeyResourceError({ code }),
+      )
+      createDisplayAccountApiContextMock.mockReturnValue({
+        accountKeyResources: { open: vi.fn().mockResolvedValue(session) },
+        request: {},
+      })
+      legacyHarnessConfig = {
+        accounts: [account],
+        initialSelectedAccount: account.id,
+      }
+
+      render(<KeyManagement routeParams={{ accountId: account.id }} />)
+
+      await waitFor(() => expect(session.listScopes).toHaveBeenCalledOnce())
+      const workspaceError = await screen.findByText(
+        "keyManagement:openRouter.workspace.error",
+      )
+      expect(workspaceError).toBeVisible()
+      expect(screen.queryByText("keyManagement:loadError.title")).toBeNull()
+      expect(screen.queryByText("keyManagement:noKeys")).toBeNull()
+      expect(screen.queryByText("keyManagement:createFirstKey")).toBeNull()
+      expect(
+        screen.getByRole("combobox", {
+          name: "keyManagement:openRouter.workspace.label",
+        }),
+      ).toBeDisabled()
+
+      await user.click(
+        screen.getByRole("button", {
+          name: "keyManagement:openRouter.workspace.retry",
         }),
       )
-      .mockResolvedValueOnce(session)
-    createDisplayAccountApiContextMock.mockReturnValue({
-      accountKeyResources: { open },
-      request: {},
-    })
-    legacyHarnessConfig = {
-      accounts: [account],
-      initialSelectedAccount: account.id,
-    }
 
-    render(<KeyManagement routeParams={{ accountId: account.id }} />)
-
-    await waitFor(() => expect(open).toHaveBeenCalledOnce())
-    const workspaceSection = screen
-      .getByRole("heading", {
-        name: "keyManagement:openRouter.workspace.heading",
-      })
-      .closest("section")
-    expect(workspaceSection).not.toBeNull()
-    const workspace = within(workspaceSection!)
-    expect(
-      await workspace.findByText("keyManagement:openRouter.workspace.error"),
-    ).toBeVisible()
-
-    await user.click(
-      workspace.getByRole("button", {
-        name: "keyManagement:openRouter.workspace.retry",
-      }),
-    )
-
-    await waitFor(() => expect(open).toHaveBeenCalledTimes(2))
-    await waitFor(() =>
+      await waitFor(() => expect(session.listScopes).toHaveBeenCalledTimes(2))
+      await waitFor(() =>
+        expect(
+          screen.queryByText("keyManagement:openRouter.workspace.error"),
+        ).toBeNull(),
+      )
+      expect(screen.getByText(facts.displayName)).toBeVisible()
       expect(
-        workspace.queryByText("keyManagement:openRouter.workspace.error"),
-      ).toBeNull(),
-    )
-    expect(screen.getByText(facts.displayName)).toBeVisible()
-    expect(
-      screen.getByRole("combobox", {
-        name: "keyManagement:openRouter.workspace.label",
-      }),
-    ).toBeEnabled()
-  })
+        screen.getByRole("combobox", {
+          name: "keyManagement:openRouter.workspace.label",
+        }),
+      ).toBeEnabled()
+    },
+  )
 
   it("clears workspace routing when switching from a native account to another account or all accounts", async () => {
     const user = userEvent.setup()
@@ -2342,6 +2549,7 @@ describe("KeyManagement native page integration", () => {
       <KeyManagement
         routeParams={{ accountId: KEY_MANAGEMENT_ALL_ACCOUNTS_VALUE }}
       />,
+      { withFeatureGuidanceProvider: true },
     )
 
     await waitFor(() =>
@@ -2385,8 +2593,11 @@ describe("KeyManagement native page integration", () => {
         error: 1,
       },
     })
-    expect(accountSelectorPanelPropsSpy.mock.lastCall?.[0]).toMatchObject({
-      aggregateCounts: {
+    const countSummary = screen.getByTestId("key-management-inventory-counts")
+    expect(countSummary).toHaveTextContent("keyManagement:knownTotalKeys")
+    expect(countSummary).toHaveTextContent("keyManagement:showingCount")
+    expect(countSummaryPropsSpy.mock.lastCall?.[0]).toMatchObject({
+      counts: {
         total: null,
         enabled: null,
         showing: null,
@@ -2402,27 +2613,19 @@ describe("KeyManagement native page integration", () => {
       )
     })
     await waitFor(() =>
-      expect(accountSelectorPanelPropsSpy.mock.lastCall?.[0]).toMatchObject({
-        aggregateCounts: {
-          total: 2,
-          enabled: 2,
-          showing: 2,
-          knownTotal: 2,
-          knownEnabled: 2,
-          knownShowing: 2,
-        },
-      }),
+      expect(
+        screen.getByTestId("key-management-inventory-counts"),
+      ).toHaveTextContent("keyManagement:totalKeys"),
     )
+    expect(countSummaryPropsSpy.mock.lastCall?.[0]).toMatchObject({
+      counts: { total: 2, enabled: 2, showing: 2 },
+    })
     act(() => {
       accountSummaryBarPropsSpy.mock.lastCall?.[0].onAccountClick(
         nativeAccount.id,
       )
     })
-    await waitFor(() =>
-      expect(
-        accountSelectorPanelPropsSpy.mock.lastCall?.[0].aggregateCounts.total,
-      ).toBeNull(),
-    )
+    expect(screen.getByTestId("key-management-inventory-counts")).toBeVisible()
     expect(screen.getAllByText(nativeAccount.name).length).toBeGreaterThan(0)
     await user.click(
       screen.getByRole("button", {
@@ -2477,48 +2680,135 @@ describe("KeyManagement native page integration", () => {
         items: expect.arrayContaining([
           expect.objectContaining({
             accountId: nativeAccount.id,
-            count: 1,
+            count: 2,
           }),
         ]),
       }),
     )
   }, 30_000)
 
-  it("shows a retryable failure instead of an empty inventory when the selected native account load fails", async () => {
-    const nativeAccount = createAccount({
-      id: "native-failed-account",
-      name: "Failed native account",
-      siteType: SITE_TYPES.OPENROUTER,
-      baseUrl: "https://native-failed.example.invalid",
-    })
-    const openResources = vi.fn().mockRejectedValue(
-      new AccountKeyResourceError({
-        code: ACCOUNT_KEY_RESOURCE_FAILURE_CODES.Unavailable,
-      }),
+  it.each([SITE_TYPES.NEW_API, SITE_TYPES.OPENROUTER])(
+    "retries a failed %s key list without reporting a scope error",
+    async (siteType) => {
+      const user = userEvent.setup()
+      const nativeAccount = createAccount({
+        id: "native-failed-account",
+        name: "Failed native account",
+        siteType,
+        baseUrl: "https://native-failed.example.invalid",
+      })
+      const scope = createScope("default", "default", "Default", true)
+      const facts = createFacts(
+        nativeAccount.id,
+        scope.scopeKey,
+        "recovered-key",
+        "Recovered key",
+        siteType,
+      )
+      const { session, collection } = createNativeSession({
+        scopes: [scope],
+        rows: [facts],
+      })
+      collection.list.mockRejectedValueOnce(
+        new AccountKeyResourceError({
+          code: ACCOUNT_KEY_RESOURCE_FAILURE_CODES.Unavailable,
+        }),
+      )
+      createDisplayAccountApiContextMock.mockReturnValue({
+        accountKeyResources: { open: vi.fn().mockResolvedValue(session) },
+        request: {},
+      })
+      legacyHarnessConfig = {
+        accounts: [nativeAccount],
+        initialSelectedAccount: nativeAccount.id,
+      }
+
+      render(<KeyManagement routeParams={{ accountId: nativeAccount.id }} />, {
+        withFeatureGuidanceProvider: true,
+      })
+
+      expect(
+        await screen.findByText("keyManagement:loadError.title"),
+      ).toBeVisible()
+      expect(screen.queryByText("keyManagement:native.scope.error")).toBeNull()
+      expect(
+        screen.queryByText("keyManagement:openRouter.workspace.error"),
+      ).toBeNull()
+      expect(
+        screen.getByText("keyManagement:loadError.description"),
+      ).toBeVisible()
+      expect(screen.queryByText("keyManagement:noKeys")).toBeNull()
+      expect(screen.queryByText("keyManagement:createFirstKey")).toBeNull()
+      const retryButtons = screen.getAllByRole("button", {
+        name: "keyManagement:refreshTokenList",
+      })
+      await user.click(retryButtons[retryButtons.length - 1]!)
+      expect(await screen.findByText(facts.displayName)).toBeVisible()
+      expect(screen.queryByText("keyManagement:loadError.title")).toBeNull()
+    },
+  )
+
+  it("shows a failed refresh beside cached keys and clears the error after retry", async () => {
+    const user = userEvent.setup()
+    const account = createAccount({ siteType: SITE_TYPES.OPENROUTER })
+    const scope = createScope("workspace", "default", "Default", true)
+    const facts = createFacts(
+      account.id,
+      scope.scopeKey,
+      "cached",
+      "Cached key",
     )
+    const freshFacts = createFacts(
+      account.id,
+      scope.scopeKey,
+      "fresh",
+      "Fresh key",
+    )
+    const { session, collection } = createNativeSession({ scopes: [scope] })
+    collection.list
+      .mockResolvedValueOnce({ items: [facts] })
+      .mockRejectedValueOnce(
+        new AccountKeyResourceError({
+          code: ACCOUNT_KEY_RESOURCE_FAILURE_CODES.Unavailable,
+        }),
+      )
+      .mockResolvedValue({ items: [freshFacts] })
     createDisplayAccountApiContextMock.mockReturnValue({
-      accountKeyResources: { open: openResources },
+      accountKeyResources: { open: vi.fn().mockResolvedValue(session) },
       request: {},
     })
     legacyHarnessConfig = {
-      accounts: [nativeAccount],
-      initialSelectedAccount: nativeAccount.id,
+      accounts: [account],
+      initialSelectedAccount: account.id,
     }
 
-    render(<KeyManagement routeParams={{ accountId: nativeAccount.id }} />)
+    render(
+      <KeyManagement
+        routeParams={{ accountId: account.id, workspace: scope.routeKey }}
+      />,
+    )
 
+    expect(await screen.findByText(facts.displayName)).toBeVisible()
+    await user.click(
+      screen.getByRole("button", { name: "keyManagement:refreshTokenList" }),
+    )
+
+    const error = await screen.findByText("keyManagement:loadError.description")
+    expect(error).toBeVisible()
+    expect(error.closest('[role="alert"]')).not.toBeNull()
+    expect(screen.getByText(facts.displayName)).toBeVisible()
     expect(
-      await screen.findByText("keyManagement:loadError.title"),
-    ).toBeVisible()
-    expect(screen.queryByText("keyManagement:noKeys")).toBeNull()
-    expect(screen.queryByText("keyManagement:createFirstKey")).toBeNull()
-    expect(
-      screen
-        .getAllByRole("button", {
-          name: "keyManagement:refreshTokenList",
-        })
-        .some((button) => !button.hasAttribute("disabled")),
-    ).toBe(true)
+      screen.queryByText("keyManagement:openRouter.workspace.error"),
+    ).not.toBeInTheDocument()
+
+    await user.click(
+      within(error.closest('[role="alert"]')!).getByRole("button", {
+        name: "keyManagement:refreshTokenList",
+      }),
+    )
+    expect(await screen.findByText(freshFacts.displayName)).toBeVisible()
+    expect(error).not.toBeInTheDocument()
+    expect(screen.queryByText(facts.displayName)).not.toBeInTheDocument()
   })
 
   it("keeps an all-account partial native failure distinct from a proven empty inventory", async () => {
@@ -2607,16 +2897,9 @@ describe("KeyManagement native page integration", () => {
 
     render(<KeyManagement routeParams={{ accountId: nativeAccount.id }} />)
     await waitFor(() => expect(openResources).toHaveBeenCalledTimes(1))
-    expect(accountSelectorPanelPropsSpy.mock.lastCall?.[0]).toMatchObject({
-      aggregateCounts: {
-        total: null,
-        enabled: null,
-        showing: null,
-        knownTotal: 0,
-        knownEnabled: 0,
-        knownShowing: 0,
-      },
-    })
+    expect(
+      screen.getByTestId("key-management-inventory-counts"),
+    ).toHaveTextContent("keyManagement:showingCount")
     expect(
       screen.getByRole("button", {
         name: "keyManagement:refreshTokenList",
@@ -2631,12 +2914,11 @@ describe("KeyManagement native page integration", () => {
         }),
       ).toBeEnabled(),
     )
-    expect(accountSelectorPanelPropsSpy.mock.lastCall?.[0]).toMatchObject({
-      aggregateCounts: {
-        total: 0,
-        enabled: 0,
-        showing: 0,
-      },
+    const countSummary = screen.getByTestId("key-management-inventory-counts")
+    expect(countSummary).toHaveTextContent("keyManagement:totalKeys")
+    expect(countSummary).toHaveTextContent("keyManagement:enabledCount")
+    expect(countSummaryPropsSpy.mock.lastCall?.[0]).toMatchObject({
+      counts: { total: 0, enabled: 0, showing: 0 },
     })
   })
 

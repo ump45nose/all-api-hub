@@ -11,8 +11,10 @@ import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import {
   fetchAccountAvailableModels,
   fetchUserGroups,
-} from "~/services/apiService/newApiFamily/variants/apiyi"
+} from "~/services/apiService/shellApiFamily/shared"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { createCompatibilityCheckInConfig } from "~/services/checkin/autoCheckin/configuration/compatibilityConfig"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
 import { PRICING_PURPOSES } from "~/services/modelPricing/pricingConstants"
 import { quoteCanonicalModelPrice } from "~/services/modelPricing/quoteCanonicalModelPrice"
 import { AuthTypeEnum } from "~/types"
@@ -215,6 +217,7 @@ describe("APIyi account capabilities", () => {
 
       const account = getSiteTypeCapabilities(SITE_TYPES.APIYI).account!
       const result = await account.refresh!.refreshAccount({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl,
         siteType: SITE_TYPES.APIYI,
         auth: {
@@ -232,7 +235,21 @@ describe("APIyi account capabilities", () => {
         includeTodayCashflow: false,
       })
 
-      expect(result).toMatchObject({ success: true, data: { quota: 1500000 } })
+      expect(result).toMatchObject({
+        success: true,
+        data: {
+          balance: {
+            positions: [
+              expect.objectContaining({
+                amount: expect.objectContaining({
+                  status: "known",
+                  value: "3",
+                }),
+              }),
+            ],
+          },
+        },
+      })
       expect(authorization).toBe(
         authType === AuthTypeEnum.AccessToken ? "Bearer saved-token" : null,
       )
@@ -292,6 +309,7 @@ describe("APIyi account capabilities", () => {
     const account = getSiteTypeCapabilities(SITE_TYPES.APIYI).account!
     await expect(
       account.modelPricing!.fetchPricing({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl,
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -317,7 +335,7 @@ describe("APIyi account capabilities", () => {
         svip: 1,
       },
       groupAccess: {
-        kind: "authoritative",
+        kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
         usableGroups: ["CodexResponses", "CodexReverse", "default", "svip"],
       },
     })
@@ -358,6 +376,7 @@ describe("APIyi account capabilities", () => {
 
     await expect(
       fetchAccountAvailableModels({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl,
         auth: { authType: AuthTypeEnum.Cookie, userId: "42" },
       }),
@@ -405,6 +424,7 @@ describe("APIyi account capabilities", () => {
     )
 
     const groups = await fetchUserGroups({
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl,
       auth: { authType: AuthTypeEnum.Cookie, userId: "42" },
     })
@@ -437,6 +457,7 @@ describe("APIyi account capabilities", () => {
 
       await expect(
         fetchUserGroups({
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl,
           auth: { authType: AuthTypeEnum.Cookie, userId: "42" },
         }),
@@ -458,6 +479,7 @@ describe("APIyi account capabilities", () => {
 
       await expect(
         fetchUserGroups({
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl,
           auth: { authType: AuthTypeEnum.Cookie, userId: "42" },
         }),
@@ -480,6 +502,7 @@ describe("APIyi account capabilities", () => {
     const pricing = await getSiteTypeCapabilities(
       SITE_TYPES.APIYI,
     ).account!.modelPricing!.fetchPricing({
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl,
       auth: { authType: AuthTypeEnum.Cookie, userId: "42" },
     })
@@ -524,6 +547,7 @@ describe("APIyi account capabilities", () => {
     const pricing = await getSiteTypeCapabilities(
       SITE_TYPES.APIYI,
     ).account!.modelPricing!.fetchPricing({
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl,
       auth: { authType: AuthTypeEnum.Cookie, userId: "42" },
     })
@@ -582,6 +606,7 @@ describe("APIyi account capabilities", () => {
       const pricing = await getSiteTypeCapabilities(
         SITE_TYPES.APIYI,
       ).account!.modelPricing!.fetchPricing({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl,
         auth: { authType: AuthTypeEnum.Cookie, userId: "42" },
       })
@@ -616,11 +641,12 @@ describe("APIyi account capabilities", () => {
       getSiteTypeCapabilities(
         SITE_TYPES.APIYI,
       ).account!.modelPricing!.fetchPricing({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl,
         auth: { authType: AuthTypeEnum.Cookie, userId: "42" },
       }),
     ).rejects.toMatchObject({
-      message: "APIyi model pricing request failed",
+      message: "Shell API model pricing request failed",
       endpoint: "/api/pricing",
     })
   })

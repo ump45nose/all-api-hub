@@ -6,6 +6,7 @@ import {
 import type { ProviderModelCatalogCapability } from "~/services/apiAdapters/contracts/providerModelCatalog"
 import type { RequestyPublicModel } from "~/services/apiService/requesty/publicModelCatalog"
 import { fetchRequestyPublicModelCatalog } from "~/services/apiService/requesty/publicModelCatalog"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
 import {
   MODEL_CATALOG_SCOPES,
   MODEL_LIST_SOURCE_KINDS,
@@ -129,26 +130,31 @@ export const requestyProviderModelCatalog: ProviderModelCatalogCapability = {
   },
   async fetchPricing() {
     const models = await fetchRequestyPublicModelCatalog()
-    return {
-      data: models.map(adaptRequestyModel),
-      groupRatios: {},
-      success: true,
-      groupAccess: { kind: "not-applicable" },
-      model_list_source: {
-        kind: MODEL_LIST_SOURCE_KINDS.PROVIDER_CATALOG,
-        provider: SITE_TYPES.REQUESTY,
-        catalogScope: MODEL_CATALOG_SCOPES.PROVIDER,
-        supportsRuntimeModelList: false,
-        supportsPricing: true,
-        actionPolicy: {
-          supportsGroupFiltering: false,
-          supportsAccountSummary: false,
-          supportsTokenCompatibility: false,
-          supportsCredentialVerification: false,
-          supportsBatchCredentialVerification: false,
-          supportsCliVerification: false,
-        },
-      },
-    } as const
+    return createRequestyCatalog(models)
   },
+}
+
+/** Apply provider-wide pricing and action policy to the validated rows. */
+export function createRequestyCatalog(models: RequestyPublicModel[]) {
+  return {
+    data: models.map(adaptRequestyModel),
+    groupRatios: {},
+    success: true,
+    groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.NOT_APPLICABLE },
+    model_list_source: {
+      kind: MODEL_LIST_SOURCE_KINDS.PROVIDER_CATALOG,
+      provider: SITE_TYPES.REQUESTY,
+      catalogScope: MODEL_CATALOG_SCOPES.PROVIDER,
+      supportsRuntimeModelList: false,
+      supportsPricing: true,
+      actionPolicy: {
+        supportsGroupFiltering: false,
+        supportsAccountSummary: false,
+        supportsTokenCompatibility: false,
+        supportsCredentialVerification: false,
+        supportsBatchCredentialVerification: false,
+        supportsCliVerification: false,
+      },
+    },
+  } as const
 }

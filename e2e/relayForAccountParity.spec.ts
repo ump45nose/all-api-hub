@@ -1,7 +1,10 @@
 import { OPTIONS_PAGE_PATH } from "~/constants/extensionPages"
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { SITE_TYPES } from "~/constants/siteType"
-import { getAccountManagementListItemTestId } from "~/features/AccountManagement/testIds"
+import {
+  ACCOUNT_MANAGEMENT_TEST_IDS,
+  getAccountManagementListItemTestId,
+} from "~/features/AccountManagement/testIds"
 import { expect, test } from "~~/e2e/fixtures/extensionTest"
 import {
   createStoredAccount,
@@ -25,6 +28,7 @@ test("RelayFor shows scoped allowances, access conditions, accepted routing and 
   let selected = "standard"
   const writes: unknown[] = []
   let overviewReads = 0
+  let modelReads = 0
   await context.route("https://relayfor.xyz/api/**", async (route) => {
     const request = route.request()
     const pathname = new URL(request.url()).pathname
@@ -67,7 +71,8 @@ test("RelayFor shows scoped allowances, access conditions, accepted routing and 
         },
       ]
     else if (pathname === "/api/user/checkin-campaigns") json = []
-    else if (pathname === "/api/user/models")
+    else if (pathname === "/api/user/models") {
+      modelReads++
       json = {
         items: [
           {
@@ -94,7 +99,7 @@ test("RelayFor shows scoped allowances, access conditions, accepted routing and 
           },
         ],
       }
-    else if (pathname === "/api/user/model-group") {
+    } else if (pathname === "/api/user/model-group") {
       const body = request.postDataJSON()
       writes.push(body)
       selected = body.group
@@ -130,10 +135,14 @@ test("RelayFor shows scoped allowances, access conditions, accepted routing and 
   const row = page.getByTestId(
     getAccountManagementListItemTestId("relayfor-parity"),
   )
-  await row.getByTitle("Click to refresh balance", { exact: true }).click()
+  await row.hover({ position: { x: 8, y: 8 } })
+  await row
+    .getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.rowMoreActionsButton)
+    .click()
+  await page.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.rowRefreshMenuItem).click()
   await expect.poll(() => overviewReads).toBeGreaterThan(0)
-  await expect(row).toContainText("$6.00")
-  const balance = row.getByTitle("Click to refresh balance", { exact: true })
+  await expect(row).toContainText("$1.00")
+  const balance = row.getByRole("button", { name: /\$1\.00/ })
   const font = (element: HTMLElement) => ({
     size: getComputedStyle(element).fontSize,
     weight: getComputedStyle(element).fontWeight,
@@ -151,7 +160,7 @@ test("RelayFor shows scoped allowances, access conditions, accepted routing and 
   )
   await expect
     .poll(async () => (await balance.innerText()).replace(/\s/g, ""))
-    .toBe("$6.00")
+    .toContain("$1.00")
   await page.mouse.move(0, 0)
   await expect
     .poll(async () => {
@@ -168,19 +177,20 @@ test("RelayFor shows scoped allowances, access conditions, accepted routing and 
   const closedHeight = (await row.boundingBox())!.height
   await row.screenshot({ path: testInfo.outputPath("allowances.png") })
   const allowanceTrigger = row.getByRole("button", {
-    name: "Allowance details",
-    exact: true,
+    name: /^(?:Collapse · )?Balance details$/,
   })
   await allowanceTrigger.hover()
-  const allowances = page.getByRole("dialog", { name: "Allowance details" })
+  const allowances = page.getByRole("region", { name: "Balance details" })
+  await expect(allowances).toHaveCount(0)
+  await allowanceTrigger.click()
   await expect(allowances).toBeVisible()
-  await expect(allowances).toContainText("Quota group: premium-only")
-  await expect(allowances).toContainText("Unlocked models: gpt-4o")
-  await expect(allowanceTrigger).not.toBeFocused()
+  await expect(allowances).toContainText("premium-only")
+  await expect(allowances).toContainText("gpt-4o")
+  await expect(allowanceTrigger).toHaveAttribute("aria-expanded", "true")
   await allowances.hover()
   await expect(allowances).toBeVisible()
   await page.mouse.move(0, 0)
-  await expect(allowances).not.toBeVisible()
+  await expect(allowances).toBeVisible()
   await allowanceTrigger.focus()
   await expect(allowances).toBeVisible()
   await page.keyboard.press("Escape")
@@ -191,7 +201,7 @@ test("RelayFor shows scoped allowances, access conditions, accepted routing and 
   await expect(allowances).toContainText("premium")
   await expect(allowances).toContainText("Unlimited")
   await expect(allowances).toContainText("2099")
-  expect((await row.boundingBox())!.height).toBe(closedHeight)
+  expect((await row.boundingBox())!.height).toBeGreaterThan(closedHeight)
   await allowances.screenshot({
     path: testInfo.outputPath("allowance-details.png"),
   })
@@ -206,13 +216,13 @@ test("RelayFor shows scoped allowances, access conditions, accepted routing and 
   await expect(allowances).not.toBeVisible()
   await allowanceTrigger.click()
   await expect(allowances).toBeVisible()
-  // The panel can cover the page heading. The header's outer padding is outside
-  // the panel and its controls; locator actionability also checks the hit target.
-  await page.getByRole("banner").click({ position: { x: 2, y: 2 } })
+  await allowances
+    .getByRole("button", { name: "Collapse", exact: true })
+    .click()
   await expect(allowances).not.toBeVisible()
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.reload()
-  await expect(row).toContainText("$6.00")
+  await expect(row).toContainText("$1.00")
   await page.goto(url(MENU_ITEM_IDS.MODELS))
   const { modelDisplay: models } = await readModelCatalog({
     page,
@@ -234,6 +244,8 @@ test("RelayFor shows scoped allowances, access conditions, accepted routing and 
     name: "Change official routing group",
   })
   await expect(action).toBeEnabled()
+  const initialReads = modelReads
+  await expect(models).toContainText("$2.00")
   await expect(models.getByRole("combobox")).toHaveCount(0)
   await action.click()
   const editor = page.getByRole("dialog", {
@@ -253,6 +265,7 @@ test("RelayFor shows scoped allowances, access conditions, accepted routing and 
   await editor.getByRole("button", { name: "Cancel", exact: true }).click()
   await expect(editor).not.toBeVisible()
   expect(writes).toEqual([])
+  expect(modelReads).toBe(initialReads)
   await action.click()
   await expect(group).toContainText("standard")
   await group.click()
@@ -263,6 +276,9 @@ test("RelayFor shows scoped allowances, access conditions, accepted routing and 
     .toEqual([{ model: "gpt-4o", group: "premium" }])
   await expect(editor).not.toBeVisible()
   await expect(models).toContainText("Official routing group: premium")
+  await expect(models).toContainText("$4.00")
+  expect(modelReads).toBe(initialReads + 1)
+  expect(writes).toEqual([{ model: "gpt-4o", group: "premium" }])
   await page.mouse.move(0, 0)
   await expect(
     page.getByText("Model data loaded successfully", { exact: true }),
@@ -286,7 +302,9 @@ test("RelayFor shows scoped allowances, access conditions, accepted routing and 
   await page.keyboard.press("Escape")
   await expect(page.getByRole("listbox")).not.toBeVisible()
   await editor.getByRole("button", { name: "Cancel", exact: true }).click()
+  await expect(editor).not.toBeVisible()
   expect(writes).toEqual([{ model: "gpt-4o", group: "premium" }])
+  expect(modelReads).toBe(initialReads + 1)
   await models.screenshot({
     path: testInfo.outputPath("model-conditions-narrow.png"),
   })

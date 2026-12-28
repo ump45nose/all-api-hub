@@ -7,6 +7,7 @@ import {
   Card,
   CompactMultiSelect,
   FormField,
+  InlineMessage,
   SearchableSelect,
   Select,
   SelectContent,
@@ -22,12 +23,14 @@ import {
   KILO_CODE_ACCOUNT_MODEL_STATUSES,
   type useKiloCodeAccountModelDiscovery,
 } from "~/features/KiloCodeExport/useKiloCodeAccountModelDiscovery"
+import { cn } from "~/lib/utils"
 import { getAccountRuntimeKeyExportId } from "~/services/accounts/keys/accountRuntimeKeys"
 import { KILO_CODE_PROVIDER_PROTOCOLS } from "~/services/integrations/kiloCode/kiloCodeExport"
 import type { DisplaySiteData } from "~/types"
 
 import type { useKiloCodeTokenInventory } from "../hooks/useKiloCodeTokenInventory"
 import {
+  canExportToKiloCode,
   getSiteDisplayName,
   getTokenLabel,
   getTokenSelectionKey,
@@ -59,7 +62,7 @@ export function KiloCodeAccountExportCard({
   accountExportSelections,
   recovery,
 }: CardProps) {
-  const { t } = useTranslation(["ui", "common", "messages"])
+  const { t } = useTranslation(["exportTools", "common", "messages"])
   const {
     getTokenInventory,
     isCreatingToken,
@@ -113,6 +116,7 @@ export function KiloCodeAccountExportCard({
     (token) => ({
       value: getAccountRuntimeKeyExportId(token),
       label: getTokenLabel(token, t("common:labels.token")),
+      disabled: !canExportToKiloCode(token),
     }),
   )
 
@@ -126,7 +130,7 @@ export function KiloCodeAccountExportCard({
     </Badge>
   ) : inventory.tokens.length === 0 ? (
     <Badge variant="warning" size="sm">
-      {t("ui:dialog.kiloCode.messages.noTokensTitle")}
+      {t("exportTools:kiloCode.messages.noTokensTitle")}
     </Badge>
   ) : (
     <Badge variant="success" size="sm">
@@ -154,7 +158,7 @@ export function KiloCodeAccountExportCard({
     >
       {isCreating
         ? t("common:status.creating")
-        : t("ui:dialog.kiloCode.actions.createDefaultToken")}
+        : t("exportTools:kiloCode.actions.createDefaultToken")}
     </Button>
   ) : isTokenInventoryLoaded && inventory.tokens.length > 0 ? (
     <Button
@@ -170,16 +174,16 @@ export function KiloCodeAccountExportCard({
 
   return (
     <Card key={siteId} padding="sm" className="space-y-density-2">
-      <div className="gap-y-density-2 flex items-center gap-x-2">
-        <div className="gap-y-density-2 flex min-w-0 flex-1 items-center gap-x-2">
+      <div className="flex items-center gap-x-2 gap-y-density-2">
+        <div className="flex min-w-0 flex-1 items-center gap-x-2 gap-y-density-2">
           <div
-            className="text-foreground truncate text-sm font-medium"
+            className="truncate text-sm font-medium text-foreground"
             title={siteName}
           >
             {siteName}
           </div>
           <div
-            className="dark:text-secondary-foreground text-muted-foreground truncate text-xs"
+            className="truncate text-xs text-muted-foreground dark:text-secondary-foreground"
             title={site.baseUrl}
           >
             {site.baseUrl}
@@ -189,38 +193,47 @@ export function KiloCodeAccountExportCard({
             <Badge
               variant="secondary"
               size="sm"
-              title={t("ui:dialog.kiloCode.labels.selectedTokens")}
+              title={t("exportTools:kiloCode.labels.selectedTokens")}
             >
               {selectedTokenIds.length}/{inventory.tokens.length}
             </Badge>
           )}
         </div>
-        <div className="gap-y-density-2 flex shrink-0 items-center gap-x-2">
+        <div className="flex shrink-0 items-center gap-x-2 gap-y-density-2">
           {actionButton}
         </div>
       </div>
 
       {isTokenInventoryError && (
-        <div className="text-destructive-text text-sm">
+        <div className="text-sm text-destructive-text">
           {inventory.errorMessage ||
-            t("ui:dialog.kiloCode.messages.loadTokensFailed")}
+            t("exportTools:kiloCode.messages.loadTokensFailed")}
         </div>
       )}
 
       {(isTokenInventoryIdle || isLoadingTokens) && (
-        <div className="dark:text-secondary-foreground text-muted-foreground text-sm">
-          {t("ui:dialog.kiloCode.messages.loadingTokens")}
+        <div className="text-sm text-muted-foreground dark:text-secondary-foreground">
+          {t("exportTools:kiloCode.messages.loadingTokens")}
         </div>
       )}
 
       {isTokenInventoryLoaded && inventory.tokens.length === 0 && (
-        <div className="dark:text-secondary-foreground text-muted-foreground text-sm">
-          {t("ui:dialog.kiloCode.messages.noTokensDescription")}
+        <div className="text-sm text-muted-foreground dark:text-secondary-foreground">
+          {t("exportTools:kiloCode.messages.noTokensDescription")}
         </div>
       )}
 
       {isTokenInventoryLoaded && inventory.tokens.length > 0 && (
         <div className="space-y-density-3">
+          {tokenOptions.every((option) => option.disabled) ? (
+            <InlineMessage tone="warning">
+              {t("exportTools:kiloCode.messages.noExportableTokens")}
+            </InlineMessage>
+          ) : selectedTokenIdsBySite[siteId] === null ? (
+            <InlineMessage tone="info">
+              {t("exportTools:kiloCode.messages.selectionUnavailable")}
+            </InlineMessage>
+          ) : null}
           <FormField label={t("common:labels.apiKey")}>
             <CompactMultiSelect
               options={tokenOptions}
@@ -232,7 +245,7 @@ export function KiloCodeAccountExportCard({
                 }))
               }}
               size="default"
-              placeholder={t("ui:dialog.kiloCode.placeholders.selectTokens")}
+              placeholder={t("exportTools:kiloCode.placeholders.selectTokens")}
               clearable
             />
           </FormField>
@@ -242,12 +255,12 @@ export function KiloCodeAccountExportCard({
               label={
                 isKiloV7Export
                   ? undefined
-                  : t("ui:dialog.kiloCode.labels.legacyModelId")
+                  : t("exportTools:kiloCode.labels.legacyModelId")
               }
               description={
                 isKiloV7Export
                   ? undefined
-                  : t("ui:dialog.kiloCode.descriptions.modelId")
+                  : t("exportTools:kiloCode.descriptions.modelId")
               }
             >
               <div className="space-y-density-2">
@@ -286,6 +299,8 @@ export function KiloCodeAccountExportCard({
                         modelInventory.modelIds.length === 0)
                     const showV7ManualRecovery =
                       showRetry && modelInventory.modelIds.length === 0
+                    const showRecoveryGrid =
+                      isKiloV7Export && showV7ManualRecovery
                     const modelOptions = modelInventory.modelIds.map((id) => ({
                       value: id,
                       label: id,
@@ -294,8 +309,8 @@ export function KiloCodeAccountExportCard({
                       v7SelectionById.get(selectionId)?.manualModelId ?? ""
                     const selectedModelId = isKiloV7Export
                       ? manualModelId
-                      : legacySelectionById.get(selectionId)?.legacyModelId ??
-                        ""
+                      : (legacySelectionById.get(selectionId)?.legacyModelId ??
+                        "")
 
                     const statusBadge = isModelInventoryError ? (
                       <Badge variant="danger" size="sm">
@@ -307,7 +322,7 @@ export function KiloCodeAccountExportCard({
                       </Badge>
                     ) : modelInventory.modelIds.length === 0 ? (
                       <Badge variant="warning" size="sm">
-                        {t("ui:dialog.kiloCode.messages.noModelsTitle")}
+                        {t("exportTools:kiloCode.messages.noModelsTitle")}
                       </Badge>
                     ) : (
                       <Badge variant="success" size="sm">
@@ -322,10 +337,17 @@ export function KiloCodeAccountExportCard({
                         aria-label={selection.providerName}
                         className="space-y-density-2"
                       >
-                        <div className="gap-y-density-2 flex flex-col gap-x-2 sm:flex-row sm:items-center">
-                          <div className="gap-y-density-2 flex min-w-0 flex-1 items-center gap-x-2">
+                        <div
+                          className={cn(
+                            "flex flex-col gap-x-2 gap-y-density-2 sm:items-center",
+                            showRecoveryGrid
+                              ? "sm:grid sm:grid-cols-2"
+                              : "sm:flex-row",
+                          )}
+                        >
+                          <div className="flex min-w-0 flex-1 items-center gap-x-2 gap-y-density-2">
                             <div
-                              className="text-foreground truncate text-sm font-medium"
+                              className="truncate text-sm font-medium text-foreground"
                               title={getTokenLabel(
                                 token,
                                 t("common:labels.token"),
@@ -340,7 +362,14 @@ export function KiloCodeAccountExportCard({
                               </Badge>
                             )}
                           </div>
-                          <div className="gap-y-density-2 flex w-full min-w-0 flex-col items-stretch gap-x-2 sm:w-auto sm:shrink-0 sm:flex-row sm:items-center">
+                          <div
+                            className={cn(
+                              "flex w-full min-w-0 flex-col items-stretch gap-x-2 gap-y-density-2",
+                              showRecoveryGrid
+                                ? "sm:contents"
+                                : "sm:w-auto sm:shrink-0 sm:flex-row sm:items-center",
+                            )}
+                          >
                             {showRetry && (
                               <Button
                                 ref={(element) => {
@@ -356,16 +385,20 @@ export function KiloCodeAccountExportCard({
                                 size="sm"
                                 type="button"
                                 variant="secondary"
+                                className="sm:justify-self-end"
                                 onClick={() => handleRetryModels(selectionId)}
                               >
-                                {t("ui:dialog.kiloCode.actions.retryModels")}
+                                {t("exportTools:kiloCode.actions.retryModels")}
                               </Button>
                             )}
                             {isKiloV7Export && (
                               <FormField
-                                className="w-full min-w-0 sm:w-[220px]"
+                                className={cn(
+                                  "w-full min-w-0",
+                                  !showRecoveryGrid && "sm:w-[220px]",
+                                )}
                                 label={t(
-                                  "ui:dialog.kiloCode.labels.providerProtocol",
+                                  "exportTools:kiloCode.labels.providerProtocol",
                                 )}
                               >
                                 <Select
@@ -399,12 +432,12 @@ export function KiloCodeAccountExportCard({
                                       }
                                     }}
                                     aria-label={`${selection.providerName} ${t(
-                                      "ui:dialog.kiloCode.labels.providerProtocol",
+                                      "exportTools:kiloCode.labels.providerProtocol",
                                     )}`}
                                   >
                                     <SelectValue
                                       placeholder={t(
-                                        "ui:dialog.kiloCode.labels.providerProtocol",
+                                        "exportTools:kiloCode.labels.providerProtocol",
                                       )}
                                     />
                                   </SelectTrigger>
@@ -425,10 +458,13 @@ export function KiloCodeAccountExportCard({
                             )}
                             {(!isKiloV7Export || showV7ManualRecovery) && (
                               <FormField
-                                className="w-full min-w-0 sm:w-[280px]"
+                                className={cn(
+                                  "w-full min-w-0",
+                                  !showRecoveryGrid && "sm:w-[280px]",
+                                )}
                                 label={
                                   isKiloV7Export
-                                    ? t("ui:dialog.kiloCode.labels.modelId")
+                                    ? t("exportTools:kiloCode.labels.modelId")
                                     : undefined
                                 }
                               >
@@ -447,8 +483,8 @@ export function KiloCodeAccountExportCard({
                                   }}
                                   aria-label={`${selection.providerName} ${t(
                                     isKiloV7Export
-                                      ? "ui:dialog.kiloCode.labels.modelId"
-                                      : "ui:dialog.kiloCode.labels.legacyModelId",
+                                      ? "exportTools:kiloCode.labels.modelId"
+                                      : "exportTools:kiloCode.labels.legacyModelId",
                                   )}`}
                                   value={selectedModelId}
                                   onChange={(value) => {
@@ -460,7 +496,7 @@ export function KiloCodeAccountExportCard({
                                     clearDownloadError()
                                   }}
                                   placeholder={t(
-                                    "ui:dialog.kiloCode.placeholders.modelId",
+                                    "exportTools:kiloCode.placeholders.modelId",
                                   )}
                                   loading={
                                     isModelInventoryLoading ||
@@ -489,16 +525,16 @@ export function KiloCodeAccountExportCard({
                           </div>
                         </div>
 
-                        {showV7ManualRecovery && isKiloV7Export && (
-                          <div className="dark:text-secondary-foreground text-muted-foreground text-sm">
+                        {showRecoveryGrid && (
+                          <div className="text-sm text-muted-foreground dark:text-secondary-foreground">
                             {t(
-                              "ui:dialog.kiloCode.messages.v7ProviderModelsRequired",
+                              "exportTools:kiloCode.messages.v7ProviderModelsRequired",
                             )}
                           </div>
                         )}
 
                         {isKiloV7Export && manualModelId.trim() && (
-                          <div className="border-border gap-y-density-3 py-density-2 flex min-w-0 items-center justify-between gap-x-3 rounded-md border px-3 text-sm">
+                          <div className="flex min-w-0 items-center justify-between gap-x-3 gap-y-density-3 rounded-md border border-border px-3 py-density-2 text-sm">
                             <span className="min-w-0 flex-1 break-all">
                               {manualModelId}
                             </span>
@@ -514,7 +550,7 @@ export function KiloCodeAccountExportCard({
                               }
                             >
                               {t(
-                                "ui:dialog.kiloCode.actions.removeManualModel",
+                                "exportTools:kiloCode.actions.removeManualModel",
                               )}
                             </Button>
                           </div>

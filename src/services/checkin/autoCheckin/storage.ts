@@ -1,7 +1,14 @@
 import { Storage } from "@plasmohq/storage"
 
+import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
+import { confirmedAwardSchema } from "~/services/amounts/awards"
+import { readCheckinAwards } from "~/services/checkin/autoCheckin/awards"
 import { isRetryableCheckinResult } from "~/services/checkin/autoCheckin/execution/resultPolicy"
-import { STORAGE_LOCKS } from "~/services/core/storageKeys"
+import { usesDeviceCheckInCalendar } from "~/services/checkin/autoCheckin/providers/registry"
+import {
+  AUTO_CHECKIN_STORAGE_KEYS as STORAGE_KEYS,
+  STORAGE_LOCKS,
+} from "~/services/core/storageKeys"
 import { withExtensionStorageWriteLock } from "~/services/core/storageWriteLock"
 import {
   PRODUCT_ANALYTICS_STORAGE_AREAS,
@@ -18,11 +25,58 @@ import {
   type AutoCheckinRunSummary,
   type AutoCheckinStatus,
   type CheckinAccountResult,
+  type PendingCheckinClaim,
 } from "~/types/autoCheckin"
+import { getDayKeyFromUnixSeconds } from "~/utils/core/dayKey"
 import { createLogger } from "~/utils/core/logger"
 import { isPlainObject } from "~/utils/core/object"
 
 const logger = createLogger("AutoCheckinStorage")
+
+/** Future status formats must not be treated as an empty result set. */
+function assertSupportedStatus(
+  stored: unknown,
+): asserts stored is AutoCheckinStatus | null | undefined {
+  if (stored === undefined || stored === null) return
+  if (!isPlainObject(stored)) throw new Error("invalid_checkin_status")
+  if (stored.schemaVersion !== undefined && stored.schemaVersion !== 2)
+    throw new Error("unsupported_checkin_status_version")
+  const rows = [
+    ...(Array.isArray(stored.pendingClaims) ? stored.pendingClaims : []),
+    ...(isPlainObject(stored.perAccount)
+      ? Object.values(stored.perAccount)
+      : []),
+    ...(Array.isArray(stored.accountsSnapshot)
+      ? stored.accountsSnapshot.map((snapshot) =>
+          isPlainObject(snapshot) ? snapshot.lastResult : undefined,
+        )
+      : []),
+  ]
+  for (const row of rows) {
+    if (
+      isPlainObject(row) &&
+      row.executionReceiptId !== undefined &&
+      (typeof row.executionReceiptId !== "string" ||
+        !row.executionReceiptId.trim())
+    )
+      throw new Error("invalid_checkin_receipt")
+    if (
+      isPlainObject(row) &&
+      row.awardExecutionReceiptIds !== undefined &&
+      (!Array.isArray(row.awardExecutionReceiptIds) ||
+        row.awardExecutionReceiptIds.some(
+          (id) => typeof id !== "string" || !id.trim(),
+        ))
+    )
+      throw new Error("invalid_checkin_award_receipts")
+    if (
+      isPlainObject(row) &&
+      row.awards !== undefined &&
+      !confirmedAwardSchema.array().safeParse(row.awards).success
+    )
+      throw new Error("invalid_checkin_awards")
+  }
+}
 
 /** Reports a failed status storage operation as throttled telemetry. */
 function trackStatusStorageFailure(
@@ -36,13 +90,6 @@ function trackStatusStorageFailure(
     error,
   })
 }
-
-/**
- * Storage keys for Auto Check-in
- */
-const STORAGE_KEYS = {
-  AUTO_CHECKIN_STATUS: "autoCheckin_status",
-} as const
 
 /**
  * Recalculate the aggregated auto check-in run summary from per-account results.
@@ -182,21 +229,23 @@ class AutoCheckinStorage {
   /**
    * Get auto check-in status
    */
-  async getStatus(): Promise<AutoCheckinStatus | null> {
+  async getStatus(options?: {
+    throwOnError?: boolean
+  }): Promise<AutoCheckinStatus | null> {
+    let stored: unknown
     try {
-      const stored = (await this.storage.get(
-        STORAGE_KEYS.AUTO_CHECKIN_STATUS,
-      )) as AutoCheckinStatus | undefined
-
-      return stored || null
+      stored = await this.storage.get(STORAGE_KEYS.AUTO_CHECKIN_STATUS)
     } catch (error) {
       logger.error("Failed to get status", error)
       trackStatusStorageFailure(
         PRODUCT_ANALYTICS_STORAGE_FAILURE_STAGES.Read,
         error,
       )
-      return null
+      if (options?.throwOnError === false) return null
+      throw error
     }
+    assertSupportedStatus(stored)
+    return stored ?? null
   }
 
   /**
@@ -219,7 +268,8 @@ class AutoCheckinStorage {
           const stored = (await this.storage.get(
             STORAGE_KEYS.AUTO_CHECKIN_STATUS,
           )) as AutoCheckinStatus | undefined
-          current = stored || null
+          assertSupportedStatus(stored)
+          current = stored ?? null
         } catch (error) {
           // Without a trustworthy read there is no base to patch, and writing
           // anyway would drop whatever is stored.
@@ -250,8 +300,11 @@ class AutoCheckinStorage {
         const next = {
           ...(current ?? {}),
           ...applied.patch,
+          schemaVersion: 2,
         } as AutoCheckinStatus
         try {
+          assertSupportedStatus(applied.patch)
+          assertSupportedStatus(next)
           await this.storage.set(STORAGE_KEYS.AUTO_CHECKIN_STATUS, next)
           logger.debug("Status updated")
           return { ok: true, result: applied.result ?? null }
@@ -265,6 +318,67 @@ class AutoCheckinStorage {
         }
       },
     )
+  }
+
+  /** Keep reservations separate from the last displayed batch and any replacement user. */
+  reserveClaim(claim: PendingCheckinClaim) {
+    return this.updateStatus<CheckinAccountResult>((current) => {
+      // Travelling can advance the device calendar before the reserved day ends.
+      // Keep the original boundary as well as the current day's duplicate guard.
+      const onReservedDay = (row: PendingCheckinClaim) =>
+        row.siteDay === claim.siteDay ||
+        ((claim.methodId === AUTO_CHECKIN_METHOD_IDS.WorkBuddyDailyCheckIn ||
+          usesDeviceCheckInCalendar(claim.methodId)) &&
+          row.resetTimeZone &&
+          row.resetTimeZone !== claim.resetTimeZone &&
+          getDayKeyFromUnixSeconds(
+            claim.timestamp / 1000,
+            row.resetTimeZone,
+          ) === row.siteDay)
+      const active = (current?.pendingClaims ?? []).filter(
+        (row) =>
+          row.methodId !== claim.methodId ||
+          (claim.methodId === AUTO_CHECKIN_METHOD_IDS.HqbDailyCheckIn &&
+            (row.accountId !== claim.accountId ||
+              row.pendingClaimIdentity !== claim.pendingClaimIdentity)) ||
+          row.siteDay > claim.siteDay ||
+          onReservedDay(row),
+      )
+      const existing = active.find(
+        (row) =>
+          (row.accountId === claim.accountId ||
+            claim.methodId === AUTO_CHECKIN_METHOD_IDS.ZdxjlDailyCheckIn) &&
+          row.methodId === claim.methodId &&
+          onReservedDay(row) &&
+          row.pendingClaimIdentity === claim.pendingClaimIdentity,
+      )
+      if (existing) {
+        // Prefer the completed batch's richer evidence. If a different identity
+        // displaced it, this run has just observed the original user again.
+        const shown = current?.perAccount?.[existing.accountId]
+        const result =
+          shown && shown.executionReceiptId === existing.executionReceiptId
+            ? shown
+            : { ...existing, timestamp: claim.timestamp }
+        return { patch: null, result }
+      }
+      return { patch: { pendingClaims: [...active, claim] } }
+    })
+  }
+
+  /** Admission failed before dispatch. Never remove a concurrent execution. */
+  releaseClaim(executionReceiptId: string) {
+    return this.updateStatus((current) => {
+      const pendingClaims = current?.pendingClaims?.filter(
+        (row) => row.executionReceiptId !== executionReceiptId,
+      )
+      return {
+        patch:
+          pendingClaims?.length === current?.pendingClaims?.length
+            ? null
+            : { pendingClaims },
+      }
+    })
   }
 
   /**
@@ -332,6 +446,10 @@ class AutoCheckinStorage {
           snapshotMatch?.accountName ||
           account.accountId
 
+        const historicalResult = previousResult ?? snapshotMatch?.lastResult
+        const historicalAwards = historicalResult
+          ? readCheckinAwards(historicalResult)
+          : []
         const disabledResult: CheckinAccountResult = {
           accountId: account.accountId,
           accountName: resolvedAccountName,
@@ -340,13 +458,32 @@ class AutoCheckinStorage {
             AUTO_CHECKIN_SKIP_REASON.ACCOUNT_DISABLED,
           ),
           reasonCode: AUTO_CHECKIN_SKIP_REASON.ACCOUNT_DISABLED,
-          timestamp: Date.now(),
+          // Disabling changes availability, not the historical execution's day.
+          timestamp: historicalResult?.timestamp ?? Date.now(),
+          ...(historicalResult
+            ? {
+                methodId: historicalResult.methodId,
+                ...(historicalResult.siteDay !== undefined
+                  ? { siteDay: historicalResult.siteDay }
+                  : {}),
+                ...(historicalResult.resetTimeZone
+                  ? { resetTimeZone: historicalResult.resetTimeZone }
+                  : {}),
+                executionReceiptId: historicalResult.executionReceiptId,
+                awardExecutionReceiptIds:
+                  historicalResult.awardExecutionReceiptIds,
+                awards: historicalAwards,
+              }
+            : {}),
         }
 
-        perAccount[account.accountId] = disabledResult
+        const retainedResult = historicalResult?.pendingClaimIdentity
+          ? historicalResult
+          : disabledResult
+        perAccount[account.accountId] = retainedResult
         nextSnapshots = updateSnapshotWithResult(
           nextSnapshots,
-          disabledResult,
+          retainedResult,
           AUTO_CHECKIN_SKIP_REASON.ACCOUNT_DISABLED,
         )
       }
@@ -406,8 +543,8 @@ class AutoCheckinStorage {
           : summaryBase
       const pendingRetry = Boolean(
         retryState &&
-          Array.isArray(retryState.pendingAccountIds) &&
-          retryState.pendingAccountIds.length > 0,
+        Array.isArray(retryState.pendingAccountIds) &&
+        retryState.pendingAccountIds.length > 0,
       )
 
       return {
@@ -466,6 +603,12 @@ class AutoCheckinStorage {
 
       const next: AutoCheckinStatus = { ...current }
 
+      if (current.pendingClaims) {
+        next.pendingClaims = current.pendingClaims.filter(
+          (row) => !idSet.has(row.accountId),
+        )
+        changed = next.pendingClaims.length !== current.pendingClaims.length
+      }
       const perAccountValue = current.perAccount
       if (perAccountValue && !isPlainObject(perAccountValue)) {
         next.perAccount = undefined

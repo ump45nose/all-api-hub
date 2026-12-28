@@ -8,11 +8,13 @@ import {
 } from "react"
 import { useTranslation } from "react-i18next"
 
+import { keySecretFailureMessage } from "~/features/KeyManagement/presentation/keySecretFailure"
 import {
   KEY_MANAGEMENT_DISPLAY_ROW_KINDS,
   type NativeKeyManagementRow,
 } from "~/features/KeyManagement/types"
 import toast from "~/lib/notify"
+import { resolveAccountKeyForUserCommand } from "~/services/accounts/keys/accountKeyCommands"
 import {
   getCreatedAccountRuntimeKey,
   getCreatedAccountRuntimeKeyId,
@@ -34,8 +36,8 @@ import {
 import {
   fetchDisplayAccountRuntimeKeys,
   fetchDisplayAccountServiceRuntimeKeys,
-  resolveDisplayAccountRuntimeKeySecret,
 } from "~/services/accounts/utils/apiServiceRequest"
+import { mapAccountKeyResourceFailure } from "~/services/apiAdapters/accountKeyResources/failure"
 import {
   AccountKeyResourceError,
   ACCOUNT_KEY_RESOURCE_FAILURE_CODES as keyFailures,
@@ -65,8 +67,7 @@ const copyKeyAnalyticsContext = {
 }
 
 type PostCreateFailure =
-  | { kind: "unsupported" | "empty" }
-  | { kind: "failed"; message: string }
+  { kind: "unsupported" | "empty" } | { kind: "failed"; message: string }
 
 /** Resolves persistent create feedback in the current UI language. */
 function presentPostCreateFailure(
@@ -76,12 +77,12 @@ function presentPostCreateFailure(
   if (!failure) return null
   switch (failure.kind) {
     case "unsupported":
-      return t("ui:dialog.copyKey.createNotSupported")
+      return t("keyManagement:copyKeyDialog.createNotSupported")
     case "empty":
-      return t("ui:dialog.copyKey.noKeyFoundAfterCreate")
+      return t("keyManagement:copyKeyDialog.noKeyFoundAfterCreate")
     case "failed":
-      return t("ui:dialog.copyKey.createFailed", {
-        error: failure.message || t("ui:dialog.copyKey.getFailed"),
+      return t("keyManagement:copyKeyDialog.createFailed", {
+        error: failure.message || t("keyManagement:copyKeyDialog.getFailed"),
       })
   }
 }
@@ -96,7 +97,7 @@ export function useCopyKeyDialog(
   isOpen: boolean,
   account: DisplaySiteData | null,
 ) {
-  const { t } = useTranslation("ui")
+  const { t } = useTranslation("keyManagement")
   const sourceKey = JSON.stringify([
     isOpen,
     account?.id,
@@ -118,6 +119,7 @@ export function useCopyKeyDialog(
   )
   const [isLoading, setIsLoading] = useState(false)
   const [loadError, setError] = useState<string | null>(null)
+  const [authenticationFailed, setAuthenticationFailed] = useState(false)
   const [managementConfigurationRequired, setManagementConfigurationRequired] =
     useState(false)
   const [postCreateFailure, setPostCreateError] =
@@ -148,6 +150,7 @@ export function useCopyKeyDialog(
     setRuntimeKeys([])
     setNativeKeyRows([])
     setError(null)
+    setAuthenticationFailed(false)
     setManagementConfigurationRequired(false)
     setPostCreateError(null)
     setOneTimeSecret(null)
@@ -178,6 +181,7 @@ export function useCopyKeyDialog(
     inventoryAbortControllerRef.current = controller
     setIsLoading(true)
     setError(null)
+    setAuthenticationFailed(false)
     setManagementConfigurationRequired(false)
     setPostCreateError(null)
 
@@ -198,6 +202,10 @@ export function useCopyKeyDialog(
         setNativeKeyRows([])
         if (serviceResult.status === "rejected") {
           setError(getErrorMessage(serviceResult.reason))
+          setAuthenticationFailed(
+            mapAccountKeyResourceFailure(serviceResult.reason).code ===
+              keyFailures.AuthenticationFailed,
+          )
         }
         if (inventoryResult.status === "rejected") {
           if (
@@ -251,6 +259,10 @@ export function useCopyKeyDialog(
         siteType: account.siteType,
       })
       setError(getErrorMessage(error))
+      setAuthenticationFailed(
+        mapAccountKeyResourceFailure(error).code ===
+          keyFailures.AuthenticationFailed,
+      )
     } finally {
       if (fetchRequestIdRef.current === requestId) {
         if (inventoryAbortControllerRef.current === controller) {
@@ -295,17 +307,19 @@ export function useCopyKeyDialog(
       if (!account || sourceRef.current !== sourceKey) return
 
       const tracker = startProductAnalyticsAction(copyKeyAnalyticsContext)
+      let keyResolved = false
 
       try {
-        const resolvedRuntimeKey = await resolveDisplayAccountRuntimeKeySecret(
+        const resolvedRuntimeKey = await resolveAccountKeyForUserCommand(
           account,
           runtimeKey,
         )
         if (sourceRef.current !== sourceKey) return
+        keyResolved = true
         await navigator.clipboard.writeText(resolvedRuntimeKey.secret)
         if (sourceRef.current !== sourceKey) return
         setCopiedRuntimeKeyId(runtimeKey.id)
-        toast.success(t("ui:dialog.copyKey.keyCopied"))
+        toast.success(t("keyManagement:copyKeyDialog.keyCopied"))
         tracker.complete(PRODUCT_ANALYTICS_RESULTS.Success)
 
         clearCopiedRuntimeKeyResetTimeout()
@@ -315,9 +329,12 @@ export function useCopyKeyDialog(
         }, 2000)
       } catch (error) {
         if (sourceRef.current !== sourceKey) return
-        logger.error("Failed to copy key to clipboard", { error })
+        const manualCopy = t("keyManagement:copyKeyDialog.copyFailedManual")
         toast.error(
-          getErrorMessage(error, t("ui:dialog.copyKey.copyFailedManual")),
+          keyResolved
+            ? manualCopy
+            : (keySecretFailureMessage(error, t) ??
+                getErrorMessage(error, manualCopy)),
         )
         tracker.complete(PRODUCT_ANALYTICS_RESULTS.Failure, {
           errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unknown,
@@ -338,11 +355,14 @@ export function useCopyKeyDialog(
       if (sourceRef.current !== sourceKey) return
       if (created.createdSecret) return
       const createdId = getCreatedAccountRuntimeKeyId(created)
-      const key =
-        createdRuntimeKey ??
-        refreshed?.find((candidate) => candidate.id === createdId)
+      const refreshedKey = refreshed?.find(
+        (candidate) => candidate.id === createdId,
+      )
+      const key = createdRuntimeKey ?? refreshedKey
       if (
         key &&
+        key.capabilities.copy !== false &&
+        refreshedKey?.capabilities.copy !== false &&
         supportsRecoverableAccountRuntimeKeySecrets(account.siteType)
       ) {
         await copyKey(key)
@@ -353,7 +373,7 @@ export function useCopyKeyDialog(
         setPostCreateError({ kind: "empty" })
         return
       }
-      toast.success(t("ui:dialog.copyKey.createSuccess"))
+      toast.success(t("keyManagement:copyKeyDialog.createSuccess"))
     },
     [account, copyKey, fetchKeyInventory, sourceKey, t],
   )
@@ -374,11 +394,12 @@ export function useCopyKeyDialog(
     runtimeKeys,
     nativeKeyRows,
     isLoading,
+    authenticationFailed,
     managementConfigurationRequired,
     error:
       loadError !== null
-        ? t("ui:dialog.copyKey.loadFailed", {
-            error: loadError || t("ui:dialog.copyKey.getFailed"),
+        ? t("keyManagement:copyKeyDialog.loadFailed", {
+            error: loadError || t("keyManagement:copyKeyDialog.getFailed"),
           })
         : null,
     postCreateError: presentPostCreateFailure(postCreateFailure, t),

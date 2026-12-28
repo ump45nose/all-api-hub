@@ -25,6 +25,7 @@ import type { AccountKeyResourceInventoryStateOwner } from "~/features/KeyManage
 import type { AccountKeyResourceRequestLifecycle } from "~/features/KeyManagement/resources/workflows/useAccountKeyResourceRequestLifecycle"
 import type { AccountKeyResourceRouteStateOwner } from "~/features/KeyManagement/resources/workflows/useAccountKeyResourceRouteState"
 import { buildAccountKeyResourceLinkedCleanupInput } from "~/services/accounts/keys/accountKeyResourceCleanup"
+import { accountRuntimeKeySecretCache } from "~/services/accounts/keys/accountRuntimeKeySecretCache"
 import {
   ACCOUNT_KEY_RESOURCE_FAILURE_CODES,
   AccountKeyResourceError,
@@ -160,8 +161,23 @@ export function useAccountKeyResourceDeletionWorkflow({
           : readNativeOwner().boundary!
       if (isFreshReadRequiredForBoundary(boundary)) return false
       const mutationIdentity = boundaryIdentity(boundary)
+      const commandIdentity = JSON.stringify([
+        deleteState.operation,
+        refIdentity(ref),
+        cleanup,
+      ])
       const existingMutation = requests.getMutation(mutationIdentity)
-      if (existingMutation) return Boolean(await existingMutation.promise)
+      if (existingMutation) {
+        if (existingMutation.commandIdentity === commandIdentity)
+          return Boolean(await existingMutation.promise)
+        // Another action owns this collection. Keep confirmation retryable;
+        // its result must never masquerade as a completed deletion.
+        setDeleteState((state) => ({
+          ...state,
+          failure: { code: ACCOUNT_KEY_RESOURCE_FAILURE_CODES.Unavailable },
+        }))
+        return false
+      }
       const account = accountsRef.current.find(
         (candidate) => candidate.id === boundary.accountId,
       )
@@ -193,17 +209,19 @@ export function useAccountKeyResourceDeletionWorkflow({
               throw new AccountKeyResourceError({
                 code: ACCOUNT_KEY_RESOURCE_FAILURE_CODES.Unavailable,
               })
-            return actionContext.collection.revoke(ref, {
+            const revoked = await actionContext.collection.revoke(ref, {
               signal: controller.signal,
             })
+            accountRuntimeKeySecretCache.invalidate(ref)
+            return revoked
           }
           let cleanupInput: Parameters<
             typeof deleteWithLinkedChannelCleanup
           >[0] = null
           if (cleanup) {
-            const keyBaseUrl = readAcceptedRows().find(
+            const facts = readAcceptedRows().find(
               (row) => refIdentity(row.ref) === refIdentity(ref),
-            )?.runtimeKey?.baseUrl
+            )
             if (!account)
               throw new AccountKeyResourceError({
                 code: ACCOUNT_KEY_RESOURCE_FAILURE_CODES.Unavailable,
@@ -211,7 +229,9 @@ export function useAccountKeyResourceDeletionWorkflow({
             cleanupInput = await buildAccountKeyResourceLinkedCleanupInput({
               account,
               ref,
-              runtimeKeyBaseUrl: keyBaseUrl,
+              runtimeKeyBaseUrl: facts?.runtimeKey?.baseUrl,
+              keyEvidence: facts,
+              secretAvailable: facts?.runtimeKey?.secretAvailable,
               resolveProvider: () =>
                 actionContext.session.runtimeKey?.resolve(ref, {
                   signal: controller.signal,
@@ -222,6 +242,7 @@ export function useAccountKeyResourceDeletionWorkflow({
             await actionContext.collection.delete(ref, {
               signal: controller.signal,
             })
+            accountRuntimeKeySecretCache.invalidate(ref)
           })
         })
         .then(async (revokedFacts) => {
@@ -280,6 +301,7 @@ export function useAccountKeyResourceDeletionWorkflow({
       requests.registerMutation(mutationIdentity, {
         controller,
         promise: run,
+        commandIdentity,
       })
       return run
     },

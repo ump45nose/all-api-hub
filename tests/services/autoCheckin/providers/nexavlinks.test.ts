@@ -13,9 +13,13 @@ import {
 import { SITE_TYPES, type AccountSiteType } from "~/constants/siteType"
 import { fetchNexaVlinksDailyCheckInStatus } from "~/services/apiService/sub2api/checkin/nexavlinksCheckIn"
 import { ApiError } from "~/services/apiTransport/errors"
+import { API_TRANSPORT_FETCH_CONTEXT_KINDS } from "~/services/apiTransport/type"
+import { executeSelectedCheckIn } from "~/services/checkin/autoCheckin/methods"
 import { autoCheckinMethodRegistry } from "~/services/checkin/autoCheckin/providers"
 import { nexavlinksProvider } from "~/services/checkin/autoCheckin/providers/nexavlinks"
 import { supportsCheckInStatusReadback } from "~/services/checkin/autoCheckin/providers/registry"
+import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
+import { userPreferences } from "~/services/preferences/userPreferences"
 import { PROTECTION_BYPASS_USER_COMMANDS } from "~/services/protectionBypass/contracts"
 import { AuthTypeEnum } from "~/types"
 import {
@@ -23,6 +27,7 @@ import {
   CHECKIN_RESULT_STATUS,
 } from "~/types/autoCheckin"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
+import { TURNSTILE_PRE_TRIGGER_KINDS } from "~/types/turnstile"
 import { tempWindowTriggerCheckinPageAction } from "~/utils/browser/tempWindowFetch"
 import { userCommandExecution } from "~~/tests/services/protectionBypass/fixtures"
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
@@ -95,6 +100,7 @@ const createAccount = (automaticExecutionEnabled = true) =>
     },
     checkIn: {
       automaticExecutionEnabled,
+      continueWhenVerificationRequired: true,
       methodKnowledge: {
         methods: {
           [METHOD_ID]: {
@@ -144,6 +150,131 @@ const checkInWithStatusProof = () =>
   })
 
 describe("NexaVlinks check-in integration", () => {
+  it.each([
+    {
+      kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.CURRENT_TAB,
+      origin: CONSOLE_ORIGIN,
+      tabId: 7,
+    },
+    {
+      kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.BROWSER_CONTEXT,
+      incognito: true,
+    },
+    {
+      kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.BROWSER_CONTEXT,
+      cookieStoreId: "firefox-container-2",
+    },
+  ] as const)(
+    "leaves the claim to its signed-in page when the native action cannot open %j",
+    async (fetchContext) => {
+      const status = vi
+        .mocked(fetchNexaVlinksDailyCheckInStatus)
+        .mockImplementationOnce(async (_, auth) => {
+          expect(auth?.allowAuthenticationRecovery).toBe(true)
+          auth?.onAuthenticatedTransport?.({ fetchContext })
+          return notCheckedStatus
+        })
+      const outcome = await executeSelectedCheckIn({
+        account: createAccount(),
+        globalAutomaticExecutionEnabled: true,
+        context: executionContext(),
+      })
+      expect(outcome).toMatchObject({
+        kind: "executed",
+        result: {
+          status: "failed",
+          reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+          messageParams: { checkInUrl: CHECK_IN_URL },
+        },
+      })
+      expect(tempWindowTriggerCheckinPageAction).not.toHaveBeenCalled()
+      expect(status.mock.calls.at(-1)?.[0]).toMatchObject({ fetchContext })
+    },
+  )
+
+  it("verifies the expected user on a default temporary page and polls through the admitted transport", async () => {
+    const fetchContext = {
+      kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.BROWSER_CONTEXT,
+    }
+    const status = vi
+      .mocked(fetchNexaVlinksDailyCheckInStatus)
+      .mockImplementationOnce(async (_, auth) => {
+        auth?.onAuthenticatedTransport?.({
+          forceTempWindow: true,
+          fetchContext,
+        })
+        return notCheckedStatus
+      })
+      .mockResolvedValueOnce({ enabled: true, checkedInToday: true })
+    await expect(
+      executeSelectedCheckIn({
+        account: createAccount(),
+        globalAutomaticExecutionEnabled: true,
+        context: executionContext(),
+      }),
+    ).resolves.toMatchObject({
+      kind: "executed",
+      result: { status: "success" },
+    })
+    expect(tempWindowTriggerCheckinPageAction).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        expectedUserId: "6262",
+        pageUrl: CHECK_IN_URL,
+      }),
+    )
+    expect(status.mock.calls.at(-1)?.[0]).toMatchObject({
+      forceTempWindow: true,
+      fetchContext,
+      observer: undefined,
+    })
+  })
+
+  it("keeps a native click unconfirmed when both final reads cross a day boundary", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date(2026, 0, 31, 23, 59, 59))
+    try {
+      vi.mocked(fetchNexaVlinksDailyCheckInStatus).mockImplementation(
+        async () => {
+          vi.setSystemTime(Date.now() + 24 * 60 * 60 * 1_000)
+          return { enabled: true, checkedInToday: true }
+        },
+      )
+      const result = await checkInWithStatusProof()
+      expect(result).toMatchObject({
+        status: "failed",
+        reasonCode: "checkin_unconfirmed",
+      })
+      expect(result).not.toHaveProperty("confirmation")
+      expect(fetchNexaVlinksDailyCheckInStatus).toHaveBeenCalledTimes(2)
+      expect(tempWindowTriggerCheckinPageAction).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("rereads native completion delivered across month-end without clicking again", async () => {
+    const startedAt = new Date(2026, 0, 31, 23, 59, 59).getTime()
+    vi.useFakeTimers()
+    vi.setSystemTime(startedAt)
+    try {
+      vi.mocked(fetchNexaVlinksDailyCheckInStatus)
+        .mockImplementationOnce(async () => {
+          await Promise.resolve()
+          vi.setSystemTime(startedAt + 2_000)
+          return { enabled: true, checkedInToday: true }
+        })
+        .mockResolvedValueOnce({ enabled: true, checkedInToday: true })
+      await expect(checkInWithStatusProof()).resolves.toMatchObject({
+        status: "success",
+        confirmation: { kind: "observed", observedAt: startedAt + 2_000 },
+      })
+      expect(fetchNexaVlinksDailyCheckInStatus).toHaveBeenCalledTimes(2)
+      expect(tempWindowTriggerCheckinPageAction).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(fetchNexaVlinksDailyCheckInStatus).mockResolvedValue(
@@ -194,7 +325,7 @@ describe("NexaVlinks check-in integration", () => {
     expect(tempWindowTriggerCheckinPageAction).not.toHaveBeenCalled()
   })
 
-  it("reports the observed status facts", async () => {
+  it("reports the puzzle requirement during read-only status detection", async () => {
     await expect(
       nexavlinksProvider.getStatus?.({
         account: createAccount(),
@@ -204,6 +335,7 @@ describe("NexaVlinks check-in integration", () => {
       outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
       availability: CHECK_IN_METHOD_AVAILABILITIES.Enabled,
       today: CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
+      requiresManualVerification: true,
       evidence: {
         source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
         observedAt: 200,
@@ -253,6 +385,46 @@ describe("NexaVlinks check-in integration", () => {
     expect(tempWindowTriggerCheckinPageAction).not.toHaveBeenCalled()
   })
 
+  it.each([
+    [false, undefined, false],
+    [true, undefined, true],
+    [false, true, true],
+    [true, false, false],
+  ] as const)(
+    "respects verification assistance (global=%s, account=%s, opens=%s)",
+    async (globalEnabled, override, opens) => {
+      vi.spyOn(userPreferences, "getPreferences").mockResolvedValue({
+        ...DEFAULT_PREFERENCES,
+        autoCheckin: {
+          ...DEFAULT_PREFERENCES.autoCheckin!,
+          continueWhenVerificationRequired: globalEnabled,
+        },
+      })
+      const account = createAccount()
+      account.checkIn.continueWhenVerificationRequired = override
+      vi.mocked(fetchNexaVlinksDailyCheckInStatus).mockResolvedValue({
+        enabled: true,
+        checkedInToday: true,
+      })
+      const result = await nexavlinksProvider.checkIn(account, {
+        ...executionContext(),
+        statusProof: notCheckedStatusProof,
+      })
+      expect(tempWindowTriggerCheckinPageAction).toHaveBeenCalledTimes(
+        opens ? 1 : 0,
+      )
+      if (opens) expect(result.status).toBe(CHECKIN_RESULT_STATUS.SUCCESS)
+      else
+        expect(result).toMatchObject({
+          status: CHECKIN_RESULT_STATUS.FAILED,
+          reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+          messageKey:
+            "autoCheckin:providerFallback.verificationAssistanceDisabled",
+          messageParams: { checkInUrl: CHECK_IN_URL },
+        })
+    },
+  )
+
   it("rejects an invalid site URL before opening the page or reading status", async () => {
     const account = createAccount()
     account.site_url = "not a valid URL"
@@ -270,34 +442,47 @@ describe("NexaVlinks check-in integration", () => {
     expect(fetchNexaVlinksDailyCheckInStatus).not.toHaveBeenCalled()
   })
 
-  it("opens the site's own check-in page with a scoped button trigger", async () => {
-    vi.mocked(tempWindowTriggerCheckinPageAction).mockResolvedValue(
-      clickedAction({ status: "completed", provider: "interactive" }) as never,
-    )
-    vi.mocked(fetchNexaVlinksDailyCheckInStatus).mockResolvedValue({
-      enabled: true,
-      checkedInToday: true,
-    })
+  it.each([undefined, "/rewards?tab=daily#/claim"])(
+    "opens the native page override %s with a scoped button trigger",
+    async (nativePagePath) => {
+      vi.mocked(tempWindowTriggerCheckinPageAction).mockResolvedValue(
+        clickedAction({
+          status: "completed",
+          provider: "interactive",
+        }) as never,
+      )
+      vi.mocked(fetchNexaVlinksDailyCheckInStatus).mockResolvedValue({
+        enabled: true,
+        checkedInToday: true,
+      })
 
-    await checkInWithStatusProof()
+      const account = createAccount()
+      account.checkIn.nativePagePath = nativePagePath
+      await nexavlinksProvider.checkIn(account, {
+        ...executionContext(),
+        statusProof: notCheckedStatusProof,
+      })
 
-    // The site's sidebar also links "Check In", and the generic text trigger
-    // prefers the shortest label, so the trigger is scoped to the page body.
-    expect(tempWindowTriggerCheckinPageAction).toHaveBeenCalledWith(
-      expect.objectContaining({
-        originUrl: CONSOLE_ORIGIN,
-        pageUrl: CHECK_IN_URL,
-        siteType: SITE_TYPES.SUB2API,
-        expectedUserId: "6262",
-        accountId: "nexavlinks-account",
-        trigger: {
-          kind: "clickText",
-          candidateSelector: "main button",
-          positivePattern: "check\\s*in|签到",
-        },
-      }),
-    )
-  })
+      // The site's sidebar also links "Check In", and the generic text trigger
+      // prefers the shortest label, so the trigger is scoped to the page body.
+      expect(tempWindowTriggerCheckinPageAction).toHaveBeenCalledWith(
+        expect.objectContaining({
+          originUrl: CONSOLE_ORIGIN,
+          pageUrl: nativePagePath
+            ? `${CONSOLE_ORIGIN}${nativePagePath}`
+            : CHECK_IN_URL,
+          siteType: SITE_TYPES.SUB2API,
+          expectedUserId: "6262",
+          accountId: "nexavlinks-account",
+          trigger: {
+            kind: TURNSTILE_PRE_TRIGGER_KINDS.ClickText,
+            candidateSelector: "main button",
+            positivePattern: "check\\s*in|签到",
+          },
+        }),
+      )
+    },
+  )
 
   it("confirms a check-in the page completed and reports it as done today", async () => {
     vi.mocked(tempWindowTriggerCheckinPageAction).mockResolvedValue(
@@ -317,10 +502,77 @@ describe("NexaVlinks check-in integration", () => {
     expect(result.reward).toBeUndefined()
   })
 
+  it("accepts final checked status after the page's own readback was unavailable", async () => {
+    vi.mocked(fetchNexaVlinksDailyCheckInStatus)
+      .mockResolvedValueOnce(notCheckedStatus)
+      .mockRejectedValueOnce(new Error("status temporarily unavailable"))
+      .mockResolvedValueOnce({ enabled: true, checkedInToday: true })
+
+    const outcome = await executeSelectedCheckIn({
+      account: createAccount(),
+      globalAutomaticExecutionEnabled: true,
+      context: executionContext(),
+    })
+
+    expect(outcome).toMatchObject({
+      kind: "executed",
+      methodId: METHOD_ID,
+      retryable: false,
+      result: {
+        status: "already_checked",
+        messageKey: "autoCheckin:providerFallback.alreadyCheckedToday",
+        reconciliation: "checked",
+      },
+    })
+    if (outcome.kind === "executed") {
+      expect(outcome.result.reasonCode).toBeUndefined()
+      expect(outcome.result.rawMessage).toBeUndefined()
+    }
+    expect(tempWindowTriggerCheckinPageAction).toHaveBeenCalledTimes(1)
+    expect(fetchNexaVlinksDailyCheckInStatus).toHaveBeenCalledTimes(3)
+  })
+
+  it.each(["not_checked", "unavailable"])(
+    "keeps the page action unconfirmed when final status is %s",
+    async (finalStatus) => {
+      const read = vi
+        .mocked(fetchNexaVlinksDailyCheckInStatus)
+        .mockResolvedValueOnce(notCheckedStatus)
+        .mockRejectedValueOnce(new Error("status temporarily unavailable"))
+      if (finalStatus === "unavailable") {
+        read.mockRejectedValueOnce(new Error("final status unavailable"))
+      } else {
+        read.mockResolvedValueOnce(notCheckedStatus)
+      }
+
+      const outcome = await executeSelectedCheckIn({
+        account: createAccount(),
+        globalAutomaticExecutionEnabled: true,
+        context: executionContext(),
+      })
+
+      expect(outcome).toMatchObject({
+        kind: "executed",
+        methodId: METHOD_ID,
+        result: {
+          status: CHECKIN_RESULT_STATUS.FAILED,
+          reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+          messageKey:
+            "autoCheckin:providerFallback.nativePageStatusUnconfirmed",
+          messageParams: { checkInUrl: CHECK_IN_URL },
+        },
+      })
+      expect(tempWindowTriggerCheckinPageAction).toHaveBeenCalledTimes(1)
+      expect(read).toHaveBeenCalledTimes(3)
+    },
+  )
+
   it("hands an unfinished verification back to the person on the page", async () => {
-    vi.mocked(tempWindowTriggerCheckinPageAction).mockResolvedValue(
-      clickedAction({ status: "required", provider: "interactive" }) as never,
-    )
+    const pageUrl = `${CONSOLE_ORIGIN}/rewards?tab=daily`
+    vi.mocked(tempWindowTriggerCheckinPageAction).mockResolvedValue({
+      ...clickedAction({ status: "required", provider: "interactive" }),
+      pageUrl,
+    } as never)
 
     vi.useFakeTimers()
     try {
@@ -331,7 +583,7 @@ describe("NexaVlinks check-in integration", () => {
         reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
         messageKey:
           "autoCheckin:providerFallback.nativePageVerificationRequired",
-        messageParams: { checkInUrl: CHECK_IN_URL },
+        messageParams: { checkInUrl: pageUrl },
       })
     } finally {
       vi.useRealTimers()

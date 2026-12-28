@@ -26,6 +26,15 @@ import { AuthTypeEnum } from "~/types"
 
 const canonicalTasks = [
   {
+    kind: "checkin_page_discovery",
+    params: {
+      originUrl: "https://example.invalid",
+      requestId: "page-scan-1",
+      siteType: "new-api",
+      nativePagePath: "/broken",
+    },
+  },
+  {
     kind: TEMP_CONTEXT_TASK_KINDS.CredentialPageInspect,
     params: { originUrl: "https://example.invalid" },
   },
@@ -139,6 +148,57 @@ const canonicalTasks = [
 
 describe("protection bypass runtime contracts", () => {
   it.each([
+    [
+      { learnedPagePath: "/check-in", trigger: { kind: "checkin-button" } },
+      true,
+    ],
+    [{ learnedPagePath: "https://other.invalid/check-in" }, false],
+    [{ trigger: "checkin-button" }, false],
+  ])(
+    "validates native page routes and trigger envelopes (%j)",
+    (options, valid) => {
+      expect(
+        isTempContextTask({
+          kind: TEMP_CONTEXT_TASK_KINDS.NativePageAction,
+          params: {
+            originUrl: "https://example.invalid",
+            pageUrl: "https://example.invalid/checkin",
+            siteType: "sub2api",
+            expectedUserId: "example-user",
+            waitForVerificationBeforeClick: true,
+            ...options,
+          },
+        }),
+      ).toBe(valid)
+    },
+  )
+
+  it.each([
+    [undefined, true],
+    [true, true],
+    [false, true],
+    ["false", false],
+    [0, false],
+    [null, false],
+  ])(
+    "validates the native pre-click verification flag (%j)",
+    (waitForVerificationBeforeClick, valid) => {
+      expect(
+        isTempContextTask({
+          kind: TEMP_CONTEXT_TASK_KINDS.NativePageAction,
+          params: {
+            originUrl: "https://example.invalid",
+            pageUrl: "https://example.invalid/checkin",
+            siteType: "sub2api",
+            expectedUserId: "example-user",
+            waitForVerificationBeforeClick,
+          },
+        }),
+      ).toBe(valid)
+    },
+  )
+
+  it.each([
     [undefined, true],
     ["query", true],
     ["json-body", true],
@@ -161,6 +221,25 @@ describe("protection bypass runtime contracts", () => {
       ).toBe(valid)
     },
   )
+  it("accepts a Turnstile pre-trigger without admitting a saved read handoff", () => {
+    const params = {
+      originUrl: "https://example.invalid",
+      pageUrl: "https://example.invalid/checkin",
+      fetchUrl: "https://example.invalid/api/checkin",
+      accountId: "saved",
+      requestId: "request",
+      turnstilePreTrigger: { kind: "checkinButton" },
+    }
+    const kind = TEMP_CONTEXT_TASK_KINDS.TurnstileFetch
+    expect(isTempContextTask({ kind, params })).toBe(true)
+    expect(
+      isTempContextTask({
+        kind,
+        params: { ...params, savedReadFingerprint: "a".repeat(64) },
+      }),
+    ).toBe(false)
+  })
+
   const staleExecution: ProtectionBypassExecution = {
     // @ts-expect-error V2 execution metadata must not accept legacy versions.
     version: 1,
@@ -195,10 +274,12 @@ describe("protection bypass runtime contracts", () => {
     expect(Object.entries(PROTECTION_BYPASS_FEATURES)).toEqual([
       ["AccountRefresh", "account_refresh"],
       ["BalanceHistory", "balance_history"],
+      ["UsageHistory", "usage_history"],
       ["Checkin", "checkin"],
       ["RedemptionAssist", "redemption_assist"],
       ["LdohSiteLookup", "ldoh_site_lookup"],
       ["KeyManagement", "key_management"],
+      ["ModelList", "model_list"],
       ["ManagedSiteChannels", "managed_site_channels"],
       ["ManagedSiteModelSync", "managed_site_model_sync"],
       ["AccountOnboarding", "account_onboarding"],
@@ -210,6 +291,7 @@ describe("protection bypass runtime contracts", () => {
       "redemption_assist",
       "ldoh_site_lookup",
       "key_management",
+      "model_list",
       "managed_site_channels",
       "managed_site_model_sync",
     ])
@@ -361,6 +443,7 @@ describe("protection bypass runtime contracts", () => {
         "credential_page_inspect",
         "rendered_title",
         "checkin_feedback_scan",
+        "checkin_page_discovery",
         "session_read",
         "new_api_session_read",
         "octopus_api_fetch",
@@ -380,6 +463,55 @@ describe("protection bypass runtime contracts", () => {
 
   it.each(canonicalTasks)("accepts canonical $kind params", (task) => {
     expect(isTempContextTask(task)).toBe(true)
+  })
+
+  it.each([
+    [{}, true],
+    [{ accountId: undefined }, false],
+    [{ requestId: undefined }, false],
+    [{ savedReadFingerprint: "invalid" }, false],
+    [{ fetchOptions: { method: "POST" } }, false],
+  ] as const)("validates saved read handoff %j", (overrides, valid) => {
+    expect(
+      isTempContextTask({
+        kind: TEMP_CONTEXT_TASK_KINDS.ApiFallbackFetch,
+        params: {
+          originUrl: "https://example.invalid",
+          fetchUrl: "https://example.invalid/api/user/info",
+          accountId: "saved",
+          requestId: "request",
+          savedReadFingerprint: "a".repeat(64),
+          ...overrides,
+        },
+      }),
+    ).toBe(valid)
+  })
+
+  it.each([
+    [{}, true],
+    [{ accountId: undefined }, false],
+    [{ requestId: undefined }, false],
+    [{ repairFingerprint: "invalid" }, false],
+    [{ repairRequirementKey: "vip" }, true],
+    [{ repairRequirementKey: "" }, false],
+    [{ repairRequirementKey: "vip", repairFingerprint: undefined }, false],
+    [{ savedReadFingerprint: "a".repeat(64) }, false],
+    [{ fetchOptions: { method: "GET" } }, false],
+  ] as const)("validates key repair handoff %j", (overrides, valid) => {
+    expect(
+      isTempContextTask({
+        kind: TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch,
+        params: {
+          originUrl: "https://example.invalid",
+          fetchUrl: "https://example.invalid/api/token/",
+          accountId: "saved",
+          requestId: "request",
+          repairFingerprint: "a".repeat(64),
+          fetchOptions: { method: "POST" },
+          ...overrides,
+        },
+      }),
+    ).toBe(valid)
   })
 
   it.each([
@@ -577,6 +709,15 @@ describe("protection bypass runtime contracts", () => {
       },
     },
     {
+      kind: "turnstile_fetch",
+      params: {
+        originUrl: "https://example.invalid",
+        pageUrl: "https://example.invalid/checkin",
+        fetchUrl: "https://example.invalid/api/checkin",
+        afterSignInCap: "yes",
+      },
+    },
+    {
       kind: "native_page_action",
       params: {
         originUrl: "https://example.invalid",
@@ -723,6 +864,35 @@ describe("protection bypass runtime contracts", () => {
   })
 
   it.each([
+    { purpose: "native_page", accepted: true },
+    { purpose: "unknown", accepted: false },
+    { purpose: "native_page", routePaths: ["/api/daily"], accepted: false },
+    {
+      purpose: "native_page",
+      auth: { authType: "access_token", accessToken: "private" },
+      accepted: false,
+    },
+  ])(
+    "enforces read-only native scan authority: %j",
+    ({ accepted, ...input }) => {
+      expect(
+        isTempContextTask({
+          kind: TEMP_CONTEXT_TASK_KINDS.CheckinFeedbackScan,
+          params: {
+            originUrl: "https://example.invalid",
+            requestId: "native-evidence",
+            input: {
+              baseUrl: "https://example.invalid",
+              siteType: "new-api",
+              ...input,
+            },
+          },
+        }),
+      ).toBe(accepted)
+    },
+  )
+
+  it.each([
     { paths: ["/api/user/daily"], accepted: true },
     { paths: [], accepted: true },
     { paths: "/api/user/daily", accepted: false },
@@ -746,6 +916,28 @@ describe("protection bypass runtime contracts", () => {
             baseUrl: "https://example.invalid",
             siteType: "new-api",
             routePaths: paths,
+          },
+        },
+      }),
+    ).toBe(accepted)
+  })
+
+  it.each([
+    ["/invite?tab=daily#/claim", true],
+    ["//other.invalid/", false],
+    ["https://other.invalid/", false],
+    ["/a/../invite", false],
+  ])("validates diagnostic page authority: %s", (nativePagePath, accepted) => {
+    expect(
+      isTempContextTask({
+        kind: TEMP_CONTEXT_TASK_KINDS.CheckinFeedbackScan,
+        params: {
+          originUrl: "https://example.invalid",
+          requestId: "page",
+          input: {
+            baseUrl: "https://example.invalid",
+            siteType: "new-api",
+            nativePagePath,
           },
         },
       }),

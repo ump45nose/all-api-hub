@@ -1,16 +1,14 @@
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
-import { executeAuthenticatedSub2ApiRequest } from "~/services/apiService/sub2api/auth/authLifecycle"
+import { compareDecimal, parseDecimal } from "~/services/amounts/decimal"
+import { NATIVE_RESOURCE_MUTATION_CERTAINTIES } from "~/services/apiAdapters/contracts/resourceNative"
 import { createCheckInCodeEnvelopeParser } from "~/services/apiService/sub2api/checkin/codeEnvelope"
-import { ForeignCheckInContractError } from "~/services/apiService/sub2api/checkin/foreignCheckInContract"
 import {
   createFreeApiDailyCheckInStatusEndpoint,
   FREE_API_CHECK_IN_ENDPOINT,
   resolveFreeApiCheckInTimezone,
 } from "~/services/apiService/sub2api/checkin/freeApiCheckInProtocol"
-import {
-  classifySiblingStatusDto,
-  SIBLING_DTO_VERDICTS,
-} from "~/services/apiService/sub2api/checkin/siblingStatusContracts"
+import { postSub2ApiCheckIn } from "~/services/apiService/sub2api/checkin/mutationRequest"
+import { assertCompatibleSiblingStatusDto } from "~/services/apiService/sub2api/checkin/siblingStatusContracts"
 import {
   executeSub2ApiCheckInWithRecovery,
   type Sub2ApiCheckInRecoveryOptions,
@@ -21,8 +19,13 @@ import type {
   ApiTransportResponse,
 } from "~/services/apiTransport/type"
 
+import {
+  readAuthenticatedCheckInStatus,
+  type Sub2ApiCheckInStatusAuth,
+} from "./statusAuthentication"
+
 export const FREE_API_DAILY_CHECK_IN_RESULT_KINDS = {
-  Applied: "applied",
+  Applied: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
 } as const
 
 /**
@@ -44,21 +47,11 @@ export function parseFreeApiDailyCheckInStatusResponse(
   response: ApiTransportResponse<unknown>,
 ) {
   const data = parseEnvelopeData(response, FREE_API_CHECK_IN_ENDPOINT)
-  if (
-    Object.hasOwn(data, "checked_in_today") &&
-    Object.hasOwn(data, "today_checked_in")
-  ) {
-    throw invalidResponse(FREE_API_CHECK_IN_ENDPOINT)
-  }
-  if (
-    !Object.hasOwn(data, "checked_in_today") &&
-    classifySiblingStatusDto(
-      AUTO_CHECKIN_METHOD_IDS.FreeApiDailyCheckIn,
-      data,
-    ) === SIBLING_DTO_VERDICTS.Foreign
-  ) {
-    throw new ForeignCheckInContractError(FREE_API_CHECK_IN_ENDPOINT, data)
-  }
+  assertCompatibleSiblingStatusDto(
+    AUTO_CHECKIN_METHOD_IDS.FreeApiDailyCheckIn,
+    data,
+    invalidResponse,
+  )
   if (
     typeof data.enabled !== "boolean" ||
     typeof data.checked_in_today !== "boolean"
@@ -79,29 +72,29 @@ export function parseFreeApiDailyCheckInMutationResponse(
 ) {
   const data = parseEnvelopeData(response, FREE_API_CHECK_IN_ENDPOINT)
   const amount = data.amount
-  const parsed =
-    typeof amount === "number"
-      ? amount
-      : typeof amount === "string" && /^\d+(?:\.\d+)?$/.test(amount)
-        ? Number(amount)
-        : Number.NaN
-  if (!Number.isFinite(parsed) || parsed < 0) {
+  const parsed = parseDecimal(amount)
+  if (
+    parsed === undefined ||
+    compareDecimal(parsed, "0") < 0 ||
+    (typeof amount === "string" && !/^\d+(?:\.\d+)?$/.test(amount))
+  ) {
     throw invalidResponse(FREE_API_CHECK_IN_ENDPOINT)
   }
   return {
     kind: FREE_API_DAILY_CHECK_IN_RESULT_KINDS.Applied,
-    data: { rewardAmount: parsed },
+    data: { rewardAmount: amount as number | string },
   }
 }
 
 /** Reads deployment status with the same timezone query as its dashboard. */
 export async function fetchFreeApiDailyCheckInStatus(
   request: ApiServiceRequest,
+  auth?: Sub2ApiCheckInStatusAuth,
 ) {
   const endpoint = createFreeApiDailyCheckInStatusEndpoint(
     resolveFreeApiCheckInTimezone(),
   )
-  return executeAuthenticatedSub2ApiRequest(
+  return readAuthenticatedCheckInStatus(
     request,
     FREE_API_CHECK_IN_ENDPOINT,
     async (authenticatedRequest) => {
@@ -111,11 +104,7 @@ export async function fetchFreeApiDailyCheckInStatus(
       })
       return parseFreeApiDailyCheckInStatusResponse(response)
     },
-    {
-      proactiveRefresh: false,
-      recoverMissingAccessToken: false,
-      recoverUnauthorized: false,
-    },
+    auth,
   )
 }
 
@@ -132,10 +121,10 @@ export async function performFreeApiDailyCheckIn(
     request,
     FREE_API_CHECK_IN_ENDPOINT,
     async (authenticatedRequest) => {
-      const response = await fetchApiResponse<unknown>(authenticatedRequest, {
-        endpoint: FREE_API_CHECK_IN_ENDPOINT,
-        options: { method: "POST", cache: "no-store" },
-      })
+      const response = await postSub2ApiCheckIn(
+        authenticatedRequest,
+        FREE_API_CHECK_IN_ENDPOINT,
+      )
       return parseFreeApiDailyCheckInMutationResponse(response)
     },
     fetchFreeApiDailyCheckInStatus,

@@ -43,14 +43,10 @@ export type NativeBookmarkTreeNode = Pick<
 >
 
 export type BookmarkAccountImportFailureCategory =
-  | "detection"
-  | "login"
-  | "verification"
-  | "save"
-  | "unknown"
+  "detection" | "login" | "verification" | "save" | "unknown"
 
 export type BookmarkAccountImportFailureMessageKey =
-  `ui:dialog.bookmarkAccountImport.failures.${BookmarkAccountImportFailureCategory}`
+  `account:bookmarkImport.failures.${BookmarkAccountImportFailureCategory}`
 
 export interface BookmarkAccountImportProgress {
   completedCount: number
@@ -58,18 +54,24 @@ export interface BookmarkAccountImportProgress {
   currentCandidateId: string
 }
 
+export const BOOKMARK_IMPORT_ROW_STATUS = {
+  Success: "success",
+  Failed: "failed",
+} as const
+
 export type BookmarkAccountImportRowResult =
   | {
       candidateId: string
       url: string
-      status: "success"
+      status: typeof BOOKMARK_IMPORT_ROW_STATUS.Success
+      siteType?: AccountSiteType
       accountId: string | null
       failureCategory?: undefined
     }
   | {
       candidateId: string
       url: string
-      status: "failed"
+      status: typeof BOOKMARK_IMPORT_ROW_STATUS.Failed
       failureCategory: BookmarkAccountImportFailureCategory
       safeMessageKey: BookmarkAccountImportFailureMessageKey
       siteType?: AccountSiteType

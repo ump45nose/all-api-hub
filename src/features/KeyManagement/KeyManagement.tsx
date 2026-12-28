@@ -3,8 +3,7 @@ import { useCallback, useRef } from "react"
 import { useTranslation } from "react-i18next"
 
 import {
-  Alert,
-  Notice,
+  InlineMessage,
   NoticeActionButton,
   SearchableSelect,
 } from "~/components/ui"
@@ -12,6 +11,8 @@ import { BASIC_SETTINGS_TAB_IDS } from "~/constants/basicSettingsTabs"
 import { AssociateApiCredentialProfileDialog } from "~/features/KeyManagement/associations/AssociateApiCredentialProfileDialog"
 import { AccountSelectorPanel } from "~/features/KeyManagement/inventory/AccountSelectorPanel"
 import { AccountSummaryBar } from "~/features/KeyManagement/inventory/AccountSummaryBar"
+import { KeyInventoryCountSummary } from "~/features/KeyManagement/inventory/KeyInventoryCountSummary"
+import { KeySearchStatus } from "~/features/KeyManagement/inventory/KeySearchStatus"
 import { TokenList } from "~/features/KeyManagement/inventory/TokenList"
 import { TokenSearchBar } from "~/features/KeyManagement/inventory/TokenSearchBar"
 import { LinkedChannelCleanupPending } from "~/features/KeyManagement/managedSite/LinkedChannelCleanup"
@@ -115,18 +116,21 @@ export default function KeyManagement(props: {
     associationTarget,
     setAssociationTargetStatus,
     handleAccountSummaryClick,
+    handleClearAccountSummaryFilters,
     handleSelectedAccountChange,
     clearAssociationTarget,
     handleSearchTermChange,
     getProfileForLocator,
     allNativeRows,
     nativeRows,
+    secretSearch,
     combinedAccountSummaryItems,
     combinedFailedAccounts,
     combinedTokenLoadProgress,
     aggregateCounts,
     retryCombinedFailedAccounts,
     nativeInventoryLoadError,
+    authenticationFailedAccountIds,
     isNativeInventoryLoading,
     managedSiteTokenStatuses,
     isManagedSiteChannelStatusSupported,
@@ -160,6 +164,12 @@ export default function KeyManagement(props: {
           nativeKeys.createdSecret.correlation.ref.siteType,
         ).createdKey
       : undefined
+  const activeNativeStatusLabel =
+    nativeKeys.statusFilter === ACCOUNT_KEY_STATUS_FILTERS.All
+      ? undefined
+      : nativeStatusOptions(t).find(
+          (option) => option.value === nativeKeys.statusFilter,
+        )?.label
   const accountSelectorTriggerRef = useRef<HTMLButtonElement>(null)
   const handleRequestAccountSelection = useCallback(() => {
     const selectorTrigger = accountSelectorTriggerRef.current
@@ -171,7 +181,7 @@ export default function KeyManagement(props: {
   }, [setIsAccountSelectorOpen])
 
   return (
-    <div className="py-density-4 sm:py-density-6 px-4 sm:px-6">
+    <div className="px-4 py-density-4 has-[[data-slot=selection-dock]]:pb-20 sm:px-6 sm:py-density-6">
       <Header
         onProvisionKeys={
           provisioningAccount
@@ -183,6 +193,7 @@ export default function KeyManagement(props: {
         onRepairMissingKeys={handleRepairMissingKeys}
         onRefresh={handleRefreshTokens}
         onOpenSelectedAccountModels={headerState.onOpenSelectedAccountModels}
+        keyConsoleUrl={headerState.keyConsoleUrl}
         onOpenSelectedAccountConsole={headerState.onOpenSelectedAccountConsole}
         onRefreshManagedSiteStatus={
           isManagedSiteChannelStatusSupported
@@ -213,29 +224,30 @@ export default function KeyManagement(props: {
       ) : null}
 
       {showAssociationRouteNotice ? (
-        <Notice
+        <InlineMessage
           tone={isAssociationRoutePending ? "info" : "warning"}
           className="mb-density-4"
-          description={
-            <span>
-              {associationTargetStatusMessage}{" "}
-              {isAssociationRouteUnavailable ? (
-                <NoticeActionButton
-                  onClick={() => {
-                    void reloadCredentialProfileLinks()
-                    void handleRefreshTokens()
-                  }}
-                >
-                  {t("keyManagement:credentialAssociation.target.retry")}
-                </NoticeActionButton>
-              ) : canClearAssociationRoute ? (
-                <NoticeActionButton onClick={clearAssociationTarget}>
-                  {t("keyManagement:credentialAssociation.target.clear")}
-                </NoticeActionButton>
-              ) : null}
-            </span>
-          }
-        />
+          role="status"
+          size="sm"
+        >
+          <span>
+            {associationTargetStatusMessage}{" "}
+            {isAssociationRouteUnavailable ? (
+              <NoticeActionButton
+                onClick={() => {
+                  void reloadCredentialProfileLinks()
+                  void handleRefreshTokens()
+                }}
+              >
+                {t("keyManagement:credentialAssociation.target.retry")}
+              </NoticeActionButton>
+            ) : canClearAssociationRoute ? (
+              <NoticeActionButton onClick={clearAssociationTarget}>
+                {t("keyManagement:credentialAssociation.target.clear")}
+              </NoticeActionButton>
+            ) : null}
+          </span>
+        </InlineMessage>
       ) : null}
 
       <AccountSelectorPanel
@@ -245,10 +257,13 @@ export default function KeyManagement(props: {
         selectorOpen={isAccountSelectorOpen}
         onSelectorOpenChange={setIsAccountSelectorOpen}
         selectorTriggerRef={accountSelectorTriggerRef}
-        aggregateCounts={aggregateCounts}
       />
 
-      {isSelectedNativeKeyAccount ? (
+      {isSelectedNativeKeyAccount &&
+      (nativeKeys.isLoading ||
+        nativeKeys.scopes.length > 0 ||
+        nativeKeys.scopeResolutionFailed ||
+        nativeKeys.scopeInventoryFailure !== null) ? (
         <div className="mb-density-4 space-y-density-3">
           <AccountKeyScopeSelector
             siteType={selectedAddTokenScopeAccount?.siteType}
@@ -260,18 +275,21 @@ export default function KeyManagement(props: {
             }
             isPartial={nativeKeys.scopeInventoryFailure !== null}
             error={
+              nativeKeys.scopeResolutionFailed &&
               nativeKeys.failures[selectedAccount]?.code ===
-              ACCOUNT_KEY_RESOURCE_FAILURE_CODES.PermissionDenied
+                ACCOUNT_KEY_RESOURCE_FAILURE_CODES.PermissionDenied
                 ? ACCOUNT_KEY_RESOURCE_FAILURE_CODES.PermissionDenied
-                : nativeKeys.failures[selectedAccount]?.code ===
-                    ACCOUNT_KEY_RESOURCE_FAILURE_CODES.AuthenticationFailed
+                : nativeKeys.scopeResolutionFailed &&
+                    nativeKeys.failures[selectedAccount]?.code ===
+                      ACCOUNT_KEY_RESOURCE_FAILURE_CODES.AuthenticationFailed
                   ? ACCOUNT_KEY_RESOURCE_FAILURE_CODES.AuthenticationFailed
-                  : nativeKeys.failures[selectedAccount]
+                  : nativeKeys.scopeResolutionFailed &&
+                      nativeKeys.failures[selectedAccount]
                     ? ACCOUNT_KEY_RESOURCE_FAILURE_CODES.Unavailable
                     : undefined
             }
             onSelectScope={(scope) => {
-              if (routeAssociationId) clearAssociationTarget()
+              if (routeAssociationId && !clearAssociationTarget()) return
               nativeKeys.selectScope(scope)
             }}
             onRetry={() =>
@@ -280,30 +298,16 @@ export default function KeyManagement(props: {
                 : nativeKeys.refresh())
             }
           />
-          <SearchableSelect
-            data-testid={KEY_MANAGEMENT_TEST_IDS.nativeStatusFilter}
-            aria-label={t("keyManagement:native.statusFilter.label")}
-            options={nativeStatusOptions(t)}
-            value={nativeKeys.statusFilter}
-            onChange={(value) => {
-              if (routeAssociationId) clearAssociationTarget()
-              nativeKeys.setStatusFilter(
-                value as (typeof ACCOUNT_KEY_STATUS_FILTERS)[keyof typeof ACCOUNT_KEY_STATUS_FILTERS],
-              )
-            }}
-          />
           {nativeKeys.notice ? (
-            <Alert
-              variant="warning"
-              compact
-              title={
+            <InlineMessage tone="warning" role="alert">
+              {
                 getAccountKeyScopeMessages(
                   displayData.find((account) => account.id === selectedAccount)
                     ?.siteType,
                   t,
                 ).fallback
               }
-            />
+            </InlineMessage>
           ) : null}
         </div>
       ) : null}
@@ -321,14 +325,65 @@ export default function KeyManagement(props: {
         )}
 
       {selectedAccount ? (
-        <TokenSearchBar
-          searchTerm={searchTerm}
-          setSearchTerm={handleSearchTermChange}
-        />
+        <div className="mb-density-4 flex flex-col gap-density-3 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1">
+            <TokenSearchBar
+              searchTerm={searchTerm}
+              setSearchTerm={handleSearchTermChange}
+            />
+          </div>
+          {isSelectedNativeKeyAccount ? (
+            <div className="flex shrink-0 items-center gap-density-2">
+              <label
+                className="text-sm text-muted-foreground"
+                htmlFor={KEY_MANAGEMENT_TEST_IDS.nativeStatusFilter}
+              >
+                {t("keyManagement:native.statusFilter.label")}
+              </label>
+              <SearchableSelect
+                id={KEY_MANAGEMENT_TEST_IDS.nativeStatusFilter}
+                className="w-44"
+                data-testid={KEY_MANAGEMENT_TEST_IDS.nativeStatusFilter}
+                aria-label={t("keyManagement:native.statusFilter.label")}
+                disabled={
+                  nativeKeys.isLoading || nativeKeys.scopes.length === 0
+                }
+                options={nativeStatusOptions(t)}
+                value={nativeKeys.statusFilter}
+                onChange={(value) => {
+                  if (routeAssociationId && !clearAssociationTarget()) return
+                  nativeKeys.setStatusFilter(
+                    value as (typeof ACCOUNT_KEY_STATUS_FILTERS)[keyof typeof ACCOUNT_KEY_STATUS_FILTERS],
+                  )
+                }}
+              />
+            </div>
+          ) : null}
+        </div>
       ) : null}
 
+      {selectedAccount ? (
+        <KeyInventoryCountSummary counts={aggregateCounts} />
+      ) : null}
+
+      <KeySearchStatus {...secretSearch} />
       <TokenList
+        searchPending={secretSearch.pending}
+        onSearchAllKeys={secretSearch.onSearchAllKeys}
         isLoading={isLoading}
+        searchTerm={searchTerm}
+        onClearSearch={() => handleSearchTermChange("")}
+        onClearStatusFilter={() => {
+          if (routeAssociationId && !clearAssociationTarget()) return
+          nativeKeys.setStatusFilter(ACCOUNT_KEY_STATUS_FILTERS.All)
+        }}
+        accountFilterLabels={displayData
+          .filter((account) => allAccountsFilterAccountIds.includes(account.id))
+          .map((account) => account.name)}
+        onClearAccountFilters={handleClearAccountSummaryFilters}
+        statusFilterLabel={
+          isSelectedNativeKeyAccount ? activeNativeStatusLabel : undefined
+        }
         entries={entries}
         filteredEntries={filteredEntries}
         handleAddToken={handleRequestAddToken}
@@ -337,8 +392,16 @@ export default function KeyManagement(props: {
         onRequestAccountSelection={handleRequestAccountSelection}
         selectedAccount={selectedAccount}
         displayData={displayData}
-        currentAccountLoadError={currentAccountLoadError}
-        nativeInventoryLoadError={nativeInventoryLoadError}
+        currentAccountLoadError={
+          nativeKeys.scopeResolutionFailed ? undefined : currentAccountLoadError
+        }
+        inventoryUnavailable={nativeKeys.scopeResolutionFailed}
+        nativeInventoryLoadError={
+          nativeKeys.scopeResolutionFailed
+            ? undefined
+            : nativeInventoryLoadError
+        }
+        authenticationFailedAccountIds={authenticationFailedAccountIds}
         currentAccountUnsupportedKeyManagement={
           currentAccountUnsupportedKeyManagement
         }
@@ -393,26 +456,25 @@ export default function KeyManagement(props: {
       />
 
       {!isManagedSiteConfigComplete ? (
-        <Notice
+        <InlineMessage
           tone="default"
-          className="mt-density-6 mx-auto max-w-2xl text-left"
-          description={
-            <span>
-              {t("keyManagement:managedSiteSetupRecovery.description")}{" "}
-              <NoticeActionButton
-                onClick={() =>
-                  void openSettingsTab(BASIC_SETTINGS_TAB_IDS.ManagedSite, {
-                    preserveHistory: true,
-                  })
-                }
-              >
-                {t(
-                  "keyManagement:managedSiteSetupRecovery.configureManagedSite",
-                )}
-              </NoticeActionButton>
-            </span>
-          }
-        />
+          className="mx-auto mt-density-6 max-w-2xl text-left"
+          role="status"
+          size="sm"
+        >
+          <span>
+            {t("keyManagement:managedSiteSetupRecovery.description")}{" "}
+            <NoticeActionButton
+              onClick={() =>
+                void openSettingsTab(BASIC_SETTINGS_TAB_IDS.ManagedSite, {
+                  preserveHistory: true,
+                })
+              }
+            >
+              {t("keyManagement:managedSiteSetupRecovery.configureManagedSite")}
+            </NoticeActionButton>
+          </span>
+        </InlineMessage>
       ) : null}
 
       <Footer />

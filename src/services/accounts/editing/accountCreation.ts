@@ -1,5 +1,6 @@
 /** Account creation workflow. */
 
+import { getAccountLoginMethods } from "~/services/accountLogin/capabilities"
 import {
   createLoginProviderClaimGuard,
   LoginProviderClaimConflictError,
@@ -25,16 +26,46 @@ import {
 } from "~/services/accounts/accountPersistence/shared"
 import { getAccountSiteProductProfile } from "~/services/accounts/accountSiteProfile"
 import { accountMutations } from "~/services/accounts/accountStorage/accountMutations"
+import {
+  accountBalanceScope,
+  accountBalanceSnapshot,
+} from "~/services/accounts/balanceSnapshot"
 import { withManualAccountDataFetchTimeout } from "~/services/accounts/editing/accountCreationTimeout"
 import { isValidAccount } from "~/services/accounts/editing/accountFormValidation"
+import { readLegacyAdapterFinancialPatch } from "~/services/accounts/refresh/accountRefreshUpdate"
 import { fetchAccountDataWithCheckInStatus } from "~/services/accounts/refresh/fetchAccountData"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
 import { userPreferences } from "~/services/preferences/userPreferences"
-import { SiteHealthStatus, type SiteAccount } from "~/types"
+import { SiteHealthStatus } from "~/types"
 import type { AccountSaveResponse } from "~/types/serviceResponse"
 import { getErrorMessage } from "~/utils/core/error"
 import { t } from "~/utils/i18n/core"
+
+/** Normalize persistence failures consistently across immediate and deferred account saves. */
+function resolveAccountSaveFailure(
+  siteType: Parameters<typeof getAccountOperationLogDetails>[0],
+  error: unknown,
+): AccountSaveResponse {
+  logger.error(
+    "Failed to save account",
+    getAccountOperationLogDetails(siteType, error, {
+      siteType,
+      status: ACCOUNT_PERSISTENCE_LOG_STATUSES.PersistFailed,
+    }),
+  )
+  if (error instanceof LoginProviderClaimConflictError) {
+    return { success: false, message: error.message }
+  }
+  const errorMessage = getErrorMessage(error)
+  return {
+    success: false,
+    message: t("messages:errors.operation.saveFailed", {
+      error: errorMessage,
+    }),
+  }
+}
 
 /** Validates form data and persists an account addition. */
 export async function validateAndSaveAccount(
@@ -59,6 +90,7 @@ export async function validateAndSaveAccount(
     sub2apiAuth,
     aimlApiAuth,
     normalizedSiteType,
+    browserOwnedCookieSession,
     sessionCookieHeader,
   } = normalizeAccountSaveInput(request)
   const { options = {} } = request
@@ -66,7 +98,15 @@ export async function validateAndSaveAccount(
   // 表单验证
   if (
     !isValidAccount({
+      url,
       loginChange: request.loginChange,
+      loginMethods: request.loginChange
+        ? getAccountLoginMethods({
+            site_type: normalizedSiteType,
+            site_url: url,
+            account_info: { id: userId, username },
+          })
+        : undefined,
       siteName,
       username,
       userId,
@@ -83,12 +123,16 @@ export async function validateAndSaveAccount(
     }
   }
 
-  let accountIdentity: string
+  let preparedIdentity: Awaited<
+    ReturnType<typeof prepareAccountPersistenceIdentity>
+  >
   try {
-    accountIdentity = await prepareAccountPersistenceIdentity({
+    preparedIdentity = await prepareAccountPersistenceIdentity({
+      baseUrl: url.trim(),
       siteType: normalizedSiteType,
       accessToken,
       userId,
+      browserOwnedCookieSession,
       ...(aimlApiAuth ? { aimlApiKey: aimlApiAuth.apiKey } : {}),
     })
   } catch (error) {
@@ -102,7 +146,7 @@ export async function validateAndSaveAccount(
     }
   }
 
-  // Two enabled AgentRouter accounts cannot share one browser login context. The
+  // Automatic browser logins claim an identity within their account service. The
   // guard is evaluated inside the account storage transaction below, so two
   // concurrent saves cannot both pass it.
   const loginProviderGuard = await createLoginProviderClaimGuard({
@@ -133,7 +177,7 @@ export async function validateAndSaveAccount(
   const persistenceContext = buildAccountPersistenceContext({
     url,
     siteName,
-    username,
+    username: preparedIdentity.username ?? username,
     accessToken,
     userId,
     exchangeRate,
@@ -151,25 +195,53 @@ export async function validateAndSaveAccount(
     sub2apiAuth,
     aimlApiAuth,
     kimiOpenPlatformAuth: options.kimiOpenPlatformAuth,
-    accountIdentity,
+    accountIdentity: preparedIdentity.id,
   })
-  const { fields, manualQuota, requestAccountIdentity, requestBaseUrl } =
-    persistenceContext
+  const { fields, requestAccountIdentity, requestBaseUrl } = persistenceContext
+  const emptyBalance = accountBalanceSnapshot(
+    accountBalanceScope({ baseUrl: requestBaseUrl }),
+    [],
+    Date.now(),
+  )
+
+  // Immediate wallet reads and configuration-only saves must honor the same
+  // background job request as deferred saves, without creating a second key.
+  type NewAccount = Parameters<typeof accountMutations.addAccount>[0]
+  const persistAccount = async (accountData: NewAccount) => {
+    if (
+      shouldAutoProvisionKeyOnAccountAdd &&
+      !options.skipAutoProvisionKeyOnAccountAdd &&
+      options.backgroundProvisioning
+    ) {
+      return accountMutations.addAccountWithProvisioning(
+        accountData,
+        options.backgroundProvisioning,
+        loginProviderGuard,
+      )
+    }
+    const accountId = await accountMutations.addAccount(accountData, {
+      guard: loginProviderGuard,
+    })
+    if (!options.skipAutoProvisionKeyOnAccountAdd) {
+      void autoProvisionKeyOnAccountAdd(
+        accountId,
+        shouldAutoProvisionKeyOnAccountAdd,
+        autoProvisionKeyOnAccountAddMode,
+      )
+    }
+    return { accountId }
+  }
 
   if (options.deferDataRefresh === true) {
-    const accountData: Omit<
-      SiteAccount,
-      "id" | "created_at" | "updated_at" | "user_updated_at"
-    > = {
+    const accountData: NewAccount = {
       ...fields,
       disabled: false,
       checkIn: checkInConfig,
       health: { status: SiteHealthStatus.Unknown },
       account_info: {
         ...fields.account_info,
-        quota: manualQuota ?? 0,
-        balanceUnavailable: manualQuota === undefined,
         ...EMPTY_ACCOUNT_INFO_METRICS,
+        balance: emptyBalance,
         todayStatsAvailability:
           productProfile.metrics.deferredTodayStatsAvailability,
       },
@@ -177,9 +249,8 @@ export async function validateAndSaveAccount(
     }
 
     try {
-      const accountId = await accountMutations.addAccount(accountData, {
-        guard: loginProviderGuard,
-      })
+      const saved = await persistAccount(accountData)
+      const { accountId } = saved
       logger.info(
         "Account saved before deferred data refresh",
         getAccountOperationLogDetails(
@@ -195,38 +266,14 @@ export async function validateAndSaveAccount(
           },
         ),
       )
-      if (!options.skipAutoProvisionKeyOnAccountAdd) {
-        void autoProvisionKeyOnAccountAdd(
-          accountId,
-          shouldAutoProvisionKeyOnAccountAdd,
-          autoProvisionKeyOnAccountAddMode,
-        )
-      }
-
       return {
         success: true,
         message: t("messages:toast.success.accountSaveSuccess"),
-        accountId,
+        ...saved,
         feedbackLevel: ACCOUNT_SAVE_FEEDBACK_LEVELS.Success,
       }
     } catch (saveError) {
-      logger.error(
-        "Failed to save account",
-        getAccountOperationLogDetails(normalizedSiteType, saveError, {
-          siteType: normalizedSiteType,
-          status: ACCOUNT_PERSISTENCE_LOG_STATUSES.PersistFailed,
-        }),
-      )
-      if (saveError instanceof LoginProviderClaimConflictError) {
-        return { success: false, message: saveError.message }
-      }
-      const errorMessage = getErrorMessage(saveError)
-      return {
-        success: false,
-        message: t("messages:errors.operation.saveFailed", {
-          error: errorMessage,
-        }),
-      }
+      return resolveAccountSaveFailure(normalizedSiteType, saveError)
     }
   }
 
@@ -261,6 +308,7 @@ export async function validateAndSaveAccount(
           ),
       },
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: requestBaseUrl,
         siteType: normalizedSiteType,
         checkIn: checkInConfig,
@@ -275,37 +323,44 @@ export async function validateAndSaveAccount(
         },
       },
     )
-    const accountData: Omit<
-      SiteAccount,
-      "id" | "created_at" | "updated_at" | "user_updated_at"
-    > = {
+    const capturedAt = Date.now()
+    const accountData: NewAccount = {
       ...fields,
       health: { status: SiteHealthStatus.Healthy }, // 成功获取数据说明状态正常
       disabled: false,
       checkIn: freshAccountData.checkIn,
       account_info: {
         ...fields.account_info,
-        quota: manualQuota ?? freshAccountData.quota,
+        balance: freshAccountData.balance,
+        allowances: freshAccountData.allowances,
+        settledConsumption: freshAccountData.settledConsumption,
+        reportedIncome: freshAccountData.reportedIncome,
         today_prompt_tokens: freshAccountData.today_prompt_tokens,
         today_completion_tokens: freshAccountData.today_completion_tokens,
-        today_quota_consumption: freshAccountData.today_quota_consumption,
+        today_quota_consumption: freshAccountData.today_quota_consumption ?? 0,
         today_requests_count: freshAccountData.today_requests_count,
         today_income: freshAccountData.today_income,
         todayStatsAvailability: freshAccountData.todayStatsAvailability,
         usage: freshAccountData.usage,
+        usageObservations: freshAccountData.usageObservations,
         subscription: freshAccountData.subscription,
-        nativeBalance: freshAccountData.nativeBalance,
-        balanceUnavailable:
-          manualQuota === undefined &&
-          freshAccountData.balanceUnavailable === true,
         recentUsageRecords: freshAccountData.recentUsageRecords,
+        ...readLegacyAdapterFinancialPatch(
+          freshAccountData,
+          {
+            accountId: "",
+            siteUrl: requestBaseUrl,
+            siteType: normalizedSiteType,
+            capturedAt,
+          },
+          undefined,
+        ),
       },
-      last_sync_time: Date.now(),
+      last_sync_time: capturedAt,
     }
 
-    const accountId = await accountMutations.addAccount(accountData, {
-      guard: loginProviderGuard,
-    })
+    const saved = await persistAccount(accountData)
+    const { accountId } = saved
     logger.info(
       "Account saved with data refresh",
       getAccountOperationLogDetails(
@@ -321,18 +376,10 @@ export async function validateAndSaveAccount(
         },
       ),
     )
-    if (!options.skipAutoProvisionKeyOnAccountAdd) {
-      void autoProvisionKeyOnAccountAdd(
-        accountId,
-        shouldAutoProvisionKeyOnAccountAdd,
-        autoProvisionKeyOnAccountAddMode,
-      )
-    }
-
     return {
       success: true,
       message: t("messages:toast.success.accountSaveSuccess"),
-      accountId,
+      ...saved,
       feedbackLevel: ACCOUNT_SAVE_FEEDBACK_LEVELS.Success,
     }
   } catch (error) {
@@ -350,10 +397,7 @@ export async function validateAndSaveAccount(
       }),
     )
 
-    const partialAccountData: Omit<
-      SiteAccount,
-      "id" | "created_at" | "updated_at" | "user_updated_at"
-    > = {
+    const partialAccountData: NewAccount = {
       ...fields,
       disabled: false,
       checkIn: checkInConfig,
@@ -363,9 +407,8 @@ export async function validateAndSaveAccount(
       },
       account_info: {
         ...fields.account_info,
-        quota: manualQuota ?? 0,
-        balanceUnavailable: manualQuota === undefined,
         ...EMPTY_ACCOUNT_INFO_METRICS,
+        balance: emptyBalance,
         todayStatsAvailability:
           productProfile.metrics.deferredTodayStatsAvailability,
       },
@@ -374,9 +417,8 @@ export async function validateAndSaveAccount(
 
     // Try to save partial account data
     try {
-      const accountId = await accountMutations.addAccount(partialAccountData, {
-        guard: loginProviderGuard,
-      })
+      const saved = await persistAccount(partialAccountData)
+      const { accountId } = saved
       logger.warn(
         "Account saved without data refresh",
         getAccountOperationLogDetails(
@@ -393,38 +435,14 @@ export async function validateAndSaveAccount(
         ),
       )
 
-      if (!options.skipAutoProvisionKeyOnAccountAdd) {
-        void autoProvisionKeyOnAccountAdd(
-          accountId,
-          shouldAutoProvisionKeyOnAccountAdd,
-          autoProvisionKeyOnAccountAddMode,
-        )
-      }
-
       return {
         success: true,
         message: t("messages:warnings.accountSavedWithoutDataRefresh"),
-        accountId,
+        ...saved,
         feedbackLevel: ACCOUNT_SAVE_FEEDBACK_LEVELS.Warning,
       }
     } catch (saveError) {
-      logger.error(
-        "Failed to save account",
-        getAccountOperationLogDetails(normalizedSiteType, saveError, {
-          siteType: normalizedSiteType,
-          status: ACCOUNT_PERSISTENCE_LOG_STATUSES.PersistFailed,
-        }),
-      )
-      if (saveError instanceof LoginProviderClaimConflictError) {
-        return { success: false, message: saveError.message }
-      }
-      const errorMessage = getErrorMessage(saveError)
-      return {
-        success: false,
-        message: t("messages:errors.operation.saveFailed", {
-          error: errorMessage,
-        }),
-      }
+      return resolveAccountSaveFailure(normalizedSiteType, saveError)
     }
   }
 }

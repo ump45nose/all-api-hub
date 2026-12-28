@@ -1,7 +1,10 @@
 import { useTranslation } from "react-i18next"
 
+import { DATE_TIME_DISCLOSURES, DateTime } from "~/components/DateTime"
 import Tooltip from "~/components/Tooltip"
 import { IconButton, WorkflowTransitionButton } from "~/components/ui"
+import { AccountCredentialRecoveryGuidance } from "~/features/AccountManagement/credentialRecovery/AccountCredentialRecoveryGuidance"
+import { hasCredentialRecoveryAuthenticationFailure } from "~/features/AccountManagement/credentialRecovery/guidance"
 import {
   getTempWindowFallbackSettingsAnchor,
   getTempWindowFallbackSettingsTab,
@@ -15,8 +18,8 @@ import {
   type DisplaySiteData,
 } from "~/types"
 import { getErrorMessage } from "~/utils/core/error"
-import { formatLocaleDateTime } from "~/utils/core/formatters"
 import { createLogger } from "~/utils/core/logger"
+import { TIME_DISPLAY_MODES } from "~/utils/core/timeDisplay"
 import {
   getHealthStatusDisplay,
   getStatusIndicatorColor,
@@ -48,6 +51,8 @@ export function SiteInfoHealthIndicator({
   const isAccountDisabled = site.disabled === true
   const healthStatusDisplay = getHealthStatusDisplay(site.health?.status, t)
   const healthCode = site.health?.code
+  const canOpenCredentialRecovery =
+    hasCredentialRecoveryAuthenticationFailure(site)
   const canOpenProtectionBypassHistory =
     site.health?.status === SiteHealthStatus.Warning &&
     Object.values(TEMP_WINDOW_HEALTH_STATUS_CODES).some(
@@ -89,6 +94,13 @@ export function SiteInfoHealthIndicator({
 
   return (
     <Tooltip
+      className={
+        canOpenCredentialRecovery
+          ? "max-w-[min(22rem,calc(100vw-2rem))]! leading-relaxed whitespace-normal [&_button]:text-inherit [&_button]:underline [&_p]:text-inherit"
+          : undefined
+      }
+      positionStrategy={canOpenCredentialRecovery ? "fixed" : undefined}
+      portalContainer={canOpenCredentialRecovery ? document.body : undefined}
       content={
         <div className="space-y-density-1">
           <p>
@@ -114,10 +126,12 @@ export function SiteInfoHealthIndicator({
           )}
           <p>
             {t("list.site.lastSync")}:{" "}
-            {formatLocaleDateTime(
-              site.last_sync_time,
-              t("list.site.notAvailable"),
-            )}
+            <DateTime
+              value={site.last_sync_time}
+              mode={TIME_DISPLAY_MODES.Relative}
+              disclosure={DATE_TIME_DISCLOSURES.Inline}
+              fallback={t("list.site.notAvailable")}
+            />
           </p>
           {canOpenProtectionBypassHistory && (
             <ProtectionBypassHistoryLink
@@ -125,9 +139,12 @@ export function SiteInfoHealthIndicator({
               onOpen={openProtectionBypassHistory}
             />
           )}
+          {canOpenCredentialRecovery && (
+            <AccountCredentialRecoveryGuidance account={site} failure />
+          )}
         </div>
       }
-      position="right"
+      position="top-start"
     >
       <IconButton
         variant="ghost"

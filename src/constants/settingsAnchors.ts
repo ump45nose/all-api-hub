@@ -5,6 +5,7 @@ export const SETTINGS_ANCHORS = {
   LOGGING_ENABLED: "logging-console-enabled",
   LOGGING_LEVEL: "logging-min-level",
   LOGGING_HISTORY: "logging-history",
+  DEV_BRIDGE: "developer-data-bridge",
   APPEARANCE: "appearance",
   APPEARANCE_LANGUAGE: "appearance-language",
   APPEARANCE_THEME_MODE: "appearance-theme-mode",
@@ -58,6 +59,8 @@ export const SETTINGS_ANCHORS = {
     "task-notifications-balanceHistoryCapture",
   TASK_NOTIFICATIONS_SITE_ANNOUNCEMENTS:
     "task-notifications-site-announcements",
+  TASK_NOTIFICATIONS_CREDENTIAL_ALLOWANCE:
+    "task-notifications-credentialAllowance",
   SITE_ANNOUNCEMENT_NOTIFICATIONS: "site-announcement-notifications",
   SITE_ANNOUNCEMENT_NOTIFICATIONS_ENABLED:
     "site-announcement-notifications-enabled",
@@ -95,5 +98,11 @@ export const SETTINGS_ANCHORS = {
   PRODUCT_ANALYTICS: "product-analytics",
   PRODUCT_ANALYTICS_ENABLED: "product-analytics-enabled",
   USAGE_HISTORY_SYNC: "usage-history-sync",
+  USAGE_HISTORY_ENABLED: "usage-history-sync-enabled",
+  USAGE_HISTORY_SCHEDULE_MODE: "usage-history-sync-schedule-mode",
+  USAGE_HISTORY_RETENTION_DAYS: "usage-history-sync-retention-days",
+  USAGE_HISTORY_INTERVAL_HOURS: "usage-history-sync-interval-hours",
+  USAGE_HISTORY_APPLY_SETTINGS: "usage-history-sync-apply-settings",
+  USAGE_HISTORY_MANUAL: "usage-history-sync-manual",
   WEBDAV_AUTO_SYNC: "webdav-auto-sync",
 } as const

@@ -1,6 +1,7 @@
 import type { BrowserContext, Page, Route, Worker } from "@playwright/test"
 
 import { OPTIONS_PAGE_PATH } from "~/constants/extensionPages"
+import { QUOTA_PER_USD } from "~/constants/money"
 import { ChannelType } from "~/constants/newApi"
 import { SITE_TYPES } from "~/constants/siteType"
 import { AutoRefreshMessageTypes } from "~/services/accounts/refresh/autoRefreshMessaging"
@@ -911,14 +912,18 @@ test("wakes a stopped MV3 worker to refresh saved accounts", async ({
               storageKey,
             )
             const config = JSON.parse(stored[storageKey] ?? "{}")
-            return config.accounts?.find(
-              (account: { id: string }) => account.id === accountId,
-            )?.account_info?.quota
+            return config.accounts
+              ?.find((account: { id: string }) => account.id === accountId)
+              ?.account_info?.balance?.positions.find(
+                (position: { asset: { kind: string; code?: string } }) =>
+                  position.asset.kind === "currency" &&
+                  position.asset.code === "USD",
+              )?.amount
           },
           { storageKey: STORAGE_KEYS.ACCOUNTS, accountId },
         ),
       )
-      .toBe(9_876_543)
+      .toMatchObject({ status: "known", value: "19.753086" })
   } finally {
     await cdp.detach()
   }
@@ -934,7 +939,18 @@ test("runs usage-history sync when its MV3 alarm fires", async ({
   const baseUrl = "https://usage-alarm.example.com"
   const nowSeconds = Math.floor(Date.now() / 1000)
   const logCreatedAt = nowSeconds - 60
-  const usageDayKey = getDayKeyFromUnixSeconds(logCreatedAt)
+  const timeZone = await serviceWorker.evaluate(
+    () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+  )
+  const usageDayKey = getDayKeyFromUnixSeconds(logCreatedAt, timeZone)
+  const charge = expect.objectContaining({
+    asset: { kind: "currency", code: "USD" },
+    amount: expect.objectContaining({
+      value: String(321 / QUOTA_PER_USD),
+      source: expect.objectContaining({ contractVersion: "standard-usd/v1" }),
+    }),
+    settlement: "settled",
+  })
   let usageLogRequests = 0
 
   await context.route(`${baseUrl}/**`, async (route) => {
@@ -1046,14 +1062,14 @@ test("runs usage-history sync when its MV3 alarm fires", async ({
             promptTokens: 123,
             completionTokens: 456,
             totalTokens: 579,
-            quotaConsumed: 321,
+            consumption: [charge],
           }),
         }),
         dailyByModel: expect.objectContaining({
           "gpt-4o-mini": expect.objectContaining({
             [usageDayKey]: expect.objectContaining({
               requests: 1,
-              quotaConsumed: 321,
+              consumption: [charge],
             }),
           }),
         }),
@@ -1070,7 +1086,6 @@ test("captures daily balance snapshots when its MV3 alarm fires", async ({
   const serviceWorker = await getServiceWorker(context)
   const accountId = "balance-alarm-account"
   const baseUrl = "https://balance-alarm.example.com"
-  const balanceDayKey = getDayKeyFromUnixSeconds(Math.floor(Date.now() / 1000))
 
   await seedStoredAccounts(serviceWorker, [
     createStoredAccount({
@@ -1114,7 +1129,9 @@ test("captures daily balance snapshots when its MV3 alarm fires", async ({
           serviceWorker,
           STORAGE_KEYS.DAILY_BALANCE_HISTORY_STORE,
         )
-        return store?.snapshotsByAccountId[accountId]?.[balanceDayKey]
+        return store?.financialSnapshotsByAccountId?.[accountId]?.find(
+          (entry) => entry.source === "alarm",
+        )
       },
       {
         message:
@@ -1124,10 +1141,16 @@ test("captures daily balance snapshots when its MV3 alarm fires", async ({
     )
     .toEqual(
       expect.objectContaining({
-        quota: 9_876_543,
-        today_quota_consumption: 123_456,
         source: "alarm",
-        capturedAt: expect.any(Number),
+        balance: expect.objectContaining({
+          capturedAt: expect.any(Number),
+          positions: expect.arrayContaining([
+            expect.objectContaining({
+              asset: { kind: "currency", code: "USD" },
+              amount: expect.objectContaining({ value: "19.753086" }),
+            }),
+          ]),
+        }),
       }),
     )
 })

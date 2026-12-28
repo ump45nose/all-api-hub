@@ -13,9 +13,7 @@
     "seed": "Hạt giống",
     "view": "Chế độ xem"
   },
-  "summaryLayout_one": "{{count}} bố cục",
   "summaryLayout_other": "{{count}} bố cục",
-  "summaryPalette_one": "{{count}} bảng màu",
   "summaryPalette_other": "{{count}} bảng màu",
   "title": "Phòng thí nghiệm Mesh Gradient (Dev)",
   "view": {

@@ -1,12 +1,20 @@
 import { CHECK_IN_METHOD_DETECTION_OUTCOMES } from "~/constants/checkIn"
-import { executeAuthenticatedSub2ApiRequest } from "~/services/apiService/sub2api/auth/authLifecycle"
+import { compareDecimal, parseDecimal } from "~/services/amounts/decimal"
+import { NATIVE_RESOURCE_MUTATION_CERTAINTIES } from "~/services/apiAdapters/contracts/resourceNative"
+import { postSub2ApiCheckIn } from "~/services/apiService/sub2api/checkin/mutationRequest"
 import {
   executeSub2ApiCheckInWithRecovery,
   type Sub2ApiCheckInRecoveryOptions,
 } from "~/services/apiService/sub2api/checkin/unauthorizedRecovery"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
-import { fetchApiResponse } from "~/services/apiTransport/request"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
+
+import type { Sub2ApiCheckInStatusAuth } from "./statusAuthentication"
+import {
+  fetchAuthenticatedCheckInStatusText,
+  fetchCheckInStatusText,
+  tryParseCheckInJson,
+} from "./textStatusRequest"
 
 /**
  * The 小白Code deployment serves its check-in app on its own origin, outside
@@ -20,9 +28,10 @@ import type { ApiServiceRequest } from "~/services/apiTransport/type"
  */
 const STATUS_ENDPOINT = "/checkin/api/status"
 const CHECK_IN_ENDPOINT = "/checkin/api/checkin"
+export { CHECK_IN_ENDPOINT as XIAOBAI_CODE_DAILY_CHECK_IN_ENDPOINT }
 
 export const XIAOBAI_CODE_DAILY_CHECK_IN_RESULT_KINDS = {
-  Applied: "applied",
+  Applied: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
   AlreadyChecked: "already_checked",
 } as const
 
@@ -47,23 +56,13 @@ export type XiaobaiCodeStatusProbe =
   | {
       outcome: typeof XIAOBAI_CODE_STATUS_OUTCOMES.Unknown
       reason:
-        | "authentication_required"
-        | "permission_denied"
-        | "invalid_response"
+        "authentication_required" | "permission_denied" | "invalid_response"
     }
 
 const toRecord = (value: unknown): Record<string, unknown> | null =>
   value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null
-
-const tryParseJson = (body: string): unknown => {
-  try {
-    return JSON.parse(body) as unknown
-  } catch {
-    return undefined
-  }
-}
 
 /**
  * Reads the app's status without mutating anything. A deployment that does not
@@ -74,27 +73,11 @@ const tryParseJson = (body: string): unknown => {
  */
 export async function probeXiaobaiCodeCheckInStatus(
   request: ApiServiceRequest,
+  auth?: Sub2ApiCheckInStatusAuth,
 ): Promise<XiaobaiCodeStatusProbe> {
-  // The check-in app lives on the same Sub2API host as the saved tokens. A
-  // short-lived access token may expire while the refresh token or the signed-in
-  // site session is still valid. Run the read-only probe through the shared
-  // auth lifecycle so it refreshes/re-syncs before deciding a login is required.
-  // Never send a write or replay this GET after a possible mutation.
-  const response = await executeAuthenticatedSub2ApiRequest(
-    request,
-    STATUS_ENDPOINT,
-    (authenticatedRequest) =>
-      fetchApiResponse<string>(authenticatedRequest, {
-        endpoint: STATUS_ENDPOINT,
-        options: { method: "GET", cache: "no-store" },
-        responseType: "text",
-      }),
-    {
-      // A read-only probe may re-sync with the site's currently signed-in
-      // browser session when its saved refresh token cannot be rotated.
-      recoverInvalidRefreshTokenViaBrowser: true,
-    },
-  )
+  const response = auth
+    ? await fetchAuthenticatedCheckInStatusText(request, STATUS_ENDPOINT, auth)
+    : await fetchCheckInStatusText(request, STATUS_ENDPOINT)
   if (!response.ok) {
     if (response.status === 404 || response.status === 405) {
       return { outcome: XIAOBAI_CODE_STATUS_OUTCOMES.Absent }
@@ -116,7 +99,7 @@ export async function probeXiaobaiCodeCheckInStatus(
       reason: "invalid_response",
     }
   }
-  const parsed = tryParseJson(response.body)
+  const parsed = tryParseCheckInJson(response.body)
   if (parsed === undefined) {
     return { outcome: XIAOBAI_CODE_STATUS_OUTCOMES.Absent }
   }
@@ -167,16 +150,19 @@ export async function performXiaobaiCodeDailyCheckIn(
     request,
     CHECK_IN_ENDPOINT,
     async (authenticatedRequest) => {
-      const response = await fetchApiResponse<string>(authenticatedRequest, {
-        endpoint: CHECK_IN_ENDPOINT,
-        options: {
-          method: "POST",
-          cache: "no-store",
+      const response = await postSub2ApiCheckIn<string>(
+        authenticatedRequest,
+        CHECK_IN_ENDPOINT,
+        {
           headers: { "Content-Type": "application/json" },
           body: "{}",
+          responseType: "text",
+          isNativeLoginRejection: (body) =>
+            body.ok === false &&
+            body.code === "LOGIN_REQUIRED" &&
+            Object.keys(body).length === 3,
         },
-        responseType: "text",
-      })
+      )
       if (!response.ok) {
         throw new ApiError(
           `小白Code daily check-in failed with HTTP ${response.status}`,
@@ -191,7 +177,7 @@ export async function performXiaobaiCodeDailyCheckIn(
                 : API_ERROR_CODES.HTTP_OTHER,
         )
       }
-      const parsed = tryParseJson(response.body)
+      const parsed = tryParseCheckInJson(response.body)
       if (parsed === undefined) throw invalidCheckInResponse()
       const envelope = toRecord(parsed)
       const data = envelope?.ok === true ? toRecord(envelope.data) : null
@@ -203,11 +189,21 @@ export async function performXiaobaiCodeDailyCheckIn(
           kind: XIAOBAI_CODE_DAILY_CHECK_IN_RESULT_KINDS.AlreadyChecked,
         }
       }
-      const rewardAmount = toAmount(toRecord(data.record)?.reward_amount)
+      const record = toRecord(data.record)
+      const rewardAmount = toAmount(record?.reward_amount)
       if (rewardAmount === null) throw invalidCheckInResponse()
+      const recordId = record?.id
+      const rewardRecordId =
+        typeof recordId === "string" && recordId.trim()
+          ? recordId.trim()
+          : typeof recordId === "number" &&
+              Number.isSafeInteger(recordId) &&
+              recordId >= 0
+            ? String(recordId)
+            : undefined
       return {
         kind: XIAOBAI_CODE_DAILY_CHECK_IN_RESULT_KINDS.Applied,
-        data: { rewardAmount },
+        data: { rewardAmount, ...(rewardRecordId ? { rewardRecordId } : {}) },
       }
     },
     async (recoveredRequest) => {
@@ -226,13 +222,15 @@ export async function performXiaobaiCodeDailyCheckIn(
 }
 
 /** Reads the deployment's decimal amounts, which mix numbers and strings. */
-function toAmount(value: unknown): number | null {
+function toAmount(value: unknown): number | string | null {
   if (typeof value === "number") {
-    return Number.isFinite(value) && value >= 0 ? value : null
+    return parseDecimal(value) !== undefined && value >= 0 ? value : null
   }
   if (typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value)) {
-    const amount = Number(value)
-    return Number.isFinite(amount) ? amount : null
+    const amount = parseDecimal(value)
+    return amount !== undefined && compareDecimal(amount, "0") >= 0
+      ? value
+      : null
   }
   return null
 }

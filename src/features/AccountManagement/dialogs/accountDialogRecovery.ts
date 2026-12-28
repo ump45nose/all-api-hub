@@ -1,11 +1,30 @@
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { isAccountSiteType } from "~/constants/siteType"
 import {
+  ACCOUNT_DIALOG_RECOVERY_ACTIONS,
   createEmptyAccountDialogDraft,
   type AccountDialogDraft,
+  type AccountDialogRecoveryAction,
   type AccountDialogRecoveryState,
 } from "~/features/AccountManagement/components/AccountDialog/models"
 import { ACCOUNT_MANAGEMENT_ROUTE_PARAMS } from "~/features/AccountManagement/routeParams"
+import {
+  supportsAccountCookieRecovery,
+  supportsAccountCredentialRecovery,
+} from "~/services/accountCredentialRecovery/policy"
+import { normalizeAccountLogin } from "~/services/accountLogin/configCodec"
+import { loadedSub2ApiAuthSchema } from "~/services/accounts/accountPersistence/request"
+import {
+  ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS,
+  getAccountSiteProductProfile,
+} from "~/services/accounts/accountSiteProfile"
+import { AutoDetectErrorType } from "~/services/accounts/utils/autoDetectUtils"
+import {
+  getStaticAccountSiteRouteUrl,
+  SITE_ROUTE_KINDS,
+} from "~/services/accounts/utils/siteRouteResolver"
+import { CONSOLE_API_KEY_CREDENTIAL_MODES } from "~/services/apiService/consoleApiKeyCredentials"
+import { supportsNewApiTokenSetup } from "~/services/apiService/newApiFamily/accessTokens/validation"
 import { normalizeCheckInConfigV7 } from "~/services/checkin/autoCheckin/configuration/configCodec"
 import {
   ACCOUNT_DIALOG_RECOVERY_STORAGE_KEYS,
@@ -37,17 +56,34 @@ const recoveryChannel = createUiHandoffChannel({
   normalize: normalizeRecoveryState,
 })
 
+const VALID_RECOVERY_ACTIONS = Object.values(ACCOUNT_DIALOG_RECOVERY_ACTIONS)
+
+const isNewApiTokenRecoveryAction = (
+  action: AccountDialogRecoveryAction | undefined,
+) =>
+  action === ACCOUNT_DIALOG_RECOVERY_ACTIONS.NewApiTokenCreate ||
+  action === ACCOUNT_DIALOG_RECOVERY_ACTIONS.NewApiTokenSite
+
 /** Validates only account-owned form facts; delivery metadata belongs to the shared channel. */
 function normalizeRecoveryState(
   state: unknown,
 ): AccountDialogRecoveryState | null {
+  if (!isRecord(state)) return null
+  const recoveryAction = VALID_RECOVERY_ACTIONS.find(
+    (action) => action === state.recoveryAction,
+  )
+
   if (
-    !isRecord(state) ||
     typeof state.url !== "string" ||
     !isHttpUrl(state.url) ||
     !isRecord(state.draft) ||
     !isAccountSiteType(state.draft.siteType) ||
-    state.draft.authType !== AuthTypeEnum.AccessToken ||
+    (state.recoveryAction !== undefined && recoveryAction === undefined) ||
+    (state.draft.authType !== AuthTypeEnum.AccessToken &&
+      !(
+        recoveryAction === ACCOUNT_DIALOG_RECOVERY_ACTIONS.Cookie &&
+        state.draft.authType === AuthTypeEnum.Cookie
+      )) ||
     typeof state.checkInSelectionChanged !== "boolean" ||
     (state.accountId !== undefined &&
       (typeof state.accountId !== "string" || !state.accountId.trim())) ||
@@ -55,6 +91,22 @@ function normalizeRecoveryState(
       !isRecord(state.checkInDiscoveryBaseSelection))
   )
     return null
+
+  let detectionError: AccountDialogRecoveryState["detectionError"]
+  if (state.detectionError !== undefined) {
+    if (
+      !isRecord(state.detectionError) ||
+      !Object.values(AutoDetectErrorType).includes(
+        state.detectionError.type as AutoDetectErrorType,
+      ) ||
+      typeof state.detectionError.message !== "string"
+    )
+      return null
+    detectionError = {
+      type: state.detectionError.type as AutoDetectErrorType,
+      message: state.detectionError.message,
+    }
+  }
 
   const defaults = createEmptyAccountDialogDraft(state.draft.siteType)
   const rawDraft = state.draft
@@ -78,20 +130,85 @@ function normalizeRecoveryState(
   const draft = Object.fromEntries(
     Object.keys(defaults).map((key) => [key, rawDraft[key]]),
   ) as unknown as AccountDialogDraft
+  const login = normalizeAccountLogin(rawDraft.login)
+  if (login) draft.login = login
+  if (typeof rawDraft.loginChanged === "boolean")
+    draft.loginChanged = rawDraft.loginChanged
+  if (
+    recoveryAction === ACCOUNT_DIALOG_RECOVERY_ACTIONS.Cookie &&
+    !supportsAccountCookieRecovery({
+      site_type: draft.siteType,
+      site_url: state.url,
+      authType: draft.authType,
+      account_info: { id: draft.userId },
+      login,
+    })
+  )
+    return null
+  if (
+    isNewApiTokenRecoveryAction(recoveryAction) &&
+    (!supportsNewApiTokenSetup(draft.siteType) ||
+      draft.authType !== AuthTypeEnum.AccessToken ||
+      !draft.userId.trim())
+  )
+    return null
+  if (
+    recoveryAction === ACCOUNT_DIALOG_RECOVERY_ACTIONS.AccessTokenSite &&
+    !getStaticAccountSiteRouteUrl(
+      { baseUrl: state.url, siteType: draft.siteType },
+      SITE_ROUTE_KINDS.AccessToken,
+    )
+  )
+    return null
   if (typeof rawDraft.siteNameEdited === "boolean") {
     draft.siteNameEdited = rawDraft.siteNameEdited
   }
   if (
-    rawDraft.novitaCredentialMode === "console" ||
-    rawDraft.novitaCredentialMode === "api-key"
+    recoveryAction === ACCOUNT_DIALOG_RECOVERY_ACTIONS.Sub2ApiLogin &&
+    (draft.authType !== AuthTypeEnum.AccessToken ||
+      !supportsAccountCredentialRecovery({
+        site_type: draft.siteType,
+        site_url: state.url,
+        authType: draft.authType,
+        account_info: { id: draft.userId },
+        login,
+      }))
+  )
+    return null
+  if (
+    rawDraft.novitaCredentialMode ===
+      CONSOLE_API_KEY_CREDENTIAL_MODES.Console ||
+    rawDraft.novitaCredentialMode === CONSOLE_API_KEY_CREDENTIAL_MODES.ApiKey
   ) {
     draft.novitaCredentialMode = rawDraft.novitaCredentialMode
   }
-  draft.checkIn = normalizeCheckInConfigV7(rawDraft.checkIn)
+  draft.checkIn = normalizeCheckInConfigV7(rawDraft.checkIn, state.url)
+
+  let loadedSub2ApiAuth: AccountDialogRecoveryState["loadedSub2ApiAuth"]
+  if (state.loadedSub2ApiAuth !== undefined) {
+    if (
+      !state.accountId ||
+      draft.authType !== AuthTypeEnum.AccessToken ||
+      getAccountSiteProductProfile(draft.siteType).authSession.kind !==
+        ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS.Sub2ApiRefreshToken
+    )
+      return null
+    const parsed = loadedSub2ApiAuthSchema.safeParse(state.loadedSub2ApiAuth)
+    if (!parsed.success) return null
+    loadedSub2ApiAuth = parsed.data
+  }
 
   return {
+    ...(detectionError ? { detectionError } : {}),
+    ...(recoveryAction ? { recoveryAction } : {}),
     url: state.url,
     draft,
+    ...(loadedSub2ApiAuth ? { loadedSub2ApiAuth } : {}),
+    ...(loadedSub2ApiAuth &&
+    !draft.sub2apiUseRefreshToken &&
+    state.sub2apiBrowserSelected === true
+      ? { sub2apiBrowserSelected: true }
+      : {}),
     ...(typeof state.accountId === "string"
       ? { accountId: state.accountId }
       : {}),
@@ -144,10 +261,42 @@ type AccountDialogRecoveryDestination =
 /** Opens the native sidebar in the click turn, with a draft-preserving tab fallback. */
 export async function openAccountDialogRecovery(
   prepared: PreparedAccountDialogRecovery,
+  options?: {
+    recoveryAction?: AccountDialogRecoveryAction
+    state?: AccountDialogRecoveryState
+  },
 ): Promise<AccountDialogRecoveryDestination> {
+  const recoveryAction = options?.recoveryAction
+  const applyRecoveryAction = (state: AccountDialogRecoveryState) => ({
+    ...state,
+    recoveryAction:
+      recoveryAction ??
+      (isNewApiTokenRecoveryAction(state.recoveryAction) ||
+      state.recoveryAction === ACCOUNT_DIALOG_RECOVERY_ACTIONS.AccessTokenSite
+        ? undefined
+        : state.recoveryAction),
+  })
+  const latestState = options?.state && applyRecoveryAction(options.state)
+  if (latestState && !normalizeRecoveryState(latestState))
+    throw new Error("Invalid account recovery draft")
+
+  let actionUpdate: Promise<void> | undefined
+  const ensureRecoveryAction = () => {
+    actionUpdate ??= (
+      latestState
+        ? recoveryChannel
+            .prepare(latestState, prepared.windowId, prepared.id)
+            .then(() => {})
+        : recoveryChannel.update(prepared.id, applyRecoveryAction)
+    ).catch(() => {
+      throw new Error("Account recovery handoff unavailable")
+    })
+    return actionUpdate
+  }
   const destination = await openSidePanelWithFallback(
     prepared.tab,
     async () => {
+      await ensureRecoveryAction()
       try {
         await openOptionsMenuItemInNewTab(MENU_ITEM_IDS.ACCOUNT, {
           [ACCOUNT_MANAGEMENT_ROUTE_PARAMS.AccountDialogRecovery]: prepared.id,
@@ -160,6 +309,7 @@ export async function openAccountDialogRecovery(
       enabled: canUseAccountDialogRecoverySidePanel(),
       handoff: {
         publish: async () => {
+          await ensureRecoveryAction()
           try {
             return await recoveryChannel.publish(prepared.id, prepared.windowId)
           } catch {

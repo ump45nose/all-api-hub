@@ -16,10 +16,14 @@ import {
   updateChannel,
 } from "~/services/apiService/doneHub"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum, SiteHealthStatus } from "~/types"
+import { buildAccountBalanceObservation } from "~~/tests/test-utils/accountBalance"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 
 import { createCheckInConfig } from "../../apiAdapters/checkInFixtures"
+
+const balanceObservation = buildAccountBalanceObservation("500")
 
 const { mockFetchApiData } = vi.hoisted(() => ({
   mockFetchApiData: vi.fn(),
@@ -41,7 +45,7 @@ vi.mock("~/utils/core/logger", () => ({
 
 const {
   mockDetermineHealthStatus,
-  mockFetchAccountQuota,
+  mockFetchAccountBalance,
   mockFetchCheckInStatus,
   mockFetchTodayIncome,
   mockFetchTodayUsage,
@@ -50,7 +54,7 @@ const {
     status: "unknown",
     message: "unknown",
   })),
-  mockFetchAccountQuota: vi.fn(),
+  mockFetchAccountBalance: vi.fn(),
   mockFetchCheckInStatus: vi.fn(),
   mockFetchTodayIncome: vi.fn(),
   mockFetchTodayUsage: vi.fn(),
@@ -68,7 +72,7 @@ vi.mock("~/services/accounts/accountHealth", () => ({
 }))
 
 vi.mock("~/services/apiService/newApiFamily/default/accountData", () => ({
-  fetchAccountQuota: mockFetchAccountQuota,
+  fetchAccountBalance: mockFetchAccountBalance,
   fetchCheckInStatus: mockFetchCheckInStatus,
   fetchTodayIncome: mockFetchTodayIncome,
   fetchTodayUsage: mockFetchTodayUsage,
@@ -84,6 +88,7 @@ describe("apiService doneHub channel APIs", () => {
     async (protocol) => {
       mockFetchApiData.mockResolvedValue(["model-a"])
       const request = {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: `${protocol}://donehub.example`,
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "admin" },
       }
@@ -112,7 +117,7 @@ describe("apiService doneHub channel APIs", () => {
     mockFetchApiData.mockReset()
     mockFetchApi.mockReset()
     mockDetermineHealthStatus.mockReset()
-    mockFetchAccountQuota.mockReset()
+    mockFetchAccountBalance.mockReset()
     mockFetchCheckInStatus.mockReset()
     mockFetchTodayIncome.mockReset()
     mockFetchTodayUsage.mockReset()
@@ -121,7 +126,7 @@ describe("apiService doneHub channel APIs", () => {
       status: "unknown",
       message: "unknown",
     })
-    mockFetchAccountQuota.mockResolvedValue(500)
+    mockFetchAccountBalance.mockResolvedValue(balanceObservation)
     mockFetchTodayIncome.mockResolvedValue({ today_income: 0 })
     mockFetchTodayUsage.mockResolvedValue({
       today_quota_consumption: 0,
@@ -134,6 +139,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("listAllChannels should paginate with page/size and normalize DataResult payload", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -185,6 +191,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("searchChannel should call list endpoint with base_url filter", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -219,6 +226,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("searchChannel should coerce missing channel type to 0", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -243,6 +251,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("searchChannel should return null when the backend does not return a channel array", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -263,6 +272,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("searchChannel normalizes product fields and preserves native metadata", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -334,6 +344,7 @@ describe("apiService doneHub channel APIs", () => {
     })
 
     const result = await listAllChannels({
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "http://managed.internal",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -366,6 +377,7 @@ describe("apiService doneHub channel APIs", () => {
 
     await createChannel(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "http://managed.internal",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -386,6 +398,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("createChannel should post flat payload with group string", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -431,6 +444,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("createChannel should default empty groups and model_mapping for DoneHub", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -462,6 +476,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("createChannel should prefer an explicit group over derived groups", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -494,6 +509,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("createChannel should wrap request failures in a user-facing error", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -521,6 +537,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("updateChannel should put flat payload with group string", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -555,6 +572,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("updateChannel preserves an exact minimal patch without inventing group", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -574,6 +592,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("updateChannel preserves fields from a latest-detail full update", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -604,6 +623,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("updateChannel preserves the explicit native group", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -629,6 +649,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("updateChannel should wrap request failures in a user-facing error", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -651,6 +672,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("deleteChannel should issue a DELETE request and wrap failures", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -702,6 +724,7 @@ describe("apiService doneHub channel APIs", () => {
     "$operation mutation preserves ApiError details as cause without logging it",
     async ({ invoke }) => {
       const request = {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://example.com",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -755,6 +778,7 @@ describe("apiService doneHub channel APIs", () => {
     "$operation mutation uses fixed copy when the thrown message is blank",
     async ({ invoke, message }) => {
       const request = {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://example.com",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -772,6 +796,7 @@ describe("apiService doneHub channel APIs", () => {
     "probes DoneHub models with normalized type %s and native settings",
     async (type) => {
       const request = {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://example.com",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -828,6 +853,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("fetchDraftChannelModels should probe an unsaved DoneHub channel without a detail read", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -866,6 +892,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("fetchChannelModels should trim and filter blank model names", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -893,6 +920,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("fetchChannelModels should throw when the provider payload is not an array", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -919,6 +947,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("fetchSiteUserGroups should read DoneHub's bare group array", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -948,6 +977,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("fetchSiteUserGroups should trim blank symbols and dedupe duplicates", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -971,6 +1001,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("fetchSiteUserGroups should return an empty list for a non-array payload", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -986,6 +1017,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("fetchTodayUsage should delegate to the New API-family helper with DoneHub log query overrides", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -1030,6 +1062,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("fetchTodayIncome should delegate to the New API-family helper with DoneHub log query overrides", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -1064,6 +1097,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("refreshAccountData should use the DoneHub today-usage override", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -1084,7 +1118,7 @@ describe("apiService doneHub channel APIs", () => {
     await expect(refreshAccountData(request as any)).resolves.toMatchObject({
       success: true,
       data: {
-        quota: 500,
+        balance: balanceObservation.balance,
         today_quota_consumption: 88,
         today_requests_count: 7,
         today_prompt_tokens: 0,
@@ -1096,6 +1130,7 @@ describe("apiService doneHub channel APIs", () => {
 
   it("refreshAccountData should map refresh failures to health status", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -1107,7 +1142,7 @@ describe("apiService doneHub channel APIs", () => {
     }
 
     const error = new Error("quota unavailable")
-    mockFetchAccountQuota.mockRejectedValueOnce(error)
+    mockFetchAccountBalance.mockRejectedValueOnce(error)
     mockDetermineHealthStatus.mockReturnValueOnce({
       status: SiteHealthStatus.Error,
       message: "quota unavailable",

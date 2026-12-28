@@ -120,6 +120,7 @@ const completeExternalAutomaticFeatureBypass = {
   redemption_assist: false,
   ldoh_site_lookup: true,
   key_management: false,
+  model_list: false,
   managed_site_channels: true,
   managed_site_model_sync: false,
 }
@@ -137,6 +138,8 @@ const automaticFeatureCheckboxNames = {
     "settings:refresh.shieldAutomaticFeatureLdohSiteLookup",
   [PROTECTION_BYPASS_AUTOMATIC_FEATURES.KeyManagement]:
     "settings:refresh.shieldAutomaticFeatureKeyManagement",
+  [PROTECTION_BYPASS_AUTOMATIC_FEATURES.ModelList]:
+    "settings:refresh.shieldAutomaticFeatureModelList",
   [PROTECTION_BYPASS_AUTOMATIC_FEATURES.ManagedSiteChannels]:
     "settings:refresh.shieldAutomaticFeatureManagedSiteChannels",
   [PROTECTION_BYPASS_AUTOMATIC_FEATURES.ManagedSiteModelSync]:
@@ -238,20 +241,16 @@ describe("ShieldSettings", () => {
     })
   })
 
-  it("updates temp window fallback preferences when turnstile assist presentation changes", async () => {
-    const user = userEvent.setup()
+  it("leaves reminder controls to Notifications", () => {
     render(<ShieldSettings />, {
       withUserPreferencesProvider: false,
       withThemeProvider: false,
     })
-    const pageSwitch = screen.getByRole("switch", {
-      name: "settings:refresh.shieldTurnstileAssistPage",
-    })
-    expect(pageSwitch).toBeChecked()
-    await user.click(pageSwitch)
-    expect(updateTempWindowFallback).toHaveBeenCalledWith({
-      turnstileAssistPresentation: "quiet",
-    })
+    expect(
+      screen.queryByRole("switch", {
+        name: "settings:refresh.shieldTurnstileAssistPage",
+      }),
+    ).not.toBeInTheDocument()
   })
 
   it("keeps a failed window-size draft available for retry", async () => {
@@ -352,6 +351,7 @@ describe("ShieldSettings", () => {
           redemption_assist: true,
           ldoh_site_lookup: true,
           key_management: true,
+          model_list: true,
           managed_site_channels: true,
           managed_site_model_sync: true,
         },
@@ -361,7 +361,15 @@ describe("ShieldSettings", () => {
     })
   })
 
-  it("restores all shield preferences together", async () => {
+  it("resets temporary page settings without touching shared reminders", async () => {
+    useUserPreferencesContextMock.mockReturnValue({
+      tempWindowFallback: {
+        ...DEFAULT_PREFERENCES.tempWindowFallback,
+        enabled: false,
+        turnstileAssistPresentation: "both",
+      },
+      updateTempWindowFallback,
+    })
     render(<ShieldSettings />, {
       withUserPreferencesProvider: false,
       withThemeProvider: false,
@@ -371,8 +379,13 @@ describe("ShieldSettings", () => {
     )
     await waitFor(() =>
       expect(updateTempWindowFallback).toHaveBeenCalledExactlyOnceWith(
-        DEFAULT_PREFERENCES.tempWindowFallback,
+        expect.not.objectContaining({
+          turnstileAssistPresentation: expect.anything(),
+        }),
       ),
+    )
+    expect(updateTempWindowFallback).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: true }),
     )
   })
 
@@ -584,6 +597,7 @@ describe("ShieldSettings", () => {
           redemption_assist: true,
           ldoh_site_lookup: true,
           key_management: true,
+          model_list: true,
           managed_site_channels: true,
           managed_site_model_sync: true,
         },
@@ -1665,7 +1679,7 @@ describe("ShieldSettings", () => {
       ).not.toBeInTheDocument()
       fireEvent.click(
         screen.getByRole("button", {
-          name: "settings:refresh.shieldDevTriggerCancel",
+          name: "common:actions.cancel",
         }),
       )
 

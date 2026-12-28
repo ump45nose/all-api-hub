@@ -1,6 +1,8 @@
 import userEvent from "@testing-library/user-event"
+import { useState } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { DeferredDialog } from "~/components/DeferredDialog"
 import { KiloCodeProfileExportDialog } from "~/features/ApiCredentialProfiles/export/KiloCodeProfileExportDialog"
 import { KILO_CODE_EXPORT_TEST_IDS } from "~/features/KiloCodeExport/kiloCodeExportTestIds"
 import { KILO_CODE_EXPORT_TARGETS } from "~/services/integrations/kiloCode/kiloCodeExport"
@@ -71,18 +73,47 @@ function renderDialog(profile = PROFILE) {
   )
 }
 
+it("returns focus to the export opener when footer cancellation unmounts the workspace", async () => {
+  function Example() {
+    const [open, setOpen] = useState(false)
+    const close = () => setOpen(false)
+    return (
+      <>
+        <button onClick={() => setOpen(true)}>Export profile</button>
+        {open && (
+          <DeferredDialog isOpen onClose={close}>
+            <KiloCodeProfileExportDialog
+              isOpen
+              onClose={close}
+              profile={PROFILE}
+            />
+          </DeferredDialog>
+        )}
+      </>
+    )
+  }
+  const user = userEvent.setup()
+  render(<Example />)
+  const opener = await screen.findByRole("button", { name: "Export profile" })
+  await user.click(opener)
+  await user.click(
+    await screen.findByRole("button", { name: "common:actions.cancel" }),
+  )
+  await waitFor(() => expect(opener).toHaveFocus())
+})
+
 async function chooseExportTarget(
   user: ReturnType<typeof userEvent.setup>,
   target: "kiloV7" | "legacy",
 ) {
   await user.click(
     screen.getByRole("combobox", {
-      name: "ui:dialog.kiloCode.labels.exportTarget",
+      name: "exportTools:kiloCode.labels.exportTarget",
     }),
   )
   await user.click(
     await screen.findByRole("option", {
-      name: `ui:dialog.kiloCode.targets.${target}`,
+      name: `exportTools:kiloCode.targets.${target}`,
     }),
   )
 }
@@ -93,12 +124,12 @@ async function chooseV7ProviderProtocol(
 ) {
   await user.click(
     screen.getByRole("combobox", {
-      name: "ui:dialog.kiloCode.labels.providerProtocol",
+      name: "exportTools:kiloCode.labels.providerProtocol",
     }),
   )
   await user.click(
     await screen.findByRole("option", {
-      name: `ui:dialog.kiloCode.protocols.${protocol}`,
+      name: `exportTools:kiloCode.protocols.${protocol}`,
     }),
   )
 }
@@ -109,7 +140,7 @@ async function chooseV7Model(
 ) {
   await user.click(
     screen.getByRole("combobox", {
-      name: "ui:dialog.kiloCode.labels.defaultModel",
+      name: "exportTools:kiloCode.labels.defaultModel",
     }),
   )
   const search = screen.getByTestId(
@@ -130,7 +161,7 @@ async function chooseLegacyModel(
 ) {
   await user.click(
     screen.getByRole("combobox", {
-      name: "ui:dialog.kiloCode.labels.legacyModelId",
+      name: "exportTools:kiloCode.labels.legacyModelId",
     }),
   )
   const search = screen.getByPlaceholderText(
@@ -223,13 +254,13 @@ describe("KiloCodeProfileExportDialog", () => {
     renderDialog()
 
     const copyButton = await screen.findByRole("button", {
-      name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+      name: "exportTools:kiloCode.actions.copyKiloV7Provider",
     })
     await waitFor(() => expect(copyButton).toBeEnabled())
     expectKiloCodeUsageGuidance(KILO_CODE_EXPORT_TARGETS.KiloV7)
     expect(
       screen.getByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.defaultModel",
+        name: "exportTools:kiloCode.labels.defaultModel",
       }),
     ).toHaveTextContent("a-model")
 
@@ -296,17 +327,17 @@ describe("KiloCodeProfileExportDialog", () => {
     renderDialog()
 
     const protocolSelect = await screen.findByRole("combobox", {
-      name: "ui:dialog.kiloCode.labels.providerProtocol",
+      name: "exportTools:kiloCode.labels.providerProtocol",
     })
     expect(protocolSelect).toHaveTextContent(
-      "ui:dialog.kiloCode.protocols.openAICompatible",
+      "exportTools:kiloCode.protocols.openAICompatible",
     )
     await screen.findByText("model-a")
 
     await chooseV7ProviderProtocol(user, "openAIResponses")
     await user.click(
       screen.getByRole("button", {
-        name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+        name: "exportTools:kiloCode.actions.copyKiloV7Provider",
       }),
     )
 
@@ -321,7 +352,7 @@ describe("KiloCodeProfileExportDialog", () => {
     await chooseExportTarget(user, "legacy")
     expect(
       screen.queryByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.providerProtocol",
+        name: "exportTools:kiloCode.labels.providerProtocol",
       }),
     ).not.toBeInTheDocument()
   })
@@ -333,7 +364,7 @@ describe("KiloCodeProfileExportDialog", () => {
 
     expect(
       await screen.findByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.defaultModel",
+        name: "exportTools:kiloCode.labels.defaultModel",
       }),
     ).toBeVisible()
 
@@ -341,7 +372,7 @@ describe("KiloCodeProfileExportDialog", () => {
 
     expect(
       screen.getByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.legacyModelId",
+        name: "exportTools:kiloCode.labels.legacyModelId",
       }),
     ).toBeVisible()
   })
@@ -358,7 +389,7 @@ describe("KiloCodeProfileExportDialog", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+        name: "exportTools:kiloCode.actions.copyKiloV7Provider",
       }),
     )
 
@@ -392,7 +423,7 @@ describe("KiloCodeProfileExportDialog", () => {
     await chooseV7Model(user, "model-b")
     await user.click(
       screen.getByRole("button", {
-        name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+        name: "exportTools:kiloCode.actions.copyKiloV7Provider",
       }),
     )
 
@@ -416,17 +447,17 @@ describe("KiloCodeProfileExportDialog", () => {
     renderDialog()
 
     const retry = await screen.findByRole("button", {
-      name: "ui:dialog.kiloCode.actions.retryModels",
+      name: "exportTools:kiloCode.actions.retryModels",
     })
     await chooseV7Model(user, "manual/model")
     await user.click(retry)
     await screen.findByRole("button", {
-      name: "ui:dialog.kiloCode.actions.retryModels",
+      name: "exportTools:kiloCode.actions.retryModels",
     })
 
     expect(
       screen.getByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.defaultModel",
+        name: "exportTools:kiloCode.labels.defaultModel",
       }),
     ).toHaveTextContent("manual/model")
     expect(screen.getAllByText("manual/model")).not.toHaveLength(0)
@@ -441,21 +472,21 @@ describe("KiloCodeProfileExportDialog", () => {
     renderDialog()
 
     const retry = await screen.findByRole("button", {
-      name: "ui:dialog.kiloCode.actions.retryModels",
+      name: "exportTools:kiloCode.actions.retryModels",
     })
     await chooseExportTarget(user, "legacy")
     await chooseLegacyModel(user, "legacy/custom")
     await user.click(retry)
 
     const legacyModel = screen.getByRole("combobox", {
-      name: "ui:dialog.kiloCode.labels.legacyModelId",
+      name: "exportTools:kiloCode.labels.legacyModelId",
     })
     await waitFor(() => expect(legacyModel).toBeEnabled())
     expect(legacyModel).toHaveTextContent("legacy/custom")
 
     await user.click(
       screen.getByRole("button", {
-        name: "ui:dialog.kiloCode.actions.copyLegacyApiConfigs",
+        name: "exportTools:kiloCode.actions.copyLegacyApiConfigs",
       }),
     )
     expect(mockBuildKiloCodeExportOutput).toHaveBeenLastCalledWith(
@@ -477,12 +508,12 @@ describe("KiloCodeProfileExportDialog", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.kiloCode.actions.retryModels",
+        name: "exportTools:kiloCode.actions.retryModels",
       }),
     )
 
     const defaultModel = screen.getByRole("combobox", {
-      name: "ui:dialog.kiloCode.labels.defaultModel",
+      name: "exportTools:kiloCode.labels.defaultModel",
     })
     await waitFor(() => expect(defaultModel).toHaveFocus())
   })
@@ -496,14 +527,14 @@ describe("KiloCodeProfileExportDialog", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.kiloCode.actions.retryModels",
+        name: "exportTools:kiloCode.actions.retryModels",
       }),
     )
 
     await waitFor(() =>
       expect(
         screen.getByRole("button", {
-          name: "ui:dialog.kiloCode.actions.retryModels",
+          name: "exportTools:kiloCode.actions.retryModels",
         }),
       ).toHaveFocus(),
     )
@@ -523,7 +554,7 @@ describe("KiloCodeProfileExportDialog", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("combobox", {
-          name: "ui:dialog.kiloCode.labels.defaultModel",
+          name: "exportTools:kiloCode.labels.defaultModel",
         }),
       ).toHaveFocus(),
     )
@@ -538,12 +569,12 @@ describe("KiloCodeProfileExportDialog", () => {
     renderDialog()
 
     await screen.findByRole("button", {
-      name: "ui:dialog.kiloCode.actions.retryModels",
+      name: "exportTools:kiloCode.actions.retryModels",
     })
     await chooseV7Model(user, "manual/model")
     await user.click(
       screen.getByRole("button", {
-        name: "ui:dialog.kiloCode.actions.retryModels",
+        name: "exportTools:kiloCode.actions.retryModels",
       }),
     )
     await waitFor(() =>
@@ -552,7 +583,7 @@ describe("KiloCodeProfileExportDialog", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+        name: "exportTools:kiloCode.actions.copyKiloV7Provider",
       }),
     )
     expect(mockBuildKiloCodeExportOutput).toHaveBeenLastCalledWith(
@@ -573,13 +604,13 @@ describe("KiloCodeProfileExportDialog", () => {
     expect(screen.queryByText("manual/model")).not.toBeInTheDocument()
     expect(
       screen.getByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.defaultModel",
+        name: "exportTools:kiloCode.labels.defaultModel",
       }),
     ).toHaveTextContent("model-a")
 
     await user.click(
       screen.getByRole("button", {
-        name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+        name: "exportTools:kiloCode.actions.copyKiloV7Provider",
       }),
     )
     expect(mockBuildKiloCodeExportOutput).toHaveBeenLastCalledWith(
@@ -612,7 +643,7 @@ describe("KiloCodeProfileExportDialog", () => {
 
     expect(
       screen.getByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.defaultModel",
+        name: "exportTools:kiloCode.labels.defaultModel",
       }),
     ).toHaveTextContent("manual/v7")
     expect(screen.getAllByText("manual/v7")).not.toHaveLength(0)
@@ -623,7 +654,7 @@ describe("KiloCodeProfileExportDialog", () => {
     await chooseExportTarget(user, "legacy")
     expect(
       screen.getByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.legacyModelId",
+        name: "exportTools:kiloCode.labels.legacyModelId",
       }),
     ).toHaveTextContent("legacy/custom")
     expect(mockFetchOpenAICompatibleModelIds).toHaveBeenCalledTimes(1)
@@ -653,12 +684,12 @@ describe("KiloCodeProfileExportDialog", () => {
     await chooseLegacyModel(user, "legacy/custom")
     await user.click(
       screen.getByRole("button", {
-        name: "ui:dialog.kiloCode.actions.copyLegacyApiConfigs",
+        name: "exportTools:kiloCode.actions.copyLegacyApiConfigs",
       }),
     )
     await user.click(
       screen.getByRole("button", {
-        name: "ui:dialog.kiloCode.actions.downloadLegacySettings",
+        name: "exportTools:kiloCode.actions.downloadLegacySettings",
       }),
     )
 
@@ -729,13 +760,13 @@ describe("KiloCodeProfileExportDialog", () => {
     renderDialog()
 
     const copyButton = await screen.findByRole("button", {
-      name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+      name: "exportTools:kiloCode.actions.copyKiloV7Provider",
     })
     await waitFor(() => expect(copyButton).toBeEnabled())
     await user.click(copyButton)
     await user.click(
       screen.getByRole("button", {
-        name: "ui:dialog.kiloCode.actions.downloadKiloV7Settings",
+        name: "exportTools:kiloCode.actions.downloadKiloV7Settings",
       }),
     )
 
@@ -770,7 +801,7 @@ describe("KiloCodeProfileExportDialog", () => {
     renderDialog()
 
     const downloadButton = await screen.findByRole("button", {
-      name: "ui:dialog.kiloCode.actions.downloadKiloV7Settings",
+      name: "exportTools:kiloCode.actions.downloadKiloV7Settings",
     })
     await waitFor(() => expect(downloadButton).toBeEnabled())
     await user.click(downloadButton)
@@ -819,7 +850,7 @@ describe("KiloCodeProfileExportDialog", () => {
     renderDialog()
 
     const downloadButton = await screen.findByRole("button", {
-      name: "ui:dialog.kiloCode.actions.downloadKiloV7Settings",
+      name: "exportTools:kiloCode.actions.downloadKiloV7Settings",
     })
     await waitFor(() => expect(downloadButton).toBeEnabled())
     await user.click(downloadButton)
@@ -829,7 +860,7 @@ describe("KiloCodeProfileExportDialog", () => {
     expectKiloCodeSettingsSizeGuidance("single")
     expect(
       screen.getByRole("button", {
-        name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+        name: "exportTools:kiloCode.actions.copyKiloV7Provider",
       }),
     ).toBeEnabled()
     expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
@@ -865,30 +896,30 @@ describe("KiloCodeProfileExportDialog", () => {
 
       expect(await screen.findByRole("dialog")).toBeVisible()
       expect(
-        await screen.findByText("ui:dialog.kiloCode.messages.invalidProfile"),
+        await screen.findByText("exportTools:kiloCode.messages.invalidProfile"),
       ).toBeVisible()
       expect(
         screen.getByRole("button", {
-          name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+          name: "exportTools:kiloCode.actions.copyKiloV7Provider",
         }),
       ).toBeDisabled()
       expect(
         screen.getByRole("button", {
-          name: "ui:dialog.kiloCode.actions.downloadKiloV7Settings",
+          name: "exportTools:kiloCode.actions.downloadKiloV7Settings",
         }),
       ).toBeDisabled()
       await chooseExportTarget(user, "legacy")
       expect(
-        screen.getByText("ui:dialog.kiloCode.messages.invalidProfile"),
+        screen.getByText("exportTools:kiloCode.messages.invalidProfile"),
       ).toBeVisible()
       expect(
         screen.getByRole("button", {
-          name: "ui:dialog.kiloCode.actions.copyLegacyApiConfigs",
+          name: "exportTools:kiloCode.actions.copyLegacyApiConfigs",
         }),
       ).toBeDisabled()
       expect(
         screen.getByRole("button", {
-          name: "ui:dialog.kiloCode.actions.downloadLegacySettings",
+          name: "exportTools:kiloCode.actions.downloadLegacySettings",
         }),
       ).toBeDisabled()
       expect(mockBuildKiloCodeExportOutput).not.toHaveBeenCalled()
@@ -914,18 +945,18 @@ describe("KiloCodeProfileExportDialog", () => {
 
       expect(
         await screen.findByRole("button", {
-          name: "ui:dialog.kiloCode.actions.retryModels",
+          name: "exportTools:kiloCode.actions.retryModels",
         }),
       ).toBeVisible()
       const defaultModel = screen.getByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.defaultModel",
+        name: "exportTools:kiloCode.labels.defaultModel",
       })
       expect(defaultModel).toBeEnabled()
 
       await chooseV7Model(user, "manual/recovery")
       expect(
         screen.getByRole("button", {
-          name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+          name: "exportTools:kiloCode.actions.copyKiloV7Provider",
         }),
       ).toBeEnabled()
     },
@@ -969,7 +1000,7 @@ describe("KiloCodeProfileExportDialog", () => {
     )
     expect(
       screen.getByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.defaultModel",
+        name: "exportTools:kiloCode.labels.defaultModel",
       }),
     ).toHaveTextContent("new-model")
   })
@@ -991,7 +1022,7 @@ describe("KiloCodeProfileExportDialog", () => {
       expect(mockFetchOpenAICompatibleModelIds).toHaveBeenCalledTimes(1),
     )
     const exportTarget = screen.getByRole("combobox", {
-      name: "ui:dialog.kiloCode.labels.exportTarget",
+      name: "exportTools:kiloCode.labels.exportTarget",
     })
     exportTarget.focus()
 
@@ -1067,12 +1098,12 @@ describe("KiloCodeProfileExportDialog", () => {
     expect(screen.queryByText("stale-model")).not.toBeInTheDocument()
     expect(
       screen.getByRole("button", {
-        name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+        name: "exportTools:kiloCode.actions.copyKiloV7Provider",
       }),
     ).toBeDisabled()
     expect(
       screen.getByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.defaultModel",
+        name: "exportTools:kiloCode.labels.defaultModel",
       }),
     ).toHaveAttribute("aria-busy", "true")
 
@@ -1119,14 +1150,14 @@ describe("KiloCodeProfileExportDialog", () => {
 
     expect(
       screen.getByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.exportTarget",
+        name: "exportTools:kiloCode.labels.exportTarget",
       }),
-    ).toHaveTextContent("ui:dialog.kiloCode.targets.kiloV7")
+    ).toHaveTextContent("exportTools:kiloCode.targets.kiloV7")
     expect(screen.queryByText("manual/v7")).not.toBeInTheDocument()
     expect(screen.queryByText("legacy/custom")).not.toBeInTheDocument()
     expect(
       screen.getByRole("button", {
-        name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+        name: "exportTools:kiloCode.actions.copyKiloV7Provider",
       }),
     ).toBeDisabled()
 
@@ -1138,7 +1169,7 @@ describe("KiloCodeProfileExportDialog", () => {
 
     await chooseExportTarget(user, "legacy")
     const legacyModel = screen.getByRole("combobox", {
-      name: "ui:dialog.kiloCode.labels.legacyModelId",
+      name: "exportTools:kiloCode.labels.legacyModelId",
     })
     expect(legacyModel).toHaveTextContent("next-model")
     expect(legacyModel).not.toHaveTextContent("legacy/custom")
@@ -1173,9 +1204,9 @@ describe("KiloCodeProfileExportDialog", () => {
 
     expect(
       screen.getByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.exportTarget",
+        name: "exportTools:kiloCode.labels.exportTarget",
       }),
-    ).toHaveTextContent("ui:dialog.kiloCode.targets.kiloV7")
+    ).toHaveTextContent("exportTools:kiloCode.targets.kiloV7")
     expect(screen.queryAllByText("manual/v7")).toHaveLength(0)
     expect(screen.queryAllByText("legacy/custom")).toHaveLength(0)
 
@@ -1193,7 +1224,7 @@ describe("KiloCodeProfileExportDialog", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("button", {
-          name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+          name: "exportTools:kiloCode.actions.copyKiloV7Provider",
         }),
       ).toBeEnabled(),
     )
@@ -1209,7 +1240,7 @@ describe("KiloCodeProfileExportDialog", () => {
     await waitFor(() =>
       expect(
         screen.getByRole("button", {
-          name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+          name: "exportTools:kiloCode.actions.copyKiloV7Provider",
         }),
       ).toBeEnabled(),
     )
@@ -1246,12 +1277,12 @@ describe("KiloCodeProfileExportDialog", () => {
     )
     expect(
       screen.getByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.exportTarget",
+        name: "exportTools:kiloCode.labels.exportTarget",
       }),
-    ).toHaveTextContent("ui:dialog.kiloCode.targets.kiloV7")
+    ).toHaveTextContent("exportTools:kiloCode.targets.kiloV7")
     expect(
       screen.getByRole("combobox", {
-        name: "ui:dialog.kiloCode.labels.defaultModel",
+        name: "exportTools:kiloCode.labels.defaultModel",
       }),
     ).toHaveTextContent("model-b")
     expect(screen.queryByText("manual/model")).not.toBeInTheDocument()
@@ -1266,14 +1297,12 @@ describe("KiloCodeProfileExportDialog", () => {
     renderDialog()
 
     const copyButton = await screen.findByRole("button", {
-      name: "ui:dialog.kiloCode.actions.copyKiloV7Provider",
+      name: "exportTools:kiloCode.actions.copyKiloV7Provider",
     })
     await waitFor(() => expect(copyButton).toBeEnabled())
     await user.click(copyButton)
 
-    expect(toastErrorMock).toHaveBeenCalledWith(
-      "ui:dialog.kiloCode.messages.copyFailed",
-    )
+    expect(toastErrorMock).toHaveBeenCalledWith("common:feedback.copyFailed")
     expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
       PRODUCT_ANALYTICS_RESULTS.Failure,
       expect.objectContaining({
@@ -1291,7 +1320,7 @@ describe("KiloCodeProfileExportDialog", () => {
     renderDialog()
 
     const downloadButton = await screen.findByRole("button", {
-      name: "ui:dialog.kiloCode.actions.downloadKiloV7Settings",
+      name: "exportTools:kiloCode.actions.downloadKiloV7Settings",
     })
     await waitFor(() => expect(downloadButton).toBeEnabled())
     await user.click(downloadButton)
@@ -1300,7 +1329,7 @@ describe("KiloCodeProfileExportDialog", () => {
       PRODUCT_ANALYTICS_ACTION_IDS.ExportApiCredentialSettingsFile,
     )
     expect(toastErrorMock).toHaveBeenCalledWith(
-      "ui:dialog.kiloCode.messages.downloadFailed",
+      "exportTools:kiloCode.messages.downloadFailed",
     )
     expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
       PRODUCT_ANALYTICS_RESULTS.Failure,

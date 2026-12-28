@@ -3,6 +3,13 @@
     "shareAccountSnapshot": "Share account snapshot",
     "shareOverviewSnapshot": "Share overview snapshot"
   },
+  "financial": {
+    "complete": "Complete coverage",
+    "detailsInCaption": "More details in the full caption",
+    "partial": "Partial coverage",
+    "unavailable": "Unavailable",
+    "unknown": "Coverage unknown"
+  },
   "labels": {
     "accounts": "Accounts",
     "asOf": "As of",

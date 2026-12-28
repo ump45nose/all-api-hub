@@ -1,38 +1,29 @@
-import { RuntimeActionIds } from "~/constants/runtimeActions"
 import {
-  TURNSTILE_AUTO_ASSIST_MS,
-  TURNSTILE_MANUAL_WAIT_MS,
-  TURNSTILE_PAGE_API_POLL_MS,
-} from "~/constants/turnstile"
-import {
-  triggerCheckinPageAction,
-  waitForCheckinPageActionTarget,
+  readAssistedPageToken,
   waitForTurnstileToken,
-  type TurnstileUserAssist,
 } from "~/entrypoints/content/messageHandlers/utils/turnstileGuard"
-import {
-  capturePageVerificationWidgets,
-  waitForPageVerification,
-} from "~/services/checkin/pageVerification"
+import { waitForSignInCap } from "~/services/checkin/signInCap"
+import { TURNSTILE_PRE_TRIGGER_KINDS } from "~/types/turnstile"
 import type {
-  CheckinPageActionTriggerResult,
   TurnstilePreTrigger,
   TurnstileTokenWaitResult,
 } from "~/types/turnstile"
-import { TURNSTILE_PRE_TRIGGER_KINDS } from "~/types/turnstile"
-import { sendRuntimeMessage } from "~/utils/browser/runtimeMessages"
 import { getErrorMessage } from "~/utils/core/error"
 import { createLogger } from "~/utils/core/logger"
 
+import { createTurnstileUserAssist } from "../utils/turnstileUserAssist"
+
 interface WaitForTurnstileTokenRequest {
+  signInCapOrigin?: string
+  allowManualVerification?: boolean
+  expectTurnstile?: boolean
   requestId?: string
   timeoutMs?: number
   preTrigger?: TurnstilePreTrigger
   expectWidgetMs?: number
 }
 
-interface WaitForTurnstileTokenSuccessResponse
-  extends TurnstileTokenWaitResult {
+interface WaitForTurnstileTokenSuccessResponse extends TurnstileTokenWaitResult {
   success: true
 }
 
@@ -42,75 +33,7 @@ interface WaitForTurnstileTokenErrorResponse {
 }
 
 type WaitForTurnstileTokenResponse =
-  | WaitForTurnstileTokenSuccessResponse
-  | WaitForTurnstileTokenErrorResponse
-
-interface TriggerCheckinPageActionRequest {
-  requestId?: string
-  trigger?: TurnstilePreTrigger
-}
-
-interface TriggerCheckinPageActionSuccessResponse
-  extends CheckinPageActionTriggerResult {
-  success: true
-}
-
-interface TriggerCheckinPageActionErrorResponse {
-  success: false
-  error: string
-}
-
-type TriggerCheckinPageActionResponse =
-  | TriggerCheckinPageActionSuccessResponse
-  | TriggerCheckinPageActionErrorResponse
-
-/**
- * Builds the in-page assist hooks for a Turnstile wait.
- * The page API read stays in the background so only an owned temp tab is probed.
- */
-function createTurnstileUserAssist(requestId?: string): TurnstileUserAssist {
-  return {
-    autoAttemptMs: TURNSTILE_AUTO_ASSIST_MS,
-    manualTimeoutMs: TURNSTILE_MANUAL_WAIT_MS,
-    pageTokenIntervalMs: TURNSTILE_PAGE_API_POLL_MS,
-    requestAssist: async () => {
-      let presented = false
-      try {
-        const response = await sendRuntimeMessage<{ presented?: boolean }>({
-          action: RuntimeActionIds.TurnstileRequestUserAssist,
-          requestId,
-        })
-        presented = response?.presented === true
-      } catch {
-        presented = false
-      }
-      if (!presented) return false
-      // Loaded lazily so content-script UI setup is not pulled into node tests.
-      const { showTurnstileManualAssistToast } = await import(
-        "~/entrypoints/content/shieldBypassAssist/utils/shieldBypassToasts"
-      )
-      await showTurnstileManualAssistToast()
-      return true
-    },
-    readPageToken: async ({ allowExecute }) => {
-      try {
-        const response = await sendRuntimeMessage<{
-          success?: boolean
-          token?: unknown
-        }>({
-          action: RuntimeActionIds.TurnstileReadPageApi,
-          allowExecute,
-        })
-        if (!response?.success || typeof response.token !== "string")
-          return null
-        const token = response.token.trim()
-        return token || null
-      } catch {
-        return null
-      }
-    },
-  }
-}
+  WaitForTurnstileTokenSuccessResponse | WaitForTurnstileTokenErrorResponse
 
 /**
  * Unified logger scoped to Turnstile token waits in the content script.
@@ -120,8 +43,9 @@ const logger = createLogger("TurnstileGuardHandler")
 /**
  * Handle Turnstile token wait requests.
  *
- * This handler is designed for temporary contexts: it performs a bounded wait
- * for a `cf-turnstile-response` token without attempting to solve Turnstile.
+ * New API can opt into its same-origin sign-in widget. timeoutMs bounds the
+ * initial Turnstile wait only. Cap, automatic progress and user assistance
+ * have their own budgets, so it is not an end-to-end deadline.
  */
 export function handleWaitForTurnstileToken(
   request: WaitForTurnstileTokenRequest,
@@ -129,13 +53,54 @@ export function handleWaitForTurnstileToken(
 ) {
   const perform = async () => {
     try {
-      const result = await waitForTurnstileToken({
-        requestId: request.requestId,
-        timeoutMs: request.timeoutMs,
-        preTrigger: request.preTrigger,
-        expectWidgetMs: request.expectWidgetMs,
-        userAssist: createTurnstileUserAssist(request.requestId),
-      })
+      let assistActive = false
+      const userAssist = createTurnstileUserAssist(
+        request.requestId,
+        (active) => {
+          assistActive = active
+        },
+      )
+      const cap =
+        request.signInCapOrigin &&
+        request.preTrigger?.kind === TURNSTILE_PRE_TRIGGER_KINDS.None
+          ? await waitForSignInCap({
+              origin: request.signInCapOrigin,
+              requestId: request.requestId,
+              allowManualVerification: request.allowManualVerification,
+              requestAssist: userAssist.requestAssist,
+              readTurnstilePageToken: () =>
+                readAssistedPageToken(userAssist, false),
+            })
+          : undefined
+      // A tokenless Cap has not sent a claim. Allow the normal Turnstile API
+      // to run, without a second reminder or losing the Cap failure reason.
+      const proof = cap?.token
+        ? cap
+        : await waitForTurnstileToken({
+            requestId: request.requestId,
+            timeoutMs: request.timeoutMs,
+            expectWidgetMs: request.expectWidgetMs,
+            preTrigger: request.preTrigger,
+            ...(request.expectTurnstile === true
+              ? { expectTurnstile: true }
+              : {}),
+            allowManualVerification: request.allowManualVerification,
+            // The Cap widget can disappear before its reminder receives a reply.
+            // Check at presentation time so a rejected reminder remains retryable.
+            userAssist: cap
+              ? {
+                  ...userAssist,
+                  requestAssist: () =>
+                    assistActive ? false : userAssist.requestAssist(),
+                }
+              : userAssist,
+          })
+      const result =
+        cap && !cap.token
+          ? proof.token
+            ? { ...proof, afterSignInCap: true }
+            : cap
+          : proof
 
       logger.info("Turnstile token wait completed", {
         requestId: request.requestId ?? null,
@@ -157,59 +122,5 @@ export function handleWaitForTurnstileToken(
   }
 
   void perform()
-  return true
-}
-
-/**
- * Handle native page check-in action trigger requests.
- *
- * Clicks the page action and observes any verification it opens. Server-side
- * status readback remains the caller's responsibility.
- */
-export function handleTriggerCheckinPageAction(
-  request: TriggerCheckinPageActionRequest,
-  sendResponse: (res: TriggerCheckinPageActionResponse) => void,
-) {
-  const perform = async () => {
-    try {
-      if (request.trigger?.kind === TURNSTILE_PRE_TRIGGER_KINDS.ClickSelector) {
-        await waitForCheckinPageActionTarget(request.trigger)
-      }
-      const existingWidgets = capturePageVerificationWidgets()
-      const result = triggerCheckinPageAction({
-        requestId: request.requestId,
-        trigger: request.trigger,
-      })
-
-      logger.debug("Check-in page action trigger completed", {
-        requestId: request.requestId ?? null,
-        status: result.status,
-        reason: result.reason,
-        clicked: result.clicked,
-      })
-
-      const verification = result.clicked
-        ? await waitForPageVerification({
-            requestId: request.requestId,
-            existingWidgets,
-            requestAssist: createTurnstileUserAssist(request.requestId)
-              .requestAssist,
-          })
-        : undefined
-      sendResponse({
-        success: true,
-        ...result,
-        ...(verification ? { verification } : {}),
-      })
-    } catch (error) {
-      logger.warn("Check-in page action trigger failed", {
-        requestId: request.requestId ?? null,
-        error: getErrorMessage(error),
-      })
-      sendResponse({ success: false, error: getErrorMessage(error) })
-    }
-  }
-  void perform()
-
   return true
 }

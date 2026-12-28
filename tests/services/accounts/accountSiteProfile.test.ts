@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, onTestFinished, vi } from "vitest"
 
 import * as accountSiteProfileApi from "~/services/accounts/accountSiteProfile"
 import {
@@ -18,7 +18,10 @@ import {
   ACCOUNT_SITE_TOKEN_FORM_NETWORK_LIMIT_POLICIES,
 } from "~/services/accounts/accountSiteProfile/contracts"
 import { resolveAccountSiteUserIdentity } from "~/services/accounts/accountSiteProfile/identity"
-import { getAccountSiteModelListProfile } from "~/services/accounts/accountSiteProfile/modelList"
+import {
+  getAccountSiteModelListProfile,
+  isAccountVisiblePlazaModelList,
+} from "~/services/accounts/accountSiteProfile/modelList"
 import { normalizeAccountSiteSupplementalAuth } from "~/services/accounts/accountSiteProfile/supplementalAuth"
 import {
   findAccountSiteProfileForHostname,
@@ -27,6 +30,7 @@ import {
   normalizeAccountSiteProfileUrlForManagedChannel,
   normalizeAccountSiteProfileUrlForOriginKey,
   normalizeAccountSiteProfileUrlForStorage,
+  resolveAccountSiteHomeUrl,
   resolveAccountSitePricingUrl,
 } from "~/services/accounts/accountSiteProfile/urls"
 import {
@@ -40,8 +44,31 @@ import {
   ACCOUNT_TODAY_METRIC_REASONS,
   ACCOUNT_TODAY_METRIC_STATUSES,
 } from "~/types/accountTodayStats"
+import * as browserUtils from "~/utils/browser"
 
 describe("accountSiteProfile", () => {
+  it("uses the CubeAI dashboard only for opening the site", () => {
+    const url = "https://c.icooku.com"
+    const siteType = SITE_TYPES.NEW_API
+
+    expect(resolveAccountSiteHomeUrl(url)).toBe(
+      "https://c.icooku.com/dashboard",
+    )
+    expect(normalizeAccountSiteProfileUrlForStorage({ siteType, url })).toBe(
+      url,
+    )
+    expect(
+      resolveAccountSiteAddresses({ siteType, siteUrl: url }),
+    ).toMatchObject({
+      browserBaseUrl: url,
+      managementApiBaseUrl: url,
+      inferenceApi: { openAiCompatible: { root: url, mount: `${url}/v1` } },
+    })
+    expect(resolveAccountSiteDefaultAuthType({ siteType, url })).toBe(
+      AuthTypeEnum.AccessToken,
+    )
+  })
+
   it("keeps Daya console traffic separate from exported inference addresses", () => {
     const input = {
       siteType: SITE_TYPES.DAYA,
@@ -210,6 +237,29 @@ describe("accountSiteProfile", () => {
     expect(profile.auth.defaultAuthHostnames).toEqual([MODELFLARE_HOSTNAME])
   })
 
+  it("defaults Qulink to its verified browser Cookie session while preserving token auth", () => {
+    expect(
+      resolveAccountSiteDefaultAuthType({
+        siteType: SITE_TYPES.QULINK,
+        url: "https://qulink.cyou",
+      }),
+    ).toBe(AuthTypeEnum.Cookie)
+    expect(
+      resolveAccountSiteDefaultAuthType({ url: "https://qulink.cyou" }),
+    ).toBe(AuthTypeEnum.Cookie)
+    expect(
+      isAccountAuthTypeAllowed(SITE_TYPES.QULINK, AuthTypeEnum.AccessToken),
+    ).toBe(true)
+    expect(
+      getAccountSiteProductProfile(SITE_TYPES.QULINK).auth
+        .usesBrowserCookieSession,
+    ).toBe(true)
+    expect(
+      getAccountSiteProductProfile(SITE_TYPES.NEW_API).auth
+        .usesBrowserCookieSession,
+    ).toBeFalsy()
+  })
+
   it("keeps OpenRouter identity as ordinary optional account metadata", () => {
     expect(
       getAccountSiteProductProfile(SITE_TYPES.OPENROUTER).identity,
@@ -225,12 +275,30 @@ describe("accountSiteProfile", () => {
 
     expect(profile.identity.usernameRequired).toBe(false)
     expect(profile.auth.allowedAuthTypes).toEqual([AuthTypeEnum.AccessToken])
+    expect(profile.auth.defaultAuthType).toBe(AuthTypeEnum.AccessToken)
+    expect(
+      getAccountSiteProductProfile(
+        SITE_TYPES.SUB2API,
+        "https://luna-ai.shop/points",
+      ).auth,
+    ).toMatchObject({
+      allowedAuthTypes: [AuthTypeEnum.AccessToken, AuthTypeEnum.Cookie],
+      defaultAuthType: AuthTypeEnum.Cookie,
+      usesBrowserCookieSession: true,
+      supportsStoredCookie: false,
+    })
+    expect(
+      getAccountSiteProductProfile(
+        SITE_TYPES.SUB2API,
+        "https://luna-ai.shop:9443",
+      ).auth,
+    ).toEqual(profile.auth)
     expect(profile.authSession).toEqual({
       kind: ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS.Sub2ApiRefreshToken,
     })
     expect(profile).not.toHaveProperty("supplementalAuth")
     expect(profile.modelList.statusScope).toBe(
-      ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES.Token,
+      ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES.Account,
     )
     expect(profile.modelList.groupSemantics).toBe(
       ACCOUNT_SITE_MODEL_LIST_GROUP_SEMANTICS.ACCOUNT_OR_RUNTIME_KEY,
@@ -253,9 +321,8 @@ describe("accountSiteProfile", () => {
   })
 
   it("resolves site-specific overrides from account-site definitions", async () => {
-    const { getAccountSiteProductProfileOverride } = await import(
-      "~/services/accountSiteDefinitions"
-    )
+    const { getAccountSiteProductProfileOverride } =
+      await import("~/services/accountSiteDefinitions")
 
     expect(
       getAccountSiteProductProfileOverride(SITE_TYPES.SUB2API),
@@ -274,8 +341,10 @@ describe("accountSiteProfile", () => {
 
   it("resolves Model List presentation policy", () => {
     expect(getAccountSiteModelListProfile(SITE_TYPES.SUB2API)).toMatchObject({
-      statusScope: ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES.Token,
+      statusScope: ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES.Account,
     })
+    expect(isAccountVisiblePlazaModelList(SITE_TYPES.SUB2API)).toBe(true)
+    expect(isAccountVisiblePlazaModelList(SITE_TYPES.SHAREDCHAT)).toBe(false)
   })
 
   it("resolves AIHubMix identity, URL, key, token-form, and model-list rules", () => {
@@ -470,12 +539,12 @@ describe("accountSiteProfile", () => {
     expect(profile.auth.defaultAuthHostnames).toEqual(["anyrouter.top"])
   })
 
-  it("uses profile hostnames to resolve default auth for account URLs", () => {
+  it("uses the upgraded AnyRouter deployment and profile hostnames to resolve default auth", () => {
     expect(
       resolveAccountSiteDefaultAuthType({
         url: "https://anyrouter.top/console",
       }),
-    ).toBe(AuthTypeEnum.Cookie)
+    ).toBe(AuthTypeEnum.AccessToken)
     expect(
       resolveAccountSiteDefaultAuthType({
         url: "https://new.sharedchat.cc/list/#/vibe-code",
@@ -486,6 +555,45 @@ describe("accountSiteProfile", () => {
         url: "https://example.invalid",
       }),
     ).toBe(AuthTypeEnum.AccessToken)
+  })
+
+  it("defaults to a browser cookie for Luna before the site type is known", () => {
+    expect(
+      resolveAccountSiteDefaultAuthType({ url: "https://luna-ai.shop/points" }),
+    ).toBe(AuthTypeEnum.Cookie)
+  })
+
+  it.each(["firefox", "safari"])(
+    "defaults Luna onboarding to an access token on %s",
+    (browser) => {
+      const firefox = vi
+        .spyOn(browserUtils, "isFirefox")
+        .mockReturnValue(browser === "firefox")
+      vi.stubEnv("BROWSER", browser)
+      onTestFinished(() => {
+        firefox.mockRestore()
+        vi.unstubAllEnvs()
+      })
+      const url = "https://luna-ai.shop/points"
+      expect(resolveAccountSiteDefaultAuthType({ url })).toBe(
+        AuthTypeEnum.AccessToken,
+      )
+      expect(
+        getAccountSiteProductProfile(SITE_TYPES.SUB2API, url).auth
+          .defaultAuthType,
+      ).toBe(AuthTypeEnum.AccessToken)
+    },
+  )
+
+  it.each([
+    ["https://sub2api.example.invalid", AuthTypeEnum.AccessToken],
+    ["https://luna-ai.shop.example.invalid", AuthTypeEnum.AccessToken],
+    ["https://luna-ai.shop/points", AuthTypeEnum.Cookie],
+    [undefined, AuthTypeEnum.AccessToken],
+  ])("resolves Sub2API auth for %s to %s", (url, expectedAuthType) => {
+    expect(
+      resolveAccountSiteDefaultAuthType({ siteType: SITE_TYPES.SUB2API, url }),
+    ).toBe(expectedAuthType)
   })
 
   it("normalizes AIHubMix URLs through profile URL rules", () => {
@@ -554,7 +662,7 @@ describe("accountSiteProfile", () => {
         siteType: SITE_TYPES.ANYROUTER,
         url: "https://anyrouter.top/console",
       }),
-    ).toBe(AuthTypeEnum.Cookie)
+    ).toBe(AuthTypeEnum.AccessToken)
     expect(
       resolveAccountSiteDefaultAuthType({
         siteType: SITE_TYPES.NEW_API,
@@ -583,6 +691,37 @@ describe("accountSiteProfile", () => {
       }),
     ).toBe(SITE_TYPES.NEW_API)
   })
+
+  it("defaults a typed Xiaoen prefill to Cookie without inferring it for unknown hosts", () => {
+    const url = "https://another.example:8443"
+    expect(resolveAccountSiteDefaultAuthType({ url })).toBe(
+      AuthTypeEnum.AccessToken,
+    )
+    expect(
+      resolveAccountSiteDefaultAuthType({ url, siteType: SITE_TYPES.XIAOEN }),
+    ).toBe(AuthTypeEnum.Cookie)
+  })
+
+  it.each([
+    ["free.supxh.xin", true],
+    ["go.toter.me", true],
+    ["go.toter.me.example", false],
+    ["speed27.toter.me", false],
+  ] as const)(
+    "recognizes Xiaoen by exact hostname at %s",
+    (hostname, expected) => {
+      expect(isAccountSiteProfileUrl(SITE_TYPES.XIAOEN, hostname)).toBe(
+        expected,
+      )
+      expect(
+        resolveAccountSiteDefaultAuthType({ url: "https://" + hostname }),
+      ).toBe(expected ? AuthTypeEnum.Cookie : AuthTypeEnum.AccessToken)
+      expect(
+        findAccountSiteProfileForHostname(hostname)?.siteType ===
+          SITE_TYPES.XIAOEN,
+      ).toBe(expected)
+    },
+  )
 
   it("returns defensive copies so callers cannot mutate source profiles", () => {
     const first = getAccountSiteProductProfile(SITE_TYPES.AIHUBMIX)

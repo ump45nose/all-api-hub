@@ -15,8 +15,11 @@ export interface DevPanelContextValue {
 
 /** A single runnable command inside a dev panel section. */
 export interface DevPanelAction {
+  description?: string
+  closePanel?: boolean
   id: string
   label: string
+  /** Uses a terminal icon when omitted so command labels remain aligned. */
   icon?: LucideIcon
   /** Shows a spinner and disables sibling actions while awaiting the handler. */
   loading?: boolean
@@ -43,10 +46,24 @@ export interface DevPanelInfoRow {
   copyable?: boolean
 }
 
+/** User-visible labels for the effects of running a tool. */
+export const DEV_PANEL_EFFECTS = {
+  MOCK: "MOCK",
+  SEED: "SEED",
+  DIAG: "DIAG",
+} as const
+
 /** A titled group of dev actions rendered in the floating panel. */
 export interface DevPanelSection {
+  /** Only explicitly isolated tools are marked as mocks. */
+  effect?: (typeof DEV_PANEL_EFFECTS)[keyof typeof DEV_PANEL_EFFECTS]
   id: string
   title: string
+  /** Toolbox purpose; page relevance still comes from pages/prominentPages. */
+  category?: "preview" | "diagnostics" | "data"
+  /** Read-only build information stays outside the tool navigation. */
+  placement?: "footer"
+  /** Uses a tool icon when omitted so every section has the same header layout. */
   icon?: LucideIcon
   /** Optional one-line hint shown under the title. */
   description?: string

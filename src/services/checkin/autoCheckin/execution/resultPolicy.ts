@@ -1,4 +1,8 @@
 import {
+  AGENT_ROUTER_AUTHORIZATION_MESSAGES,
+  AUTO_CHECKIN_METHOD_IDS,
+} from "~/constants/checkIn"
+import {
   isCheckInMethodId,
   NON_REPEAT_SAFE_CHECKIN_METHOD_IDS,
 } from "~/services/checkin/autoCheckin/providers/registry"
@@ -7,8 +11,12 @@ import {
   getCheckinSkipReasonCategory,
 } from "~/services/checkin/autoCheckin/reasonCatalog"
 import {
+  AUTO_CHECKIN_SKIP_REASON,
+  CHECK_IN_RESULT_MESSAGE_KEYS,
+  CHECKIN_REQUEST_FAILURE_STAGE,
   CHECKIN_RESULT_STATUS,
   type CheckinAccountResult,
+  type CheckinRequestFailure,
   type CheckinResultStatus,
 } from "~/types/autoCheckin"
 
@@ -31,6 +39,7 @@ export function canAutomaticallyRetryCheckinResult(
   result: {
     status: CheckinResultStatus
     reasonCode?: string
+    requestFailure?: CheckinRequestFailure
     /** Ignored on purpose: a provider's conservative opinion is not a veto. */
     retryable?: boolean
   },
@@ -39,6 +48,12 @@ export function canAutomaticallyRetryCheckinResult(
   if (
     result.status !== CHECKIN_RESULT_STATUS.FAILED &&
     result.status !== CHECKIN_RESULT_STATUS.UNCERTAIN
+  ) {
+    return false
+  }
+  if (
+    result.status === CHECKIN_RESULT_STATUS.UNCERTAIN &&
+    result.requestFailure?.stage === CHECKIN_REQUEST_FAILURE_STAGE.READBACK
   ) {
     return false
   }
@@ -59,6 +74,61 @@ export function canAutomaticallyRetryCheckinResult(
   return (
     getCheckinSkipReasonCategory(result.reasonCode) ===
     AUTO_CHECKIN_SKIP_CATEGORY.WAITING
+  )
+}
+
+/** A website check-in awaits the member's action, not a retry or a CAPTCHA. */
+export function isWebsiteCheckInRequired(result: CheckinAccountResult) {
+  return (
+    result.status === CHECKIN_RESULT_STATUS.SKIPPED &&
+    result.reasonCode === AUTO_CHECKIN_SKIP_REASON.MANUAL_CHECKIN_REQUIRED
+  )
+}
+
+/** Only new, explicitly classified authorization failures offer a fresh login. */
+export function isAgentRouterAuthorizationFailure(
+  result: CheckinAccountResult,
+) {
+  return (
+    result.status === CHECKIN_RESULT_STATUS.FAILED &&
+    result.methodId === AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn &&
+    Object.values(AGENT_ROUTER_AUTHORIZATION_MESSAGES).some(
+      (key) => key === result.messageKey,
+    )
+  )
+}
+
+/** A definite login refusal can be retried by the user after signing in. */
+export function isDailyLoginFailure(result: CheckinAccountResult) {
+  return (
+    result.status === CHECKIN_RESULT_STATUS.FAILED &&
+    result.reasonCode === AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED &&
+    result.messageKey === CHECK_IN_RESULT_MESSAGE_KEYS.DailyLoginRequired
+  )
+}
+
+/** Includes user-initiated recovery paths excluded from automatic retries. */
+export function canManuallyRetryCheckinResult(
+  result: CheckinAccountResult,
+): boolean {
+  if (
+    isDailyLoginFailure(result) ||
+    isAgentRouterAuthorizationFailure(result) ||
+    canAutomaticallyRetryCheckinResult(result, result.methodId) ||
+    result.reasonCode === AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE
+  )
+    return true
+
+  // Admission failures have an explicit retry decision but no execution receipt.
+  // A submitted claim must still follow the non-repeat-safe method policy.
+  return (
+    result.methodId === AUTO_CHECKIN_METHOD_IDS.XishuApiDailyCheckIn &&
+    result.status === CHECKIN_RESULT_STATUS.FAILED &&
+    result.retryable === true &&
+    !result.executionReceiptId &&
+    (result.reasonCode === AUTO_CHECKIN_SKIP_REASON.SOURCE_UNAVAILABLE ||
+      result.reasonCode === AUTO_CHECKIN_SKIP_REASON.NETWORK_ERROR ||
+      result.reasonCode === AUTO_CHECKIN_SKIP_REASON.TIMEOUT)
   )
 }
 

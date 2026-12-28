@@ -1,8 +1,10 @@
 import {
+  AUTO_CHECKIN_METHOD_IDS,
   AUTOMATIC_CHECK_IN_DISCOVERY_COOLDOWN_MS,
   CHECK_IN_DISCOVERY_DECISION_OUTCOMES,
   CHECK_IN_EXECUTION_SKIP_REASONS,
   CHECK_IN_METHOD_AVAILABILITIES,
+  CHECK_IN_METHOD_DETECTION_EVIDENCE_SOURCES,
   CHECK_IN_METHOD_DETECTION_OUTCOMES,
   CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES,
   CHECK_IN_METHOD_STATUS_OUTCOMES,
@@ -12,6 +14,21 @@ import {
   CHECK_IN_SELECTION_STALE_REASONS,
   CHECK_IN_SELECTION_STATUSES,
 } from "~/constants/checkIn"
+import { XMIAOM_DAILY_REWARD } from "~/services/apiService/newApiFamily/variants/xmiaomCheckInProtocol"
+import { readCheckInRouteOverride } from "~/services/checkin/autoCheckin/configuration/routeOverrides"
+import { withoutStaleCheckInAttempt } from "~/services/checkin/autoCheckin/detection"
+import {
+  AUTO_CHECKIN_METHOD_DEFINITIONS,
+  getCheckInDiscoveryPriority,
+  getCheckInMethodStatusPeriodKey,
+  getCheckInResetTimeZone,
+  getUnknownCheckInDiscoveryPriority,
+  isCheckInMethodId,
+  isRewardStateCheckInMethod,
+  reportsCheckInServerDay,
+  type AutoCheckinMethodDefinition,
+} from "~/services/checkin/autoCheckin/providers/registry"
+import { isCheckInObservationCurrent } from "~/services/checkin/statusObservation"
 import type {
   CheckInAccountState,
   CheckInConfig,
@@ -27,6 +44,123 @@ import type {
   PersistedCheckInMethodId,
 } from "~/types/checkIn"
 import { getDayKeyFromUnixSeconds } from "~/utils/core/dayKey"
+
+/** Some methods report a calendar day directly. Other period keys can represent non-midnight cycles. */
+export function getReportedCheckInDay(
+  methodId: CheckInMethodId | null | undefined,
+  status: CheckInMethodStatus | undefined,
+) {
+  if (
+    reportsCheckInServerDay(methodId) &&
+    status?.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known &&
+    "periodKey" in status.evidence
+  )
+    return status.evidence.periodKey
+  return undefined
+}
+
+/** Keep the verified calendar beside its day so upgraded results use the same comparison. */
+export function getCheckInSiteAttribution(
+  methodId: string | undefined,
+  timestamp: number,
+  observedTimeZone?: string,
+): { siteDay?: string; resetTimeZone?: string } {
+  if (!isCheckInMethodId(methodId) || !Number.isFinite(timestamp)) return {}
+  const timeZone = getCheckInResetTimeZone(methodId, observedTimeZone)
+  return timeZone
+    ? {
+        siteDay: getDayKeyFromUnixSeconds(timestamp / 1000, timeZone),
+        resetTimeZone: timeZone,
+      }
+    : {}
+}
+
+/** Returns the timestamp of a confirmed observation without reusing failed-attempt time. */
+export function getCheckInObservationTime(
+  status: Extract<
+    CheckInMethodStatus,
+    { outcome: typeof CHECK_IN_METHOD_STATUS_OUTCOMES.Known }
+  >,
+): number | undefined {
+  return status.evidence.source ===
+    CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.LegacyMigration
+    ? status.evidence.legacyObservedAt
+    : status.evidence.observedAt
+}
+
+/**
+ * A read-only method is detected by reading its status. A failed recheck
+ * preserves the match for selection, but supersedes the previous eligibility.
+ */
+export function getCheckInStatusForDisplay(
+  config: CheckInConfig,
+  methodId: CheckInMethodId,
+): CheckInMethodStatus | undefined {
+  const knowledge = config.methodKnowledge.methods[methodId]
+  const status = knowledge?.status
+  const attempt =
+    knowledge?.detection.outcome === CHECK_IN_METHOD_DETECTION_OUTCOMES.Matched
+      ? knowledge.detection.lastUnknownAttempt
+      : undefined
+  if (
+    attempt &&
+    status?.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known &&
+    isRewardStateCheckInMethod(methodId) &&
+    attempt.attemptedAt >= (getCheckInObservationTime(status) ?? 0)
+  ) {
+    return {
+      outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Unknown,
+      ...attempt,
+      lastKnown: status,
+    }
+  }
+  return status
+}
+
+/** Projects known daily status using the method's reset day, including migrated evidence. */
+export function isCheckInMethodStatusCurrent(
+  methodId: CheckInMethodId,
+  status: CheckInMethodStatus | undefined,
+  now = Date.now(),
+  fallbackTimeZone?: string,
+) {
+  if (status?.outcome !== CHECK_IN_METHOD_STATUS_OUTCOMES.Known) return false
+  const timeZone =
+    getCheckInResetTimeZone(methodId, status.resetTimeZone) ?? fallbackTimeZone
+  const evidence = status.evidence
+  const observedAt = getCheckInObservationTime(status)
+  if (observedAt !== undefined) {
+    const periodKey = getCheckInMethodStatusPeriodKey(methodId, observedAt)
+    if (periodKey !== undefined) {
+      return periodKey === getCheckInMethodStatusPeriodKey(methodId, now)
+    }
+  }
+  if (
+    evidence.source !== CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.LegacyMigration
+  )
+    return isCheckInObservationCurrent(evidence.observedAt, timeZone, now)
+  if (evidence.legacyObservedAt !== undefined)
+    return isCheckInObservationCurrent(evidence.legacyObservedAt, timeZone, now)
+  return (
+    evidence.legacyDayKey ===
+    getDayKeyFromUnixSeconds(Math.floor(now / 1000), timeZone)
+  )
+}
+
+/** A top-up limit only applies to the site day on which it was observed. */
+export function isDailyBalanceFull(
+  methodId: CheckInMethodId | undefined,
+  status: CheckInMethodStatus | undefined,
+  now?: number,
+  fallbackTimeZone?: string,
+) {
+  return (
+    methodId !== undefined &&
+    status?.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known &&
+    status.dailyBalanceFull === true &&
+    isCheckInMethodStatusCurrent(methodId, status, now, fallbackTimeZone)
+  )
+}
 
 const uniqueCandidateMethodIds = (
   candidateMethodIds: readonly CheckInMethodId[],
@@ -48,10 +182,10 @@ export function resolveCheckInSelectionPolicy(
 }
 
 const getEffectiveDetectionOutcome = (
-  detection: CheckInMethodDetection | undefined,
+  raw: CheckInMethodDetection | undefined,
 ): CheckInMethodDetection["outcome"] => {
-  // A failed rediscovery attempt must not erase established positive or
-  // negative evidence, but it does keep the overall decision non-definitive.
+  const detection = raw && withoutStaleCheckInAttempt(raw)
+  // A current failure keeps the decision open without erasing earlier evidence.
   if (
     !detection ||
     detection.outcome === CHECK_IN_METHOD_DETECTION_OUTCOMES.Unknown ||
@@ -76,21 +210,51 @@ const deriveMethodChoices = (
 
 const deriveDiscoveryDecision = (
   choices: readonly CheckInMethodChoice[],
+  config: CheckInConfig,
 ): CheckInDiscoveryDecision => {
-  const matchedMethodIds = choices
+  const allMatchedMethodIds = choices
     .filter(
       (choice) =>
         choice.detectionOutcome === CHECK_IN_METHOD_DETECTION_OUTCOMES.Matched,
     )
     .map((choice) => choice.methodId)
+  const highestPriority = Math.max(
+    ...allMatchedMethodIds.map(getCheckInDiscoveryPriority),
+  )
+  const matchedMethodIds = allMatchedMethodIds.filter(
+    (id) => getCheckInDiscoveryPriority(id) === highestPriority,
+  )
   const unknownMethodIds = choices
     .filter(
       (choice) =>
         choice.detectionOutcome === CHECK_IN_METHOD_DETECTION_OUTCOMES.Unknown,
     )
     .map((choice) => choice.methodId)
+    .filter((id) => getUnknownCheckInDiscoveryPriority(id) >= highestPriority)
 
   if (matchedMethodIds.length > 1) {
+    const scores = matchedMethodIds.map((id) => {
+      const detection = config.methodKnowledge.methods[id]?.detection
+      return detection?.outcome ===
+        CHECK_IN_METHOD_DETECTION_OUTCOMES.Matched &&
+        detection.evidence.source ===
+          CHECK_IN_METHOD_DETECTION_EVIDENCE_SOURCES.Probe
+        ? (detection.evidence.domainMatchCount ?? 0)
+        : 0
+    })
+    const highestScore = Math.max(...scores)
+    const winners = matchedMethodIds.filter(
+      (_id, index) => scores[index] === highestScore,
+    )
+    if (
+      highestScore > 0 &&
+      winners.length === 1 &&
+      unknownMethodIds.length === 0
+    )
+      return {
+        outcome: CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Resolved,
+        methodId: winners[0]!,
+      }
     return {
       outcome: CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Ambiguous,
       methodIds: matchedMethodIds,
@@ -123,6 +287,17 @@ const isCandidateMethodId = (
 ): methodId is CheckInMethodId =>
   candidateMethodIds.some((candidateMethodId) => candidateMethodId === methodId)
 
+/** An alternate New API path belongs to the generic method, even after Auto upgraded. */
+function usesAlternateNewApiRoute(config: CheckInConfig) {
+  if (config.selection.methodId !== AUTO_CHECKIN_METHOD_IDS.XmiaomDailyCheckIn)
+    return false
+  const route = readCheckInRouteOverride(
+    config,
+    AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+  )
+  return route !== undefined && route.path !== XMIAOM_DAILY_REWARD
+}
+
 const deriveSelectionState = (
   config: CheckInConfig,
   candidateMethodIds: readonly CheckInMethodId[],
@@ -134,7 +309,10 @@ const deriveSelectionState = (
       status: CHECK_IN_SELECTION_STATUSES.None,
     }
   }
-  if (!isCandidateMethodId(selectedMethodId, candidateMethodIds)) {
+  if (
+    !isCandidateMethodId(selectedMethodId, candidateMethodIds) ||
+    usesAlternateNewApiRoute(config)
+  ) {
     return {
       mode: config.selection.mode,
       status: CHECK_IN_SELECTION_STATUSES.Stale,
@@ -160,6 +338,36 @@ const deriveSelectionState = (
         ? CHECK_IN_SELECTION_STALE_REASONS.MethodUnsupported
         : CHECK_IN_SELECTION_STALE_REASONS.MethodNotMatched,
   }
+}
+
+/** A working automatic choice only needs explicitly registered, unseen replacements. */
+export function getAutomaticDiscoveryMethodIds(
+  config: CheckInConfig,
+  candidateMethodIds: readonly CheckInMethodId[],
+) {
+  if (
+    config.selection.mode === CHECK_IN_SELECTION_MODES.Automatic &&
+    usesAlternateNewApiRoute(config) &&
+    candidateMethodIds.includes(AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn)
+  )
+    return [AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn]
+  const selection = deriveSelectionState(config, candidateMethodIds)
+  if (selection.status !== CHECK_IN_SELECTION_STATUSES.Selected)
+    return resolveCheckInSelectionPolicy(config.selection, candidateMethodIds)
+      .discoveryMethodIds
+  if (
+    selection.mode !== CHECK_IN_SELECTION_MODES.Automatic ||
+    readCheckInRouteOverride(config, selection.methodId)
+  )
+    return []
+  return candidateMethodIds.filter((id) => {
+    const definition: AutoCheckinMethodDefinition =
+      AUTO_CHECKIN_METHOD_DEFINITIONS[id]
+    return (
+      definition.discoverFromAutomaticSelection === selection.methodId &&
+      !config.methodKnowledge.methods[id]?.detection
+    )
+  })
 }
 
 /** Decides whether a daily run may refresh stale method evidence after cooldown. */
@@ -195,6 +403,10 @@ export function shouldAutomaticallyDiscoverCheckIn(
           !selectedDetection)))
   if (!canReselect && !canReconfirmSelectedMethod) return false
   const needsDiscovery =
+    (selection.status === CHECK_IN_SELECTION_STATUSES.Selected &&
+      getAutomaticDiscoveryMethodIds(input.config, input.candidateMethodIds)
+        .length > 0 &&
+      deriveExecutionEligibility(input, selection).eligible) ||
     canReconfirmSelectedMethod ||
     (canReselect &&
       (selection.status === CHECK_IN_SELECTION_STATUSES.None ||
@@ -310,14 +522,12 @@ const deriveExecutionEligibility = (
   const checkedStatusIsCurrent =
     statusControlsExecution &&
     knownStatus?.today === CHECK_IN_METHOD_TODAY_STATUSES.Checked &&
-    getDayKeyFromUnixSeconds(
-      Math.floor(statusObservedAt / 1000),
+    isCheckInMethodStatusCurrent(
+      methodId,
+      knownStatus,
+      input.now,
       input.timeZone,
-    ) ===
-      getDayKeyFromUnixSeconds(
-        Math.floor((input.now ?? Date.now()) / 1000),
-        input.timeZone,
-      )
+    )
   if (
     statusControlsExecution &&
     knownStatus?.availability === CHECK_IN_METHOD_AVAILABILITIES.Disabled
@@ -325,6 +535,15 @@ const deriveExecutionEligibility = (
     return {
       eligible: false,
       skipReason: CHECK_IN_EXECUTION_SKIP_REASONS.MethodDisabled,
+    }
+  }
+  if (
+    statusControlsExecution &&
+    isDailyBalanceFull(methodId, knownStatus, input.now, input.timeZone)
+  ) {
+    return {
+      eligible: false,
+      skipReason: CHECK_IN_EXECUTION_SKIP_REASONS.DailyBalanceFull,
     }
   }
   if (checkedStatusIsCurrent) {
@@ -344,7 +563,7 @@ export function inspectCheckInMethods(
 ): CheckInAccountState {
   const candidateMethodIds = uniqueCandidateMethodIds(input.candidateMethodIds)
   const choices = deriveMethodChoices(input.config, candidateMethodIds)
-  const decision = deriveDiscoveryDecision(choices)
+  const decision = deriveDiscoveryDecision(choices, input.config)
   const selectionState = deriveSelectionState(input.config, candidateMethodIds)
   const executionEligibility = deriveExecutionEligibility(
     input,
@@ -511,7 +730,19 @@ export function mergeCheckInDiscoveryResults(input: {
   const selectedDetection = selectedMethodIsCandidate
     ? methods[selectedMethodId]?.detection
     : undefined
+  const unresolvedPriorities =
+    decision.outcome === CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Unknown
+      ? decision.unknownMethodIds.map(getUnknownCheckInDiscoveryPriority)
+      : decision.outcome === CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Ambiguous
+        ? decision.methodIds.map(getCheckInDiscoveryPriority)
+        : []
   if (
+    (decision.outcome === CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Resolved &&
+      decision.methodId !== selectedMethodId) ||
+    (selectedMethodIsCandidate &&
+      unresolvedPriorities.some(
+        (priority) => priority > getCheckInDiscoveryPriority(selectedMethodId),
+      )) ||
     !selectedMethodIsCandidate ||
     selectedDetection?.outcome ===
       CHECK_IN_METHOD_DETECTION_OUTCOMES.Unsupported

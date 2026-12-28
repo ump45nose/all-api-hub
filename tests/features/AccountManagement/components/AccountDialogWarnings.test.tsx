@@ -13,11 +13,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { SITE_TYPES } from "~/constants/siteType"
 import AutoDetectErrorAlert from "~/features/AccountManagement/components/AccountDialog/detection/AutoDetectErrorAlert"
 import { AccessTokenVerificationGuide } from "~/features/AccountManagement/components/AccountDialog/form/AccessTokenVerificationGuide"
+import { NEW_API_TOKEN_RECOVERY_REASONS } from "~/features/AccountManagement/components/AccountDialog/newApiToken/tokenVerification"
 import { ManagedSiteConfigPromptDialog } from "~/features/AccountManagement/components/AccountDialog/postSave/ManagedSiteConfigPromptDialog"
 import { DuplicateAccountWarningDialog } from "~/features/AccountManagement/components/AccountDialog/saving/DuplicateAccountWarningDialog"
 import { AutoDetectErrorType } from "~/services/accounts/utils/autoDetectUtils"
 import * as siteRouteResolver from "~/services/accounts/utils/siteRouteResolver"
-import { ACCOUNT_SITE_MANUAL_ADD_GUIDE_ANCHORS } from "~/services/accountSiteDefinitions"
+import {
+  ACCOUNT_SITE_ACCESS_TOKEN_GUIDES,
+  ACCOUNT_SITE_MANUAL_ADD_GUIDE_ANCHORS,
+} from "~/services/accountSiteDefinitions"
 import * as accountSiteDefinitions from "~/services/accountSiteDefinitions"
 import { clearSiteRouteFactsCacheForTests } from "~/services/apiAdapters/newApi/account/accountRoutes"
 import {
@@ -30,8 +34,46 @@ import {
   PRODUCT_ANALYTICS_TARGET_KINDS,
   PRODUCT_ANALYTICS_UNIFIED_API_GUIDANCE_ACTION_KINDS,
 } from "~/services/productAnalytics/contracts"
+import { getDocsAutoDetectUrl } from "~/utils/navigation/docsLinks"
 import { server } from "~~/tests/msw/server"
+import { createDeferred } from "~~/tests/test-utils/deferred"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
+
+it("announces token completion guidance without making the editable form a live region", () => {
+  server.use(
+    http.get("https://token.example.com/", () =>
+      HttpResponse.text("<html></html>"),
+    ),
+  )
+  render(
+    <AccessTokenVerificationGuide
+      recoveryReason={NEW_API_TOKEN_RECOVERY_REASONS.MISSING}
+      siteUrl="https://token.example.com"
+      siteType={SITE_TYPES.NEW_API}
+      onStartTokenCreation={vi.fn()}
+    />,
+  )
+  const status = screen.getByRole("status")
+  expect(status).toHaveTextContent("tokenCreation.setupDescription")
+  expect(status).not.toHaveClass("sr-only")
+  expect(status).toHaveAttribute("aria-live", "polite")
+  expect(within(status).queryByRole("button")).toBeNull()
+  expect(
+    screen.queryByRole("heading", { name: "tokenCreation.setupTitle" }),
+  ).not.toBeInTheDocument()
+  const actions = screen.getByRole("group", {
+    name: "accountDialog:form.credentials.accessToken.label",
+  })
+  const [siteAction, createAction] = within(actions).getAllByRole("button")
+  expect(siteAction).toHaveTextContent("tokenCreation.openSite")
+  expect(siteAction).toHaveAttribute("data-variant", "outline")
+  expect(createAction).toHaveTextContent("tokenCreation.title")
+  expect(createAction).toHaveAttribute("data-variant", "default")
+  expect(createAction?.querySelector(".lucide-shield-plus")).toBeInTheDocument()
+  expect(
+    screen.getByRole("button", { name: "tokenCreation.manualSetup" }),
+  ).toHaveAttribute("aria-expanded", "false")
+})
 
 const { openLoginTabMock, reloadCurrentTabMock } = vi.hoisted(() => ({
   openLoginTabMock: vi.fn(),
@@ -105,6 +147,38 @@ vi.mock("~/utils/navigation/feedbackPages", async (importOriginal) => {
 })
 
 describe("AccountDialog warnings", () => {
+  it.each([
+    AutoDetectErrorType.COOKIE_SESSION_REJECTED,
+    AutoDetectErrorType.UNKNOWN,
+  ])("opens the help document for Cookie failure %s", async (type) => {
+    const user = userEvent.setup()
+    const helpDocUrl = getDocsAutoDetectUrl()
+    render(
+      <AutoDetectErrorAlert
+        error={{
+          type,
+          message: "Cookie validation failed",
+          helpDocUrl,
+          canUseApiCredentialFallback: false,
+        }}
+        siteUrl="https://cookie.example.invalid"
+      />,
+    )
+
+    expect(screen.getByText("Cookie validation failed")).toBeVisible()
+    await user.click(
+      screen.getByRole("button", { name: "actions.helpDocument" }),
+    )
+
+    expect(browser.tabs.create).toHaveBeenCalledWith({
+      url: helpDocUrl,
+      active: true,
+    })
+    expect(
+      screen.queryByText("apiCredentialFallback.title"),
+    ).not.toBeInTheDocument()
+  })
+
   it("shows a busy token-page action and prevents duplicate clicks while discovery is pending", async () => {
     let finish!: (url: string) => void
     const pending = new Promise<string>((resolve) => {
@@ -231,7 +305,7 @@ describe("AccountDialog warnings", () => {
       />,
     )
     expect(
-      screen.getByText("form.nanoGptApiKeyGuidanceTitle"),
+      screen.getByText("accountDialog:form.credentials.nanoGpt.guidanceTitle"),
     ).toBeInTheDocument()
     expect(
       screen.queryByText("accessTokenVerification.rotationWarning"),
@@ -294,6 +368,28 @@ describe("AccountDialog warnings", () => {
       resolve.mockRestore()
     }
   })
+  it("shows rate limiting without login or unsupported-site suggestions", () => {
+    render(
+      <AutoDetectErrorAlert
+        error={{
+          type: AutoDetectErrorType.RATE_LIMITED,
+          message: "Please try again later",
+        }}
+        siteUrl="https://panel.example.invalid"
+        siteType={SITE_TYPES.NEW_API}
+      />,
+    )
+    expect(screen.getByText("Please try again later")).toBeVisible()
+    expect(
+      screen.queryByText("apiCredentialFallback.title"),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", {
+        name: "messages:autodetect.loginThisSite",
+      }),
+    ).not.toBeInTheDocument()
+  })
+
   it("keeps supported account credential recovery separate from unsupported-site suggestions", () => {
     render(
       <AutoDetectErrorAlert
@@ -316,7 +412,7 @@ describe("AccountDialog warnings", () => {
       SITE_TYPES.MODELFLARE,
     )!
     definition.onboarding!.accessTokenVerificationGuide = {
-      copy: "laozhang",
+      copy: ACCOUNT_SITE_ACCESS_TOKEN_GUIDES.LaoZhang,
       showRotationWarning: true,
     }
     const lookup = vi
@@ -471,6 +567,56 @@ describe("AccountDialog warnings", () => {
     trackProductAnalyticsEventMock.mockResolvedValue(true)
     ;(browser.tabs as any).create = vi.fn()
   })
+
+  it.each([false, true])(
+    "offers manual token recovery without a verification error (popup: %s)",
+    async (popup) => {
+      const user = userEvent.setup()
+      const onContinue = vi.fn()
+      const onPrepareAccessTokenInput = vi.fn()
+      render(
+        <AutoDetectErrorAlert
+          error={{
+            type: AutoDetectErrorType.UNKNOWN,
+            message: "Copy an account token to continue",
+            recoveryAction: "access_token",
+          }}
+          siteUrl="https://api.apiyi.com"
+          siteType={SITE_TYPES.APIYI}
+          onPrepareAccessTokenInput={onPrepareAccessTokenInput}
+          accessTokenContinuation={
+            popup
+              ? { onContinue, isPending: false, sidePanelSupported: true }
+              : undefined
+          }
+        />,
+      )
+      expect(
+        screen.getByText("Copy an account token to continue"),
+      ).toBeVisible()
+      expect(screen.getByText("accessTokenVerification.title")).toBeVisible()
+      expect(
+        screen.queryByText("apiCredentialFallback.title"),
+      ).not.toBeInTheDocument()
+      await user.click(
+        screen.getByRole("button", {
+          name: popup
+            ? "accessTokenVerification.continueInSidePanel"
+            : "accessTokenVerification.apiyi.openProfile",
+        }),
+      )
+      if (popup) {
+        expect(onContinue).toHaveBeenCalledOnce()
+        expect(browser.tabs.create).not.toHaveBeenCalled()
+      } else {
+        expect(onPrepareAccessTokenInput).toHaveBeenCalledOnce()
+        expect(browser.tabs.create).toHaveBeenCalledWith({
+          url: "https://api.apiyi.com/account/profile",
+          active: true,
+        })
+      }
+    },
+  )
 
   it("keeps access-token recovery in the popup until the user continues in a persistent view", async () => {
     const user = userEvent.setup()
@@ -782,6 +928,72 @@ describe("AccountDialog warnings", () => {
     expect(reloadCurrentTabMock).toHaveBeenCalledTimes(1)
     expect(openLoginTabMock).not.toHaveBeenCalled()
   })
+
+  it.each(["success", "failed", "unmounted"] as const)(
+    "waits for the site reload before retrying detection (%s)",
+    async (outcome) => {
+      const siteUrl = "https://specific-site.example"
+      const reloading = createDeferred<void>()
+      reloadCurrentTabMock.mockReturnValueOnce(reloading.promise)
+      const onRetryAutoDetect = vi.fn()
+      const { unmount } = render(
+        <AutoDetectErrorAlert
+          error={{
+            type: AutoDetectErrorType.CURRENT_TAB_RELOAD_REQUIRED,
+            message: "Reload required",
+            actionText: "Reload this page",
+          }}
+          siteUrl={siteUrl}
+          onRetryAutoDetect={onRetryAutoDetect}
+        />,
+      )
+
+      const action = screen.getByRole("button", {
+        name: "tokenCreation.connection.reloadAndRetry",
+      })
+      fireEvent.click(action)
+      fireEvent.click(action)
+      expect(action).toHaveAttribute("aria-busy", "true")
+      expect(reloadCurrentTabMock).toHaveBeenCalledExactlyOnceWith(siteUrl)
+      expect(onRetryAutoDetect).not.toHaveBeenCalled()
+      if (outcome === "unmounted") unmount()
+      await act(async () => {
+        if (outcome === "failed") reloading.reject(new Error("Reload failed"))
+        else reloading.resolve()
+      })
+      if (outcome === "success")
+        expect(onRetryAutoDetect).toHaveBeenCalledOnce()
+      else expect(onRetryAutoDetect).not.toHaveBeenCalled()
+      if (outcome !== "unmounted") expect(action).toBeEnabled()
+    },
+  )
+
+  it.each([true, false])(
+    "offers retry only when identity-mismatch recovery has a retry handler (enabled=%s)",
+    async (hasRetryHandler) => {
+      const onRetryAutoDetect = vi.fn()
+      render(
+        <AutoDetectErrorAlert
+          error={{
+            type: AutoDetectErrorType.IDENTITY_MISMATCH,
+            message: "The detected identity does not match the saved account.",
+          }}
+          onRetryAutoDetect={hasRetryHandler ? onRetryAutoDetect : undefined}
+        />,
+      )
+
+      const retry = screen.queryByRole("button", {
+        name: "mode.reDetect",
+      })
+      if (!hasRetryHandler) {
+        expect(retry).not.toBeInTheDocument()
+        return
+      }
+      expect(retry).toBeVisible()
+      fireEvent.click(retry!)
+      expect(onRetryAutoDetect).toHaveBeenCalledOnce()
+    },
+  )
 
   it("opens the help document in a new tab when no custom help handler is provided", () => {
     render(

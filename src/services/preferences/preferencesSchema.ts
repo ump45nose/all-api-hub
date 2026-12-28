@@ -2,6 +2,7 @@ import { type ManagedSiteType } from "~/constants/siteType"
 import { type TempWindowFallbackPreferences } from "~/services/preferences/tempWindowFallbackPreferences"
 import type { ApiVerificationProbeId } from "~/services/verification/aiApiVerification/types"
 import type { PELICAN_PROMPT_ID } from "~/services/verification/modelQuality/constants"
+import type { QuestionAnswerSettings } from "~/services/verification/modelQuality/questionAnswer"
 import type {
   WEB_AI_API_CHECK_RULE_LIST,
   WEB_AI_API_CHECK_RULE_SYNTAX,
@@ -28,6 +29,7 @@ import type { LegacyCliProxyApiConfig } from "~/types/legacyCliProxyApiConfig"
 import { type LoggingPreferences } from "~/types/logging"
 import type { MagpieConfig } from "~/types/magpieConfig"
 import { type ModelRedirectPreferences } from "~/types/managedSiteModelRedirect"
+import type { ManagedSiteTokenBatchImportMode } from "~/types/managedSiteTokenBatchExport"
 import { type NewApiConfig } from "~/types/newApiConfig"
 import { type OctopusConfig } from "~/types/octopusConfig"
 import { type OmniRouteConfig } from "~/types/omnirouteConfig"
@@ -241,6 +243,8 @@ export interface UserPreferences {
    * 金额单位
    */
   currencyType: CurrencyType
+  /** Optional on older snapshots, which inherit their saved currencyType. */
+  currencyDisplay?: import("~/types").CurrencyDisplay
 
   /**
    * Whether to show and fetch "today cashflow" statistics (today consumption/income
@@ -319,7 +323,7 @@ export interface UserPreferences {
   /** Batch import choices keyed by the hashed target connection identity. */
   managedSiteTokenBatchImportModes?: Record<
     string,
-    "independent" | "grouped" | "reuse"
+    ManagedSiteTokenBatchImportMode
   >
 
   // Released integration configuration: read only by the migration.
@@ -375,6 +379,11 @@ export interface UserPreferences {
    * Missing or blank entries fall back to the built-in prompt.
    */
   verificationProbePrompts?: VerificationProbePromptPreferences
+
+  /** Shared on-demand question draft; never included in analytics. */
+  questionAnswerTest?: Partial<QuestionAnswerSettings>
+  /** Independent routine and needle batch choices; absent values run one at a time. */
+  verificationConcurrency?: import("~/services/verification/concurrency").VerificationConcurrency
 
   /**
    * 临时窗口过盾相关设置

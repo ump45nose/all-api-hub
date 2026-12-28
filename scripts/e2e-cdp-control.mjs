@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process"
 import fs from "node:fs/promises"
-import { tmpdir } from "node:os"
 import path from "node:path"
 import { parseArgs } from "node:util"
 
 import { KEY_MANAGEMENT_TEST_IDS as keys } from "../src/features/KeyManagement/testIds.ts"
 import { connectWorktreeExtension, defaultCdpUrl } from "./cdp/client.mjs"
 import { applyIsolateFlag } from "./cdp/dev-profile.mjs"
+import { createCdpRunDirectory } from "./cdp/run-directory.mjs"
 import { getAccounts } from "./cdp/sandbox.mjs"
 import { dismissModals } from "./cdp/ui-driver.mjs"
 import { runUiScenarios, validateUiScenarios } from "./cdp/ui-scenarios.mjs"
@@ -22,6 +22,7 @@ async function main() {
       "account-id": { type: "string" },
       field: { type: "string", multiple: true, default: [] },
       prod: { type: "boolean" },
+      shared: { type: "boolean" },
       isolate: { type: "boolean" },
       list: { type: "boolean" },
       help: { type: "boolean" },
@@ -50,14 +51,15 @@ async function main() {
     ),
   ]
   if (values.help) {
-    console.log(`Usage: pnpm e2e:cdp -- [--prod] [--isolate] [--list]
+    console.log(`Usage: pnpm e2e:cdp -- [--prod] [--shared|--isolate] [--list]
   --scenario=all|options|account|models|key-editor (repeatable; default: options)
   --account-id=<saved-account-id>   Required except for options
   --field="Monthly limit (USD)"   Required for key-editor; repeat for each expected field
 
+Uses this worktree's browser profile by default; --shared selects the global profile.
 Uses the current-worktree dev build by default; --prod selects chrome-mv3.
 Read-only inspection: key-editor opens the create form and closes it without saving.
-Reports and screenshots are stored in a unique local temporary directory.
+Reports and screenshots are stored under .scratch/e2e-cdp/artifacts/<UTC timestamp>-cdp-ui/.
 Exit: 0 selected scenarios passed; 1 failure; 2 missing prerequisites.
 Partial selection does not establish complete site acceptance.`)
     return
@@ -73,7 +75,7 @@ Partial selection does not establish complete site acceptance.`)
   const extensionPath = path.resolve(
     values.prod ? ".output/chrome-mv3" : ".output/chrome-mv3-dev",
   )
-  const evidenceDir = await fs.mkdtemp(path.join(tmpdir(), "aah-cdp-ui-"))
+  const evidenceDir = await createCdpRunDirectory("e2e-cdp", "cdp-ui")
   const build = {
     capturedAt: new Date().toISOString(),
     worktree: process.cwd(),
@@ -181,10 +183,10 @@ Partial selection does not establish complete site acceptance.`)
         prerequisite: () =>
           definition.id === "options"
             ? undefined
-            : accountPrerequisite() ??
+            : (accountPrerequisite() ??
               (definition.id === "key-editor" && !fields.length
                 ? "Supply --field for each expected native create-editor field"
-                : undefined),
+                : undefined)),
         run: () => inspect(definition.id, runs[definition.id]),
       })),
     })

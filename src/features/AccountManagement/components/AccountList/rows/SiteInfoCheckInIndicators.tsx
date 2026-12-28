@@ -19,19 +19,21 @@ import {
   ACCOUNT_CHECK_IN_AUTOMATION_KINDS,
   CHECK_IN_CONFIGURATION_ACTIONS,
   getAccountCheckInAutomationState,
-  getCheckInObservationTime,
   getSiteCheckInDisplayState,
   SITE_CHECK_IN_DISPLAY_KINDS,
 } from "~/features/AccountManagement/checkInStatus"
 import { useAccountDataContext } from "~/features/AccountManagement/data/AccountDataContext"
-import { useDialogStateContext } from "~/features/AccountManagement/dialogs/useDialogStateContext"
+import { useAccountDialogActions } from "~/features/AccountManagement/dialogs/useDialogStateContext"
 import { ACCOUNT_MANAGEMENT_TEST_IDS } from "~/features/AccountManagement/testIds"
+import { getDisabledMethodMessage } from "~/features/CheckIn/disabledMethodMessage"
 import { useCheckInRedetection } from "~/features/CheckIn/useCheckInRedetection"
 import { cn } from "~/lib/utils"
 import {
   getStaticAccountSiteRouteUrl,
   SITE_ROUTE_KINDS,
 } from "~/services/accounts/utils/siteRouteResolver"
+import { getCheckInObservationTime } from "~/services/checkin/autoCheckin/domain"
+import { isRewardStateCheckInMethod } from "~/services/checkin/autoCheckin/providers/registry"
 import { toAutoCheckinSkipReason } from "~/services/checkin/autoCheckin/skipReasons"
 import type { DisplaySiteData } from "~/types"
 import { translateAutoCheckinSkipReason } from "~/types/autoCheckin"
@@ -45,12 +47,15 @@ import {
 
 const logger = createLogger("AccountList.SiteInfo")
 
+const WRAPPED_TOOLTIP_CLASS = "max-w-[min(24rem,85vw)] whitespace-normal"
+
 interface CheckInStatusButtonProps {
   checkedIn: boolean
   disabled?: boolean
   source: "site" | "custom"
   label: string
   description?: string
+  wrapTooltip?: boolean
   onClick: () => void
   testId: string
 }
@@ -62,6 +67,7 @@ function CheckInStatusButton({
   source,
   label,
   description,
+  wrapTooltip,
   onClick,
   testId,
 }: CheckInStatusButtonProps) {
@@ -72,6 +78,7 @@ function CheckInStatusButton({
     <Tooltip
       content={[label, description].filter(Boolean).join(" · ")}
       position="top"
+      className={wrapTooltip ? WRAPPED_TOOLTIP_CLASS : undefined}
       wrapperClassName="flex items-center"
     >
       <IconButton
@@ -113,7 +120,7 @@ export function SiteInfoCheckInIndicators({
   const { t } = useTranslation(["account", "messages", "common"])
   const { handleMarkCustomCheckInAsCheckedIn } = useAccountActionsContext()
   const { preferences } = useUserPreferencesContext()
-  const { openEditAccount } = useDialogStateContext()
+  const { openEditAccount } = useAccountDialogActions()
   const { loadAccountData } = useAccountDataContext()
   const {
     redetect,
@@ -128,6 +135,8 @@ export function SiteInfoCheckInIndicators({
     translateAutoCheckinSkipReason(t, toAutoCheckinSkipReason(reason))
   const automationDescription = (() => {
     switch (automation.kind) {
+      case ACCOUNT_CHECK_IN_AUTOMATION_KINDS.ManualOnly:
+        return undefined
       case ACCOUNT_CHECK_IN_AUTOMATION_KINDS.AccountDisabled:
         return t("list.site.checkInAccountDisabled")
       case ACCOUNT_CHECK_IN_AUTOMATION_KINDS.GloballyDisabled:
@@ -181,6 +190,13 @@ export function SiteInfoCheckInIndicators({
 
   const formatTime = (time?: number) =>
     formatLocaleDateTime(time, t("list.site.notAvailable"))
+  const customPageHint =
+    !isAccountDisabled &&
+    site.checkIn.nativePagePath &&
+    (automation.kind === ACCOUNT_CHECK_IN_AUTOMATION_KINDS.ManualOnly ||
+      isRewardStateCheckInMethod(site.checkIn.selection.methodId))
+      ? t("list.site.openCustomCheckInPage")
+      : undefined
   const statusLabel = (() => {
     switch (siteState?.kind) {
       case SITE_CHECK_IN_DISPLAY_KINDS.Configuration:
@@ -193,6 +209,15 @@ export function SiteInfoCheckInIndicators({
             })
       case SITE_CHECK_IN_DISPLAY_KINDS.SiteDisabled:
         return t("list.site.checkInSiteDisabled")
+      case SITE_CHECK_IN_DISPLAY_KINDS.RewardUnavailable:
+        return [
+          getDisabledMethodMessage(t, undefined, siteState.message) ??
+            t("filter.checkIn.reward-unavailable"),
+          !isAccountDisabled &&
+            (customPageHint ?? t("list.site.openCheckInPage")),
+        ]
+          .filter(Boolean)
+          .join(" · ")
       case SITE_CHECK_IN_DISPLAY_KINDS.Outdated:
         return t("list.site.checkInStatusOutdated", {
           time: formatTime(siteState.observedAt),
@@ -210,7 +235,11 @@ export function SiteInfoCheckInIndicators({
         return `${failure} · ${previous}`
       }
       case SITE_CHECK_IN_DISPLAY_KINDS.Manual:
-        return t("list.site.checkInStatusManual")
+        if (automation.kind !== ACCOUNT_CHECK_IN_AUTOMATION_KINDS.ManualOnly)
+          return t("list.site.checkInStatusManual")
+        return isAccountDisabled
+          ? t("list.site.checkInManualOnlyDisabled")
+          : t("accountDialog:form.checkIn.status.manualOnly")
       default:
         return t("list.site.checkInStatusPending")
     }
@@ -218,7 +247,8 @@ export function SiteInfoCheckInIndicators({
   const StatusIcon =
     siteState?.kind === SITE_CHECK_IN_DISPLAY_KINDS.Configuration
       ? Settings2
-      : siteState?.kind === SITE_CHECK_IN_DISPLAY_KINDS.SiteDisabled
+      : siteState?.kind === SITE_CHECK_IN_DISPLAY_KINDS.SiteDisabled ||
+          siteState?.kind === SITE_CHECK_IN_DISPLAY_KINDS.RewardUnavailable
         ? CircleMinus
         : siteState?.kind === SITE_CHECK_IN_DISPLAY_KINDS.Failed
           ? TriangleAlert
@@ -227,6 +257,7 @@ export function SiteInfoCheckInIndicators({
             : Clock3
   const manual =
     siteState?.kind === SITE_CHECK_IN_DISPLAY_KINDS.Manual ||
+    siteState?.kind === SITE_CHECK_IN_DISPLAY_KINDS.RewardUnavailable ||
     siteState?.kind === SITE_CHECK_IN_DISPLAY_KINDS.SiteDisabled
   const configuration =
     siteState?.kind === SITE_CHECK_IN_DISPLAY_KINDS.Configuration
@@ -242,12 +273,21 @@ export function SiteInfoCheckInIndicators({
     <>
       {selectionDialog}
       <div className="flex shrink-0 items-center">
-        <div className="gap-y-density-1 flex items-center gap-x-1">
+        <div className="flex items-center gap-x-1 gap-y-density-1">
           {siteState &&
             siteState.kind !== SITE_CHECK_IN_DISPLAY_KINDS.Current && (
               <Tooltip
-                content={[statusLabel, automationDescription].join(" · ")}
+                content={[statusLabel, automationDescription]
+                  .filter(Boolean)
+                  .join(" · ")}
                 position="top"
+                className={
+                  siteState.kind === SITE_CHECK_IN_DISPLAY_KINDS.Failed ||
+                  siteState.kind ===
+                    SITE_CHECK_IN_DISPLAY_KINDS.RewardUnavailable
+                    ? WRAPPED_TOOLTIP_CLASS
+                    : undefined
+                }
                 wrapperClassName="flex items-center"
               >
                 <IconButton
@@ -305,9 +345,22 @@ export function SiteInfoCheckInIndicators({
           {siteState?.kind === SITE_CHECK_IN_DISPLAY_KINDS.Current && (
             <CheckInStatusButton
               source="site"
+              wrapTooltip={Boolean(siteState.message || customPageHint)}
               checkedIn={siteState.checkedIn}
-              label={checkInLabel(siteState.checkedIn)}
-              description={automationDescription}
+              label={
+                siteState.deviceClaimedToday
+                  ? t("autoCheckin:skipReasons.device_claimed_today")
+                  : checkInLabel(siteState.checkedIn)
+              }
+              description={
+                [
+                  automationDescription,
+                  getDisabledMethodMessage(t, undefined, siteState.message),
+                  customPageHint,
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || undefined
+              }
               onClick={() => void handleCheckIn("site")}
               disabled={
                 isAccountDisabled ||

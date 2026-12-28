@@ -10,12 +10,62 @@ export function getExtensionURL(path: string): string {
   return browser.runtime.getURL(path)
 }
 
+/** Connect an extension document to a background operation for its lifetime. */
+export function connectRuntime(name: string) {
+  return browser.runtime.connect({ name })
+}
+
+/** Accept only our own extension documents, never a website content script. */
+export function onExtensionPageConnect(
+  name: string,
+  listener: (port: browser.runtime.Port) => void,
+) {
+  browser.runtime.onConnect?.addListener((port) => {
+    if (port.name !== name) return
+    if (!port.sender?.url?.startsWith(getExtensionURL(""))) {
+      port.disconnect()
+      return
+    }
+    listener(port)
+  })
+}
+
 /**
  * Returns the current extension runtime id when available.
  */
 export function getRuntimeId(): string | undefined {
   const runtimeId = (globalThis as any).browser?.runtime?.id
   return typeof runtimeId === "string" ? runtimeId : undefined
+}
+
+/** Opens a browser-managed Native Messaging host connection when supported. */
+export function connectNativeHost(
+  hostName: string,
+): browser.runtime.Port | undefined {
+  const browserRuntime = (globalThis as any).browser?.runtime
+  const chromeRuntime = (globalThis as any).chrome?.runtime
+  const runtime =
+    typeof browserRuntime?.connectNative === "function"
+      ? browserRuntime
+      : chromeRuntime
+  const connectNative = runtime?.connectNative
+  if (typeof connectNative !== "function") return undefined
+  return connectNative.call(runtime, hostName) as browser.runtime.Port
+}
+
+/** Returns the most recent runtime error message without exposing the API globally. */
+export function getRuntimeLastErrorMessage(): string | undefined {
+  const message =
+    (globalThis as any).browser?.runtime?.lastError?.message ??
+    (globalThis as any).chrome?.runtime?.lastError?.message
+  return typeof message === "string" ? message : undefined
+}
+
+/** Subscribes to extension runtime messages through the guarded browser API. */
+export function onRuntimeMessage(
+  listener: Parameters<typeof browser.runtime.onMessage.addListener>[0],
+): void {
+  browser.runtime.onMessage.addListener(listener)
 }
 
 export interface BrowserApiCapabilities {
@@ -46,8 +96,7 @@ export interface BrowserManagementSelfInfo {
  */
 export async function getManagementSelf(): Promise<BrowserManagementSelfInfo | null> {
   const getSelf = (globalThis as any).browser?.management?.getSelf as
-    | (() => Promise<BrowserManagementSelfInfo>)
-    | undefined
+    (() => Promise<BrowserManagementSelfInfo>) | undefined
 
   if (typeof getSelf !== "function") {
     return null
@@ -154,11 +203,18 @@ export function getExtensionVersion(fallback = "0.0.0"): string {
 
 /**
  * Reloads the extension runtime when the current browser exposes the API.
+ * Destructive maintenance can request errors instead of the default best effort.
  */
-export function reloadRuntime(): void {
+export function reloadRuntime(): void
+export function reloadRuntime(options: { throwOnError: boolean }): void
+export function reloadRuntime(options: { throwOnError?: boolean } = {}): void {
   try {
+    if (options.throwOnError && typeof browser.runtime.reload !== "function") {
+      throw new Error("Extension runtime reload is unavailable")
+    }
     browser.runtime.reload?.()
   } catch (error) {
+    if (options.throwOnError) throw error
     logger.warn("Failed to reload extension runtime", error)
   }
 }

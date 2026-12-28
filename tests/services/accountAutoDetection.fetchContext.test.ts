@@ -5,9 +5,13 @@ import {
   AUTO_DETECT_STRATEGIES,
 } from "~/constants/autoDetect"
 import { SITE_TYPES } from "~/constants/siteType"
+import * as browserSessions from "~/services/accountBrowserSession"
 import { AUTO_DETECT_FAILURE_REASONS } from "~/services/accounts/utils/autoDetectUtils"
 import { API_SERVICE_FETCH_CONTEXT_KINDS } from "~/services/apiTransport/type"
+import { PROTECTION_BYPASS_USER_COMMANDS } from "~/services/protectionBypass/contracts"
 import { AuthTypeEnum } from "~/types"
+import * as messages from "~/utils/browser/runtimeMessages"
+import { userCommandExecution } from "~~/tests/services/protectionBypass/fixtures"
 
 const {
   accountAutoDetectionMocks,
@@ -73,6 +77,61 @@ describe("accountAutoDetection", () => {
   beforeEach(() => {
     resetAccountAutoDetectionMocks()
   })
+
+  it.each(["connected", "limited", "signed out", "passive", "unreachable"])(
+    "handles Luna detection when %s",
+    async (scenario) => {
+      const tabs = vi
+        .spyOn(browserSessions, "getAccountBrowserSessionTabs")
+        .mockResolvedValue([{ id: 12 } as browser.tabs.Tab])
+      const send = vi
+        .spyOn(messages, "sendTabMessageWithRetry")
+        .mockResolvedValueOnce({ session: null })
+        .mockResolvedValue(
+          scenario === "limited"
+            ? { rateLimited: true, retryAfter: "1" }
+            : scenario === "signed out"
+              ? { session: null }
+              : {
+                  session: { id: "lease", userId: "42", username: "test-user" },
+                },
+        )
+      if (scenario === "unreachable")
+        send.mockRejectedValue(new Error("tab closed"))
+      mockLoadBootstrapFacts.mockResolvedValue({ displayName: "Luna" })
+      try {
+        const result = await autoDetectAccount(
+          "https://luna-ai.shop",
+          AuthTypeEnum.Cookie,
+          scenario === "passive"
+            ? undefined
+            : userCommandExecution(
+                PROTECTION_BYPASS_USER_COMMANDS.DetectAccount,
+              ),
+          undefined,
+          { connectBrowserCookieSession: true },
+        )
+        if (scenario === "connected") {
+          expect(result).toMatchObject({
+            success: true,
+            data: { userId: "42", username: "test-user", accessToken: "" },
+          })
+        } else if (scenario === "limited") {
+          expect(result).toMatchObject({
+            success: false,
+            detailedError: { type: "rate_limited" },
+          })
+        } else {
+          expect(result.success).toBe(false)
+          expect(result.detailedError?.type).not.toBe("rate_limited")
+        }
+        expect(send).toHaveBeenCalledTimes(scenario === "passive" ? 0 : 2)
+      } finally {
+        tabs.mockRestore()
+        send.mockRestore()
+      }
+    },
+  )
 
   it("preserves privacy-safe auto-detect metadata in success responses", async () => {
     const autoDetectContext = {
@@ -177,6 +236,7 @@ describe("accountAutoDetection", () => {
       }),
     })
     expect(mockGetOrCreateAccessToken).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://status.example.com",
       fetchContext: currentTabFetchContext("https://status.example.com"),
       auth: {
@@ -185,6 +245,7 @@ describe("accountAutoDetection", () => {
       },
     })
     expect(mockLoadBootstrapFacts).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://status.example.com",
       fetchContext: currentTabFetchContext("https://status.example.com"),
       auth: {
@@ -221,6 +282,7 @@ describe("accountAutoDetection", () => {
     expect(result.success).toBe(true)
     expect(result.data?.fetchContext).toEqual(fetchContext)
     expect(mockGetOrCreateAccessToken).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://browser-context.example.com",
       fetchContext,
       auth: {
@@ -229,6 +291,7 @@ describe("accountAutoDetection", () => {
       },
     })
     expect(mockLoadBootstrapFacts).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://browser-context.example.com",
       fetchContext,
       auth: {
@@ -270,6 +333,7 @@ describe("accountAutoDetection", () => {
     expect(result.success).toBe(true)
     expect(result.data).not.toHaveProperty("fetchContext")
     expect(mockGetOrCreateAccessToken).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://malformed.example.com",
       auth: {
         authType: AuthTypeEnum.Cookie,
@@ -277,6 +341,7 @@ describe("accountAutoDetection", () => {
       },
     })
     expect(mockLoadBootstrapFacts).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://malformed.example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -315,6 +380,7 @@ describe("accountAutoDetection", () => {
     expect(result.success).toBe(true)
     expect(result.data?.fetchContext).toEqual(legacyFetchContext)
     expect(mockGetOrCreateAccessToken).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://legacy-context.example.com",
       fetchContext: legacyFetchContext,
       auth: {
@@ -392,6 +458,7 @@ describe("accountAutoDetection", () => {
       }),
     })
     expect(mockLoadBootstrapFacts).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://status.example.com",
       fetchContext: currentTabFetchContext("https://status.example.com"),
       auth: {
@@ -400,6 +467,7 @@ describe("accountAutoDetection", () => {
     })
     expect(mockFetchSupportCheckIn).toHaveBeenCalledWith(
       {
+        directRequestReason: "caller_managed" as const,
         baseUrl: "https://status.example.com",
         fetchContext: currentTabFetchContext("https://status.example.com"),
         auth: {
@@ -443,6 +511,7 @@ describe("accountAutoDetection", () => {
       authType: AuthTypeEnum.Cookie,
     })
     expect(mockFetchUserInfo).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://cookie.example.com",
       fetchContext: currentTabFetchContext("https://cookie.example.com"),
       auth: {
@@ -451,6 +520,7 @@ describe("accountAutoDetection", () => {
       },
     })
     expect(mockLoadBootstrapFacts).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://cookie.example.com",
       fetchContext: currentTabFetchContext("https://cookie.example.com"),
       auth: {
@@ -492,6 +562,7 @@ describe("accountAutoDetection", () => {
       authType: AuthTypeEnum.AccessToken,
     })
     expect(mockGetOrCreateAccessToken).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://cookie.example.com",
       fetchContext: currentTabFetchContext("https://cookie.example.com"),
       auth: {
@@ -500,6 +571,7 @@ describe("accountAutoDetection", () => {
       },
     })
     expect(mockLoadBootstrapFacts).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://cookie.example.com",
       fetchContext: currentTabFetchContext("https://cookie.example.com"),
       auth: {
@@ -538,6 +610,7 @@ describe("accountAutoDetection", () => {
       accessToken: "fallback-token",
     })
     expect(mockGetOrCreateAccessToken).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://cookie.example.com",
       fetchContext: currentTabFetchContext("https://cookie.example.com"),
       auth: {
@@ -578,6 +651,7 @@ describe("accountAutoDetection", () => {
       siteType: SITE_TYPES.VELOERA,
     })
     expect(mockGetOrCreateAccessToken).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://veloera.example.com",
       fetchContext: currentTabFetchContext("https://veloera.example.com"),
       auth: {
@@ -586,6 +660,7 @@ describe("accountAutoDetection", () => {
       },
     })
     expect(mockLoadBootstrapFacts).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://veloera.example.com",
       fetchContext: currentTabFetchContext("https://veloera.example.com"),
       auth: {

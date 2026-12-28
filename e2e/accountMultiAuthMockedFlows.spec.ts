@@ -1,10 +1,13 @@
 import type { BrowserContext, Route, Worker } from "@playwright/test"
 
 import { SITE_TYPES } from "~/constants/siteType"
-import { ACCOUNT_MANAGEMENT_TEST_IDS } from "~/features/AccountManagement/testIds"
+import {
+  ACCOUNT_MANAGEMENT_TEST_IDS,
+  getAccountManagementSiteTypeOptionTestId,
+} from "~/features/AccountManagement/testIds"
+import { selectForStorage } from "~/services/accountSiteDefinitions/accountCookies"
 import { OPTIONAL_PERMISSION_IDS } from "~/services/permissions/permissionManager"
 import { AuthTypeEnum } from "~/types"
-import { extractSessionCookieHeader } from "~/utils/browser/cookieString"
 import { expect, test } from "~~/e2e/fixtures/extensionTest"
 import {
   readStoredAccounts,
@@ -12,6 +15,7 @@ import {
   saveManualAccountFromApp,
 } from "~~/e2e/scenarios/accountManualAdd"
 import {
+  createStoredAccount,
   forceExtensionLanguage,
   installExtensionPageGuards,
   seedStoredAccounts,
@@ -27,6 +31,7 @@ import {
 import { openAccountManagementPage } from "~~/e2e/utils/realSite/accountAdd"
 
 const MOCKED_MULTI_ACCOUNT_SITE_URL = "https://multi-account.example.com"
+const PERMISSION_PROBE_TOKEN = "permission-probe-token"
 const MOCKED_ACCOUNT_BY_ACCESS_TOKEN = {
   "e2e-access-token-a": {
     id: "101",
@@ -38,7 +43,7 @@ const MOCKED_ACCOUNT_BY_ACCESS_TOKEN = {
     username: "token-user-b",
     quota: 22_000,
   },
-  "permission-probe-token": {
+  [PERMISSION_PROBE_TOKEN]: {
     id: "200",
     username: "permission-probe-user",
     quota: 1_000,
@@ -146,7 +151,10 @@ test("saves two access-token accounts on the same mocked site", async ({
     page,
     serviceWorker,
     accountIds: accounts.map((account) => account.id),
-    expectedQuotas: [11_000, 22_000],
+    expectedBalances: ["0.022", "0.044"].map((value) => ({
+      asset: { kind: "currency", code: "USD" },
+      value,
+    })),
   })
   expect(refreshedAccounts).toEqual(
     expect.arrayContaining([
@@ -154,14 +162,12 @@ test("saves two access-token accounts on the same mocked site", async ({
         account_info: expect.objectContaining({
           id: "101",
           username: "token-user-a",
-          quota: 11_000,
         }),
       }),
       expect.objectContaining({
         account_info: expect.objectContaining({
           id: "102",
           username: "token-user-b",
-          quota: 22_000,
         }),
       }),
     ]),
@@ -174,7 +180,17 @@ test("grants cookie-auth optional permissions and saves two cookie accounts on t
   page,
 }) => {
   const serviceWorker = await getServiceWorker(context)
-  await seedStoredAccounts(serviceWorker, [])
+  await seedStoredAccounts(serviceWorker, [
+    createStoredAccount({
+      id: "permission-probe-account",
+      site_name: "Mocked Multi Account",
+      site_url: MOCKED_MULTI_ACCOUNT_SITE_URL,
+      account_info: {
+        ...MOCKED_ACCOUNT_BY_ACCESS_TOKEN[PERMISSION_PROBE_TOKEN],
+        access_token: PERMISSION_PROBE_TOKEN,
+      },
+    }),
+  ])
   await seedUserPreferences(serviceWorker, {
     tempWindowFallback: {
       enabled: true,
@@ -182,21 +198,7 @@ test("grants cookie-auth optional permissions and saves two cookie accounts on t
     warnOnDuplicateAccountAdd: false,
   })
 
-  await saveManualAccountFromApp({
-    page,
-    extensionId,
-    serviceWorker,
-    baseUrl: MOCKED_MULTI_ACCOUNT_SITE_URL,
-    siteType: SITE_TYPES.NEW_API,
-    account: {
-      authType: AuthTypeEnum.AccessToken,
-      siteName: "Mocked Multi Account",
-      username: "permission-probe-user",
-      userId: "200",
-      accessToken: "permission-probe-token",
-    },
-  })
-
+  await openAccountManagementPage({ page, extensionId })
   const optionalPermissions = await getManifestOptionalPermissions(page)
   const cookieAuthPermissions =
     getCookieAuthOptionalPermissions(optionalPermissions)
@@ -258,7 +260,10 @@ test("grants cookie-auth optional permissions and saves two cookie accounts on t
     page,
     serviceWorker,
     accountIds: accounts.map((account) => account.id),
-    expectedQuotas: [33_000, 44_000],
+    expectedBalances: ["0.066", "0.088"].map((value) => ({
+      asset: { kind: "currency", code: "USD" },
+      value,
+    })),
   })
   expect(refreshedAccounts).toEqual(
     expect.arrayContaining([
@@ -268,7 +273,6 @@ test("grants cookie-auth optional permissions and saves two cookie accounts on t
         account_info: expect.objectContaining({
           id: "201",
           username: "cookie-user-a",
-          quota: 33_000,
         }),
       }),
       expect.objectContaining({
@@ -277,7 +281,6 @@ test("grants cookie-auth optional permissions and saves two cookie accounts on t
         account_info: expect.objectContaining({
           id: "202",
           username: "cookie-user-b",
-          quota: 44_000,
         }),
       }),
     ]),
@@ -325,7 +328,7 @@ test("imports browser session cookies into the manual form and saves a cookie ac
   await dialog.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.manualAddButton).click()
   await dialog.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.siteTypeTrigger).click()
   await page
-    .getByRole("option", { name: SITE_TYPES.NEW_API, exact: true })
+    .getByTestId(getAccountManagementSiteTypeOptionTestId(SITE_TYPES.NEW_API))
     .click()
   await dialog
     .getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.siteNameInput)
@@ -501,7 +504,8 @@ async function installMockedTempWindowCookieAuthBridge(serviceWorker: Worker) {
 
       if (
         message?.action === "checkCapGuard" ||
-        message?.action === "checkCloudflareGuard"
+        message?.action === "checkCloudflareGuard" ||
+        message?.action === "checkAliyunGuard"
       ) {
         return respond({
           success: true,
@@ -643,6 +647,11 @@ async function stubCredentialIsolatedNewApiSiteRoutes(context: BrowserContext) {
       return
     }
 
+    if (method === "GET" && url.pathname === "/api/user/xingya-checkin") {
+      await fulfillJson(200, { success: false, message: "Unsupported route" })
+      return
+    }
+
     if (method === "GET" && url.pathname === "/api/user/checkin") {
       await fulfillJson(200, {
         success: true,
@@ -703,7 +712,7 @@ function resolveMockedAuthenticatedAccount(headers: Record<string, string>) {
   }
 
   const cookieHeader = headers.cookie ?? ""
-  const sessionCookie = extractSessionCookieHeader(cookieHeader)
+  const sessionCookie = selectForStorage(undefined, "", cookieHeader)
   if (sessionCookie && sessionCookie in MOCKED_ACCOUNT_BY_SESSION_COOKIE) {
     return MOCKED_ACCOUNT_BY_SESSION_COOKIE[
       sessionCookie as keyof typeof MOCKED_ACCOUNT_BY_SESSION_COOKIE

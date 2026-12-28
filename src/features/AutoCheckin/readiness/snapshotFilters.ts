@@ -1,11 +1,23 @@
 import type { TFunction } from "i18next"
 
+import {
+  AUTO_CHECKIN_METHOD_IDS,
+  CHECK_IN_CAMPAIGN_END_MESSAGES,
+} from "~/constants/checkIn"
+import { translateAutoCheckinMessageKey } from "~/features/AutoCheckin/utils/autoCheckin"
+import { getDisabledMethodMessage } from "~/features/CheckIn/disabledMethodMessage"
 import { compareAccountDisplayNames } from "~/services/accounts/utils/accountDisplayName"
+import {
+  isManualOnlyCheckInMethod,
+  isRewardStateCheckInMethod,
+} from "~/services/checkin/autoCheckin/providers/registry"
 import {
   AUTO_CHECKIN_SKIP_CATEGORY,
   getCheckinSkipReasonCategory,
 } from "~/services/checkin/autoCheckin/reasonCatalog"
 import {
+  AUTO_CHECKIN_SKIP_REASON,
+  CHECK_IN_RESULT_MESSAGE_KEYS,
   CHECKIN_RESULT_STATUS,
   translateAutoCheckinSkipReason,
   type AutoCheckinAccountSnapshot,
@@ -64,6 +76,9 @@ export function getAutoCheckinSnapshotReadinessCategory(
     case AUTO_CHECKIN_SKIP_CATEGORY.UNSUPPORTED:
       return SNAPSHOT_READINESS_FILTER.UNSUPPORTED
     case AUTO_CHECKIN_SKIP_CATEGORY.EXPECTED:
+      // Spending or a new site day can reopen a claim after the last skip.
+      if (snapshot.skipReason === AUTO_CHECKIN_SKIP_REASON.DAILY_BALANCE_FULL)
+        return SNAPSHOT_READINESS_FILTER.TEMPORARILY_UNAVAILABLE
       // Routine skips (e.g. already checked today) fall back to live readiness.
       break
   }
@@ -75,6 +90,75 @@ export function getAutoCheckinSnapshotReadinessCategory(
     return SNAPSHOT_READINESS_FILTER.DISABLED
   }
   return SNAPSHOT_READINESS_FILTER.SETUP_REQUIRED
+}
+
+/** Keep the reason shown in the readiness table searchable in the current language. */
+function reasonMessage(
+  t: TFunction,
+  reason: AutoCheckinAccountSnapshot["skipReason"],
+  methodId?: string,
+  message?: AutoCheckinAccountSnapshot["skipMessage"],
+) {
+  if (!reason) return ""
+  if (
+    reason === AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED &&
+    typeof message === "object" &&
+    message?.messageKey ===
+      CHECK_IN_RESULT_MESSAGE_KEYS.DashboardSessionRequired
+  )
+    return t(CHECK_IN_RESULT_MESSAGE_KEYS.DashboardSessionRequired)
+  if (reason === AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED) {
+    const disabled = getDisabledMethodMessage(t, methodId, message)
+    if (disabled) return disabled
+  }
+  return translateAutoCheckinSkipReason(t, reason)
+}
+
+/** A manual JarvisAI claim can fail while automatic participation is off. */
+export function getAutoCheckinSnapshotStatusReason(
+  snapshot: AutoCheckinAccountSnapshot,
+  t: TFunction,
+) {
+  const latest = snapshot.lastResult
+  if (
+    !snapshot.skipReason &&
+    latest?.reasonCode === AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED &&
+    latest.messageKey === CHECK_IN_RESULT_MESSAGE_KEYS.DailyLoginRequired
+  )
+    return translateAutoCheckinMessageKey(
+      t,
+      latest.messageKey,
+      latest.messageParams,
+    )
+  if (
+    !snapshot.skipReason ||
+    (latest?.methodId === AUTO_CHECKIN_METHOD_IDS.JarvisAiDailyCheckIn &&
+      (!snapshot.disabledMethodId ||
+        snapshot.disabledMethodId === latest.methodId) &&
+      (latest.status === CHECKIN_RESULT_STATUS.FAILED ||
+        latest.status === CHECKIN_RESULT_STATUS.UNCERTAIN))
+  )
+    return reasonMessage(t, latest?.reasonCode, latest?.methodId)
+  if (snapshot.skipReason === AUTO_CHECKIN_SKIP_REASON.DAILY_BALANCE_FULL)
+    return t("autoCheckin:providerFallback.openMindsFullHint")
+  if (
+    snapshot.skipReason === AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED &&
+    snapshot.campaignEnd
+  )
+    return t(CHECK_IN_CAMPAIGN_END_MESSAGES[snapshot.campaignEnd])
+  if (
+    snapshot.skipReason === AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED &&
+    (isManualOnlyCheckInMethod(snapshot.disabledMethodId) ||
+      isRewardStateCheckInMethod(snapshot.disabledMethodId)) &&
+    !snapshot.skipMessage
+  )
+    return t("autoCheckin:snapshot.manualRewardUnconfirmed")
+  return reasonMessage(
+    t,
+    snapshot.skipReason,
+    snapshot.disabledMethodId,
+    snapshot.skipMessage,
+  )
 }
 
 /**
@@ -125,17 +209,24 @@ export function filterAutoCheckinSnapshots(
       if (!matchesStatus) return false
       if (!normalizedKeyword) return true
 
-      const skipReason = snapshot.skipReason
-        ? translateAutoCheckinSkipReason(t, snapshot.skipReason)
-        : ""
-      const latestReason = snapshot.lastResult?.reasonCode
-        ? translateAutoCheckinSkipReason(t, snapshot.lastResult.reasonCode)
-        : ""
+      const skipReason = reasonMessage(
+        t,
+        snapshot.skipReason,
+        snapshot.disabledMethodId,
+      )
+      const latestReason = reasonMessage(
+        t,
+        snapshot.lastResult?.reasonCode,
+        snapshot.lastResult?.methodId,
+      )
       return (
         snapshot.accountName.toLowerCase().includes(normalizedKeyword) ||
         String(snapshot.accountId).toLowerCase().includes(normalizedKeyword) ||
         skipReason.toLowerCase().includes(normalizedKeyword) ||
-        latestReason.toLowerCase().includes(normalizedKeyword)
+        latestReason.toLowerCase().includes(normalizedKeyword) ||
+        getAutoCheckinSnapshotStatusReason(snapshot, t)
+          .toLowerCase()
+          .includes(normalizedKeyword)
       )
     })
     .sort((a, b) =>

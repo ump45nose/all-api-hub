@@ -19,10 +19,13 @@ export function TokenSearchBar({
   const { t } = useTranslation("keyManagement")
 
   return (
-    <div className="mb-density-4">
+    <div>
       <Input
         type="text"
         placeholder={t("searchPlaceholder")}
+        autoComplete="off"
+        spellCheck={false}
+        autoCapitalize="none"
         value={searchTerm}
         onChange={(e) => setSearchTerm(e.target.value)}
         leftIcon={<Search className="h-4 w-4" />}

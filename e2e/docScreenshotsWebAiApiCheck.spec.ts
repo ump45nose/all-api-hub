@@ -60,6 +60,8 @@ const LOCALES = {
     nav: ["社区", "文档", "API"],
     open: "打开",
     pass: "通过",
+    groupByType: "按类型",
+    copyAllModels: "复制全部 (4)",
   },
   en: {
     ui: "en",
@@ -70,6 +72,8 @@ const LOCALES = {
     nav: ["Community", "Docs", "API"],
     open: "Open",
     pass: "Pass",
+    groupByType: "Type",
+    copyAllModels: "Copy all (4)",
   },
   ja: {
     ui: "ja",
@@ -80,6 +84,20 @@ const LOCALES = {
     nav: ["コミュニティ", "ドキュメント", "API"],
     open: "開く",
     pass: "成功",
+    groupByType: "タイプ",
+    copyAllModels: "すべてコピー（4）",
+  },
+  de: {
+    ui: "de",
+    heading: "Funktionierende Relay-Schlüssel — Woche 42",
+    body: "Die stabilen Testzugänge für diesen Monat:",
+    tag: "Verifiziert",
+    reply: "Danke fürs Teilen.",
+    nav: ["Community", "Dokumente", "API"],
+    open: "Öffnen",
+    pass: "Bestanden",
+    groupByType: "Typ",
+    copyAllModels: "Alle kopieren (4)",
   },
 } as const
 
@@ -129,6 +147,7 @@ async function openApiCheckModal(
   const serviceWorker = await getServiceWorker(context)
   await seedUserPreferences(serviceWorker, {
     language: copy.ui,
+    appearance: { textSize: "large" },
     webAiApiCheck: {
       enabled: true,
       contextMenu: { enabled: true },
@@ -154,7 +173,15 @@ async function openApiCheckModal(
       contentType: "application/json",
       body: JSON.stringify({
         success: true,
-        data: [{ id: "gpt-4o-mini" }, { id: "claude-3-7-sonnet" }],
+        data: [
+          { id: "gpt-4o-mini", owned_by: "openai" },
+          { id: "dall-e-3", owned_by: "openai" },
+          { id: "text-embedding-3-small", owned_by: "openai" },
+          {
+            id: "fixture-extremely-long-model-id-0123456789-abcdefghijklmnopqrstuvwxyz-ABCDE",
+            owned_by: "fixture-lab",
+          },
+        ],
       }),
     }),
   )
@@ -263,7 +290,9 @@ test(`captures web AI API check screenshots (${localeKey})`, async ({
 
   const contentHost = page.locator("all-api-hub-redemption-toast")
   const modal = contentHost.getByTestId(WEB_AI_API_CHECK_TEST_IDS.modal)
-  const dialog = modal.getByRole("dialog")
+  const dialog = modal.locator(
+    '[role="dialog"][aria-labelledby="api-check-modal-title"]',
+  )
   const shotDir = outDir as string
 
   // 1. Modal in the host page, showing the source post behind the overlay.
@@ -284,8 +313,6 @@ test(`captures web AI API check screenshots (${localeKey})`, async ({
   })
 
   // 3. Run the probes so the result rows are populated, then capture again.
-  // The probe rows live in the scroll container; each has a run control whose
-  // label flips to Retry after the first run.
   for (const probeId of [
     API_VERIFICATION_PROBE_IDS.Models,
     API_VERIFICATION_PROBE_IDS.TextGeneration,
@@ -293,20 +320,17 @@ test(`captures web AI API check screenshots (${localeKey})`, async ({
     const probe = modal.getByTestId(getWebAiApiCheckProbeTestId(probeId))
     await expect(probe).toBeVisible()
     const runButton = probe
+      .locator("[data-verification-summary]")
       .getByRole("button", {
-        name: /^(测试|Test|Run|テスト|再試行|Retry)$/,
+        name: /^(运行|Run|実行|Ausführen)$/,
       })
-      .first()
     await expect(runButton).toBeEnabled()
     await runButton.click()
-    // The row flips to a stop control while it runs; wait for the run control
-    // to come back instead of guessing at a fixed delay.
     await expect(
-      probe.getByRole("button", {
-        name: /^(测试|Test|重试|Retry|テスト|再試行)$/,
+      probe.locator("[data-verification-summary]").getByText(copy.pass, {
+        exact: true,
       }),
     ).toBeVisible({ timeout: 30_000 })
-    await expect(probe.getByText(copy.pass, { exact: true })).toBeAttached()
   }
 
   // Bring the probe cards (and their pass badges) into view.
@@ -317,32 +341,26 @@ test(`captures web AI API check screenshots (${localeKey})`, async ({
     element.scrollIntoView({ block: "center", behavior: "instant" }),
   )
 
-  // Collapse the execution-result disclosures so both passing cards fit in one
-  // frame; the JSON payloads are noise at README scale.
+  // Collapse open probe details so both passing summaries fit in one frame.
   for (const probeId of [
     API_VERIFICATION_PROBE_IDS.Models,
     API_VERIFICATION_PROBE_IDS.TextGeneration,
   ]) {
     const disclosure = modal
       .getByTestId(getWebAiApiCheckProbeTestId(probeId))
-      .getByRole("button", { name: /执行结果|Execution result|実行結果/ })
-    if (
-      (await disclosure.count()) > 0 &&
-      (await disclosure.first().getAttribute("aria-expanded")) === "true"
-    ) {
-      await disclosure.first().click()
-    }
+      .locator('[data-verification-summary] button[aria-expanded="true"]')
+    if (await disclosure.count()) await disclosure.click()
   }
   await modelsProbe.evaluate((element) =>
     element.scrollIntoView({ block: "center", behavior: "instant" }),
   )
   await modal
     .getByRole("button", {
-      name: /^(生成绘图|Run drawing test|描画テストを実行)$/,
+      name: /^(生成绘图|Run drawing test|描画テストを実行|Zeichentest starten)$/,
     })
     .click()
   const preview = modal.getByTestId("pelican-svg-preview")
-  await expect(preview).toBeVisible({ timeout: 10000 })
+  await expect(preview).toBeAttached()
   await expect
     .poll(() =>
       preview.evaluate(
@@ -350,12 +368,7 @@ test(`captures web AI API check screenshots (${localeKey})`, async ({
       ),
     )
     .toBe(true)
-  // Keep the capability list as the main subject; a drawing is one available test.
-  await modal
-    .getByTestId("verification-tools")
-    .getByRole("button", { name: /执行结果|Execution result|実行結果/ })
-    .first()
-    .click()
+  // Keep the drawing result collapsed so the capability list remains in view.
   await expect(preview).toBeHidden()
   await modelsProbe.evaluate((element) =>
     element.scrollIntoView({ block: "start", behavior: "instant" }),
@@ -375,6 +388,100 @@ test(`captures web AI API check screenshots (${localeKey})`, async ({
   await waitForDocVisuals(page)
   await page.screenshot({
     path: `${shotDir}/web-ai-api-check-results.png`,
+    animations: "disabled",
+  })
+
+  const modelsDisclosure = modelsProbe.locator(
+    '[data-verification-summary] button[aria-expanded="false"]',
+  )
+  if (await modelsDisclosure.count()) await modelsDisclosure.click()
+  const longModel = modal.locator(
+    'article[data-model-id^="fixture-extremely-long-model-id"]',
+  )
+  await expect(longModel).toBeAttached()
+  await longModel.scrollIntoViewIfNeeded()
+  const rowToggle = longModel.locator("button[aria-controls]")
+  if ((await rowToggle.getAttribute("aria-expanded")) !== "true") {
+    await rowToggle.click()
+  }
+  await expect(
+    longModel
+      .getByText("fixture-extremely-long-model-id", { exact: false })
+      .last(),
+  ).toBeVisible()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" })
+  await page.keyboard.press("Escape")
+  await expect(longModel).toBeVisible()
+  await waitForDocVisuals(page)
+  const shadowLayout = await modal.evaluate((element) => {
+    const root = element.getRootNode()
+    const dialogElement = element.querySelector('[role="dialog"]')
+    const longRow = element.querySelector(
+      'article[data-model-id^="fixture-extremely-long-model-id"]',
+    )
+    return {
+      inShadowRoot: root instanceof ShadowRoot,
+      styleCount:
+        root instanceof ShadowRoot ? root.querySelectorAll("style").length : 0,
+      textSize: element
+        .closest("[data-theme-text-size]")
+        ?.getAttribute("data-theme-text-size"),
+      dialogWidth: dialogElement?.clientWidth ?? 0,
+      dialogScrollWidth: dialogElement?.scrollWidth ?? 0,
+      rowScrollWidth: longRow?.scrollWidth ?? 0,
+      rowClientWidth: longRow?.clientWidth ?? 0,
+    }
+  })
+  expect(shadowLayout.inShadowRoot).toBe(true)
+  expect(shadowLayout.styleCount).toBeGreaterThan(0)
+  expect(shadowLayout.textSize).toBe("large")
+  expect(shadowLayout.rowClientWidth).toBeGreaterThan(0)
+  expect(shadowLayout.dialogScrollWidth).toBeLessThanOrEqual(
+    shadowLayout.dialogWidth,
+  )
+  expect(shadowLayout.rowScrollWidth).toBeLessThanOrEqual(
+    shadowLayout.rowClientWidth,
+  )
+  const grouping = modal.getByRole("button", {
+    name: copy.groupByType,
+    exact: true,
+  })
+  const copyAll = modal.getByRole("button", {
+    name: copy.copyAllModels,
+    exact: true,
+  })
+  const groupingBox = (await grouping.boundingBox())!
+  const copyBox = (await copyAll.boundingBox())!
+  expect(groupingBox.x + groupingBox.width).toBeLessThan(copyBox.x)
+  expect(Math.abs(groupingBox.y - copyBox.y)).toBeLessThanOrEqual(4)
+  await modal
+    .locator('article[data-model-id="gpt-4o-mini"]')
+    .scrollIntoViewIfNeeded()
+  await expect(
+    modal.locator('article[data-model-id="gpt-4o-mini"]'),
+  ).toBeInViewport()
+  await dialog.screenshot({
+    path: `${shotDir}/ac-8-shadow-large-390-${localeKey}.png`,
+    animations: "disabled",
+  })
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
+  await waitForDocVisuals(page)
+  await dialog.screenshot({
+    path: `${shotDir}/ac-8-shadow-large-390-light-${localeKey}.png`,
+    animations: "disabled",
+  })
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" })
+  await waitForDocVisuals(page)
+  await longModel.screenshot({
+    path: `${shotDir}/ac-8-shadow-long-expanded-${localeKey}.png`,
+    animations: "disabled",
+  })
+  await rowToggle.click()
+  await expect(rowToggle).toHaveAttribute("aria-expanded", "false")
+  await longModel.screenshot({
+    path: `${shotDir}/ac-8-shadow-long-collapsed-${localeKey}.png`,
     animations: "disabled",
   })
 })

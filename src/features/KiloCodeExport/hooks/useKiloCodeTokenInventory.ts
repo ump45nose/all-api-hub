@@ -8,9 +8,9 @@ import {
 import { useTranslation } from "react-i18next"
 
 import toast from "~/lib/notify"
+import { ensureAccountKeyForUserCommand } from "~/services/accounts/keys/accountKeyCommands"
 import {
   accountKeySourceSignature,
-  ensureAccountKey,
   getCreatedAccountRuntimeKey,
   getCreatedAccountRuntimeKeyId,
   type AccountKeyCreationResult,
@@ -23,6 +23,7 @@ import { fetchDisplayAccountRuntimeKeys } from "~/services/accounts/utils/apiSer
 import type { DisplaySiteData, SiteAccount } from "~/types"
 
 import {
+  canExportToKiloCode,
   KILO_CODE_INVENTORY_STATUSES,
   type DefaultTokenCreateContext,
   type TokenInventoryState,
@@ -47,9 +48,10 @@ export function useKiloCodeTokenInventory({
   accountById: Map<string, SiteAccount>
   selectedSiteIds: string[]
 }) {
-  const { t } = useTranslation(["ui", "common", "messages"])
+  const { t } = useTranslation(["exportTools", "common", "messages"])
+  // Missing means no choice yet. null marks a lost selection, [] a manual clear.
   const [selectedTokenIdsBySite, setSelectedTokenIdsBySite] = useState<
-    Record<string, string[]>
+    Record<string, string[] | null>
   >({})
   const [tokenInventories, setTokenInventories] = useState<
     Record<string, TokenInventoryState>
@@ -169,7 +171,7 @@ export function useKiloCodeTokenInventory({
             [siteId]: {
               status: KILO_CODE_INVENTORY_STATUSES.Error,
               tokens: [],
-              errorMessage: t("ui:dialog.kiloCode.messages.loadTokensFailed"),
+              errorMessage: t("exportTools:kiloCode.messages.loadTokensFailed"),
             },
           }))
           return false
@@ -190,41 +192,35 @@ export function useKiloCodeTokenInventory({
               : KILO_CODE_INVENTORY_STATUSES.Loaded,
             tokens,
             errorMessage: missingCreatedKey
-              ? t("ui:dialog.kiloCode.messages.createTokenFailed")
+              ? t("exportTools:kiloCode.messages.createTokenFailed")
               : undefined,
           },
         }))
 
-        // UX: default-select the first token (common case is "one token per site"),
-        // and keep previous selections if they still exist after refresh.
         setSelectedTokenIdsBySite((prev) => {
-          const created = tokens.find((key) => key.id === createdId)
+          const selectable = tokens.filter(canExportToKiloCode)
+          const created = selectable.find((key) => key.id === createdId)
           if (created)
             return {
               ...prev,
               [siteId]: [getAccountRuntimeKeyExportId(created)],
             }
-          if (missingCreatedKey) return { ...prev, [siteId]: [] }
+          if (createdId) return { ...prev, [siteId]: [] }
 
-          const existingSelections = prev[siteId] ?? []
-          const remainingSelections = existingSelections.filter((id) =>
-            tokens.some((token) => getAccountRuntimeKeyExportId(token) === id),
+          const previous = prev[siteId]
+          if (previous === undefined) {
+            const [first] = selectable
+            return first
+              ? { ...prev, [siteId]: [getAccountRuntimeKeyExportId(first)] }
+              : prev
+          }
+          if (!previous?.length) return prev
+          const remaining = previous.filter((id) =>
+            selectable.some(
+              (token) => getAccountRuntimeKeyExportId(token) === id,
+            ),
           )
-          if (remainingSelections.length > 0) {
-            return { ...prev, [siteId]: remainingSelections }
-          }
-
-          const [firstToken] = tokens
-          if (!firstToken) {
-            if (!prev[siteId]) return prev
-            const { [siteId]: _unused, ...rest } = prev
-            return rest
-          }
-
-          return {
-            ...prev,
-            [siteId]: [getAccountRuntimeKeyExportId(firstToken)],
-          }
+          return { ...prev, [siteId]: remaining.length ? remaining : null }
         })
         return !missingCreatedKey
       } catch {
@@ -234,7 +230,7 @@ export function useKiloCodeTokenInventory({
           [siteId]: {
             status: KILO_CODE_INVENTORY_STATUSES.Error,
             tokens: [],
-            errorMessage: t("ui:dialog.kiloCode.messages.loadTokensFailed"),
+            errorMessage: t("exportTools:kiloCode.messages.loadTokensFailed"),
           },
         }))
         return false
@@ -250,7 +246,7 @@ export function useKiloCodeTokenInventory({
     const site = displayById.get(siteId)
     const account = accountById.get(siteId)
     if (!site || !account) {
-      toast.error(t("ui:dialog.kiloCode.messages.accountNotFound"))
+      toast.error(t("exportTools:kiloCode.messages.accountNotFound"))
       return
     }
 
@@ -275,7 +271,7 @@ export function useKiloCodeTokenInventory({
     }))
 
     try {
-      const ensured = await ensureAccountKey(site, {
+      const ensured = await ensureAccountKeyForUserCommand(site, {
         signal: controller.signal,
       })
       if (!isCurrent()) return
@@ -296,12 +292,12 @@ export function useKiloCodeTokenInventory({
       )
       if (!isCurrent()) return
       if (!loaded) return
-      toast.success(t("ui:dialog.kiloCode.messages.tokenCreated"), {
+      toast.success(t("exportTools:kiloCode.messages.tokenCreated"), {
         id: toastId,
       })
     } catch {
       if (!isCurrent()) return
-      toast.error(t("ui:dialog.kiloCode.messages.createTokenFailed"), {
+      toast.error(t("exportTools:kiloCode.messages.createTokenFailed"), {
         id: toastId,
       })
       setTokenInventories((prev) => ({
@@ -309,7 +305,7 @@ export function useKiloCodeTokenInventory({
         [siteId]: {
           status: KILO_CODE_INVENTORY_STATUSES.Error,
           tokens: prev[siteId]?.tokens ?? [],
-          errorMessage: t("ui:dialog.kiloCode.messages.createTokenFailed"),
+          errorMessage: t("exportTools:kiloCode.messages.createTokenFailed"),
         },
       }))
     } finally {

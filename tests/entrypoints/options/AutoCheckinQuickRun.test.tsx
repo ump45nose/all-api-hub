@@ -1,3 +1,4 @@
+import { act, renderHook } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -5,6 +6,7 @@ import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { SITE_TYPES } from "~/constants/siteType"
 import * as userPreferencesContext from "~/contexts/UserPreferencesContext"
 import AutoCheckin from "~/entrypoints/options/pages/AutoCheckin"
+import { useAutoCheckinStatusWorkspace } from "~/features/AutoCheckin/workspace/useAutoCheckinStatusWorkspace"
 import { DevPanel } from "~/features/DevPanel/DevPanel"
 import { DevPanelProvider } from "~/features/DevPanel/DevPanelSectionsContext"
 import { UpdateLogDialogProvider } from "~/features/UpdateLog"
@@ -26,6 +28,10 @@ import { AutoCheckinMessageTypes } from "~/services/runtimeMessaging/messageType
 import { CHECKIN_RESULT_STATUS } from "~/types/autoCheckin"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
 import { userCommandExecution } from "~~/tests/services/protectionBypass/fixtures"
+import {
+  buildDisplaySiteData,
+  buildSiteAccount,
+} from "~~/tests/test-utils/factories"
 import { fireEvent, render, screen, waitFor } from "~~/tests/test-utils/render"
 
 function createDeferred<T>() {
@@ -325,6 +331,138 @@ describe("AutoCheckin quick run", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("lets the user retry an unavailable check-in status", async () => {
+    const user = userEvent.setup()
+    sendAutoCheckinMessageMock.mockImplementationOnce(async () => ({
+      success: false,
+    }))
+    sendAutoCheckinMessageMock.mockImplementation(async (type: string) => {
+      if (type === AutoCheckinMessageTypes.GetStatus)
+        return {
+          success: true,
+          data: {
+            perAccount: {
+              alpha: {
+                accountId: "alpha",
+                accountName: "Recovered account",
+                status: CHECKIN_RESULT_STATUS.SUCCESS,
+                timestamp: 1700000000000,
+              },
+            },
+          },
+        }
+      return { success: true }
+    })
+    render(<AutoCheckin routeParams={{}} />)
+
+    const retry = await screen.findByRole("button", {
+      name: "autoCheckin:execution.retryStatusLoad",
+    })
+    await user.click(retry)
+    expect(await screen.findByText("Recovered account")).toBeVisible()
+    expect(
+      screen.queryByRole("button", {
+        name: "autoCheckin:execution.retryStatusLoad",
+      }),
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps the latest website account without dropping other pending lookups", async () => {
+    const pending = createDeferred<void>()
+    const lookups: string[] = []
+    sendAutoCheckinMessageMock.mockImplementation(async (type, payload) => {
+      if (type === AutoCheckinMessageTypes.GetAccountInfo) {
+        const id = payload.accountId
+        lookups.push(id)
+        await pending.promise
+        return { success: true, data: buildDisplaySiteData({ id }) }
+      }
+      return {
+        success: true,
+        data: {
+          perAccount: {
+            website: {
+              accountId: "website",
+              accountName: "Website",
+              status: CHECKIN_RESULT_STATUS.SKIPPED,
+              reasonCode: "manual_checkin_required",
+              timestamp: 1,
+            },
+            other: {
+              accountId: "other",
+              accountName: "Other",
+              status: CHECKIN_RESULT_STATUS.SUCCESS,
+              timestamp: 2,
+            },
+          },
+        },
+      }
+    })
+    const { result } = renderHook(() => useAutoCheckinStatusWorkspace(false))
+    await waitFor(() => expect(lookups).toHaveLength(2))
+    const saved = buildSiteAccount({
+      id: "website",
+      site_url: "https://updated.example",
+    })
+    vi.mocked(accountQueries.getAllAccounts).mockResolvedValue([saved])
+    await act(async () => {
+      await result.current.loadStatus()
+      pending.resolve()
+    })
+    expect(result.current.accountInfoById.website?.baseUrl).toBe(saved.site_url)
+    expect(result.current.accountInfoById.other?.id).toBe("other")
+    expect(lookups).toHaveLength(2)
+  })
+
+  it("refreshes the displayed CNY reward when the saved account rate changes", async () => {
+    const user = userEvent.setup()
+    const usePreferences = userPreferencesContext.useUserPreferencesContext
+    vi.spyOn(
+      userPreferencesContext,
+      "useUserPreferencesContext",
+    ).mockImplementation(() => ({
+      ...usePreferences(),
+      currencyType: "CNY",
+      currencyDisplay: "CNY",
+    }))
+    const savedAccount = buildSiteAccount({ id: "alpha", exchange_rate: 6.5 })
+    vi.mocked(accountQueries.getAllAccounts).mockResolvedValue([savedAccount])
+    sendAutoCheckinMessageMock.mockImplementation(async (type: string) => {
+      if (type === AutoCheckinMessageTypes.GetAccountInfo)
+        return {
+          success: true,
+          data: buildDisplaySiteData({ id: "alpha", exchangeRate: 6.5 }),
+        }
+      if (type === AutoCheckinMessageTypes.GetStatus)
+        return {
+          success: true,
+          data: {
+            perAccount: {
+              alpha: {
+                accountId: "alpha",
+                accountName: "Alpha",
+                status: CHECKIN_RESULT_STATUS.SUCCESS,
+                timestamp: 1700000000000,
+                reward: { quota: 500000 },
+              },
+            },
+          },
+        }
+      return { success: true }
+    })
+    render(<AutoCheckin routeParams={{}} />)
+
+    expect(await screen.findByText("+¥6.50")).toBeVisible()
+    vi.mocked(accountQueries.getAllAccounts).mockResolvedValue([
+      { ...savedAccount, exchange_rate: 7.25 },
+    ])
+    await user.click(
+      screen.getByRole("button", { name: "autoCheckin:execution.runNow" }),
+    )
+    expect(await screen.findByText("+¥7.25")).toBeVisible()
+    expect(screen.queryByText("+¥6.50")).not.toBeInTheDocument()
+  })
+
   it("captures the popup source when routeParams.runNow triggers a run", async () => {
     const navigation = await import("~/utils/navigation/optionsPage")
     const navigateWithinOptionsPageSpy = vi
@@ -502,7 +640,7 @@ describe("AutoCheckin quick run", () => {
     expect(pendingButton).toBeDisabled()
     expect(pendingButton).toHaveAttribute("aria-busy", "true")
     const refreshButton = screen.getByRole("button", {
-      name: "autoCheckin:execution.refresh",
+      name: "common:actions.refresh",
     })
     expect(refreshButton).toBeDisabled()
     expect(refreshButton).not.toHaveAttribute("aria-busy")

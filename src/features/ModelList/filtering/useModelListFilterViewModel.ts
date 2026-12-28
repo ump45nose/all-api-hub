@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next"
 
 import {
   ALL_ACCOUNTS_SOURCE_VALUE,
+  MODEL_LIST_GROUP_SEMANTICS,
   MODEL_MANAGEMENT_SOURCE_KINDS,
 } from "~/features/ModelList/catalog/modelManagementSources"
 import type { ControlPanelProps } from "~/features/ModelList/filtering/ControlPanel.types"
@@ -15,17 +16,18 @@ import {
   MODEL_LIST_SORT_MODES,
   type ModelListSortMode,
 } from "~/features/ModelList/filtering/sortModes"
-import { formatGroupLabelFromRatios } from "~/features/ModelList/groups/groupLabels"
+import {
+  distinctModelOptions,
+  formatGroupLabelFromRatios,
+  resolveGroupDisplayName,
+} from "~/features/ModelList/groups/groupLabels"
 import {
   MODEL_LIST_BILLING_MODES,
   type ModelListBillingMode,
 } from "~/features/ModelList/pricing/billingModes"
 import {
-  canEnableModelPriceComparison,
-  enableModelPriceComparison,
-} from "~/features/ModelList/pricing/priceComparisonActivation"
-import {
   DEFAULT_MODEL_LIST_VERIFICATION_RESULT_FILTERS,
+  MODEL_LIST_VERIFICATION_RESULT_FILTERS,
   type ModelListVerificationResultFilter,
 } from "~/features/ModelList/verification/verificationResultFilters"
 import toast from "~/lib/notify"
@@ -46,7 +48,6 @@ type ModelFilterInputs = Pick<
   | "selectedSource"
   | "sourceCapabilities"
   | "selectedSourceValue"
-  | "setSelectedSourceValue"
   | "searchTerm"
   | "setSearchTerm"
   | "sortMode"
@@ -55,6 +56,7 @@ type ModelFilterInputs = Pick<
   | "setSelectedVerificationResults"
   | "selectedBillingMode"
   | "setSelectedBillingMode"
+  | "showFreeModelsOnly"
   | "supportsModelCapabilityFilter"
   | "modelCapabilityMetadataCoverage"
   | "selectedModelCapabilities"
@@ -64,8 +66,6 @@ type ModelFilterInputs = Pick<
   | "availableGroups"
   | "singleSourceGroupRatios"
   | "singleSourceGroupDisplayNames"
-  | "showRealPrice"
-  | "setShowRealPrice"
   | "filteredModels"
   | "getFilteredResultCount"
 >
@@ -77,7 +77,6 @@ export function useModelListFilterViewModel({
   selectedSource,
   sourceCapabilities,
   selectedSourceValue = selectedSource?.value ?? "",
-  setSelectedSourceValue,
   searchTerm,
   setSearchTerm,
   sortMode,
@@ -86,6 +85,7 @@ export function useModelListFilterViewModel({
   setSelectedVerificationResults = () => {},
   selectedBillingMode,
   setSelectedBillingMode,
+  showFreeModelsOnly,
   supportsModelCapabilityFilter = false,
   modelCapabilityMetadataCoverage,
   selectedModelCapabilities = [],
@@ -95,8 +95,6 @@ export function useModelListFilterViewModel({
   availableGroups,
   singleSourceGroupRatios,
   singleSourceGroupDisplayNames,
-  showRealPrice,
-  setShowRealPrice,
   filteredModels,
   getFilteredResultCount,
 }: ModelFilterInputs) {
@@ -106,20 +104,35 @@ export function useModelListFilterViewModel({
   const isAllAccountsSource =
     selectedSourceValue === ALL_ACCOUNTS_SOURCE_VALUE ||
     selectedSource?.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ALL_ACCOUNTS
+  const hasPublishedGroups =
+    selectedSource?.groupSemantics ===
+      MODEL_LIST_GROUP_SEMANTICS.PUBLISHED_CATALOG && availableGroups.length > 0
+  const showGroupFilter =
+    !isAllAccountsSource &&
+    (sourceCapabilities.supportsGroupFiltering || hasPublishedGroups)
+  const groupFilterLabel = hasPublishedGroups
+    ? t("publishedGroupFilter.label")
+    : t("userGroup")
+  const groupFilterHint = hasPublishedGroups
+    ? t("publishedGroupFilter.hint")
+    : t("groupSelectionHint")
+  const groupExpansion =
+    sourceCapabilities.supportsGroupFiltering &&
+    (isAllAccountsSource || hasPublishedGroups)
+      ? {
+          label: hasPublishedGroups
+            ? t("publishedGroupFilter.expand")
+            : t("expandAccountGroups"),
+          hint: hasPublishedGroups
+            ? groupFilterHint
+            : t("expandAccountGroupsHint"),
+        }
+      : undefined
   const supportsLatencySorting =
     sourceCapabilities.supportsCredentialVerification ||
     sourceCapabilities.supportsBatchCredentialVerification
   const supportsSortControls =
     sourceCapabilities.supportsPricing || supportsLatencySorting
-  const shouldShowPriceComparisonPrompt = canEnableModelPriceComparison({
-    selectedSource,
-    sourceCapabilities,
-    isAllAccountsSource,
-    sortMode,
-    selectedBillingMode,
-    selectedGroups,
-    showRealPrice,
-  })
   const shouldShowModelCapabilityCoverageHint =
     supportsModelCapabilityFilter &&
     !!modelCapabilityMetadataCoverage &&
@@ -140,34 +153,46 @@ export function useModelListFilterViewModel({
   ]
     .filter(Boolean)
     .join(" ")
-  const groupOptions = availableGroups.map((group) => ({
-    value: group,
-    label: formatGroupLabelFromRatios(
-      group,
-      singleSourceGroupRatios,
-      singleSourceGroupDisplayNames,
-    ),
-  }))
+  const groupOptions = distinctModelOptions(
+    availableGroups.map((group) => ({
+      value: group,
+      alias: resolveGroupDisplayName(group, singleSourceGroupDisplayNames),
+      label: formatGroupLabelFromRatios(
+        group,
+        singleSourceGroupRatios,
+        singleSourceGroupDisplayNames,
+      ),
+    })),
+  )
+  const quotaPricing =
+    sourceCapabilities.supportsPricing &&
+    sourceCapabilities.supportsCurrencyPricing === false
+  // A catalog-only response can arrive before the other accounts' prices.
+  const showPriceDirection = (direction: ModelListSortMode) =>
+    sourceCapabilities.supportsPricing ||
+    (isAllAccountsSource && sortMode === direction)
   const sortOptions = [
     {
       value: MODEL_LIST_SORT_MODES.DEFAULT,
       label: t("sortOptions.default"),
     },
-    ...(sourceCapabilities.supportsPricing
+    ...(showPriceDirection(MODEL_LIST_SORT_MODES.PRICE_ASC)
       ? [
           {
             value: MODEL_LIST_SORT_MODES.PRICE_ASC,
-            label:
-              sourceCapabilities.supportsCurrencyPricing === false
-                ? t("quotaBilling.sortAsc")
-                : t("sortOptions.priceAsc"),
+            label: quotaPricing
+              ? t("quotaBilling.sortAsc")
+              : t("sortOptions.priceAsc"),
           },
+        ]
+      : []),
+    ...(showPriceDirection(MODEL_LIST_SORT_MODES.PRICE_DESC)
+      ? [
           {
             value: MODEL_LIST_SORT_MODES.PRICE_DESC,
-            label:
-              sourceCapabilities.supportsCurrencyPricing === false
-                ? t("quotaBilling.sortDesc")
-                : t("sortOptions.priceDesc"),
+            label: quotaPricing
+              ? t("quotaBilling.sortDesc")
+              : t("sortOptions.priceDesc"),
           },
         ]
       : []),
@@ -271,15 +296,15 @@ export function useModelListFilterViewModel({
   ])
   const verificationResultOptions = [
     {
-      value: "pass",
+      value: MODEL_LIST_VERIFICATION_RESULT_FILTERS.PASS,
       label: t("verificationResults.filters.pass"),
     },
     {
-      value: "fail",
+      value: MODEL_LIST_VERIFICATION_RESULT_FILTERS.FAIL,
       label: t("verificationResults.filters.fail"),
     },
     {
-      value: "unverified",
+      value: MODEL_LIST_VERIFICATION_RESULT_FILTERS.UNVERIFIED,
       label: t("verificationResults.filters.unverified"),
     },
   ]
@@ -311,7 +336,7 @@ export function useModelListFilterViewModel({
     const nextSelectedBillingMode =
       nextFilters.selectedBillingMode ?? selectedBillingMode
     const nextSelectedModelCapabilities = supportsModelCapabilityFilter
-      ? nextFilters.selectedModelCapabilities ?? selectedModelCapabilities
+      ? (nextFilters.selectedModelCapabilities ?? selectedModelCapabilities)
       : []
     const nextSelectedGroups = nextFilters.selectedGroups ?? selectedGroups
     const nextSelectedVerificationResults =
@@ -320,6 +345,7 @@ export function useModelListFilterViewModel({
       (nextSearchTerm.trim() ? 1 : 0) +
       (nextSortMode !== MODEL_LIST_SORT_MODES.DEFAULT ? 1 : 0) +
       (nextSelectedBillingMode !== MODEL_LIST_BILLING_MODES.ALL ? 1 : 0) +
+      (showFreeModelsOnly ? 1 : 0) +
       nextSelectedModelCapabilities.length +
       nextSelectedGroups.length +
       (nextSelectedVerificationResults.length ===
@@ -390,24 +416,17 @@ export function useModelListFilterViewModel({
       selectedVerificationResults: nextResults,
     })
   }
-  const handleEnablePriceComparison = () => {
-    enableModelPriceComparison({
-      isAllAccountsSource,
-      setSelectedSourceValue,
-      setSortMode,
-      setSelectedBillingMode,
-      setSelectedGroups,
-      setShowRealPrice,
-      searchTerm,
-      surfaceId: PRODUCT_ANALYTICS_SURFACE_IDS.OptionsModelListControlPanel,
-    })
-  }
-
   return {
+    selectedModelCapabilities,
+    selectedVerificationResults,
     isProfileSource,
+    hasPublishedGroups,
+    showGroupFilter,
+    groupFilterLabel,
+    groupFilterHint,
+    groupExpansion,
     isAllAccountsSource,
     supportsSortControls,
-    shouldShowPriceComparisonPrompt,
     modelCapabilityHint,
     groupOptions,
     sortOptions,
@@ -421,6 +440,5 @@ export function useModelListFilterViewModel({
     handleModelCapabilityChange,
     handleGroupSelectionChange,
     handleVerificationResultSelectionChange,
-    handleEnablePriceComparison,
   }
 }

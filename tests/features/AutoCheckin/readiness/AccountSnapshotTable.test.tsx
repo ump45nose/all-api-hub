@@ -2,12 +2,20 @@ import { screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 
+import {
+  AUTO_CHECKIN_METHOD_IDS,
+  CHECK_IN_AVAILABILITY_MESSAGE_KEYS,
+} from "~/constants/checkIn"
+import { SITE_TYPES } from "~/constants/siteType"
 import AccountSnapshotTable from "~/features/AutoCheckin/readiness/AccountSnapshotTable"
+import { refreshAutoCheckinAccountSnapshots } from "~/services/checkin/autoCheckin/accountSnapshot"
+import { AuthTypeEnum } from "~/types"
 import {
   AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RESULT_STATUS,
   type AutoCheckinAccountSnapshot,
 } from "~/types/autoCheckin"
+import { buildSiteAccount } from "~~/tests/test-utils/factories"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 import { render } from "~~/tests/test-utils/render"
 
@@ -25,6 +33,318 @@ const renderSnapshotTable = (snapshots: AutoCheckinAccountSnapshot[]) =>
   })
 
 describe("AutoCheckin AccountSnapshotTable", () => {
+  it("explains Stellaisle's monthly top-up requirement on the saved account", () => {
+    renderSnapshotTable([
+      {
+        accountId: "stellaisle",
+        accountName: "Stellaisle",
+        siteType: SITE_TYPES.NEW_API,
+        detectionEnabled: true,
+        autoCheckinEnabled: true,
+        providerAvailable: true,
+        skipReason: AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED,
+        disabledMethodId: AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+        skipMessage: {
+          messageKey:
+            CHECK_IN_AVAILABILITY_MESSAGE_KEYS.MonthlyRechargeRequired,
+        },
+      },
+    ])
+    expect(
+      screen.getByText("autoCheckin:methods.stellaisle.monthlyRecharge"),
+    ).toBeVisible()
+  })
+
+  it.each([
+    [true, true],
+    [false, true],
+    [true, false],
+    [false, false],
+  ])(
+    "keeps a claimable reward ready with global %s and account %s switches",
+    (globalEnabled, automaticExecutionEnabled) => {
+      const methodId = AUTO_CHECKIN_METHOD_IDS.InfistarDailyCheckIn
+      const evidence = { source: "probe", observedAt: Date.now() } as const
+      const account = buildSiteAccount({
+        site_url: "https://infistar.cc",
+        site_type: SITE_TYPES.NEW_API,
+        checkIn: {
+          automaticExecutionEnabled,
+          selection: { mode: "automatic", methodId },
+          methodKnowledge: {
+            methods: {
+              [methodId]: {
+                detection: { outcome: "matched", evidence },
+                status: {
+                  outcome: "known",
+                  availability: "enabled",
+                  today: "not_checked",
+                  evidence,
+                  availabilityMessage: {
+                    messageKey:
+                      CHECK_IN_AVAILABILITY_MESSAGE_KEYS.InfistarManual,
+                  },
+                },
+              },
+            },
+          },
+        },
+      })
+      renderSnapshotTable(
+        refreshAutoCheckinAccountSnapshots(
+          [
+            {
+              accountId: account.id,
+              accountName: "Rewards",
+              siteType: SITE_TYPES.NEW_API,
+              detectionEnabled: false,
+              autoCheckinEnabled: false,
+              providerAvailable: false,
+            },
+          ],
+          [account],
+          {},
+          globalEnabled,
+        ),
+      )
+      expect(
+        screen.getByText("autoCheckin:snapshot.badges.providerAvailable"),
+      ).toBeVisible()
+      expect(
+        screen.queryByText("autoCheckin:snapshot.badges.statusOnly"),
+      ).toBeNull()
+      if (globalEnabled && automaticExecutionEnabled) {
+        expect(
+          screen.queryByText("autoCheckin:skipReasons.auto_checkin_disabled"),
+        ).toBeNull()
+      } else {
+        expect(
+          screen.getByText("autoCheckin:skipReasons.auto_checkin_disabled"),
+        ).toBeVisible()
+      }
+    },
+  )
+
+  it("keeps an unconfirmed reward restriction on the claim provider badge", () => {
+    renderSnapshotTable([
+      {
+        accountId: "manual",
+        accountName: "Rewards",
+        siteType: SITE_TYPES.NEW_API,
+        detectionEnabled: true,
+        autoCheckinEnabled: true,
+        providerAvailable: true,
+        skipReason: AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED,
+        disabledMethodId: AUTO_CHECKIN_METHOD_IDS.InfistarDailyCheckIn,
+      },
+    ])
+    expect(
+      screen.getByText("autoCheckin:snapshot.badges.providerAvailable"),
+    ).toBeVisible()
+    expect(
+      screen.queryByText("autoCheckin:snapshot.badges.statusOnly"),
+    ).toBeNull()
+    expect(
+      screen.getByText("autoCheckin:snapshot.manualRewardUnconfirmed"),
+    ).toBeVisible()
+  })
+
+  it("searches the same-day login remedy for the current account authentication", async () => {
+    const user = userEvent.setup()
+    const account = { accountId: "daily", accountName: "Daily" }
+    render(
+      <AccountSnapshotTable
+        dailyLoginAccounts={{ daily: { authType: AuthTypeEnum.AccessToken } }}
+        snapshots={[
+          {
+            ...account,
+            siteType: SITE_TYPES.NEW_API,
+            detectionEnabled: true,
+            autoCheckinEnabled: true,
+            providerAvailable: true,
+            lastResult: {
+              ...account,
+              status: "failed",
+              reasonCode: "authentication_required",
+              messageKey: "autoCheckin:providerFallback.dailyLoginRequired",
+              timestamp: 1,
+            },
+          },
+        ]}
+      />,
+    )
+    const search = await screen.findByRole("textbox")
+    await user.type(search, "dailyLoginToken")
+    expect(
+      screen.getByText("autoCheckin:providerFallback.dailyLoginToken"),
+    ).toBeVisible()
+    await user.clear(search)
+    await user.type(search, "dailyLoginCookie")
+    expect(screen.queryByText("Daily")).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [CHECK_IN_AVAILABILITY_MESSAGE_KEYS.HanhegufeiHold, "hold"],
+    [CHECK_IN_AVAILABILITY_MESSAGE_KEYS.HanhegufeiMigration, "migration"],
+    [CHECK_IN_AVAILABILITY_MESSAGE_KEYS.HanhegufeiIneligible, "ineligible"],
+  ] as const)(
+    "shows the current %s restriction ahead of a prior JarvisAI failure",
+    (messageKey, reason) => {
+      const account = { accountId: "changed", accountName: "Changed" }
+      renderSnapshotTable([
+        {
+          ...account,
+          siteType: SITE_TYPES.SUB2API,
+          detectionEnabled: true,
+          autoCheckinEnabled: true,
+          providerAvailable: true,
+          skipReason: AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED,
+          disabledMethodId: AUTO_CHECKIN_METHOD_IDS.HanhegufeiDailyCheckIn,
+          skipMessage: { messageKey },
+          lastResult: {
+            ...account,
+            methodId: AUTO_CHECKIN_METHOD_IDS.JarvisAiDailyCheckIn,
+            status: CHECKIN_RESULT_STATUS.FAILED,
+            reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+            timestamp: 1,
+          },
+        },
+      ])
+      expect(
+        screen.getByText("autoCheckin:methods.hanhegufei." + reason),
+      ).toBeVisible()
+    },
+  )
+
+  it("shows and searches the current restriction without translating site text or hiding other reasons", async () => {
+    const user = userEvent.setup()
+    const snapshot = {
+      accountId: "locked",
+      accountName: "Locked",
+      siteType: SITE_TYPES.SUB2API,
+      detectionEnabled: true,
+      autoCheckinEnabled: true,
+      providerAvailable: true,
+      skipReason: AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED,
+      skipMessage: "Minimum activity required",
+    } as const
+    renderSnapshotTable([
+      snapshot,
+      {
+        ...snapshot,
+        accountId: "other",
+        accountName: "Other",
+        skipReason: AUTO_CHECKIN_SKIP_REASON.CREDENTIALS_MISSING,
+      },
+      {
+        ...snapshot,
+        accountId: "generic",
+        accountName: "Generic",
+        skipMessage: undefined,
+      },
+    ])
+    expect(screen.getByText("Minimum activity required")).toBeVisible()
+    expect(
+      screen.getByText("autoCheckin:skipReasons.credentials_missing"),
+    ).toBeVisible()
+    expect(
+      screen.getByText("autoCheckin:skipReasons.method_disabled"),
+    ).toBeVisible()
+    await user.type(screen.getByRole("textbox"), "activity")
+    expect(screen.getByText("Locked")).toBeVisible()
+    expect(screen.queryByText("Other")).not.toBeInTheDocument()
+  })
+
+  it("shows and searches for an account restriction separately from a site pause", async () => {
+    const user = userEvent.setup()
+    const paused = {
+      accountId: "paused",
+      accountName: "Paused site",
+      siteType: "sub2api",
+      detectionEnabled: true,
+      autoCheckinEnabled: true,
+      providerAvailable: true,
+      skipReason: AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED,
+    } as const
+    renderSnapshotTable([
+      paused,
+      {
+        ...paused,
+        accountId: "restricted",
+        accountName: "Restricted account",
+        disabledMethodId: AUTO_CHECKIN_METHOD_IDS.JarvisAiDailyCheckIn,
+      },
+    ])
+    expect(
+      screen.getByText("autoCheckin:providerJarvisAi.disabled"),
+    ).toBeVisible()
+    expect(
+      screen.getByText("autoCheckin:skipReasons.method_disabled"),
+    ).toBeVisible()
+    await user.type(screen.getByRole("textbox"), "providerJarvisAi")
+    expect(screen.getByText("Restricted account")).toBeVisible()
+    expect(screen.queryByText("Paused site")).toBeNull()
+  })
+
+  it.each([CHECKIN_RESULT_STATUS.FAILED, CHECKIN_RESULT_STATUS.UNCERTAIN])(
+    "shows a manual JarvisAI %s reason when participation is off",
+    (status) => {
+      const account = { accountId: "manual", accountName: "Manual" }
+      renderSnapshotTable([
+        {
+          ...account,
+          siteType: "sub2api",
+          detectionEnabled: true,
+          autoCheckinEnabled: false,
+          providerAvailable: true,
+          skipReason: AUTO_CHECKIN_SKIP_REASON.AUTO_CHECKIN_DISABLED,
+          lastResult: {
+            ...account,
+            methodId: AUTO_CHECKIN_METHOD_IDS.JarvisAiDailyCheckIn,
+            ...(status === CHECKIN_RESULT_STATUS.UNCERTAIN
+              ? { status, reconciliation: "unknown" as const }
+              : { status }),
+            reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+            timestamp: 1,
+          },
+        },
+      ])
+      expect(
+        screen.getByText("autoCheckin:skipReasons.checkin_unconfirmed"),
+      ).toBeVisible()
+    },
+  )
+  it.each([true, false])(
+    "uses spending advice only for a current full balance (current: %s)",
+    (current) => {
+      const reason = AUTO_CHECKIN_SKIP_REASON.DAILY_BALANCE_FULL
+      const account = { accountId: "om", accountName: "OpenMinds" }
+      renderSnapshotTable([
+        {
+          ...account,
+          siteType: "sub2api",
+          detectionEnabled: true,
+          autoCheckinEnabled: true,
+          providerAvailable: true,
+          skipReason: current ? reason : undefined,
+          lastResult: {
+            ...account,
+            status: CHECKIN_RESULT_STATUS.SKIPPED,
+            reasonCode: reason,
+            timestamp: 1,
+          },
+        },
+      ])
+      expect(
+        screen.getByText(
+          current
+            ? "autoCheckin:providerFallback.openMindsFullHint"
+            : "autoCheckin:providerFallback.openMindsFull",
+        ),
+      ).toBeVisible()
+    },
+  )
+
   it("shows and filters uncertain check-ins separately from confirmed failures", async () => {
     const user = userEvent.setup()
     renderSnapshotTable([

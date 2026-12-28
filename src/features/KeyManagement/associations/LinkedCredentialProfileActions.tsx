@@ -96,10 +96,13 @@ export function LinkedCredentialProfileActions({
             onClick={() => controller.openDialog("verify-api")}
             analyticsAction={PRODUCT_ANALYTICS_ACTION_IDS.VerifyApiCredential}
           >
-            <Wrench className="text-link h-4 w-4" />
+            <Wrench className="h-4 w-4 text-link" />
           </IconButton>
           <IconButton
             aria-label={t("keyManagement:actions.verifyCliSupport")}
+            tooltip={t(
+              "aiApiVerification:verifyDialog.requestProfiles.shortcutTooltip",
+            )}
             size="sm"
             variant="ghost"
             onClick={() => controller.openDialog("verify-cli")}
@@ -107,7 +110,7 @@ export function LinkedCredentialProfileActions({
               PRODUCT_ANALYTICS_ACTION_IDS.VerifyApiCredentialCliSupport
             }
           >
-            <Terminal className="text-link h-4 w-4" />
+            <Terminal className="h-4 w-4 text-link" />
           </IconButton>
         </KeyResourceActionGroup>
         {managementActions ? (

@@ -1,11 +1,13 @@
 import { useCallback, useMemo } from "react"
 
 import {
+  MODEL_LIST_GROUP_SEMANTICS,
   MODEL_MANAGEMENT_SOURCE_KINDS,
   type ModelManagementSource,
 } from "~/features/ModelList/catalog/modelManagementSources"
 import { projectModelListMetadata } from "~/features/ModelList/catalog/modelMetadataProjection"
 import { prepareModelListSources } from "~/features/ModelList/catalog/sourcePreparation"
+import { useStableSequence } from "~/features/ModelList/catalog/useStableSequence"
 import {
   createModelMetadataIndex,
   hasFilterableModelCapabilityMetadata,
@@ -13,28 +15,45 @@ import {
 } from "~/features/ModelList/filtering/modelCapabilityFilters"
 import {
   createModelListFilterPipeline,
+  getModelBillingGroupCandidates,
   projectModelListVendorFilter,
 } from "~/features/ModelList/filtering/modelFiltering"
 import { type ModelListSortMode } from "~/features/ModelList/filtering/sortModes"
 import { summarizeModelListGroupAccess } from "~/features/ModelList/groups/groupAccessSummary"
-import { deriveGroupAvailability } from "~/features/ModelList/groups/groupAvailability"
+import {
+  deriveGroupAvailability,
+  mergeGroupDisplayNames,
+} from "~/features/ModelList/groups/groupAvailability"
+import {
+  MODEL_GROUP_ACCESS_STATES,
+  resolveActiveModelGroupContext,
+} from "~/features/ModelList/groups/groupContext"
 import {
   getModelItemKey,
   getModelListSourceIdentityKey,
+  supportsPricingDerivedBehavior,
+  type CalculatedModelItem,
   type ModelListItem,
 } from "~/features/ModelList/presentation/modelListItems"
-import { type ModelListBillingMode } from "~/features/ModelList/pricing/billingModes"
+import type { ModelListBillingMode } from "~/features/ModelList/pricing/billingModes"
+import { hasConfirmedFreePricing } from "~/features/ModelList/pricing/freeModelPricing"
 import { type ModelPriceComparisonWeights } from "~/features/ModelList/pricing/priceComparison"
 import {
   calculateModelListPrices,
+  createModelListPriceCalculator,
   rankModelListPrices,
 } from "~/features/ModelList/pricing/priceEvaluation"
 import { normalizeGroupNames } from "~/services/modelCatalog/groupFacts"
 import type { AccountPricingContext } from "~/services/modelCatalog/loader"
 import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
+import {
+  hasPublishedNativeOffers,
+  resolveModelOffer,
+} from "~/services/modelPricing/modelOffers"
 import type { PricingScenario } from "~/services/modelPricing/pricingPlan"
 import type { ModelMetadata } from "~/services/models/modelMetadata/types"
 import { type ModelVendorFilterValue } from "~/services/models/modelVendor"
+import type { CurrencyType } from "~/types"
 
 const EMPTY_EXCLUDED_GROUPS: Record<string, string[]> = {}
 const EMPTY_ACCOUNT_IDS: string[] = []
@@ -43,6 +62,7 @@ interface UseFilteredModelsProps {
   modelGroupOverrides?: Record<string, string>
   expandGroups?: boolean
   showUnavailableModels?: boolean
+  showFreeModelsOnly?: boolean
   pricingData: ModelCatalogSnapshot | null
   pricingContexts: AccountPricingContext[]
   selectedSource: ModelManagementSource | null
@@ -57,7 +77,7 @@ interface UseFilteredModelsProps {
   priceComparisonWeights: ModelPriceComparisonWeights
   pricingScenario?: PricingScenario
   isPriceComparisonActive?: boolean
-  showRealPrice: boolean
+  comparisonCurrency: CurrencyType
   accountFilterAccountIds?: string[]
 }
 
@@ -80,6 +100,7 @@ export function useFilteredModels(params: UseFilteredModelsProps) {
     modelGroupOverrides,
     expandGroups = false,
     showUnavailableModels = false,
+    showFreeModelsOnly = false,
     pricingData,
     pricingContexts,
     selectedSource,
@@ -94,7 +115,7 @@ export function useFilteredModels(params: UseFilteredModelsProps) {
     priceComparisonWeights,
     pricingScenario,
     isPriceComparisonActive,
-    showRealPrice,
+    comparisonCurrency,
     accountFilterAccountIds = EMPTY_ACCOUNT_IDS,
   } = params
 
@@ -142,16 +163,14 @@ export function useFilteredModels(params: UseFilteredModelsProps) {
 
   const singleSourceGroupDisplayNames = useMemo(
     () =>
-      Object.fromEntries(
+      mergeGroupDisplayNames(
         rawModelItems
           .filter(
             (item) =>
               item.source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT &&
               item.source.account.id === selectedAccountId,
           )
-          .flatMap((item) =>
-            Object.entries(item.model.groupDisplayNames ?? {}),
-          ),
+          .map((item) => item.model.groupDisplayNames),
       ),
     [rawModelItems, selectedAccountId],
   )
@@ -211,28 +230,32 @@ export function useFilteredModels(params: UseFilteredModelsProps) {
 
   const includedAllAccountsGroupsBySourceId = useMemo(() => {
     if (selectedSource?.kind !== MODEL_MANAGEMENT_SOURCE_KINDS.ALL_ACCOUNTS) {
-      return {}
+      return new Map<string, ReadonlySet<string>>()
     }
 
-    return Object.fromEntries(
-      rawModelItems.flatMap((item) => {
-        if (item.source.kind !== MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT) {
-          return []
-        }
-
-        const sourceId = getModelListSourceIdentityKey(item)
-        const groups = availableGroupsBySourceId[sourceId] ?? []
-        const excludedGroups = new Set(
+    const included = new Map<string, ReadonlySet<string>>()
+    const excludedByAccount = new Map<string, ReadonlySet<string>>()
+    for (const item of rawModelItems) {
+      if (item.source.kind !== MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT) continue
+      const sourceId = getModelListSourceIdentityKey(item)
+      if (included.has(sourceId)) continue
+      const accountId = item.source.account.id
+      const groups = availableGroupsBySourceId[sourceId] ?? []
+      const excludedGroups =
+        excludedByAccount.get(accountId) ??
+        new Set(
           normalizeGroupNames(
-            allAccountsExcludedGroupsByAccountId[item.source.account.id] ?? [],
+            allAccountsExcludedGroupsByAccountId[accountId] ?? [],
           ),
         )
 
-        return [
-          [sourceId, groups.filter((group) => !excludedGroups.has(group))],
-        ]
-      }),
-    ) as Record<string, string[]>
+      excludedByAccount.set(accountId, excludedGroups)
+      included.set(
+        sourceId,
+        new Set(groups.filter((group) => !excludedGroups.has(group))),
+      )
+    }
+    return included
   }, [
     allAccountsExcludedGroupsByAccountId,
     availableGroupsBySourceId,
@@ -253,10 +276,12 @@ export function useFilteredModels(params: UseFilteredModelsProps) {
         selectedSource?.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ALL_ACCOUNTS &&
         item.source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT
       ) {
-        return (
-          includedAllAccountsGroupsBySourceId[
-            getModelListSourceIdentityKey(item)
-          ] ?? []
+        const included = includedAllAccountsGroupsBySourceId.get(
+          getModelListSourceIdentityKey(item),
+        )
+        // Only row routes reach downstream selection/quotation, not the source universe.
+        return item.groupContext.usableGroups.filter((group) =>
+          included?.has(group),
         )
       }
 
@@ -268,12 +293,112 @@ export function useFilteredModels(params: UseFilteredModelsProps) {
 
   const isAllAccounts =
     selectedSource?.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ALL_ACCOUNTS
+  const getOfferGroupCandidates = useCallback(
+    (
+      item: ModelListItem,
+      groups = selectedGroups,
+      billingMode = selectedBillingMode,
+    ) => {
+      return getModelBillingGroupCandidates(
+        item,
+        getGroupCandidatesForRawItem(item, groups),
+        billingMode,
+      )
+    },
+    [getGroupCandidatesForRawItem, selectedGroups, selectedBillingMode],
+  )
+  const expandOffers =
+    expandGroups &&
+    (isAllAccounts ||
+      selectedSource?.groupSemantics ===
+        MODEL_LIST_GROUP_SEMANTICS.PUBLISHED_CATALOG)
+  const getPricingGroupCandidates = useCallback(
+    (
+      item: ModelListItem,
+      groups = selectedGroups,
+      billingMode = selectedBillingMode,
+    ) => {
+      const candidates = getOfferGroupCandidates(item, groups, billingMode)
+      const override =
+        !expandOffers &&
+        item.source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT &&
+        item.source.capabilities.supportsGroupFiltering
+          ? modelGroupOverrides?.[getModelItemKey(item)]
+          : undefined
+      if (
+        override !== undefined &&
+        item.groupContext.usableGroups.includes(override) &&
+        (candidates === undefined || candidates.includes(override))
+      )
+        return [override]
+      return candidates
+    },
+    [
+      getOfferGroupCandidates,
+      expandOffers,
+      modelGroupOverrides,
+      selectedGroups,
+      selectedBillingMode,
+    ],
+  )
+  const getFreeGroupCandidates = useCallback(
+    (
+      item: ModelListItem,
+      groups: string[],
+      billingMode: ModelListBillingMode,
+    ) => {
+      if (
+        !supportsPricingDerivedBehavior(item) &&
+        !(
+          item.source.capabilities.supportsPricing &&
+          hasPublishedNativeOffers(item.model)
+        )
+      )
+        return []
+      // Undefined is a qualifying offer from a source without local groups.
+      if (
+        item.groupContext.accessState ===
+        MODEL_GROUP_ACCESS_STATES.NOT_APPLICABLE
+      ) {
+        const { model, pricingFactor } = resolveModelOffer(item)
+        return pricingFactor !== undefined &&
+          hasConfirmedFreePricing(model, pricingFactor)
+          ? undefined
+          : []
+      }
+
+      const { activePriceableGroups } = resolveActiveModelGroupContext({
+        context: item.groupContext,
+        candidateGroups: getOfferGroupCandidates(item, groups, billingMode),
+      })
+      return activePriceableGroups.filter((group) => {
+        const { model, pricingFactor } = resolveModelOffer(item, group)
+        if (
+          item.groupContext.accessState ===
+            MODEL_GROUP_ACCESS_STATES.PUBLISHED &&
+          !model.quotaPricing
+        ) {
+          const rates = model.publishedUnitPrices
+          return (
+            !!rates?.length &&
+            rates.every((rate) => !rate.condition && rate.amount === 0)
+          )
+        }
+        return (
+          pricingFactor !== undefined &&
+          hasConfirmedFreePricing(model, pricingFactor)
+        )
+      })
+    },
+    [getOfferGroupCandidates],
+  )
   const filterPipeline = useMemo(
     () =>
       createModelListFilterPipeline({
         items: rawModelItems,
         filters: {
           showUnavailableModels,
+          showFreeModelsOnly,
           searchTerm,
           selectedBillingMode,
           selectedGroups,
@@ -283,10 +408,12 @@ export function useFilteredModels(params: UseFilteredModelsProps) {
         isAllAccounts,
         accountFilterAccountIds,
         getGroupCandidates: getGroupCandidatesForRawItem,
+        getFreeGroupCandidates,
       }),
     [
       rawModelItems,
       showUnavailableModels,
+      showFreeModelsOnly,
       searchTerm,
       selectedBillingMode,
       selectedGroups,
@@ -295,11 +422,14 @@ export function useFilteredModels(params: UseFilteredModelsProps) {
       isAllAccounts,
       accountFilterAccountIds,
       getGroupCandidatesForRawItem,
+      getFreeGroupCandidates,
     ],
   )
 
-  const { accountFilteredBaseRawModels, accountSummaryCountsByAccountId } =
-    filterPipeline
+  const { accountSummaryCountsByAccountId } = filterPipeline
+  const accountFilteredBaseRawModels = useStableSequence(
+    filterPipeline.accountFilteredBaseRawModels,
+  )
   const {
     getFilteredModels,
     getFilteredResultCount,
@@ -309,49 +439,51 @@ export function useFilteredModels(params: UseFilteredModelsProps) {
     [filterPipeline, selectedProvider],
   )
 
-  const getPricingGroupCandidates = useCallback(
-    (item: ModelListItem) => {
-      const candidates = getGroupCandidatesForRawItem(item)
-      const override =
-        isAllAccounts && !expandGroups
-          ? modelGroupOverrides?.[getModelItemKey(item)]
-          : undefined
-      return override !== undefined &&
-        item.groupContext.usableGroups.includes(override) &&
-        (candidates === undefined || candidates.includes(override))
-        ? [override]
-        : candidates
-    },
-    [
-      getGroupCandidatesForRawItem,
-      isAllAccounts,
-      expandGroups,
-      modelGroupOverrides,
-    ],
-  )
-
-  const baseFilteredModels = useMemo(
-    () =>
-      calculateModelListPrices({
-        expandGroups: expandGroups && isAllAccounts,
-        rawItems: accountFilteredBaseRawModels,
-        getGroupCandidates: getPricingGroupCandidates,
-        showRealPrice,
-        priceComparisonWeights,
-        pricingScenario,
-        isPriceComparisonActive,
-      }),
-    [
-      expandGroups,
-      isAllAccounts,
-      accountFilteredBaseRawModels,
-      getPricingGroupCandidates,
+  const calculatePrices = useMemo(createModelListPriceCalculator, [])
+  const pricingOptions = useMemo(
+    () => ({
+      expandGroups: expandOffers,
+      getGroupCandidates: getPricingGroupCandidates,
+      getOfferGroupCandidates,
+      comparisonCurrency,
       priceComparisonWeights,
       pricingScenario,
       isPriceComparisonActive,
-      showRealPrice,
+    }),
+    [
+      expandOffers,
+      getPricingGroupCandidates,
+      getOfferGroupCandidates,
+      priceComparisonWeights,
+      pricingScenario,
+      isPriceComparisonActive,
+      comparisonCurrency,
     ],
   )
+  const baseFilteredModels = useMemo(
+    () =>
+      calculatePrices(
+        accountFilteredBaseRawModels,
+        pricingOptions,
+        rawModelItems,
+      ),
+    [
+      calculatePrices,
+      pricingOptions,
+      accountFilteredBaseRawModels,
+      rawModelItems,
+    ],
+  )
+  const getFreeRecoveryCandidates = useCallback((): (
+    ModelListItem | CalculatedModelItem
+  )[] => {
+    const rawItems = getFilteredModels({ showFreeModelsOnly: false })
+    // Expanded public routes have different verification targets from their parent model.
+    // Keep recovery previews out of the display calculator's cache.
+    return pricingOptions.expandGroups
+      ? calculateModelListPrices({ ...pricingOptions, rawItems })
+      : rawItems
+  }, [getFilteredModels, pricingOptions])
 
   const {
     items: vendorFilteredModels,
@@ -367,7 +499,7 @@ export function useFilteredModels(params: UseFilteredModelsProps) {
   const filteredModels = useMemo(() => {
     return rankModelListPrices({
       items: vendorFilteredModels,
-      showRealPrice,
+      comparisonCurrency,
       priceComparisonWeights,
       sortMode,
       compareAcrossSources:
@@ -377,7 +509,7 @@ export function useFilteredModels(params: UseFilteredModelsProps) {
     vendorFilteredModels,
     priceComparisonWeights,
     selectedSource?.kind,
-    showRealPrice,
+    comparisonCurrency,
     sortMode,
   ])
 
@@ -390,6 +522,7 @@ export function useFilteredModels(params: UseFilteredModelsProps) {
     effectiveSelectedVendor,
     shouldRepairSelectedVendor,
     allVendorsFilteredCount: baseFilteredModels.length,
+    getFreeRecoveryCandidates,
     getFilteredModels,
     getFilteredResultCount,
     modelCapabilityMetadataCoverage,

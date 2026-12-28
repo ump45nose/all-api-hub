@@ -62,6 +62,8 @@ The exported JSON contains the API key in plain text. Do not paste it into publi
 
 ## Kilo Code / Roo Code Export
 
+In the API credentials library, select one or more credentials and click the Kilo Code icon in the floating toolbar at the bottom. Switching endpoints preserves your selection. Click the selection count to review or remove credentials by endpoint.
+
 ### Kilo Code 7.x
 
 When you select Kilo Code 7.x, each account key or API credential is exported as a clearly named `provider`. Each `provider` contains every model ID discovered and normalized from its endpoint, plus any model IDs manually entered and retained for that provider. Inclusion in the export does not mean All API Hub has verified that the model works in every workflow. Select the default `model` first; when exporting multiple providers, also select the default `provider`.
@@ -79,7 +81,7 @@ Choose either of these methods:
 - **Download settings file**: Select **Download Kilo 7.x Settings**, then in Kilo Code go to Settings → About Kilo Code → Import, choose the downloaded `kilo-settings.json`, review it, and save. The download is a settings file that can be used directly with Kilo Code's current import flow.
 - **Copy configuration**: Select **Copy Provider Configuration** to copy a top-level `{ provider, model }` fragment. Merge those two fields into the corresponding top-level fields of your existing settings JSON. The fragment is not a complete import file.
 
-Kilo Code currently limits settings imports to 1 MiB. If the file exceeds that limit, export a single API credential by copying and manually merging its configuration. For a batch account-key export, select fewer providers or copy and merge the configuration manually.
+Kilo Code currently limits settings imports to 1 MiB. If the file exceeds that limit, export a single API credential by copying and manually merging its configuration. For a batch of account keys or API credentials, select fewer providers or copy and merge the configuration manually.
 
 ::: tip The API key field may look empty after import
 After importing settings with an inline API key, Kilo Code's provider editor may still show an empty API-key field. This is a current UI limitation, not an export failure: the imported inline key and the editor's authentication state are stored separately, and the key remains available at runtime.
@@ -95,11 +97,11 @@ If you have also set up an AI relay or aggregation backend, All API Hub can dire
 
 | Product         | Official Description                                                                                                                                                                                   | Official Link                                                                                   |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| [OmniRoute](./omniroute-integration.md) | Self-hosted AI gateway with extensive built-in providers, supporting scoped access tokens and per-connection upstream address overrides. | [GitHub](https://github.com/diegosouzapw/OmniRoute) |
+| [OmniRoute](./omniroute-integration.md) | Self-hosted AI gateway with extensive built-in providers, supporting scoped access tokens and per-connection upstream address overrides. | [GitHub](https://github.com/cheaper-inference/OmniRoute) |
 | [CLIProxyAPI](./cliproxyapi-integration.md) | Encapsulates Gemini CLI, Antigravity, ChatGPT Codex, Claude Code, Qwen Code, and iFlow into API services compatible with OpenAI / Gemini / Claude / Codex. | [Documentation](https://help.router-for.me/) / [GitHub](https://github.com/router-for-me/CLIProxyAPI)                             |
 | New API         | A unified AI model aggregation and distribution center.                                                                                                                                                | [Official Website](https://www.newapi.ai/) / [GitHub](https://github.com/QuantumNous/new-api)   |
-| Sub2API         | Sub2API-CRS2 is an all-in-one open-source relay service that provides unified access to Claude, OpenAI, Gemini, and Antigravity subscriptions.                                                         | [GitHub](https://github.com/Wei-Shaw/sub2api)                                                   |
 | Magpie          | A model gateway for AI coding tools that lets you switch models from the menu bar for Codex, Claude Code, and others. | [GitHub](https://github.com/yetone/magpie) |
+| Sub2API         | Sub2API-CRS2 is an all-in-one open-source relay service that provides unified access to Claude, OpenAI, Gemini, and Antigravity subscriptions.                                                         | [GitHub](https://github.com/Wei-Shaw/sub2api)                                                   |
 | [gpt-load](./gpt-load-integration.md) | Lightweight self-hosted AI gateway (written in Go) where groups represent channel drivers and key pools. | [GitHub](https://github.com/tbphp/gpt-load) |
 | AxonHub         | Open-source AI Gateway, callable via any SDK with 100+ LLMs, built-in failover, load balancing, cost control, and full-link tracing.                                                                   | [Official Website](https://axonhub.onrender.com/) / [GitHub](https://github.com/looplj/axonhub) |
 | Claude Code Hub | A multi-vendor AI API proxy and operations platform for teams, unifying access to Claude, OpenAI Compatible, Codex, and Gemini, with support for elastic scheduling, monitoring, and price management. | [GitHub](https://github.com/ding113/claude-code-hub)                                            |

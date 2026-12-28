@@ -1,10 +1,7 @@
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
-import { executeAuthenticatedSub2ApiRequest } from "~/services/apiService/sub2api/auth/authLifecycle"
-import { ForeignCheckInContractError } from "~/services/apiService/sub2api/checkin/foreignCheckInContract"
-import {
-  classifySiblingStatusDto,
-  SIBLING_DTO_VERDICTS,
-} from "~/services/apiService/sub2api/checkin/siblingStatusContracts"
+import { NATIVE_RESOURCE_MUTATION_CERTAINTIES } from "~/services/apiAdapters/contracts/resourceNative"
+import { postSub2ApiCheckIn } from "~/services/apiService/sub2api/checkin/mutationRequest"
+import { assertCompatibleSiblingStatusDto } from "~/services/apiService/sub2api/checkin/siblingStatusContracts"
 import {
   executeSub2ApiCheckInWithRecovery,
   type Sub2ApiCheckInRecoveryOptions,
@@ -14,6 +11,7 @@ import {
   resolveUserCheckInTimezone,
   USER_CHECK_IN_STATUS_ENDPOINT,
 } from "~/services/apiService/sub2api/checkin/userCheckInProtocol"
+import { readSub2ApiSessionBindingMismatch } from "~/services/apiService/sub2api/responseError"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
 import { fetchApiResponse } from "~/services/apiTransport/request"
 import type {
@@ -21,10 +19,15 @@ import type {
   ApiTransportResponse,
 } from "~/services/apiTransport/type"
 
-const GENIUS_PROGRAMMER_DAILY_CHECK_IN_ENDPOINT = "/api/v1/user/checkin"
+import {
+  readAuthenticatedCheckInStatus,
+  type Sub2ApiCheckInStatusAuth,
+} from "./statusAuthentication"
+
+export const GENIUS_PROGRAMMER_DAILY_CHECK_IN_ENDPOINT = "/api/v1/user/checkin"
 
 export const GENIUS_PROGRAMMER_DAILY_CHECK_IN_RESULT_KINDS = {
-  Applied: "applied",
+  Applied: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
   AlreadyChecked: "already_checked",
 } as const
 
@@ -57,6 +60,7 @@ const parseData = (
           : response.status === 429
             ? API_ERROR_CODES.HTTP_429
             : API_ERROR_CODES.HTTP_OTHER,
+      readSub2ApiSessionBindingMismatch(response.body),
     )
   }
   const envelope = toRecord(response.body)
@@ -91,21 +95,11 @@ export function parseGeniusProgrammerDailyCheckInStatusResponse(
   response: ApiTransportResponse<unknown>,
 ) {
   const data = parseData(response, USER_CHECK_IN_STATUS_ENDPOINT)
-  if (
-    Object.hasOwn(data, "checked_in_today") &&
-    Object.hasOwn(data, "today_checked_in")
-  ) {
-    throw invalidResponse(USER_CHECK_IN_STATUS_ENDPOINT)
-  }
-  if (
-    !Object.hasOwn(data, "today_checked_in") &&
-    classifySiblingStatusDto(
-      AUTO_CHECKIN_METHOD_IDS.GeniusProgrammerDailyCheckIn,
-      data,
-    ) === SIBLING_DTO_VERDICTS.Foreign
-  ) {
-    throw new ForeignCheckInContractError(USER_CHECK_IN_STATUS_ENDPOINT, data)
-  }
+  assertCompatibleSiblingStatusDto(
+    AUTO_CHECKIN_METHOD_IDS.GeniusProgrammerDailyCheckIn,
+    data,
+    invalidResponse,
+  )
   if (
     typeof data.enabled !== "boolean" ||
     typeof data.today_checked_in !== "boolean"
@@ -148,9 +142,10 @@ export function parseGeniusProgrammerDailyCheckInMutationResponse(
 /** Reads deployment status with the same timezone query as its dashboard. */
 export async function fetchGeniusProgrammerDailyCheckInStatus(
   request: ApiServiceRequest,
+  auth?: Sub2ApiCheckInStatusAuth,
 ) {
   const endpoint = createUserCheckInStatusEndpoint(resolveUserCheckInTimezone())
-  return executeAuthenticatedSub2ApiRequest(
+  return readAuthenticatedCheckInStatus(
     request,
     USER_CHECK_IN_STATUS_ENDPOINT,
     async (authenticatedRequest) => {
@@ -160,11 +155,7 @@ export async function fetchGeniusProgrammerDailyCheckInStatus(
       })
       return parseGeniusProgrammerDailyCheckInStatusResponse(response)
     },
-    {
-      proactiveRefresh: false,
-      recoverMissingAccessToken: false,
-      recoverUnauthorized: false,
-    },
+    auth,
   )
 }
 
@@ -181,10 +172,10 @@ export async function performGeniusProgrammerDailyCheckIn(
     request,
     GENIUS_PROGRAMMER_DAILY_CHECK_IN_ENDPOINT,
     async (authenticatedRequest) => {
-      const response = await fetchApiResponse<unknown>(authenticatedRequest, {
-        endpoint: GENIUS_PROGRAMMER_DAILY_CHECK_IN_ENDPOINT,
-        options: { method: "POST", cache: "no-store" },
-      })
+      const response = await postSub2ApiCheckIn(
+        authenticatedRequest,
+        GENIUS_PROGRAMMER_DAILY_CHECK_IN_ENDPOINT,
+      )
       return parseGeniusProgrammerDailyCheckInMutationResponse(response)
     },
     fetchGeniusProgrammerDailyCheckInStatus,

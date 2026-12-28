@@ -18,9 +18,11 @@ import {
 } from "~/features/ModelList/verification/batchVerificationState"
 import { BatchVerifyModelsDialog } from "~/features/ModelList/verification/BatchVerifyModelsDialog"
 import {
+  buildAccountKeyResourceRuntimeKey,
   buildAccountRuntimeKeyAccount,
   buildServiceCredentialRuntimeKey,
 } from "~/services/accounts/keys/accountRuntimeKeys"
+import { AccountRuntimeKeySecretUnavailableError } from "~/services/accounts/utils/apiServiceRequest"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_ENTRYPOINTS,
@@ -30,6 +32,7 @@ import {
   PRODUCT_ANALYTICS_SURFACE_IDS,
 } from "~/services/productAnalytics/contracts"
 import { API_TYPES } from "~/services/verification/aiApiVerification"
+import { AuthTypeEnum } from "~/types"
 import { buildNewApiRuntimeKey } from "~~/tests/test-utils/accountKeyFixtures"
 import { buildNewApiToken } from "~~/tests/test-utils/factories"
 import { testI18n } from "~~/tests/test-utils/i18n"
@@ -75,9 +78,8 @@ vi.mock(
       await importOriginal<
         typeof import("~/services/accounts/utils/apiServiceRequest")
       >()
-    const { buildNewApiRuntimeKey } = await import(
-      "~~/tests/test-utils/accountKeyFixtures"
-    )
+    const { buildNewApiRuntimeKey } =
+      await import("~~/tests/test-utils/accountKeyFixtures")
 
     return {
       ...actual,
@@ -170,10 +172,16 @@ vi.mock("~/services/verification/aiApiVerification", async (importOriginal) => {
       (modality === undefined || modality === actual.MODEL_TEST_MODALITIES.Text
         ? mockProbeDefinitions(apiType)
         : undefined) ?? actual.getProbesForModality(modality, apiType),
-    runApiVerificationProbe: (...args: any[]) =>
-      mockRunApiVerificationProbe(...args),
   }
 })
+
+vi.mock(
+  "~/services/verification/aiApiVerification/apiVerificationService",
+  () => ({
+    runApiVerificationProbe: (...args: unknown[]) =>
+      mockRunApiVerificationProbe(...args),
+  }),
+)
 
 vi.mock("~/services/productAnalytics/actions", () => ({
   resolveProductAnalyticsErrorCategoryFromError: (error: unknown) =>
@@ -481,6 +489,53 @@ describe("BatchVerifyModelsDialog", () => {
     expect(listContainer).toHaveStyle({ height: "48px" })
   })
 
+  it("uses a user command to reveal a Qulink Cookie key for batch verification", async () => {
+    const points = {
+      ...account,
+      siteType: SITE_TYPES.QULINK,
+      baseUrl: "https://qulink.cyou",
+      authType: AuthTypeEnum.Cookie,
+    }
+    mockNewApiInventory.mockResolvedValueOnce([
+      { id: 1, name: "Studio", key: "", status: 1, group: "default" },
+    ])
+    mockNewApiSecret.mockResolvedValueOnce({ key: "sk-fixture" })
+    mockRunApiVerificationProbe.mockResolvedValueOnce({
+      id: "text-generation",
+      status: "pass",
+      latencyMs: 1,
+      summary: "OK",
+    })
+    renderDialog([
+      {
+        key: "points",
+        modelId: "gpt-5.6",
+        enableGroups: null,
+        source: { kind: "account", account: points },
+      },
+    ])
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "modelList:batchVerify.actions.start",
+      }),
+    )
+    await waitFor(() =>
+      expect(mockRunApiVerificationProbe).toHaveBeenCalledWith(
+        expect.objectContaining({ apiKey: "sk-fixture", modelId: "gpt-5.6" }),
+      ),
+    )
+    expect(mockResolveDisplayAccountRuntimeKeySecret).toHaveBeenCalledWith(
+      points,
+      expect.anything(),
+      expect.objectContaining({
+        protectionBypassExecution: expect.objectContaining({
+          kind: "user_command",
+          command: "manage_api_keys",
+        }),
+      }),
+    )
+  })
+
   it("uses the first compatible account token and runs text-generation for the model", async () => {
     mockNewApiInventory.mockResolvedValueOnce([
       {
@@ -560,6 +615,125 @@ describe("BatchVerifyModelsDialog", () => {
       await screen.findByText("modelList:batchVerify.runtimeKeyUsed"),
     ).toBeInTheDocument()
     expect(mockUpsertLatestSummary).toHaveBeenCalledTimes(1)
+  })
+
+  it("never probes when the last compatible GPT-GOD key has no usable link", async () => {
+    const site = {
+      ...account,
+      siteType: SITE_TYPES.GPTGOD,
+      baseUrl: "https://gptgod.online",
+    }
+    const keys = [1, 2].map((id) =>
+      buildNewApiRuntimeKey(
+        site,
+        buildNewApiToken({ id, key: "sk-***masked", group: "vip" }),
+      ),
+    )
+    mockFetchDisplayAccountRuntimeKeys.mockResolvedValueOnce(keys)
+    mockResolveDisplayAccountRuntimeKeySecret.mockRejectedValue(
+      new AccountRuntimeKeySecretUnavailableError("unavailable"),
+    )
+    renderDialog([
+      {
+        key: "gptgod:gpt-4o:vip",
+        modelId: "gpt-4o",
+        enableGroups: ["vip"],
+        source: { kind: "account", account: site },
+        sourceIdentity: {
+          kind: "provider-catalog",
+          id: "provider-catalog:gptgod",
+          provider: SITE_TYPES.GPTGOD,
+          providerName: "GPT-GOD",
+          hasSelectedAccount: true,
+        },
+      },
+    ])
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "modelList:batchVerify.actions.start",
+      }),
+    )
+    expect(
+      await screen.findByText("modelList:keyDialog.secretUnavailable"),
+    ).toBeVisible()
+    expect(mockResolveDisplayAccountRuntimeKeySecret).toHaveBeenCalledTimes(2)
+    expect(mockRunApiVerificationProbe).not.toHaveBeenCalled()
+  })
+
+  it("finds a linked compatible key when the selected public catalog has an unlinked masked key", async () => {
+    const gptGod = {
+      ...account,
+      siteType: SITE_TYPES.GPTGOD,
+      baseUrl: "https://gptgod.online",
+    }
+    const first = buildNewApiRuntimeKey(
+      gptGod,
+      buildNewApiToken({ id: 1, key: "sk-***first", group: "vip" }),
+    )
+    const otherGroup = buildNewApiRuntimeKey(
+      gptGod,
+      buildNewApiToken({ id: 2, group: "default" }),
+    )
+    const linked = buildNewApiRuntimeKey(
+      gptGod,
+      buildNewApiToken({ id: 3, key: "sk-***linked", group: "vip" }),
+    )
+    mockFetchDisplayAccountRuntimeKeys.mockResolvedValueOnce([
+      first,
+      otherGroup,
+      linked,
+    ])
+    mockResolveDisplayAccountRuntimeKeySecret
+      .mockRejectedValueOnce(
+        new AccountRuntimeKeySecretUnavailableError("unavailable"),
+      )
+      .mockResolvedValueOnce({
+        ...linked,
+        secret: "sk-linked",
+        baseUrl: "https://api.gptgod.online/v1",
+      })
+    mockRunApiVerificationProbe.mockResolvedValueOnce({
+      id: "text-generation",
+      status: "pass",
+      latencyMs: 12,
+      summary: "Succeeded",
+    })
+
+    renderDialog([
+      {
+        key: "gptgod:gpt-4o:vip",
+        modelId: "gpt-4o",
+        enableGroups: ["vip"],
+        source: { kind: "account", account: gptGod },
+        sourceIdentity: {
+          kind: "provider-catalog",
+          id: "provider-catalog:gptgod",
+          provider: SITE_TYPES.GPTGOD,
+          providerName: "GPT-GOD",
+          hasSelectedAccount: true,
+        },
+      },
+    ])
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "modelList:batchVerify.actions.start",
+      }),
+    )
+
+    await waitFor(() =>
+      expect(mockRunApiVerificationProbe).toHaveBeenCalledWith(
+        expect.objectContaining({
+          baseUrl: "https://api.gptgod.online/v1",
+          apiKey: "sk-linked",
+          modelId: "gpt-4o",
+        }),
+      ),
+    )
+    expect(
+      mockResolveDisplayAccountRuntimeKeySecret.mock.calls.map(
+        (args) => args[1],
+      ),
+    ).toEqual([first, linked])
   })
 
   it("uses the account-token runtime key identified by the row source identity", async () => {
@@ -1351,6 +1525,34 @@ describe("BatchVerifyModelsDialog", () => {
     })
   })
 
+  it("reports an unavailable secret without probing with a masked key", async () => {
+    const key = buildNewApiRuntimeKey(
+      account,
+      buildNewApiToken({ status: 1, key: "", group: "default" }),
+    )
+    mockFetchDisplayAccountRuntimeKeys.mockResolvedValueOnce([
+      { ...key, capabilities: { ...key.capabilities, verify: false } },
+    ])
+    renderDialog([
+      {
+        key: "account:acc-1:model:gpt-4o",
+        modelId: "gpt-4o",
+        enableGroups: ["default"],
+        source: { kind: "account", account },
+      },
+    ])
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "modelList:batchVerify.actions.start",
+      }),
+    )
+    expect(
+      await screen.findByText("modelList:keyDialog.secretUnavailable"),
+    ).toBeVisible()
+    expect(mockRunApiVerificationProbe).not.toHaveBeenCalled()
+    expect(mockUpsertLatestSummary).not.toHaveBeenCalled()
+  })
+
   it("completes batch verification analytics as skipped when no compatible runtime key exists", async () => {
     mockNewApiInventory.mockResolvedValueOnce([
       {
@@ -1928,6 +2130,49 @@ describe("BatchVerifyModelsDialog", () => {
     expect(
       await screen.findByText("modelList:batchVerify.status.skipped"),
     ).toBeInTheDocument()
+  })
+
+  it("explains an exact unreadable match without sending a probe or using a different key", async () => {
+    const site = { ...account, siteType: SITE_TYPES.QULINK }
+    const [first, second] = ["free:1", "free:2"].map((resourceId) =>
+      buildAccountKeyResourceRuntimeKey(site, {
+        ref: {
+          accountId: site.id,
+          siteType: site.siteType,
+          scopeKey: "account",
+          resourceId,
+        },
+        status: "active",
+        secret: "",
+        label: resourceId,
+        secretAvailable: resourceId === "free:2",
+      }),
+    )
+    mockFetchDisplayAccountRuntimeKeys.mockResolvedValueOnce([first, second])
+    renderDialog([
+      {
+        key: "account:acc-1:model:gpt-4o",
+        modelId: "gpt-4o",
+        enableGroups: ["default"],
+        source: { kind: "account", account: site },
+        sourceIdentity: {
+          kind: "account-runtime-key",
+          id: first!.id,
+          runtimeKeyId: first!.id,
+          runtimeKeyName: first!.label,
+        },
+      },
+    ])
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "modelList:batchVerify.actions.start",
+      }),
+    )
+    expect(
+      await screen.findByText("modelList:keyDialog.secretUnavailable"),
+    ).toBeVisible()
+    expect(mockResolveDisplayAccountRuntimeKeySecret).not.toHaveBeenCalled()
+    expect(mockRunApiVerificationProbe).not.toHaveBeenCalled()
   })
 
   it("skips an account model when no compatible runtime key exists", async () => {

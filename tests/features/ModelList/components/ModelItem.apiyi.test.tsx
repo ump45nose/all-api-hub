@@ -3,6 +3,7 @@ import { http, HttpResponse } from "msw"
 import { useState } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { CURRENCIES } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
 import { createAccountSource } from "~/features/ModelList/catalog/modelManagementSources"
 import { MODEL_LIST_SORT_MODES } from "~/features/ModelList/filtering/sortModes"
@@ -10,6 +11,7 @@ import { useFilteredModels } from "~/features/ModelList/filtering/useFilteredMod
 import ModelItem from "~/features/ModelList/presentation/ModelItem"
 import { MODEL_LIST_BILLING_MODES } from "~/features/ModelList/pricing/billingModes"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
 import { PRICING_PURPOSES } from "~/services/modelPricing/pricingConstants"
 import type { PricingScenario } from "~/services/modelPricing/pricingPlan"
@@ -60,7 +62,7 @@ function ApiYiModelRow({
       cacheRead: 0,
       cacheWrite: 0,
     },
-    showRealPrice: false,
+    comparisonCurrency: CURRENCIES.USD,
   })
 
   return filteredModels.map((item) => (
@@ -68,7 +70,7 @@ function ApiYiModelRow({
       key={item.model.model_name}
       {...item}
       exchangeRate={7}
-      showRealPrice={false}
+      priceDisplay={{ target: CURRENCIES.USD }}
       showEndpointTypes={true}
       showsOptimalGroup={item.hasUniquelyOptimalGroup}
       onGroupClick={(group) => setSelectedGroups([group])}
@@ -88,6 +90,7 @@ describe("APIyi model groups and prices", () => {
     pricing = await getSiteTypeCapabilities(
       SITE_TYPES.APIYI,
     ).account!.modelPricing!.fetchPricing({
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: account.baseUrl,
       auth: { authType: AuthTypeEnum.Cookie, userId: account.userId },
     })
@@ -100,7 +103,9 @@ describe("APIyi model groups and prices", () => {
     expect(await screen.findByText("gpt-6-astra")).toBeVisible()
     expect(screen.getByText("+3")).toBeVisible()
     await user.click(
-      screen.getByRole("button", { name: "modelList:expandDetails" }),
+      screen.getByRole("button", {
+        name: "modelList:disclosure.groups modelList:disclosure.expand",
+      }),
     )
 
     for (const label of [
@@ -114,13 +119,20 @@ describe("APIyi model groups and prices", () => {
       }
     }
     await user.click(screen.getByText("CodexReverse (0.5x)"))
-    // Incomplete comparisons show the published schedule in its original currency.
-    expect(screen.getByText("USD: $10.0000")).toBeVisible()
-    expect(screen.queryByText("USD: $5.0000")).not.toBeInTheDocument()
+    // Browse mode shows the provider's published tiers without applying the group multiplier.
+    const expectPublishedTiers = () => {
+      const tiers = within(
+        screen.getByRole("table", { name: "modelList:scenario.tiered" }),
+      )
+      expect(tiers.getByText("$10.0000")).toBeVisible()
+      expect(tiers.getByText("$20.0000")).toBeVisible()
+      expect(tiers.queryByText("$5.0000")).not.toBeInTheDocument()
+    }
+    expectPublishedTiers()
 
     await user.click(screen.getByText("default (1x)"))
 
-    expect(screen.getByText("USD: $10.0000")).toBeVisible()
+    expectPublishedTiers()
     expect(screen.getByText("+3")).toBeVisible()
     expect(screen.getByText("CodexReverse (0.5x)")).toBeVisible()
     expect(screen.getByText("svip (1x)")).toBeVisible()
@@ -144,13 +156,17 @@ describe("APIyi model groups and prices", () => {
       await screen.findByText("modelList:scenario.blendedPrice"),
     ).toBeVisible()
     await user.click(
-      screen.getByRole("button", { name: "modelList:expandDetails" }),
+      screen.getByRole("button", {
+        name: "modelList:disclosure.groups modelList:disclosure.expand",
+      }),
     )
 
     await user.click(screen.getByText("CodexReverse (0.5x)"))
-    const tiers = screen.getAllByRole("group", {
-      name: "modelList:scenario.input · modelList:contextTokenRange",
+    const details = screen.getByTestId("model-list-model-details")
+    const tiers = within(details).getAllByRole("group", {
+      name: "modelList:scenario.inputCacheBasisUnknown · modelList:contextTokenRange",
     })
+    // The calculation already includes both tiers. Do not repeat the published table.
     expect(tiers).toHaveLength(2)
     expect(within(atIndex(tiers, 0)).getByText("USD: $5.0000")).toBeVisible()
     expect(within(atIndex(tiers, 0)).getByText("USD: $25.0000")).toBeVisible()
@@ -161,9 +177,10 @@ describe("APIyi model groups and prices", () => {
 
     await user.click(screen.getByText("svip (1x)"))
 
-    const fullPriceTiers = screen.getAllByRole("group", {
-      name: "modelList:scenario.input · modelList:contextTokenRange",
+    const fullPriceTiers = within(details).getAllByRole("group", {
+      name: "modelList:scenario.inputCacheBasisUnknown · modelList:contextTokenRange",
     })
+    expect(fullPriceTiers).toHaveLength(2)
     expect(
       within(atIndex(fullPriceTiers, 0)).getByText("USD: $10.0000"),
     ).toBeVisible()

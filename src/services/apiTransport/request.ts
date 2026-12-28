@@ -1,14 +1,25 @@
 import { resolveDeploymentApiOrigin } from "~/constants/deploymentApiOrigins"
+import { getRequestProtocol } from "~/services/apiAdapters/requestProtocol"
 import { buildCompatUserIdHeaders } from "~/services/apiTransport/compatHeaders"
 import { mapCompatibilityResponse } from "~/services/apiTransport/compatibilityResponse"
 import { REQUEST_CONFIG } from "~/services/apiTransport/constant"
-import { executeWithCurrentTabContentPreference } from "~/services/apiTransport/currentTabTransport"
+import {
+  executeWithCurrentTabContentPreference,
+  resolveCurrentTabFetchContext,
+} from "~/services/apiTransport/currentTabTransport"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
+import { HTTP_METHODS } from "~/services/apiTransport/httpMethods"
 import { createMinIntervalLimiter } from "~/services/apiTransport/minIntervalLimiter"
+import { isReplaySafeRemoteFetch } from "~/services/apiTransport/remoteLifecycle"
 import { executePreparedRequest } from "~/services/apiTransport/requestExecution"
 import {
+  assertNotDirectProtectionResponse,
+  assertNotProtectionResponse,
+  DIRECT_HTML_CHALLENGE,
   extractDataFromApiResponseBody,
   isApiResponseBody,
+  isClassifiedProtectionResponseError,
+  isReplaySafeDirectHtmlResponseError,
 } from "~/services/apiTransport/response"
 import { withSafariNativeCookieSession } from "~/services/apiTransport/safariNativeCookie"
 import type {
@@ -21,12 +32,16 @@ import type {
 } from "~/services/apiTransport/type"
 import {
   API_AUTH_TOKEN_MODES,
+  API_OPERATION_SEMANTICS,
+  API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES,
   summarizeApiTransportFetchContext,
 } from "~/services/apiTransport/type"
+import { observePricingWire } from "~/services/modelPricing/audit/session"
 import { AuthTypeEnum } from "~/types"
-import type {
-  TempWindowFetch,
-  TempWindowResponseType,
+import {
+  TEMP_WINDOW_RESPONSE_TYPES as RESPONSE_TYPES,
+  type TempWindowFetch,
+  type TempWindowResponseType,
 } from "~/types/tempWindowFetch"
 import {
   addAuthMethodHeader,
@@ -35,22 +50,37 @@ import {
   COOKIE_AUTH_HEADER_NAME,
   COOKIE_SESSION_OVERRIDE_HEADER_NAME,
 } from "~/utils/browser/cookieHelper"
-import { normalizeHeaderInit } from "~/utils/browser/requestInitMessage"
-import { executeWithTempWindowFallback } from "~/utils/browser/tempWindowFetch"
+import {
+  normalizeHeaderInit,
+  type DispatchBoundRequestInit,
+} from "~/utils/browser/requestInitMessage"
+import {
+  executeWithTempWindowFallback,
+  matchesTempWindowFallbackAllowlist,
+} from "~/utils/browser/tempWindowFetch"
 import { isTestMode } from "~/utils/core/environment"
 import { createLogger } from "~/utils/core/logger"
 import { joinUrl } from "~/utils/core/url"
-import { normalizeUrlForOriginKey } from "~/utils/core/urlParsing"
+import {
+  normalizeUrlForOriginKey,
+  tryParseHttpUrl,
+  tryParseOrigin,
+} from "~/utils/core/urlParsing"
 import { t } from "~/utils/i18n/core"
 
 export { notifyApiTransportObserver } from "~/services/apiTransport/requestExecution"
 
+/** JSON is the default for both direct and temporary-page API reads. */
+function resolveResponseType(options: FetchApiOptions) {
+  return options.responseType ?? RESPONSE_TYPES.Json
+}
+
 type JsonFetchApiOptions = Omit<FetchApiOptions, "responseType"> & {
-  responseType?: "json"
+  responseType?: typeof RESPONSE_TYPES.Json
 }
 
 type NonJsonFetchApiOptions = Omit<FetchApiOptions, "responseType"> & {
-  responseType: Exclude<TempWindowResponseType, "json">
+  responseType: Exclude<TempWindowResponseType, typeof RESPONSE_TYPES.Json>
 }
 
 type NormalizedAuthContext = Pick<
@@ -197,7 +227,7 @@ const createBaseRequest = (
   credentials: RequestCredentials,
   options: RequestInit = {},
 ): RequestInit => {
-  const method = (options.method ?? "GET").toUpperCase()
+  const method = (options.method ?? HTTP_METHODS.Get).toUpperCase()
   const requestOptions = { ...options }
   delete requestOptions.credentials
   delete requestOptions.headers
@@ -206,7 +236,9 @@ const createBaseRequest = (
   const defaultHeaders: Record<string, string> = {
     ...normalizeHeaderInit(headers),
     // 非 GET 请求自动加 Content-Type
-    ...(method !== "GET" ? { "Content-Type": "application/json" } : {}),
+    ...(method !== HTTP_METHODS.Get
+      ? { "Content-Type": "application/json" }
+      : {}),
   }
   const callerHeaders = normalizeHeaderInit(options.headers)
   const callerHeaderNames = new Set(
@@ -233,7 +265,7 @@ const createBaseRequest = (
 }
 
 /**
- * Create a RequestInit configured for cookie-based auth.
+ * Create a RequestInit with the selected account authentication and cookie policy.
  * @param auth Auth context used to compute headers.
  * @param options Additional fetch options to merge.
  */
@@ -269,24 +301,34 @@ const readApiResponse = async <T>(
   response: Response,
   endpoint: string | undefined,
   responseType: TempWindowResponseType,
+  retryReadOnScriptChallenge: boolean,
 ): Promise<AcquiredTransportResponse<T>> => {
   const contentType = response.headers.get("content-type") || ""
 
-  if (responseType === "json") {
+  if (responseType === RESPONSE_TYPES.Json) {
+    assertNotDirectProtectionResponse(response, endpoint)
     if (response.ok && contentType && !/\bjson\b/i.test(contentType)) {
-      throw new ApiError(
+      const body = await response.text()
+      assertNotDirectProtectionResponse(
+        response,
+        endpoint,
+        body,
+        retryReadOnScriptChallenge ? responseType : undefined,
+      )
+      const error = new ApiError(
         `响应 content type mismatch: expected JSON but got ${contentType}`,
         response.status,
         endpoint,
         API_ERROR_CODES.CONTENT_TYPE_MISMATCH,
       )
+      throw error
     }
   }
 
   let body: T
   try {
     body =
-      responseType === "json" &&
+      responseType === RESPONSE_TYPES.Json &&
       !response.ok &&
       contentType &&
       !/\bjson\b/i.test(contentType)
@@ -313,6 +355,10 @@ const readApiResponse = async <T>(
     throw error
   }
 
+  if (responseType === RESPONSE_TYPES.Json)
+    assertNotProtectionResponse(body, response.status, endpoint)
+  else if (responseType === RESPONSE_TYPES.Text && retryReadOnScriptChallenge)
+    assertNotDirectProtectionResponse(response, endpoint, body, responseType)
   return {
     ok: response.ok,
     status: response.status,
@@ -327,12 +373,13 @@ function normalizeMessageFetchResponse<T>(
   endpoint: string,
 ): AcquiredTransportResponse<T> {
   const status = response.status ?? (response.success ? 200 : undefined)
-  if (status === undefined) {
+  if (status === undefined || (!response.success && response.localError)) {
     throw new ApiError(
       response.error || "Extension fetch failed",
-      undefined,
+      response.localError?.statusCode,
       endpoint,
       response.code,
+      response.localError?.upstreamCode,
     )
   }
 
@@ -342,6 +389,69 @@ function normalizeMessageFetchResponse<T>(
     headers: response.headers ?? {},
     body: response.data as T,
   }
+}
+
+/** Check the final API destination before allowing same-origin Bearer recovery. */
+function isSameOriginBearerRequest(
+  request: ApiTransportRequest,
+  options: FetchApiOptions,
+  requestUrl: string,
+): boolean {
+  if (
+    request.fetchContext ||
+    request.auth?.authType !== AuthTypeEnum.AccessToken ||
+    !request.auth.accessToken?.trim() ||
+    (options.authTokenMode ?? API_AUTH_TOKEN_MODES.Bearer) !==
+      API_AUTH_TOKEN_MODES.Bearer
+  )
+    return false
+
+  const browserOrigin = tryParseHttpUrl(request.baseUrl)
+  return (
+    browserOrigin?.protocol === "https:" &&
+    !browserOrigin.username &&
+    !browserOrigin.password &&
+    browserOrigin.origin === tryParseHttpUrl(requestUrl)?.origin
+  )
+}
+
+/** JSON GET already permits fallback. POST and text reads require explicit read intent. */
+function canRecoverReadScriptChallenge(
+  request: ApiTransportRequest,
+  options: FetchApiOptions,
+  url: string,
+  fetchOptions: RequestInit,
+): boolean {
+  const jsonGet =
+    resolveResponseType(options) === RESPONSE_TYPES.Json &&
+    fetchOptions.method === HTTP_METHODS.Get &&
+    options.operationSemantics !== API_OPERATION_SEMANTICS.Mutation
+  const explicitRead =
+    options.operationSemantics === API_OPERATION_SEMANTICS.Read &&
+    (fetchOptions.method === HTTP_METHODS.Post ||
+      (options.responseType === RESPONSE_TYPES.Text &&
+        fetchOptions.method === HTTP_METHODS.Get))
+  if (
+    (!jsonGet && !explicitRead) ||
+    options.browserSessionFallback ||
+    options.options?.useNativeSessionCookies ||
+    !isSameOriginBearerRequest(request, options, url) ||
+    (!options.tempWindowFallback?.scriptChallengeReadOnly &&
+      !matchesTempWindowFallbackAllowlist(
+        DIRECT_HTML_CHALLENGE,
+        options.tempWindowFallback,
+      ))
+  )
+    return false
+
+  // Caller headers can replace the generated Bearer or request session cookies.
+  const headers = new Headers(fetchOptions.headers)
+  return (
+    headers.get("authorization") === `Bearer ${request.auth.accessToken}` &&
+    !headers.has("cookie") &&
+    !headers.has(COOKIE_SESSION_OVERRIDE_HEADER_NAME) &&
+    headers.get(COOKIE_AUTH_HEADER_NAME) !== AUTH_MODE.COOKIE_AUTH_MODE
+  )
 }
 
 /**
@@ -359,8 +469,16 @@ const _fetchApiWithMapper = async <T, TResult>(
   mapResponse: TransportResponseMapper<T, TResult>,
   mapTempWindowResponse: MessageResponseMapper<TResult>,
 ): Promise<TResult> => {
+  if (!request.protectionBypassExecution && !request.directRequestReason) {
+    throw new ApiError(
+      t("messages:errors.api.missingRecoveryPolicy"),
+      undefined,
+      options.endpoint,
+      API_ERROR_CODES.REQUEST_RECOVERY_POLICY_MISSING,
+    )
+  }
   request = withSafariNativeCookieSession(request)
-  const responseType = options.responseType ?? "json"
+  const responseType = resolveResponseType(options)
   const { baseUrl, accountId } = request
   const userId = request.auth?.userId
 
@@ -372,14 +490,20 @@ const _fetchApiWithMapper = async <T, TResult>(
     request.managementApiBaseUrl ?? resolveDeploymentApiOrigin(baseUrl),
     options.endpoint,
   )
+  const fetchContext = resolveCurrentTabFetchContext({ request, url, options })
 
   const resolvedAuth: NormalizedAuthContext = {
     authType: request.auth?.authType ?? AuthTypeEnum.None,
     userId: userId,
     accessToken: request.auth?.accessToken,
-    cookie: request.auth?.cookie,
+    cookie: request.firefoxCookieBinding ? undefined : request.auth?.cookie,
   }
 
+  const browserSessionFallback =
+    options.browserSessionFallback &&
+    isSameOriginBearerRequest(request, options, url)
+      ? options.browserSessionFallback
+      : undefined
   const fetchOptions = await createAuthRequest(
     resolvedAuth,
     {
@@ -392,6 +516,8 @@ const _fetchApiWithMapper = async <T, TResult>(
   await enforceLogRequestRateLimit({ baseUrl, endpoint: options.endpoint })
 
   const context = {
+    siteType: request.siteType,
+    firefoxCookieBinding: request.firefoxCookieBinding,
     baseUrl: baseUrl,
     url,
     endpoint: options.endpoint,
@@ -400,6 +526,7 @@ const _fetchApiWithMapper = async <T, TResult>(
     responseType,
     tempWindowRequestSource: request.tempWindowRequestSource,
     tempWindowFallback: options.tempWindowFallback,
+    operationSemantics: options.operationSemantics,
     accountId,
     authType: resolvedAuth.authType,
     cookieAuthSessionCookie:
@@ -420,11 +547,58 @@ const _fetchApiWithMapper = async <T, TResult>(
     })
   }
 
-  return await executePreparedRequest(
-    request,
-    { url, options: fetchOptions },
+  const shouldReplayMutation =
+    browserSessionFallback?.beforeMutationReplay &&
+    !context.forceTempWindow &&
+    !isReplaySafeRemoteFetch(fetchOptions, options.operationSemantics)
+      ? browserSessionFallback.shouldReplayMutation
+      : undefined
+  let pendingChallenge: ApiError | undefined
+  const executeWithReadback = async (
+    run: Parameters<typeof executePreparedRequest<TResult>>[2],
+  ) => {
+    const execute = (init: DispatchBoundRequestInit = fetchOptions) =>
+      executePreparedRequest(
+        request,
+        {
+          url,
+          options: init,
+          beforeDispatch: options.beforeDispatch,
+          operationSemantics: options.operationSemantics,
+        },
+        run,
+      )
+    try {
+      return await execute()
+    } catch (error) {
+      // Status readback needs its own site slot and may itself need the temp page.
+      // Release the direct request's lease before either operation.
+      if (
+        !shouldReplayMutation ||
+        !pendingChallenge ||
+        error !== pendingChallenge
+      )
+        throw error
+      if (isReplaySafeDirectHtmlResponseError(error)) return await execute()
+      const replay = await shouldReplayMutation()
+      if (!replay) throw error
+      return await execute(
+        replay === true
+          ? fetchOptions
+          : {
+              ...fetchOptions,
+              dispatchDeadlineAt: replay.dispatchDeadlineAt,
+            },
+      )
+    }
+  }
+
+  return await executeWithReadback(
     async ({
       options: dispatchedFetchOptions,
+      beforeDispatch,
+      beforeLocalDispatch,
+      beforeHandoff,
       dispatch,
       onDispatch,
       onResponse,
@@ -434,21 +608,75 @@ const _fetchApiWithMapper = async <T, TResult>(
         ...context,
         fetchOptions: dispatchedFetchOptions,
       }
-      const mapObservedResponse: typeof mapResponse = (response) => {
+      const observeResponse = (
+        response: AcquiredTransportResponse<T>,
+        raw?: Response,
+      ) => {
         if (response.status === 429)
           onRateLimit(response.headers["retry-after"])
+        if (responseType === RESPONSE_TYPES.Json)
+          assertNotProtectionResponse(
+            response.body,
+            response.status,
+            options.endpoint,
+            response.headers,
+          )
+        // A redirect target cannot attest to the requested API origin.
+        if (
+          options.onParsedResponse &&
+          (!raw?.url || tryParseOrigin(raw.url) === tryParseOrigin(url))
+        )
+          options.onParsedResponse(structuredClone(response))
+        if (
+          (import.meta.env.MODE === "development" ||
+            import.meta.env.MODE === "test") &&
+          response.ok
+        )
+          observePricingWire(request.siteType, url, response.body)
+      }
+      const mapObservedResponse: typeof mapResponse = (response) => {
+        observeResponse(response)
         return mapResponse(response)
       }
-      const primaryRequest = async () => {
+      const primaryRequest = async (retryReadOnScriptChallenge = false) => {
+        // On resumption, give the original response to the normal policy and
+        // browser fallback. Never send the direct mutation a second time.
+        if (pendingChallenge) throw pendingChallenge
+        const raw = await dispatch()
+        // Browsers hide the redirect target and status. Native transports may expose the status.
+        if (
+          fetchOptions.redirect === "manual" &&
+          (raw.type === "opaqueredirect" ||
+            [301, 302, 303, 307, 308].includes(raw.status))
+        ) {
+          throw new ApiError(
+            "HTTP redirect",
+            raw.status,
+            options.endpoint,
+            API_ERROR_CODES.HTTP_REDIRECT,
+          )
+        }
         const response = await readApiResponse<T>(
-          await dispatch(),
+          raw,
           options.endpoint,
           responseType,
+          retryReadOnScriptChallenge,
         )
-        return await mapObservedResponse(response)
+        observeResponse(response, raw)
+        return await mapResponse(response)
       }
       // Private credentials must never degrade to ambient cookies or a page.
       if (request.cookieSession) return await primaryRequest()
+      // Credential-bound protocols can require the extension's execution context.
+      if (
+        await (
+          await getRequestProtocol(request.siteType)
+        )?.requiresExtensionContext(
+          request.baseUrl,
+          resolvedAuth.accessToken ?? "",
+        )
+      )
+        return await primaryRequest()
       const fallback = async () => {
         const execution = request.protectionBypassExecution
         if (!execution) {
@@ -463,20 +691,61 @@ const _fetchApiWithMapper = async <T, TResult>(
           return await primaryRequest()
         }
 
+        if (shouldReplayMutation && !pendingChallenge) {
+          try {
+            return await primaryRequest()
+          } catch (error) {
+            if (
+              error instanceof ApiError &&
+              isClassifiedProtectionResponseError(error)
+            )
+              pendingChallenge = error
+            throw error
+          }
+        }
+        // Only requests admitted to this fallback may reclassify text as a
+        // challenge. Private, signed and direct-only requests keep the raw body.
+        const retryReadOnScriptChallenge =
+          !dispatchedContext.forceTempWindow &&
+          canRecoverReadScriptChallenge(
+            request,
+            options,
+            url,
+            dispatchedFetchOptions,
+          )
         return await executeWithTempWindowFallback(
           {
             ...dispatchedContext,
             protectionBypassExecution: execution,
+            browserSessionFallback,
+            beforeDispatch,
+            beforeHandoff,
+            // A fingerprint can replace only its own guard, never another local check.
+            savedRead: options.beforeDispatch
+              ? undefined
+              : request.beforeDispatch?.savedRead,
+            repairHandoff:
+              options.beforeDispatch || request.beforeDispatch
+                ? undefined
+                : request.beforeMutationDispatch?.repairHandoff,
             transportLifecycleObserver: { onDispatch, onResponse },
           },
-          primaryRequest,
+          () => primaryRequest(retryReadOnScriptChallenge),
           (response) => {
-            const normalized = normalizeMessageFetchResponse<T>(
-              response,
-              options.endpoint,
+            if (
+              retryReadOnScriptChallenge &&
+              responseType === RESPONSE_TYPES.Text &&
+              response.status === DIRECT_HTML_CHALLENGE.statusCode
             )
-            if (normalized.status === 429)
-              onRateLimit(normalized.headers["retry-after"])
+              assertNotProtectionResponse(
+                response.data,
+                response.status,
+                options.endpoint,
+                response.headers,
+              )
+            observeResponse(
+              normalizeMessageFetchResponse<T>(response, options.endpoint),
+            )
             return mapTempWindowResponse(response)
           },
         )
@@ -498,16 +767,27 @@ const _fetchApiWithMapper = async <T, TResult>(
         }
         return await primaryRequest()
       }
-      if (dispatchedContext.forceTempWindow) return await fallback()
+      const requiresCurrentTab =
+        fetchContext &&
+        request.currentTabFallback ===
+          API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES.Forbid
+      if (
+        pendingChallenge ||
+        (dispatchedContext.forceTempWindow && !requiresCurrentTab)
+      )
+        return await fallback()
 
       return await executeWithCurrentTabContentPreference<T, TResult>(
         {
           request,
+          fetchContext,
           url,
           endpoint: options.endpoint,
           fetchOptions: dispatchedFetchOptions,
           responseType,
-          options,
+          options: beforeLocalDispatch
+            ? { ...options, beforeDispatch: beforeLocalDispatch }
+            : options,
           onDispatch,
           onResponse,
         },
@@ -525,7 +805,7 @@ const _fetchApi = async <T>(
   onlyData: boolean = false,
   decodeApplicationError: boolean = onlyData,
 ): Promise<T | ApiResponse<T>> => {
-  const responseType = options.responseType ?? "json"
+  const responseType = resolveResponseType(options)
   const compatibilityContext = {
     endpoint: options.endpoint,
     responseType,
@@ -553,13 +833,16 @@ const _fetchApi = async <T>(
 export async function fetchApiResponse<T = unknown>(
   request: ApiTransportRequest,
   options: FetchApiOptions,
+  /** Preserve HTTP status and headers for callers that do not consume error bodies. */
+  allowUndecodableErrorBody = false,
 ): Promise<ApiTransportResponse<T>> {
   return await _fetchApiWithMapper<T, ApiTransportResponse<T>>(
     request,
     options,
     false,
     (response) => {
-      if (response.decodeError) throw response.decodeError
+      if (response.decodeError && !allowUndecodableErrorBody)
+        throw response.decodeError
       return {
         ok: response.ok,
         status: response.status,
@@ -578,7 +861,7 @@ export async function fetchApiData<T>(
   request: ApiTransportRequest,
   options: FetchApiOptions,
 ): Promise<T> {
-  if (options.responseType && options.responseType !== "json") {
+  if (options.responseType && options.responseType !== RESPONSE_TYPES.Json) {
     throw new ApiError(
       t("messages:errors.api.onlyJsonSupported"),
       undefined,
@@ -587,7 +870,7 @@ export async function fetchApiData<T>(
   }
   return (await _fetchApi(
     request,
-    { ...options, responseType: "json" },
+    { ...options, responseType: RESPONSE_TYPES.Json },
     true,
   )) as T
 }
@@ -630,15 +913,15 @@ export async function fetchApi<T>(
     false,
     _normalResponseType === true,
   )
-  const responseType = options.responseType ?? "json"
+  const responseType = resolveResponseType(options)
   if (!_normalResponseType) {
-    if (responseType !== "json") {
+    if (responseType !== RESPONSE_TYPES.Json) {
       return response as T
     }
     return response as ApiResponse<T>
   }
 
-  if (responseType !== "json") {
+  if (responseType !== RESPONSE_TYPES.Json) {
     return response as T
   }
 
@@ -661,17 +944,19 @@ async function parseResponseByType<T>(
   endpoint?: string,
 ): Promise<ApiResponse<T> | T> {
   switch (responseType) {
-    case "text":
+    case RESPONSE_TYPES.Text:
       return (await response.text()) as T
-    case "arrayBuffer":
+    case RESPONSE_TYPES.ArrayBuffer:
       return (await response.arrayBuffer()) as T
-    case "blob":
+    case RESPONSE_TYPES.Blob:
       return (await response.blob()) as T
-    case "json":
-    default:
+    case RESPONSE_TYPES.Json:
+    default: {
+      const text = await response.text()
       try {
-        return (await response.json()) as ApiResponse<T>
+        return JSON.parse(text) as ApiResponse<T>
       } catch {
+        assertNotProtectionResponse(text, response.status, endpoint)
         throw new ApiError(
           t("messages:errors.api.invalidResponseFormat"),
           response.status,
@@ -679,5 +964,6 @@ async function parseResponseByType<T>(
           API_ERROR_CODES.JSON_PARSE_ERROR,
         )
       }
+    }
   }
 }

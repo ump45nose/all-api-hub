@@ -40,6 +40,7 @@ import {
   openLanguageRequestPage,
   openSiteSupportRequestPage,
 } from "~/utils/navigation/feedbackPages"
+import { registerOptionsNavigationProtection } from "~/utils/navigation/optionsNavigationProtection"
 import {
   navigateWithinOptionsPage,
   openOrFocusOptionsPage,
@@ -168,13 +169,32 @@ const mockedOpenSidePanel = vi.mocked(openSidePanelApi)
 const mockedGetSiteSupportRequestUrl = vi.mocked(getSiteSupportRequestUrl)
 
 const getMockedRouteResolver = async () => {
-  const { resolveAccountSiteRouteUrl } = await import(
-    "~/services/accounts/utils/siteRouteResolver"
-  )
+  const { resolveAccountSiteRouteUrl } =
+    await import("~/services/accounts/utils/siteRouteResolver")
   return vi.mocked(resolveAccountSiteRouteUrl)
 }
 
 describe("navigation utilities", () => {
+  it("protects direct user navigation while allowing internal route acknowledgement", () => {
+    window.history.replaceState(null, "", "/options.html?accountId=source#keys")
+    const release = registerOptionsNavigationProtection(() => false)
+    try {
+      pushWithinOptionsPage("#models")
+      expect(window.location.hash).toBe("#keys")
+      expect(window.location.search).toBe("?accountId=source")
+      replaceWithinOptionsPage("#keys", {
+        accountId: "source",
+        workspace: "account",
+      })
+      expect(window.location.search).toBe("?accountId=source&workspace=account")
+    } finally {
+      release()
+    }
+    expect(window.location.hash).toBe("#keys")
+    pushWithinOptionsPage("#models")
+    expect(window.location.hash).toBe("#models")
+  })
+
   it("preserves an occupied handoff and opens the supplied fallback without delaying native opening", async () => {
     let finishPublish!: (accepted: boolean) => void
     const publish = new Promise<boolean>((resolve) => {
@@ -1267,6 +1287,34 @@ describe("navigation utilities", () => {
     expect(mockedCreateTab).not.toHaveBeenCalled()
 
     replaceStateSpy.mockRestore()
+  })
+
+  describe("openAccountBaseUrl", () => {
+    const consoleRoot = "https://c.icooku.com"
+
+    it.each([consoleRoot, `${consoleRoot}/`, "HTTPS://C.ICOOKU.COM/"])(
+      "opens the CubeAI dashboard for the console root %s",
+      async (baseUrl) => {
+        await openAccountBaseUrl({ baseUrl })
+        expect(mockedCreateTab).toHaveBeenCalledExactlyOnceWith(
+          "https://c.icooku.com/dashboard",
+          true,
+        )
+      },
+    )
+
+    it.each([
+      `${consoleRoot}/profile`,
+      `${consoleRoot}/#custom`,
+      `${consoleRoot}/?view=Custom`,
+      `${consoleRoot}:8443`,
+      "http://c.icooku.com",
+      "https://icooku.com",
+      "https://cubeai.chat",
+    ])("preserves the supplied site URL %s", async (baseUrl) => {
+      await openAccountBaseUrl({ baseUrl })
+      expect(mockedCreateTab).toHaveBeenCalledExactlyOnceWith(baseUrl, true)
+    })
   })
 
   it("opens the remaining wrapper destinations in fresh tabs", async () => {

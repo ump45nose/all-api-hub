@@ -20,6 +20,7 @@
       "addAccount": "Konto hinzufügen",
       "addProfile": "API-Anmeldeinformation hinzufügen",
       "editAccount": "Konto bearbeiten",
+      "filterUnknown": "Nicht erkannte Konten filtern",
       "fixAccount": "Konto reparieren",
       "handleCheckIn": "Check-in bearbeiten",
       "manageAccounts": "Konten verwalten",
@@ -82,8 +83,13 @@
       "title": "{{name}} hat möglicherweise den falschen Website-Typ"
     },
     "siteTypeUnknown": {
-      "description": "Der automatische Check-in kann das Protokoll dieser Website nicht bestimmen. Bearbeiten Sie das Konto und wählen Sie den richtigen Seitentyp, oder führen Sie die automatische Erkennung erneut aus.",
-      "title": "{{name}} hat einen unbekannten Seitentyp"
+      "description": "Der automatische Check-in ist aktiv, kann aber das Protokoll nicht bestimmen. Auch andere Funktionen können eingeschränkt sein. Typ erneut erkennen lassen oder auswählen.",
+      "info": "Im Kompatibilitätsmodus gespeichert. Schlüsselverwaltung und Modelllisten sind eventuell nicht verfügbar. Typ erneut erkennen lassen oder auswählen.",
+      "title": "Websitetyp für {{name}} nicht erkannt"
+    },
+    "siteTypeUnknownGroup": {
+      "title_one": "Websitetyp bei {{count}} Konto nicht erkannt",
+      "title_other": "Websitetyp bei {{count}} Konten nicht erkannt"
     },
     "sortHint": "Nach Auswirkung sortiert",
     "summary_one": "{{count}} offen",
@@ -310,15 +316,6 @@
     }
   },
   "title": "Übersicht",
-  "todayMetricAvailability": {
-    "coverage": "Vollständig {{complete}} · Teilweise {{partial}} · Berechtigt {{eligible}}",
-    "coverageWithRefresh": "Vollständig {{complete}} · Teilweise {{partial}} · Aktualisierung erforderlich {{refresh}} · Berechtigt {{eligible}}",
-    "includesPendingRefresh": "Einschließlich ausstehender Aktualisierung",
-    "partial": "Teilweise Tagesstatistik",
-    "pendingRefresh": "Aktualisierung steht aus",
-    "pendingRefreshHelp": "Die heutigen Statistiken wurden nicht bestätigt. Aktualisieren Sie das entsprechende Konto aus der Kontenliste.",
-    "unavailable": "Nicht verfügbar"
-  },
   "unifiedApiGuidance": {
     "actions": {
       "addAccount": "Konto hinzufügen",
@@ -388,14 +385,48 @@
   },
   "usage": {
     "activityMix": "Aktueller Trend",
+    "allSitesNoUsage_one": "{{count}} Website meldet keine Nutzung. Details anzeigen",
+    "allSitesNoUsage_other": "Keine Nutzung auf {{count}} Websites. Details anzeigen",
     "empty": {
       "description": "Nachdem Sie eine Anfrage gesendet oder den Nutzungsverlauf synchronisiert haben, fasst diese Karte die heutigen Anfragen, Token, Kosten und den neuesten 7-Tage-Trend zusammen.",
       "title": "Noch keine Nutzung erfasst"
     },
+    "hideAllSites": "Details ausblenden",
+    "hotspot": {
+      "details_one": "{{count}} Website",
+      "details_other": "{{count}} Websites",
+      "leader": "Spitze",
+      "noUsage": "Keine Nutzung gemeldet",
+      "noUsageWithExceptions_one": "{{count}} Website meldet keine Nutzung",
+      "noUsageWithExceptions_other": "{{count}} Websites melden keine Nutzung",
+      "pendingRefresh": "Aktualisierung nötig {{number}}",
+      "requestFailed": "Fehlgeschlagen {{number}}"
+    },
     "noRecentActivity": "Keine aktuelle Nutzung aufgezeichnet.",
+    "noSiteDayUsage": "Keine standortbezogenen Tagesdaten verfügbar",
+    "noSiteSearchResults": "Keine passenden Websites",
+    "providerReportingDay": "Abrechnungstag des Anbieters",
+    "referenceCostExplanation": "Geschätzte Kosten auf Basis der Referenzwährung; gemeldete Anbieterkosten können abweichen.",
     "requestShare": "Anteil der Anfragen",
+    "searchSites": "Websites oder Konten suchen",
     "sevenDayRequests": "7-Tage-Anfragen",
     "sevenDayTokens": "7-Tage-Tokens",
+    "showAllSites_one": "{{count}} Website anzeigen",
+    "showAllSites_other": "Alle {{count}} Websites anzeigen",
+    "showZeroSites_one": "Website ohne Nutzung anzeigen ({{count}})",
+    "showZeroSites_other": "Websites ohne Nutzung anzeigen ({{count}})",
+    "siteDay": "Nutzung nach Standortzeit",
+    "siteDayFocus": "Wichtige Websites",
+    "siteGroups": {
+      "active": "Aktiv {{number}}",
+      "activeHeading": "Aktive Websites",
+      "all": "Alle {{number}}",
+      "label": "Websitegruppen",
+      "unknown": "Keine Daten {{number}}",
+      "unknownHeading": "Keine nutzbaren Daten",
+      "zero": "Keine Nutzung {{number}}",
+      "zeroHeading": "Keine Nutzung"
+    },
     "todayCost": "Heutige Kosten",
     "todayRequests": "Heutige Anfragen",
     "todayShare": "Heutiger Anteil der letzten 7 Tage",

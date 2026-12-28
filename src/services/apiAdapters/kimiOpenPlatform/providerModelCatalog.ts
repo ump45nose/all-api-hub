@@ -5,12 +5,14 @@ import {
   fetchKimiPricingDoc,
 } from "~/services/apiService/kimiOpenPlatform"
 import { ApiError } from "~/services/apiTransport/errors"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
 import {
   getKimiOpenPlatformDeployment,
   type KimiOpenPlatformDeployment,
 } from "~/services/kimiOpenPlatform/deployments"
 import type { KimiPricingDocEntry } from "~/services/kimiOpenPlatform/pricingDoc"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
 import { createAccountBoundCatalogActionPolicy } from "~/services/modelList/catalogActionPolicy"
 import {
   MODEL_CATALOG_SCOPES,
@@ -64,7 +66,9 @@ async function withSafeCatalogErrors<T>(
         error.code,
         error.upstreamCode,
       )
+    // eslint-disable-next-line preserve-caught-error -- Raw causes can retain credentials in this deliberately sanitized boundary.
     if (error instanceof TypeError) throw new TypeError(message)
+    // eslint-disable-next-line preserve-caught-error -- Raw causes can retain credentials in this deliberately sanitized boundary.
     throw new Error(message)
   }
 }
@@ -153,7 +157,9 @@ function createPricingPlan(
         : { cacheRead: rate(entry.cacheReadPrice) }),
       ...(entry.cacheWritePrice === undefined
         ? {}
-        : { cacheWrite: rate(entry.cacheWritePrice) }),
+        : {
+            cacheWrite: { ...rate(entry.cacheWritePrice), cacheTtlMinutes: 5 },
+          }),
       ...(entry.cacheWrite1hPrice === undefined
         ? {}
         : { cacheWrite1h: rate(entry.cacheWrite1hPrice) }),
@@ -175,14 +181,18 @@ function createKimiCatalogResponse(
   catalogScope: ModelCatalogScope,
 ): ProviderModelCatalogPricingResponse {
   const pricingUrl = `${deployment.consoleOrigin}/docs/pricing`
+  const currencies = new Set(
+    rows.flatMap(({ entry }) => (entry ? [entry.currency] : [])),
+  )
   return {
     data: rows.map((row) => createKimiCatalogRow(row, pricingUrl)),
     groupRatios: {},
     success: true,
-    groupAccess: { kind: "not-applicable" },
+    groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.NOT_APPLICABLE },
     model_list_source: {
       kind: MODEL_LIST_SOURCE_KINDS.PROVIDER_CATALOG,
       provider: deployment.siteType,
+      ...(currencies.size === 1 ? { pricingCurrency: [...currencies][0] } : {}),
       catalogScope,
       supportsRuntimeModelList: false,
       supportsPricing: rows.some((row) => row.entry !== undefined),
@@ -198,6 +208,19 @@ const rowsFromEntries = (
   entries: readonly KimiPricingDocEntry[],
 ): KimiCatalogRow[] =>
   entries.map((entry) => ({ modelId: entry.modelId, entry }))
+
+/** The public scope requires a readable pricing table. */
+export function createKimiPublicCatalog(
+  entries: KimiPricingDocEntry[],
+  deployment: KimiOpenPlatformDeployment,
+) {
+  if (entries.length === 0) throw new Error("invalid_kimi_pricing_doc")
+  return createKimiCatalogResponse(
+    rowsFromEntries(entries),
+    deployment,
+    MODEL_CATALOG_SCOPES.PROVIDER,
+  )
+}
 
 /** Joins a model-id list to the published prices the table carries for them. */
 function toRows(
@@ -241,12 +264,7 @@ export function createKimiOpenPlatformProviderModelCatalog(
           baseUrl: deployment.consoleOrigin,
           abortSignal: request.abortSignal,
         })
-        if (entries.length === 0) throw new Error("invalid_kimi_pricing_doc")
-        return createKimiCatalogResponse(
-          rowsFromEntries(entries),
-          deployment,
-          MODEL_CATALOG_SCOPES.PROVIDER,
-        )
+        return createKimiPublicCatalog(entries, deployment)
       }, request.abortSignal)
     },
     personalized: {
@@ -255,6 +273,7 @@ export function createKimiOpenPlatformProviderModelCatalog(
         return withSafeCatalogErrors(
           async () => {
             const accountRequest: ApiServiceRequest = {
+              directRequestReason: API_DIRECT_REQUEST_REASONS.ProviderProtocol,
               baseUrl: deployment.consoleOrigin,
               accountId: request.accountId,
               abortSignal: request.abortSignal,

@@ -1,6 +1,6 @@
 {
   "confirmToast": {
-    "body": "是否打开 AI API 测试面板，以检查并测试 AI API 可用性？",
+    "body": "是否打开 API 测试面板，检查此 API 的可用性？",
     "enhancedInfo": "此提示由增强自动检测触发。若判断有误，建议反馈问题；也可在设置中关闭增强自动检测。",
     "feedback": "反馈问题",
     "keyOnlyBody": "已解码出疑似 API 密钥，尚未识别到 API 地址。是否打开测试面板，补充地址后再测试？",
@@ -15,15 +15,13 @@
       "fetchModels": "获取模型列表",
       "hideKey": "隐藏 Key",
       "openApiProfiles": "打开 API 凭据库",
-      "retry": "重试",
       "running": "测试中…",
-      "runOne": "测试",
       "saveToProfiles": "保存到 API 凭据库",
       "saving": "保存中…",
       "showKey": "显示 Key",
       "stopping": "正在停止…",
       "stopTest": "停止测试",
-      "test": "测试"
+      "test": "运行常规测试"
     },
     "candidates": {
       "apiKey": "候选 Key {{index}}"
@@ -46,7 +44,7 @@
     },
     "hints": {
       "expiresAt": "可选。用于记录这枚密钥预计失效的日期。",
-      "saveWithoutTest": "提示：只要填写 Base URL 与 API Key 就能保存到 API 凭据库（无需先测试或获取模型列表）。测试仅用于验证可用性。",
+      "saveWithoutTest": "填写 Base URL 和 API Key 即可保存，无需先测试或获取模型列表。",
       "sourceUrl": "可选。记录你从哪个页面拿到这份凭据，之后可一键回访查看更新。",
       "tags": "可选。与账号/书签共用全局标签。"
     },
@@ -71,15 +69,15 @@
       "sourceUrl": "https://example.com/post",
       "tags": "选择标签"
     },
-    "privacyHint": "API Key 会被视为敏感信息：默认隐藏，且除非你主动保存到 API 凭据库，否则不会持久化保存任何数据。",
-    "probes": {
-      "notRunYet": "尚未运行"
+    "preparation": {
+      "description": "粘贴网页中的内容，自动识别 Base URL 和 API Key；也可以直接填写。信息齐全后，再选择要运行的测试。",
+      "title": "先识别 API 连接信息"
     },
+    "privacyHint": "API Key 会被视为敏感信息：默认隐藏，且除非你主动保存到 API 凭据库，否则不会持久化保存任何数据。",
     "sourceText": {
-      "label": "用于提取的文本",
       "placeholder": "将 Base URL 和 API Key 粘贴到这里，或使用右键菜单从选中文本预填。"
     },
-    "title": "AI API 功能可用性测试"
+    "title": "API 测试"
   },
   "settings": {
     "autoDetect": {
@@ -157,7 +155,7 @@
       "wildcard": "通配符（默认）",
       "wildcardHint": "* 匹配任意字符。域名会补为 *://域名/*；子域名请写 *.example.com。"
     },
-    "title": "网页 AI API 功能可用性测试"
+    "title": "网页 API 测试"
   },
   "siteControl": {
     "disable": "在此网站关闭自动检测",

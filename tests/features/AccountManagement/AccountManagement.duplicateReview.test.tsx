@@ -45,6 +45,7 @@ vi.mock(
 )
 vi.mock("~/features/AccountManagement/dialogs/useDialogStateContext", () => ({
   useDialogStateContext: () => ({ openAddAccount: vi.fn(), openEditAccount }),
+  useAccountDialogActions: () => ({ openAddAccount: vi.fn(), openEditAccount }),
 }))
 vi.mock("~/features/AccountManagement/data/AccountDataContext", () => ({
   useAccountDataContext: () => ({
@@ -101,10 +102,10 @@ describe("account management suspected duplicate review", () => {
       await screen.findByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.dedupeScanButton),
     )
     const review = screen.getByRole("dialog", {
-      name: "ui:dialog.dedupeAccounts.title",
+      name: "account:dedupe.title",
     })
     expect(
-      within(review).getByText("ui:dialog.dedupeAccounts.suspected.sameDomain"),
+      within(review).getByText("account:dedupe.suspected.sameDomain"),
     ).toBeVisible()
     expect(
       within(review).getAllByText("account:list.site.disabled"),
@@ -112,7 +113,7 @@ describe("account management suspected duplicate review", () => {
     await user.click(
       atIndex(
         within(review).getAllByRole("button", {
-          name: "ui:dialog.dedupeAccounts.suspected.reviewAccount",
+          name: "account:dedupe.suspected.reviewAccount",
         }),
         1,
       ),
@@ -138,17 +139,17 @@ describe("account management suspected duplicate review", () => {
       await screen.findByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.dedupeScanButton),
     )
     const review = screen.getByRole("dialog", {
-      name: "ui:dialog.dedupeAccounts.title",
+      name: "account:dedupe.title",
     })
     const deleteSelected = atIndex(
       within(review).getAllByRole("button", {
-        name: "ui:dialog.dedupeAccounts.suspected.deleteAccount",
+        name: "account:dedupe.suspected.deleteAccount",
       }),
       0,
     )
     await user.click(deleteSelected)
     const confirmation = screen.getByRole("dialog", {
-      name: "ui:dialog.delete.title",
+      name: "account:delete.title",
     })
     expect(
       within(confirmation).getByText("https://old.example.com"),
@@ -168,7 +169,7 @@ describe("account management suspected duplicate review", () => {
     await waitFor(() => expect(loadAccountData).toHaveBeenCalledTimes(1))
     expect(deleteAccount).toHaveBeenCalledExactlyOnceWith("old")
     expect(
-      screen.queryByRole("dialog", { name: "ui:dialog.delete.title" }),
+      screen.queryByRole("dialog", { name: "account:delete.title" }),
     ).not.toBeInTheDocument()
     expect(review).toBeVisible()
   })

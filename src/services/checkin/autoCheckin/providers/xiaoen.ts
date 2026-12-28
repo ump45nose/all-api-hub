@@ -11,11 +11,17 @@ import {
   performCheckIn,
 } from "~/services/apiService/xiaoen/checkIn"
 import { composeAbortSignals } from "~/services/apiTransport/abortableTask"
+import {
+  CHECK_IN_CONFIRMATION_KINDS,
+  createUnconfirmedCheckInResult,
+  withCheckInConfirmation,
+} from "~/services/checkin/autoCheckin/confirmation"
 import { getCheckInMethodUnknownReason } from "~/services/checkin/autoCheckin/errors"
 import { AuthTypeEnum } from "~/types"
 import type { SiteAccount } from "~/types"
 import { CHECKIN_RESULT_STATUS } from "~/types/autoCheckin"
 
+import { createAccountCheckInRequest } from "./accountRequest"
 import type { AutoCheckinProvider } from "./contracts"
 import { detectWithStatusReadback } from "./detection"
 import {
@@ -74,14 +80,12 @@ export const xiaoenProvider: AutoCheckinProvider = {
   getStatus,
   async checkIn(account, context) {
     try {
-      const result = await performCheckIn({
-        ...createAccountApiRequestFromStoredAccount(account as SiteAccount)
-          .request,
-        tempWindowRequestSource: context.tempWindowRequestSource,
-        protectionBypassExecution: context.protectionBypassExecution,
-        observer: context.mutationLifecycle,
-      })
-      return {
+      const result = await performCheckIn(
+        createAccountCheckInRequest(account as SiteAccount, context),
+      )
+      if (result.status === CHECKIN_RESULT_STATUS.UNCERTAIN)
+        return createUnconfirmedCheckInResult(account as SiteAccount)
+      const outcome = {
         status: result.alreadyChecked
           ? CHECKIN_RESULT_STATUS.ALREADY_CHECKED
           : CHECKIN_RESULT_STATUS.SUCCESS,
@@ -92,6 +96,24 @@ export const xiaoenProvider: AutoCheckinProvider = {
           ? { rawMessage: result.message, data: result.data }
           : {}),
       }
+      return withCheckInConfirmation(
+        account as SiteAccount,
+        outcome,
+        result.alreadyChecked
+          ? {
+              kind: CHECK_IN_CONFIRMATION_KINDS.Observed,
+              status: {
+                outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+                availability: CHECK_IN_METHOD_AVAILABILITIES.Enabled,
+                today: CHECK_IN_METHOD_TODAY_STATUSES.Checked,
+                evidence: {
+                  source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
+                  observedAt: result.statusObservation.observedAt,
+                },
+              },
+            }
+          : { kind: CHECK_IN_CONFIRMATION_KINDS.Response },
+      )
     } catch (error) {
       return resolveProviderErrorResult({
         error,

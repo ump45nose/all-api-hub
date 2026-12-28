@@ -1,6 +1,10 @@
 import { useCallback, useRef, useState } from "react"
 
-import { CHECK_IN_DISCOVERY_DECISION_OUTCOMES } from "~/constants/checkIn"
+import {
+  CHECK_IN_DISCOVERY_DECISION_OUTCOMES,
+  CHECK_IN_SELECTION_MODES,
+  CHECK_IN_SELECTION_STATUSES,
+} from "~/constants/checkIn"
 import { DIALOG_MODES, type DialogMode } from "~/constants/dialogModes"
 import type { AccountSiteType } from "~/constants/siteType"
 import { startAccountDialogAnalyticsAction } from "~/features/AccountManagement/components/AccountDialog/analytics"
@@ -10,6 +14,7 @@ import type {
   AccountCheckInRedetectionFeedback,
   AccountDialogDraft,
 } from "~/features/AccountManagement/components/AccountDialog/models"
+import { hasSameAccountLoginCredentials } from "~/services/accountLogin/configCodec"
 import { inspectAccountCheckIn } from "~/services/checkin/autoCheckin/discovery/inspection"
 import { getAutoCheckinCandidateMethodIds } from "~/services/checkin/autoCheckin/providers/registry"
 import { mergeUserOwnedCheckInDraft } from "~/services/checkin/autoCheckin/state"
@@ -25,7 +30,13 @@ import {
   SITE_TYPE_MISMATCH_OUTCOMES,
 } from "~/services/siteDetection/siteTypeMismatch"
 import { siteTypeObservations } from "~/services/siteDetection/siteTypeObservations"
-import type { CheckInMethodSelection } from "~/types/checkIn"
+import type { AuthTypeEnum } from "~/types"
+import type {
+  CheckInConfig,
+  CheckInDiscoveryDecision,
+  CheckInMethodId,
+  CheckInMethodSelection,
+} from "~/types/checkIn"
 import { getCurrentTempWindowRequestSource } from "~/utils/browser/tempWindowRequestSource"
 import { getErrorMessage } from "~/utils/core/error"
 import { createLogger } from "~/utils/core/logger"
@@ -48,6 +59,56 @@ interface UseAccountCheckInRedetectionParams {
 }
 
 const logger = createLogger("AccountDialog")
+
+/** Classifies a confirmed replacement without treating a valid choice as stale. */
+export function getCheckInSelectionMigration(input: {
+  baseSelection: CheckInMethodSelection
+  config: CheckInConfig
+  decision: CheckInDiscoveryDecision
+  siteType: AccountSiteType
+  siteUrl: string
+  authType?: AuthTypeEnum
+}) {
+  const previousMethodId = input.baseSelection.methodId
+  const selectionState = inspectAccountCheckIn({
+    config: input.config,
+    siteType: input.siteType,
+    siteUrl: input.siteUrl,
+    authType: input.authType,
+  }).selectionState
+  const replacementMethodIds: CheckInMethodId[] =
+    input.decision.outcome === CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Resolved
+      ? [input.decision.methodId]
+      : input.decision.outcome ===
+          CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Ambiguous
+        ? input.decision.methodIds
+        : []
+  const isStaleExplicitSelection =
+    (selectionState.status === CHECK_IN_SELECTION_STATUSES.Stale ||
+      (input.baseSelection.mode === CHECK_IN_SELECTION_MODES.Automatic &&
+        input.decision.outcome ===
+          CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Ambiguous &&
+        !input.config.selection.methodId)) &&
+    (input.baseSelection.mode === CHECK_IN_SELECTION_MODES.Manual ||
+      input.decision.outcome === CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Ambiguous)
+  const isActualAutomaticMigration =
+    input.baseSelection.mode === CHECK_IN_SELECTION_MODES.Automatic &&
+    replacementMethodIds.length === 1 &&
+    input.config.selection.methodId === replacementMethodIds[0] &&
+    previousMethodId !== replacementMethodIds[0]
+  if (
+    !previousMethodId ||
+    (!isStaleExplicitSelection && !isActualAutomaticMigration) ||
+    replacementMethodIds.length === 0 ||
+    !replacementMethodIds.some((methodId) => methodId !== previousMethodId)
+  )
+    return undefined
+  return {
+    previousMethodId: previousMethodId as CheckInMethodId,
+    replacementMethodIds,
+    automatic: isActualAutomaticMigration,
+  }
+}
 
 const createRedetectionInsights = (input: {
   candidateCount: number
@@ -95,6 +156,7 @@ export function useAccountCheckInRedetection({
     const candidateMethodIds = getAutoCheckinCandidateMethodIds(
       requestedSiteType,
       requestedUrl,
+      draft.authType,
     )
     const candidateCount = candidateMethodIds.length
     if (!requestedUrl) {
@@ -126,6 +188,10 @@ export function useAccountCheckInRedetection({
       latestDraftRef.current.userId.trim() === draft.userId.trim() &&
       latestDraftRef.current.accessToken.trim() === draft.accessToken.trim() &&
       latestDraftRef.current.authType === draft.authType &&
+      hasSameAccountLoginCredentials(
+        latestDraftRef.current.login,
+        draft.login,
+      ) &&
       latestDraftRef.current.cookieAuthSessionCookie.trim() ===
         draft.cookieAuthSessionCookie.trim()
 
@@ -139,7 +205,7 @@ export function useAccountCheckInRedetection({
           tempWindowRequestSource,
         })
 
-      if (!isInvocationCurrent()) {
+      const cancelStaleInvocation = () =>
         analyticsAction.complete(PRODUCT_ANALYTICS_RESULTS.Cancelled, {
           insights: createRedetectionInsights({
             candidateCount,
@@ -147,6 +213,9 @@ export function useAccountCheckInRedetection({
             selectionSource: "none",
           }),
         })
+
+      if (!isInvocationCurrent()) {
+        cancelStaleInvocation()
         return
       }
 
@@ -217,12 +286,17 @@ export function useAccountCheckInRedetection({
       ) {
         await siteTypeObservations.clear(accountId, requestedSiteType)
       }
+      // Storage can settle after the user has already moved on; the feedback
+      // must not surface under the identity they are now editing. The success
+      // completion was already emitted, so this stale exit must not report again.
+      if (!isInvocationCurrent()) return
       setCheckInRedetectionFeedback({
         ...createCheckInRedetectionFeedback({
           config: discovery.config,
           decision: discovery.decision,
           state: inspectAccountCheckIn({
             config: discovery.config,
+            authType: draft.authType,
             siteType: requestedSiteType,
             siteUrl: requestedUrl,
           }),
@@ -232,7 +306,21 @@ export function useAccountCheckInRedetection({
             discovery.decision.outcome !==
               CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Unknown,
         }),
+        ...(() => {
+          const selectionMigration = getCheckInSelectionMigration({
+            baseSelection,
+            authType: draft.authType,
+            config: discovery.config,
+            decision: discovery.decision,
+            siteType: requestedSiteType,
+            siteUrl: requestedUrl,
+          })
+          return selectionMigration ? { selectionMigration } : {}
+        })(),
         ...(siteTypeSuggestion ? { siteTypeSuggestion } : {}),
+        ...(siteTypeCheck
+          ? { siteTypeCheckOutcome: siteTypeCheck.outcome }
+          : {}),
       })
     } catch (error) {
       logger.error("Check-in method redetection failed", {

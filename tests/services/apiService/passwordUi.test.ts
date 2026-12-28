@@ -28,9 +28,75 @@ beforeEach(() => {
   fetchMock.mockReset()
   vi.stubGlobal("fetch", fetchMock)
 })
+it("discards a verified dashboard bearer after expiry before probing the website session", async () => {
+  vi.resetModules()
+  const ui = await import("~/services/apiService/newApiFamily/passwordUi")
+  ui.rememberVerifiedNewApiDashboardSession({
+    token: "expired-token",
+    expiresAt: Date.now() / 1000 - 1,
+    sessionId: "test",
+    user: { id: 17 },
+  })
+  expect(ui.readNewApiDashboardSessionAuth(request.origin)).toBeNull()
+  fetchMock.mockResolvedValue(
+    Response.json({ success: true, data: { id: 17 } }),
+  )
+  await new Promise((resolve) =>
+    ui.handleNewApiPasswordUi(
+      { ...request, phase: PASSWORD_UI_PHASES.Prepare },
+      resolve,
+    ),
+  )
+  expect(fetchMock).toHaveBeenCalledWith(
+    "https://gateway.example/api/user/self",
+    expect.objectContaining({ headers: {} }),
+  )
+})
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.useRealTimers()
+})
+it("reuses the verified dashboard bearer for subsequent work without refreshing again", async () => {
+  vi.resetModules()
+  const ui = await import("~/services/apiService/newApiFamily/passwordUi")
+  const auth = {
+    access_token: "verified-bearer",
+    token_type: "Bearer",
+    access_expires_at: Date.now() / 1000 + 600,
+    session: { sid: "session-a", current: true },
+    user: { id: 17 },
+  }
+  fetchMock.mockImplementation(async (path, init) => {
+    if (path === "https://gateway.example/api/user/self")
+      return (init?.headers as Record<string, string>)?.Authorization
+        ? Response.json({ success: true, data: { id: 17 } })
+        : new Response(null, { status: 401 })
+    if (path === "https://gateway.example/api/user/auth/refresh")
+      return Response.json({ success: true, data: auth })
+    throw new Error("Unexpected endpoint")
+  })
+  const result = await new Promise((resolve) =>
+    ui.handleNewApiPasswordUi(
+      { ...request, phase: PASSWORD_UI_PHASES.Prepare },
+      resolve,
+    ),
+  )
+  expect(result).toMatchObject({ status: "authenticated", identity: "17" })
+  expect(ui.readNewApiDashboardSessionAuth(request.origin)).toMatchObject({
+    success: true,
+    data: auth,
+  })
+  expect(
+    ui.readNewApiDashboardSessionAuth("https://another.example"),
+  ).toBeNull()
+  expect(
+    fetchMock.mock.calls.filter(
+      ([path]) => path === "https://gateway.example/api/user/auth/refresh",
+    ),
+  ).toHaveLength(1)
+  vi.useFakeTimers()
+  vi.setSystemTime((auth.access_expires_at + 1) * 1000)
+  expect(ui.readNewApiDashboardSessionAuth(request.origin)).toBeNull()
 })
 it.each([handleNewApiPasswordUi, handleSub2ApiPasswordUi])(
   "keeps an unrecognized login choice in native UI instead of invoking API fallback (%#)",
@@ -39,9 +105,9 @@ it.each([handleNewApiPasswordUi, handleSub2ApiPasswordUi])(
     document.body.innerHTML =
       '<button type="button">Continue with GitHub</button><button type="button">Custom password login label</button>'
     fetchMock.mockImplementation(async (path) =>
-      path === "/api/status"
+      path === "https://gateway.example/api/status"
         ? Response.json({ success: true, data: {} })
-        : path === "/api/v1/settings/public"
+        : path === "https://gateway.example/api/v1/settings/public"
           ? Response.json({ code: 0, data: {} })
           : new Response(null, { status: 401 }),
     )
@@ -74,7 +140,7 @@ it.each([
       document.querySelector("form")!.addEventListener("submit", submitted)
     })
     fetchMock.mockImplementation(async (path) =>
-      path === "/api/status"
+      path === "https://gateway.example/api/status"
         ? Response.json({ success: true, data: {} })
         : new Response(null, { status: 401 }),
     )
@@ -83,18 +149,19 @@ it.each([
     ).resolves.toEqual({
       kind: "ready",
     })
-    await expect(invoke({ phase: PASSWORD_UI_PHASES.Submit })).resolves.toEqual(
-      {
-        kind: "submitted",
-      },
-    )
+    vi.useFakeTimers()
+    const submission = invoke({ phase: PASSWORD_UI_PHASES.Submit })
+    await vi.runAllTimersAsync()
+    await expect(submission).resolves.toEqual({ kind: "submitted" })
     expect(opened).toBe(1)
     expect(submitted).toHaveBeenCalledTimes(1)
     expect(
       document.querySelector<HTMLInputElement>('[name="username"]')!.value,
     ).toBe("alice")
     expect(
-      fetchMock.mock.calls.some(([path]) => path === "/api/user/login"),
+      fetchMock.mock.calls.some(
+        ([path]) => path === "https://gateway.example/api/user/login",
+      ),
     ).toBe(false)
   },
 )
@@ -105,14 +172,17 @@ it("fills and submits the native login form without an API login mutation", asyn
   const submitted = vi.fn((event: Event) => event.preventDefault())
   document.querySelector("form")!.addEventListener("submit", submitted)
   fetchMock.mockImplementation(async (path) => {
-    if (path === "/api/status")
+    if (path === "https://gateway.example/api/status")
       return Response.json({ success: true, data: {} })
     return new Response(null, { status: 401 })
   })
   await expect(invoke({ phase: PASSWORD_UI_PHASES.Prepare })).resolves.toEqual({
     kind: "ready",
   })
-  await expect(invoke({ phase: PASSWORD_UI_PHASES.Submit })).resolves.toEqual({
+  vi.useFakeTimers()
+  const submission = invoke({ phase: PASSWORD_UI_PHASES.Submit })
+  await vi.runAllTimersAsync()
+  await expect(submission).resolves.toEqual({
     kind: "submitted",
   })
   expect(
@@ -123,7 +193,9 @@ it("fills and submits the native login form without an API login mutation", asyn
   ).toBe(" secret ")
   expect(submitted).toHaveBeenCalledTimes(1)
   expect(
-    fetchMock.mock.calls.some(([path]) => path === "/api/user/login"),
+    fetchMock.mock.calls.some(
+      ([path]) => path === "https://gateway.example/api/user/login",
+    ),
   ).toBe(false)
 })
 
@@ -151,9 +223,9 @@ it.each(["legacy", "modern", "sub2api"])(
       setTimeout(() => {
         checkbox.setAttribute("aria-checked", "true")
         document
-          .querySelectorAll<
-            HTMLInputElement | HTMLButtonElement
-          >("input, button")
+          .querySelectorAll<HTMLInputElement | HTMLButtonElement>(
+            "input, button",
+          )
           .forEach((control) => (control.disabled = false))
       }, 30)
     })
@@ -161,9 +233,9 @@ it.each(["legacy", "modern", "sub2api"])(
     const submitted = vi.fn((event: Event) => event.preventDefault())
     document.querySelector("form")!.addEventListener("submit", submitted)
     fetchMock.mockImplementation(async (path) =>
-      path === "/api/status"
+      path === "https://gateway.example/api/status"
         ? Response.json({ success: true, data: {} })
-        : path === "/api/v1/settings/public"
+        : path === "https://gateway.example/api/v1/settings/public"
           ? Response.json({ code: 0, data: {} })
           : new Response(null, { status: 401 }),
     )
@@ -176,7 +248,10 @@ it.each(["legacy", "modern", "sub2api"])(
     await expect(call(PASSWORD_UI_PHASES.Prepare)).resolves.toEqual({
       kind: "ready",
     })
-    await expect(call(PASSWORD_UI_PHASES.Submit)).resolves.toEqual({
+    vi.useFakeTimers()
+    const submission = call(PASSWORD_UI_PHASES.Submit)
+    await vi.runAllTimersAsync()
+    await expect(submission).resolves.toEqual({
       kind: "submitted",
     })
     expect(accepted).toHaveBeenCalledTimes(1)
@@ -203,33 +278,39 @@ it.each(["checked", "disabled"])(
     const submitted = vi.fn((event: Event) => event.preventDefault())
     document.querySelector("form")!.addEventListener("submit", submitted)
     fetchMock.mockImplementation(async (path) =>
-      path === "/api/status"
+      path === "https://gateway.example/api/status"
         ? Response.json({ success: true, data: {} })
         : new Response(null, { status: 401 }),
     )
     await invoke({ phase: PASSWORD_UI_PHASES.Prepare })
-    await expect(invoke({ phase: PASSWORD_UI_PHASES.Submit })).resolves.toEqual(
-      {
-        kind: state === "checked" ? "submitted" : "manual",
-      },
-    )
+    vi.useFakeTimers()
+    const submission = invoke({ phase: PASSWORD_UI_PHASES.Submit })
+    await vi.runAllTimersAsync()
+    await expect(submission).resolves.toEqual({
+      kind: state === "checked" ? "submitted" : "manual",
+    })
     expect(clicked).not.toHaveBeenCalled()
     expect(submitted).toHaveBeenCalledTimes(state === "checked" ? 1 : 0)
     expect(
-      fetchMock.mock.calls.some(([path]) => path === "/api/user/login"),
+      fetchMock.mock.calls.some(
+        ([path]) => path === "https://gateway.example/api/user/login",
+      ),
     ).toBe(false)
   },
 )
 
 it("does not fall back to API when a visible verification widget is present", async () => {
+  vi.useFakeTimers()
   document.body.innerHTML =
     '<div class="cf-turnstile"><iframe src="https://challenges.cloudflare.com/widget"></iframe></div>'
   fetchMock.mockImplementation(async (path) =>
-    path === "/api/status"
+    path === "https://gateway.example/api/status"
       ? Response.json({ success: true, data: {} })
       : new Response(null, { status: 401 }),
   )
-  await expect(invoke({ phase: PASSWORD_UI_PHASES.Prepare })).resolves.toEqual({
+  const preparation = invoke({ phase: PASSWORD_UI_PHASES.Prepare })
+  await vi.runAllTimersAsync()
+  await expect(preparation).resolves.toEqual({
     kind: "manual",
   })
 })
@@ -244,29 +325,32 @@ it("reuses the verified target session for ordinary authentication without loggi
   })
   expect(fetchMock).toHaveBeenCalledTimes(1)
 })
-it("does not log out a shared target session even when a fresh login is required", async () => {
-  fetchMock.mockResolvedValue(
-    Response.json({ success: true, data: { id: 17 } }),
-  )
-  await expect(
-    invoke({
-      phase: PASSWORD_UI_PHASES.Prepare,
-      sessionMode: BROWSER_LOGIN_SESSION_MODES.Fresh,
-      canResetSession: false,
-    }),
-  ).resolves.toEqual({ kind: "manual", reason: "session" })
-  expect(fetchMock).toHaveBeenCalledTimes(1)
-})
+it.each([17, 18])(
+  "preserves shared browser identity %s and requests manual login when a fresh session is required",
+  async (identity) => {
+    fetchMock.mockResolvedValue(
+      Response.json({ success: true, data: { id: identity } }),
+    )
+    await expect(
+      invoke({
+        phase: PASSWORD_UI_PHASES.Prepare,
+        sessionMode: BROWSER_LOGIN_SESSION_MODES.Fresh,
+        canResetSession: false,
+      }),
+    ).resolves.toEqual({ kind: "manual", reason: "session" })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  },
+)
 
 it("requires a fresh native form after isolated logout and verifies the old session is gone", async () => {
   let loggedIn = true
   localStorage.setItem("user", JSON.stringify({ id: 17 }))
   fetchMock.mockImplementation(async (path) => {
-    if (path === "/api/user/logout") {
+    if (path === "https://gateway.example/api/user/logout") {
       loggedIn = false
       return Response.json({ success: true })
     }
-    if (path === "/api/user/self" && loggedIn)
+    if (path === "https://gateway.example/api/user/self" && loggedIn)
       return Response.json({ success: true, data: { id: 17 } })
     return new Response(null, { status: 401 })
   })
@@ -284,7 +368,7 @@ it("does not accept a wrong account after native submission", async () => {
   document.body.innerHTML =
     '<form><input name="username"><input type="password"><button type="submit">Login</button></form>'
   fetchMock.mockImplementation(async (path) =>
-    path === "/api/status"
+    path === "https://gateway.example/api/status"
       ? Response.json({ success: true, data: {} })
       : new Response(null, { status: 401 }),
   )
@@ -300,7 +384,7 @@ it("uses native login evidence only after the server confirms the same account",
   document.body.innerHTML =
     '<form><input name="username"><input type="password"><button type="submit">Login</button></form>'
   fetchMock.mockImplementation(async (path) =>
-    path === "/api/status"
+    path === "https://gateway.example/api/status"
       ? Response.json({ success: true, data: {} })
       : new Response(null, { status: 401 }),
   )
@@ -320,7 +404,7 @@ it("preserves a newer Sub2API session if it changes during isolated logout", asy
   localStorage.setItem(SUB2API_AUTH_STORAGE_KEYS.accessToken, "old")
   localStorage.setItem(SUB2API_AUTH_STORAGE_KEYS.refreshToken, "old-refresh")
   fetchMock.mockImplementation(async (path) => {
-    if (path === "/api/v1/auth/me")
+    if (path === "https://gateway.example/api/v1/auth/me")
       return Response.json({ code: 0, data: { id: 17 } })
     localStorage.setItem(SUB2API_AUTH_STORAGE_KEYS.accessToken, "new")
     localStorage.setItem(SUB2API_AUTH_STORAGE_KEYS.refreshToken, "new-refresh")
@@ -356,7 +440,7 @@ it("uses the native Sub2API email form and verifies its website token without ex
   fetchMock.mockImplementation(async (path) =>
     Response.json({
       code: 0,
-      data: path === "/api/v1/auth/me" ? { id: 17 } : {},
+      data: path === "https://gateway.example/api/v1/auth/me" ? { id: 17 } : {},
     }),
   )
   const subInvoke = (phase: string) =>
@@ -373,7 +457,10 @@ it("uses the native Sub2API email form and verifies its website token without ex
   await expect(subInvoke(PASSWORD_UI_PHASES.Prepare)).resolves.toEqual({
     kind: "ready",
   })
-  await expect(subInvoke(PASSWORD_UI_PHASES.Submit)).resolves.toEqual({
+  vi.useFakeTimers()
+  const submission = subInvoke(PASSWORD_UI_PHASES.Submit)
+  await vi.runAllTimersAsync()
+  await expect(submission).resolves.toEqual({
     kind: "submitted",
   })
   expect(document.querySelector<HTMLInputElement>("#email")!.value).toBe(
@@ -384,19 +471,180 @@ it("uses the native Sub2API email form and verifies its website token without ex
     identity: "17",
   })
   expect(
-    fetchMock.mock.calls.some(([path]) => path === "/api/v1/auth/login"),
+    fetchMock.mock.calls.some(
+      ([path]) => path === "https://gateway.example/api/v1/auth/login",
+    ),
   ).toBe(false)
 })
 
+function setupRegionLogin() {
+  vi.useFakeTimers()
+  const geniusOrigin = "https://codexcli.club"
+  vi.stubGlobal("location", new URL("/login/", geniusOrigin))
+  document.body.innerHTML = `
+    <form action="${geniusOrigin}/login/">
+      <input type="email" disabled>
+      <input type="password" disabled>
+      <button type="submit" disabled>Sign in</button>
+    </form>
+    <section role="dialog" aria-labelledby="service-region-restriction-title">
+      <h2 id="service-region-restriction-title">Service region restrictions</h2>
+      <input type="checkbox" data-testid="service-region-restriction-checkbox">
+      <button type="button" data-testid="service-region-restriction-confirm">Confirm and continue</button>
+    </section>
+  `
+  const confirm = document.querySelector<HTMLButtonElement>("section button")!
+  const checkbox = document.querySelector<HTMLInputElement>("section input")!
+  const submitted = vi.fn((event: Event) => event.preventDefault())
+  document.querySelector("form")!.addEventListener("submit", submitted)
+  fetchMock.mockImplementation(async () => Response.json({ code: 0, data: {} }))
+  const call = (phase: string) =>
+    new Promise<PasswordUiReply>((resolve) =>
+      handleSub2ApiPasswordUi(
+        {
+          ...request,
+          origin: geniusOrigin,
+          credentials: {
+            ...request.credentials,
+            username: "alice@example.com",
+          },
+          phase,
+        },
+        resolve,
+      ),
+    )
+  const enableForm = () =>
+    document
+      .querySelectorAll<HTMLInputElement | HTMLButtonElement>("form :disabled")
+      .forEach((control) => (control.disabled = false))
+  return { call, checkbox, confirm, submitted, enableForm }
+}
+
+it("resumes a Sub2API password attempt by automatically confirming the native region prompt", async () => {
+  const { call, checkbox, confirm, submitted, enableForm } = setupRegionLogin()
+  confirm.disabled = true
+  checkbox.addEventListener("change", () => {
+    setTimeout(() => (confirm.disabled = !checkbox.checked), 30)
+  })
+  const accepted = vi.fn(() => {
+    confirm.closest("section")!.remove()
+    enableForm()
+  })
+  confirm.addEventListener("click", accepted)
+  const prepared = vi.fn()
+  const preparation = call(PASSWORD_UI_PHASES.Prepare).then(prepared)
+  await vi.advanceTimersByTimeAsync(1_000)
+  expect(checkbox.checked).toBe(true)
+  await preparation
+  expect(prepared).toHaveBeenCalledWith({ kind: "ready" })
+  const submission = call(PASSWORD_UI_PHASES.Submit)
+  await vi.runAllTimersAsync()
+  await expect(submission).resolves.toEqual({ kind: "submitted" })
+  expect(accepted).toHaveBeenCalledOnce()
+  expect(submitted).toHaveBeenCalledOnce()
+})
+
+it.each(["missing", "disabled", "unresponsive"])(
+  "leaves password login to the user when region confirmation is %s",
+  async (state) => {
+    const { call, checkbox, confirm, submitted } = setupRegionLogin()
+    const accepted = vi.fn()
+    confirm.addEventListener("click", accepted)
+    if (state === "missing") confirm.remove()
+    if (state === "disabled") confirm.disabled = true
+    const preparation = call(PASSWORD_UI_PHASES.Prepare)
+    await vi.runAllTimersAsync()
+    await expect(preparation).resolves.toEqual({
+      status: "interaction_required",
+    })
+    expect(checkbox.checked).toBe(state !== "missing")
+    expect(accepted).toHaveBeenCalledTimes(state === "unresponsive" ? 1 : 0)
+    expect(submitted).not.toHaveBeenCalled()
+  },
+)
+
+it("resumes without a region prompt once the console enables the password form", async () => {
+  const { call, confirm, enableForm } = setupRegionLogin()
+  confirm.closest("section")!.remove()
+  const prepared = vi.fn()
+  const preparation = call(PASSWORD_UI_PHASES.Prepare).then(prepared)
+  await vi.advanceTimersByTimeAsync(100)
+  expect(prepared).not.toHaveBeenCalled()
+  enableForm()
+  await vi.advanceTimersByTimeAsync(100)
+  expect(prepared).toHaveBeenCalledWith({ kind: "ready" })
+  await preparation
+})
+
+it("accepts the current Sub2API checkbox agreement automatically", async () => {
+  vi.useFakeTimers()
+  document.body.innerHTML = `
+    <form><input type="email" disabled><input type="password" disabled>
+      <input type="checkbox" id="login-agreement-consent">
+      <button type="submit" disabled>Sign in</button></form>
+  `
+  const key = "sub2api_login_agreement_consent"
+  const checkbox = document.querySelector<HTMLInputElement>(
+    "#login-agreement-consent",
+  )!
+  const accepted = vi.fn(() => {
+    localStorage.setItem(key, JSON.stringify({ revision: "current" }))
+    document
+      .querySelectorAll<HTMLInputElement | HTMLButtonElement>("form :disabled")
+      .forEach((control) => (control.disabled = false))
+  })
+  checkbox.addEventListener("change", accepted)
+  const submitted = vi.fn((event: Event) => event.preventDefault())
+  document.querySelector("form")!.addEventListener("submit", submitted)
+  fetchMock.mockImplementation(async () =>
+    Response.json({
+      code: 0,
+      data: {
+        login_agreement_enabled: true,
+        login_agreement_mode: "checkbox",
+        login_agreement_revision: "current",
+        login_agreement_documents: [{ id: "terms", title: "Terms" }],
+      },
+    }),
+  )
+  const invoke = (phase: string) =>
+    new Promise<PasswordUiReply>((resolve) =>
+      handleSub2ApiPasswordUi(
+        {
+          ...request,
+          phase,
+          credentials: {
+            username: "alice@example.test",
+            password: "example-password",
+          },
+        },
+        resolve,
+      ),
+    )
+  const prepared = vi.fn()
+  const preparation = invoke(PASSWORD_UI_PHASES.Prepare).then(prepared)
+  await vi.advanceTimersByTimeAsync(1_000)
+  await preparation
+  expect(prepared).toHaveBeenCalledWith({ kind: "ready" })
+  const submission = invoke(PASSWORD_UI_PHASES.Submit)
+  await vi.runAllTimersAsync()
+  await expect(submission).resolves.toEqual({ kind: "submitted" })
+  expect(accepted).toHaveBeenCalledOnce()
+  expect(submitted).toHaveBeenCalledOnce()
+})
+
 it("does not use API fallback on an existing native second-factor screen", async () => {
+  vi.useFakeTimers()
   document.body.innerHTML =
     '<form><input autocomplete="one-time-code"><button>Verify</button></form>'
   fetchMock.mockImplementation(async (path) =>
-    path === "/api/status"
+    path === "https://gateway.example/api/status"
       ? Response.json({ success: true, data: {} })
       : new Response(null, { status: 401 }),
   )
-  await expect(invoke({ phase: PASSWORD_UI_PHASES.Prepare })).resolves.toEqual({
+  const preparation = invoke({ phase: PASSWORD_UI_PHASES.Prepare })
+  await vi.runAllTimersAsync()
+  await expect(preparation).resolves.toEqual({
     kind: "manual",
   })
 })
@@ -416,9 +664,13 @@ it.each([
     const result = await invoke({ phase: PASSWORD_UI_PHASES.Prepare })
     if (response.ok && cached && body?.success === true && body?.data?.id)
       expect(result).toMatchObject({ status: "authenticated", identity: "17" })
+    else if (!response.ok)
+      expect(result).toEqual({ status: "failed", reason: "invalid_response" })
     else expect(result).toEqual({ status: "uncertain" })
     expect(
-      fetchMock.mock.calls.some(([path]) => path === "/api/user/login"),
+      fetchMock.mock.calls.some(
+        ([path]) => path === "https://gateway.example/api/user/login",
+      ),
     ).toBe(false)
   },
 )
@@ -450,12 +702,11 @@ it.each([false, true])(
   "adopts modern New API auth in memory and protects concurrent logout changes (changed=%s)",
   async (changed) => {
     vi.resetModules()
-    const { handleNewApiPasswordUi: isolatedHandler } = await import(
-      "~/services/apiService/newApiFamily/passwordUi"
-    )
+    const { handleNewApiPasswordUi: isolatedHandler } =
+      await import("~/services/apiService/newApiFamily/passwordUi")
     let loggedOut = false
     fetchMock.mockImplementation(async (path, init) => {
-      if (path === "/api/user/self") {
+      if (path === "https://gateway.example/api/user/self") {
         if (
           (init?.headers as Record<string, string>)?.Authorization &&
           !loggedOut
@@ -463,7 +714,7 @@ it.each([false, true])(
           return Response.json({ success: true, data: { id: 17 } })
         return new Response(null, { status: 401 })
       }
-      if (path === "/api/user/auth/refresh")
+      if (path === "https://gateway.example/api/user/auth/refresh")
         return loggedOut
           ? new Response(null, { status: 401 })
           : Response.json({
@@ -476,7 +727,7 @@ it.each([false, true])(
                 user: { id: 17 },
               },
             })
-      if (path === "/api/user/auth/logout") {
+      if (path === "https://gateway.example/api/user/auth/logout") {
         expect(init?.headers).toMatchObject({ "X-Auth-Session": "native-sid" })
         loggedOut = true
         if (changed) localStorage.setItem("user", JSON.stringify({ id: 18 }))
@@ -509,7 +760,7 @@ it("preserves legacy New API cached login when isolated logout fails", async () 
   localStorage.setItem("user", JSON.stringify({ id: 17 }))
   fetchMock.mockImplementation(async (path) =>
     Response.json(
-      path === "/api/user/self"
+      path === "https://gateway.example/api/user/self"
         ? { success: true, data: { id: 17 } }
         : { success: false },
     ),
@@ -532,7 +783,7 @@ it.each([false, true])(
       "owned-refresh",
     )
     fetchMock.mockImplementation(async (path) => {
-      if (path === "/api/v1/auth/me")
+      if (path === "https://gateway.example/api/v1/auth/me")
         return Response.json({ code: 0, data: { id: 17 } })
       if (changed)
         localStorage.setItem(
@@ -570,4 +821,73 @@ it("does not proceed from invalid Sub2API public login settings", async () => {
     ),
   ).resolves.toEqual({ status: "uncertain" })
   expect(fetchMock).toHaveBeenCalledTimes(1)
+})
+
+it.each([
+  ["network", "failed", "network_error"],
+  ["json-error", "uncertain", undefined],
+  ["waf", "interaction_required", "verification_required"],
+])(
+  "classifies preflight %s without submitting credentials",
+  async (kind, status, reason) => {
+    if (kind === "network") fetchMock.mockRejectedValue(new Error("private"))
+    else
+      fetchMock.mockResolvedValue(
+        kind === "waf"
+          ? new Response('<meta name="aliyun_waf_aa">', { status: 403 })
+          : Response.json({ success: false }, { status: 503 }),
+      )
+    await expect(
+      invoke({ phase: PASSWORD_UI_PHASES.Prepare }),
+    ).resolves.toEqual({ status, ...(reason ? { reason } : {}) })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  },
+)
+
+it("keeps WAF uncertainty and verification when revoking a modern session", async () => {
+  vi.resetModules()
+  const { handleNewApiPasswordUi: handler } =
+    await import("~/services/apiService/newApiFamily/passwordUi")
+  localStorage.setItem("user", JSON.stringify({ id: 17 }))
+  fetchMock.mockImplementation(async (path, init) => {
+    if (path === "https://gateway.example/api/user/self")
+      return (init?.headers as Record<string, string>)?.Authorization
+        ? Response.json({ success: true, data: { id: 17 } })
+        : new Response(null, { status: 401 })
+    if (path === "https://gateway.example/api/user/auth/refresh")
+      return Response.json({
+        success: true,
+        data: {
+          access_token: "native-bearer",
+          token_type: "Bearer",
+          access_expires_at: Date.now() / 1000 + 600,
+          session: { sid: "native-sid", current: true },
+          user: { id: 17 },
+        },
+      })
+    if (path === "https://gateway.example/api/user/auth/logout")
+      return new Response('<meta name="aliyun_waf_bb" content="secret">')
+    throw new Error("Unexpected endpoint")
+  })
+  const result = await new Promise((resolve) =>
+    handler(
+      {
+        ...request,
+        phase: PASSWORD_UI_PHASES.Prepare,
+        sessionMode: BROWSER_LOGIN_SESSION_MODES.Fresh,
+        canResetSession: true,
+      },
+      resolve,
+    ),
+  )
+  expect(result).toEqual({
+    status: "uncertain",
+    reason: "verification_required",
+  })
+  expect(localStorage.getItem("user")).toBe(JSON.stringify({ id: 17 }))
+  expect(
+    fetchMock.mock.calls.filter(
+      ([path]) => path === "https://gateway.example/api/user/auth/logout",
+    ),
+  ).toHaveLength(1)
 })

@@ -1,23 +1,272 @@
-import type { TFunction } from "i18next"
+import { createInstance, type TFunction } from "i18next"
 import { describe, expect, it } from "vitest"
 
+import { CURRENCIES } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
 import {
   getAccountKeyResourceCardAdapter,
   getAccountKeyScopeMessages,
   shouldShowAccountKeyScopeSelector,
 } from "~/features/KeyManagement/presentation/accountKeyResourcePresentation"
-import { getKeyResourcePresentationPolicy } from "~/features/KeyManagement/presentation/keyResourcePresentationPolicy"
+import { formatKeyFinancialFact } from "~/features/KeyManagement/presentation/keyBudgetPresentation"
+import {
+  KEY_RESOURCE_CARD_STATUSES,
+  KEY_RESOURCE_FACT_LAYOUTS,
+} from "~/features/KeyManagement/presentation/keyResourceCard"
+import {
+  getKeyResourcePresentationPolicy,
+  KEY_RESOURCE_CARD_KINDS,
+} from "~/features/KeyManagement/presentation/keyResourcePresentationPolicy"
+import { buildNewApiFamilyFields } from "~/features/KeyManagement/presentation/newApiFamilyKeyResourceFieldPolicy"
 import { openRouterKeyResourceCardAdapter } from "~/features/KeyManagement/presentation/openRouterKeyResourceCard"
 import {
   KEY_MANAGEMENT_DISPLAY_ROW_KINDS,
   type NativeKeyManagementRow,
 } from "~/features/KeyManagement/types"
-import { ACCOUNT_KEY_DETAIL_AVAILABILITIES } from "~/services/apiAdapters/contracts/accountKeyResource"
+import { getResourceFieldOptionLabel } from "~/features/ResourceEditor/model/resourceFieldPolicy"
+import enKeyManagement from "~/locales/en/keyManagement.json"
+import { balancePosition } from "~/services/amounts/balance"
+import {
+  ASSET_KINDS,
+  BUDGET_AMOUNT_FIELDS,
+  BUDGET_LIMIT_STATES,
+  BUDGET_PERIODS,
+  BUDGET_WINDOW_KINDS,
+} from "~/services/amounts/financialConstants"
+import { keyBudgetFact } from "~/services/apiAdapters/accountKeyResources/budgetFacts"
+import {
+  ACCOUNT_KEY_DETAIL_AVAILABILITIES,
+  ACCOUNT_KEY_DISPLAY_FACT_KINDS,
+  ACCOUNT_KEY_EXPIRY_STATES,
+  ACCOUNT_KEY_GROUP_EMPTY_VALUES,
+  ACCOUNT_KEY_PERMISSION_ROLES,
+  ACCOUNT_KEY_RESOURCE_STATUSES,
+  ACCOUNT_KEY_RESTRICTION_ROLES,
+  type AccountKeyResourceStatus,
+} from "~/services/apiAdapters/contracts/accountKeyResource"
+import { createPointsKeyEditor } from "~/services/apiAdapters/newApi/keys/qulinkEditor"
+import {
+  POINTS_KEY_FIELDS,
+  POINTS_KEY_STRATEGIES,
+} from "~/services/apiAdapters/newApi/keys/qulinkKeyFields"
+import {
+  NOFXONE_KEY_FIELDS,
+  NOFXONE_POINTS_ASSET,
+} from "~/services/apiService/nofxone/constants"
 import { formatLocaleDateTime } from "~/utils/core/formatters"
+import { TIME_DISPLAY_MODES } from "~/utils/core/timeDisplay"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 
+const fixtureBudget = (
+  input: Omit<Parameters<typeof keyBudgetFact>[2], "operation">,
+) =>
+  keyBudgetFact(
+    {
+      accountId: "a",
+      siteType: SITE_TYPES.NEW_API,
+      scopeKey: "account",
+      resourceId: "1",
+    },
+    { authority: "https://fixture.example", observedAt: 1 },
+    { operation: "fixture", ...input },
+  )
+
 const t = ((key: string) => key) as TFunction
+
+it("uses native account-key facts for NofxOne instead of hiding its group and points quota", () => {
+  const policy = getKeyResourcePresentationPolicy(SITE_TYPES.NOFXONE)
+  const row = {
+    kind: KEY_MANAGEMENT_DISPLAY_ROW_KINDS.AccountKeyResource,
+    rowKey: "nofxone-key",
+    accountId: "user-1",
+    accountName: "NofxOne",
+    scopeName: "NofxOne",
+    facts: {
+      ref: {
+        accountId: "user-1",
+        siteType: SITE_TYPES.NOFXONE,
+        scopeKey: "account",
+        resourceId: "1",
+      },
+      displayName: "Project key",
+      maskedLabel: "secret…last",
+      status: ACCOUNT_KEY_RESOURCE_STATUSES.Disabled,
+      detailAvailability: ACCOUNT_KEY_DETAIL_AVAILABILITIES.Complete,
+      displayFacts: [
+        fixtureBudget({
+          fieldId: NOFXONE_KEY_FIELDS.Quota,
+          asset: NOFXONE_POINTS_ASSET,
+          limitState: BUDGET_LIMIT_STATES.Unconfigured,
+          window: { kind: BUDGET_WINDOW_KINDS.Lifetime },
+        }),
+        {
+          fieldId: "group",
+          kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Group,
+          value: "GPT group",
+          emptyValue: ACCOUNT_KEY_GROUP_EMPTY_VALUES.AccountGroup,
+        },
+      ],
+      fields: [],
+      actions: { canUpdate: false, canDelete: false },
+    },
+  } as NativeKeyManagementRow
+
+  const card = getAccountKeyResourceCardAdapter(
+    SITE_TYPES.NOFXONE,
+  ).buildPresentation(row, t, { hasAssociatedSecret: true })
+
+  expect(card.summaryFacts.map((f) => f.id)).toEqual([
+    "group",
+    NOFXONE_KEY_FIELDS.Quota,
+  ])
+  expect(card.summaryFacts[1]).toMatchObject({
+    layout: KEY_RESOURCE_FACT_LAYOUTS.Wide,
+  })
+  expect(card.detailFacts).toEqual([])
+  const withLimit = getAccountKeyResourceCardAdapter(
+    SITE_TYPES.NOFXONE,
+  ).buildPresentation(
+    {
+      ...row,
+      facts: {
+        ...row.facts,
+        displayFacts: [
+          ...row.facts.displayFacts!,
+          {
+            fieldId: NOFXONE_KEY_FIELDS.Expiry,
+            kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Expiry,
+            timestampMs: ACCOUNT_KEY_EXPIRY_STATES.Never,
+          },
+          ...(
+            [
+              [NOFXONE_KEY_FIELDS.FiveHours, BUDGET_PERIODS.FiveHours],
+              [NOFXONE_KEY_FIELDS.Day, BUDGET_PERIODS.Day],
+              [NOFXONE_KEY_FIELDS.Week, BUDGET_PERIODS.Week],
+            ] as const
+          ).map(([fieldId, period]) =>
+            fixtureBudget({
+              fieldId,
+              asset: NOFXONE_POINTS_ASSET,
+              limitState: BUDGET_LIMIT_STATES.Finite,
+              limit: "12",
+              window: {
+                kind: BUDGET_WINDOW_KINDS.Unknown,
+                period,
+              },
+            }),
+          ),
+        ],
+      },
+    },
+    t,
+    { hasAssociatedSecret: false },
+  )
+  expect(withLimit.summaryFacts.map((f) => f.id)).toEqual([
+    "group",
+    NOFXONE_KEY_FIELDS.Expiry,
+    NOFXONE_KEY_FIELDS.Quota,
+  ])
+  expect(withLimit.detailFacts.map((f) => f.id)).toEqual([
+    NOFXONE_KEY_FIELDS.FiveHours,
+    NOFXONE_KEY_FIELDS.Day,
+    NOFXONE_KEY_FIELDS.Week,
+  ])
+  expect(withLimit.detailFacts.map((f) => f.label)).toEqual([
+    "keyManagement:financial.period.5h",
+    "keyManagement:financial.period.day",
+    "keyManagement:financial.period.week",
+  ])
+  expect(policy.card).toBe(KEY_RESOURCE_CARD_KINDS.Native)
+  expect(policy.createUnavailableReason?.(t)).toBe(
+    "keyManagement:native.editor.nofxone.createUnavailable",
+  )
+  expect(card.contextFact).toMatchObject({
+    label: "keyManagement:keyDetails.group",
+    value: "GPT group",
+  })
+})
+
+it("renders a localized budget period from the extracted application resources", async () => {
+  const i18n = createInstance()
+  await i18n.init({
+    lng: "en",
+    resources: { en: { keyManagement: enKeyManagement } },
+  })
+  const fact = fixtureBudget({
+    fieldId: "monthly",
+    asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+    limitState: BUDGET_LIMIT_STATES.Finite,
+    window: {
+      kind: BUDGET_WINDOW_KINDS.Periodic,
+      period: BUDGET_PERIODS.Month,
+    },
+    limit: 25,
+  })
+  expect(formatKeyFinancialFact(fact, i18n.t)).toContain("Monthly")
+})
+
+it("labels Dahl's funded key Tokens as an allocation", () => {
+  const ref = {
+    accountId: "a",
+    siteType: SITE_TYPES.DAHL,
+    scopeKey: "account",
+    resourceId: "1",
+  }
+  const basis = fixtureBudget({
+    fieldId: "test",
+    asset: { kind: "currency", code: "USD" },
+    limitState: BUDGET_LIMIT_STATES.Finite,
+    limit: "1",
+  }).budget
+  const source = basis.limit.source
+  const position = balancePosition({
+    id: "funded-key",
+    asset: {
+      kind: "quota",
+      id: "dahl:tokens",
+      label: "Token",
+      displayScale: 1,
+      displayLabel: "Token",
+    },
+    scope: basis.scope,
+    value: "25.5",
+    observedAt: 1,
+    source,
+  })
+
+  expect(
+    getAccountKeyResourceCardAdapter(SITE_TYPES.DAHL).buildDetailFacts(
+      {
+        ref,
+        displayName: "Funded key",
+        maskedLabel: "masked",
+        status: "enabled",
+        actions: { canUpdate: true, canDelete: true },
+        fields: [],
+        displayFacts: [
+          {
+            kind: "allocation",
+            fieldId: "available_tokens",
+            position,
+            parent: {
+              id: "total",
+              collectionKey: "/v1/account",
+              scope: basis.scope,
+              source,
+            },
+          },
+        ],
+      },
+      t,
+    ),
+  ).toEqual([
+    {
+      id: "available_tokens",
+      label: "keyManagement:financial.allocation",
+      value: "25.5 Token",
+    },
+  ])
+})
 
 it("labels NanoGPT provider limits in key details and explains missing management configuration", () => {
   const details = getAccountKeyResourceCardAdapter(
@@ -62,6 +311,237 @@ it("labels NanoGPT provider limits in key details and explains missing managemen
       SITE_TYPES.NANOGPT,
     ).createUnavailableReason?.(t),
   ).toBe("keyManagement:native.scope.nanoGptManagementOptional")
+})
+
+it.each([
+  [1, "1 day"],
+  [10, "10 days"],
+] as const)(
+  "formats APIONE inactivity for %i days",
+  async (idleDays, expected) => {
+    const i18n = createInstance()
+    await i18n.init({
+      lng: "en",
+      resources: { en: { keyManagement: enKeyManagement } },
+    })
+    const siteType = SITE_TYPES.APIONE
+    const row: NativeKeyManagementRow = {
+      kind: KEY_MANAGEMENT_DISPLAY_ROW_KINDS.AccountKeyResource,
+      accountId: "a",
+      rowKey: "a1",
+      accountName: "APIONE",
+      scopeName: "Account",
+      facts: {
+        ref: { siteType, accountId: "a", scopeKey: "account", resourceId: "1" },
+        displayName: "Personal",
+        maskedLabel: "masked",
+        status: "enabled",
+        detailAvailability: "complete",
+        displayFacts: [
+          {
+            fieldId: "expiresAt",
+            kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Expiry,
+            idleDays,
+            timestampMs: null,
+          },
+        ],
+        fields: [],
+        actions: { canUpdate: true, canDelete: true },
+      },
+    }
+    const card = getAccountKeyResourceCardAdapter(siteType).buildPresentation(
+      row,
+      i18n.t,
+      { hasAssociatedSecret: false },
+    )
+    expect([...card.summaryFacts, ...card.detailFacts]).toContainEqual(
+      expect.objectContaining({
+        value: "After first use, expires after " + expected + " of inactivity",
+      }),
+    )
+  },
+)
+
+it("keeps Qulink metadata actions and compact route summaries while disclosing every model in details", async () => {
+  const i18n = createInstance()
+  await i18n.init({
+    lng: "en",
+    resources: { en: { keyManagement: enKeyManagement } },
+  })
+  const siteType = SITE_TYPES.QULINK
+  const adapter = getAccountKeyResourceCardAdapter(siteType)
+  const models = Array.from({ length: 214 }, (_, i) => "model-" + i)
+  const row: NativeKeyManagementRow = {
+    kind: KEY_MANAGEMENT_DISPLAY_ROW_KINDS.AccountKeyResource,
+    accountId: "q",
+    rowKey: "q1",
+    accountName: "Qulink",
+    scopeName: "Account",
+    facts: {
+      ref: {
+        siteType,
+        accountId: "q",
+        scopeKey: "account",
+        resourceId: "free:1",
+      },
+      displayName: "First",
+      maskedLabel: "masked",
+      status: "enabled",
+      detailAvailability: "complete",
+      fields: [
+        {
+          fieldId: POINTS_KEY_FIELDS.Strategy,
+          kind: "text",
+          value: POINTS_KEY_STRATEGIES.Marketplace,
+        },
+        {
+          fieldId: POINTS_KEY_FIELDS.Preference,
+          kind: "text",
+          value: "price_first",
+        },
+      ],
+      runtimeKey: {
+        secretAvailable: false,
+        modelAccess: {
+          groups: null,
+          allowedModelIds: models,
+          suggestedModelIds: [],
+        },
+      },
+      actions: { canUpdate: true, canDelete: true, canDisable: true },
+    },
+  }
+  const card = adapter.buildPresentation(row, i18n.t, {
+    hasAssociatedSecret: false,
+  })
+  expect(card.actions).toMatchObject({
+    copySecret: false,
+    verifySecret: false,
+    revealSecret: false,
+    exportSecret: false,
+    batchSelect: false,
+    edit: true,
+    delete: true,
+    disable: true,
+  })
+  expect(card.summaryFacts.map((f) => f.value)).toEqual(
+    expect.arrayContaining([
+      "214 models",
+      expect.stringContaining("Price first"),
+    ]),
+  )
+  expect(JSON.stringify(card.summaryFacts)).not.toContain("model-213")
+  for (const [strategy, preference, label] of [
+    ["marketplace", "unknown", "All points providers (auto-route)"],
+    ["marketplace", "stability_first", "Success rate first"],
+    ["fixed", "", "Fixed provider · seller"],
+  ] as const) {
+    const configured = adapter.buildPresentation(
+      {
+        ...row,
+        facts: {
+          ...row.facts,
+          fields: [
+            {
+              fieldId: POINTS_KEY_FIELDS.Strategy,
+              kind: "text",
+              value: strategy,
+            },
+            {
+              fieldId: POINTS_KEY_FIELDS.Preference,
+              kind: "text",
+              value: preference,
+            },
+            {
+              fieldId: POINTS_KEY_FIELDS.Choice,
+              kind: "text",
+              value: "seller",
+            },
+          ],
+        },
+      },
+      i18n.t,
+      { hasAssociatedSecret: false },
+    )
+    expect(configured.summaryFacts.map((f) => f.value)).toContainEqual(
+      preference === "unknown" ? label : expect.stringContaining(label),
+    )
+  }
+  const unknownScope = adapter.buildPresentation(
+    {
+      ...row,
+      facts: {
+        ...row.facts,
+        runtimeKey: {
+          modelAccess: {
+            groups: null,
+            allowedModelIds: undefined,
+            suggestedModelIds: [],
+          },
+        },
+      },
+    },
+    t,
+    { hasAssociatedSecret: false },
+  )
+  expect(unknownScope.summaryFacts).toContainEqual(
+    expect.objectContaining({
+      id: "modelCount",
+      value: "common:labels.notAvailable",
+    }),
+  )
+  expect(unknownScope.detailFacts.some((fact) => fact.id === "models")).toBe(
+    false,
+  )
+  for (const details of [
+    card.detailFacts,
+    adapter.buildDetailFacts(row.facts, i18n.t),
+  ]) {
+    expect(details).toContainEqual(
+      expect.objectContaining({
+        value: models.join(", "),
+        layout: KEY_RESOURCE_FACT_LAYOUTS.Scrollable,
+      }),
+    )
+  }
+})
+
+it("localizes the automatic route and distinguishes Qulink providers with the same code", async () => {
+  const i18n = createInstance()
+  await i18n.init({
+    lng: "en",
+    resources: { en: { keyManagement: enKeyManagement } },
+  })
+  const { fields } = createPointsKeyEditor({
+    maxPoints: 1250,
+    routes: ["a", "b"].map((id) => ({
+      id,
+      asset: "free",
+      public_code: "P1",
+      models: ["one", "two"],
+    })),
+  })
+  const policy = buildNewApiFamilyFields(fields).fields.find(
+    (f) => f.fieldId === POINTS_KEY_FIELDS.Route,
+  )!
+  expect(policy.resolveLabel?.(i18n.t)).toBe("Points provider")
+  const cap = buildNewApiFamilyFields(fields).fields.find(
+    (f) => f.fieldId === POINTS_KEY_FIELDS.Cap,
+  )!
+  expect(cap.resolveLabel?.(i18n.t)).toBe("Lifetime limit (points)")
+  expect(getResourceFieldOptionLabel(policy, "removed", i18n.t)).toBe("removed")
+  const field = fields.find((f) => f.fieldId === POINTS_KEY_FIELDS.Route)!
+  if (!("options" in field)) throw Error("Missing provider options")
+  expect(
+    field.options.map(
+      (o) =>
+        o.displayLabel ?? getResourceFieldOptionLabel(policy, o.value, i18n.t),
+    ),
+  ).toEqual([
+    "All points providers (auto-route)",
+    "P1 · 2 models (a)",
+    "P1 · 2 models (b)",
+  ])
 })
 
 it("directs NanoGPT users to website verification for existing secrets", () => {
@@ -111,36 +591,61 @@ it("explains custom, inherited and unavailable Vercel spending budgets", () => {
     fields: [],
     actions: { canUpdate: true, canDelete: true },
     displayFacts: [
-      {
+      fixtureBudget({
         fieldId: "custom",
-        kind: "spend-budget",
-        source: "custom",
-        limitUsd: 10,
-        usedUsd: 3,
-        period: "monthly",
-      },
-      {
+        asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+        limitState: BUDGET_LIMIT_STATES.Finite,
+        limit: 10,
+        used: 3,
+        window: {
+          kind: BUDGET_WINDOW_KINDS.Periodic,
+          period: BUDGET_PERIODS.Month,
+        },
+      }),
+      fixtureBudget({
         fieldId: "default",
-        kind: "spend-budget",
-        source: "inherited",
-        limitUsd: 20,
-        period: "weekly",
-      },
-      { fieldId: "unknown", kind: "spend-budget", source: "unavailable" },
-      { fieldId: "none", kind: "spend-budget", source: "none" },
-      {
+        asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+        limitState: BUDGET_LIMIT_STATES.Inherited,
+        limit: 20,
+        window: {
+          kind: BUDGET_WINDOW_KINDS.Periodic,
+          period: BUDGET_PERIODS.Week,
+        },
+      }),
+      fixtureBudget({
+        fieldId: "unknown",
+        asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+        limitState: BUDGET_LIMIT_STATES.Unknown,
+      }),
+      fixtureBudget({
+        fieldId: "none",
+        asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+        limitState: BUDGET_LIMIT_STATES.Unconfigured,
+      }),
+      fixtureBudget({
         fieldId: "daily",
-        kind: "spend-budget",
-        source: "custom",
-        limitUsd: 5,
-        period: "daily",
-        active: false,
+        asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+        limitState: BUDGET_LIMIT_STATES.Finite,
+        limit: 5,
+        enabled: false,
+        window: {
+          kind: BUDGET_WINDOW_KINDS.Periodic,
+          period: BUDGET_PERIODS.Day,
+        },
+      }),
+      {
+        fieldId: "user",
+        kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Attribution,
+        value: "user",
       },
-      { fieldId: "user", kind: "attribution", value: "user" },
-      { fieldId: "team", kind: "attribution", value: "team" },
+      {
+        fieldId: "team",
+        kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Attribution,
+        value: "team",
+      },
       {
         fieldId: "custom-attribution",
-        kind: "attribution",
+        kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Attribution,
         value: "future-value",
       },
     ],
@@ -149,22 +654,13 @@ it("explains custom, inherited and unavailable Vercel spending budgets", () => {
     SITE_TYPES.VERCEL_AI_GATEWAY,
   ).buildDetailFacts(facts, t)
   expect(details).toHaveLength(8)
-  expect(details[0]?.value).toContain("$3 / $10")
-  expect(details[1]?.value).toContain(
-    "keyManagement:native.editor.vercelAiGateway.inheritedBudget",
-  )
-  expect(details[2]?.value).toBe(
-    "keyManagement:native.editor.vercelAiGateway.budgetUnavailable",
-  )
-  expect(details[3]?.value).toBe(
-    "keyManagement:native.editor.vercelAiGateway.noBudget",
-  )
-  expect(details[4]?.value).toContain(
-    "keyManagement:native.editor.vercelAiGateway.budgetInactive",
-  )
-  expect(details[4]?.value).toContain(
-    "keyManagement:native.editor.vercelAiGateway.period.daily",
-  )
+  expect(details[0]?.value).toMatch(/USD\s+3/)
+  expect(details[0]?.value).toMatch(/USD\s+10/)
+  expect(details[1]?.value).toContain("keyManagement:financial.inherited")
+  expect(details[2]?.value).toContain("common:labels.notAvailable")
+  expect(details[3]?.value).toContain("keyManagement:financial.unconfigured")
+  expect(details[4]?.value).toContain("keyManagement:financial.disabled")
+  expect(details[4]?.value).toContain("keyManagement:financial.period.day")
   expect(details[5]?.value).toBe(
     "keyManagement:native.editor.vercelAiGateway.attribution.user",
   )
@@ -188,62 +684,83 @@ it("distinguishes account-following allowance, explicit rate limits and budget r
     fields: [],
     actions: { canUpdate: true, canDelete: true },
     displayFacts: [
-      {
+      fixtureBudget({
         fieldId: "quota",
-        kind: "money",
-        role: "remaining",
-        amountUsd: 0,
-        followsAccount: true,
+        asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+        limitState: BUDGET_LIMIT_STATES.Inherited,
+        metric: BUDGET_AMOUNT_FIELDS.Remaining,
+      }),
+      {
+        fieldId: "inherited",
+        kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.RateLimit,
+        rpm: 0,
+        concurrency: 0,
       },
-      { fieldId: "inherited", kind: "rate-limit", rpm: 0, concurrency: 0 },
-      { fieldId: "explicit", kind: "rate-limit", rpm: 20, concurrency: 3 },
-      ...(["5h", "day", "week", "month"] as const).map((window) => ({
-        fieldId: window,
-        kind: "budget" as const,
-        window,
-        limitUsd: 2,
-        usedUsd: 1,
-        remainingUsd: 0.8,
-        reservedUsd: 0.2,
-        nextResetAt: window === "day" ? "2027-01-01T16:00:00Z" : undefined,
-      })),
+      {
+        fieldId: "explicit",
+        kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.RateLimit,
+        rpm: 20,
+        concurrency: 3,
+      },
+      ...(["5h", "day", "week", "month"] as const).map((window) =>
+        fixtureBudget({
+          fieldId: window,
+          asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+          limitState: BUDGET_LIMIT_STATES.Finite,
+          limit: 2,
+          used: 1,
+          remaining: 0.8,
+          reserved: 0.2,
+          window:
+            window === BUDGET_PERIODS.Day
+              ? {
+                  kind: BUDGET_WINDOW_KINDS.Periodic,
+                  period: window,
+                  resetsAt: Date.parse("2027-01-01T16:00:00Z"),
+                }
+              : { kind: BUDGET_WINDOW_KINDS.Rolling, period: window },
+        }),
+      ),
     ],
   }
   const details = getAccountKeyResourceCardAdapter(
     SITE_TYPES.RELAYFOR,
   ).buildDetailFacts(facts, t)
-  expect(details[0]?.value).toBe("keyManagement:native.editor.followsAccount")
+  expect(details[0]?.value).toBe("keyManagement:financial.inherited")
   expect(details[1]?.value).toBe(
     "RPM keyManagement:native.editor.followsAccount · keyManagement:native.editor.keyConcurrency: keyManagement:native.editor.followsAccount",
   )
-  expect(details[2]?.value).toBe(
+  expect(details[2]?.value).toContain(
     "RPM 20 · keyManagement:native.editor.keyConcurrency: 3",
   )
   expect(details.slice(3).map((f) => f.label)).toEqual([
-    "keyManagement:native.editor.budget5h",
-    "keyManagement:native.editor.budgetDay",
-    "keyManagement:native.editor.budgetWeek",
-    "keyManagement:native.editor.budgetMonth",
+    ...Array(4).fill("keyManagement:financial.budget"),
   ])
-  expect(details[3]?.value).toContain(
-    "keyManagement:native.editor.budgetRolling",
-  )
+  expect(details[3]?.value).toContain("keyManagement:financial.rolling")
+  expect(details[4]?.value).toContain("keyManagement:financial.reset")
   expect(details[4]?.value).toContain(
-    "keyManagement:native.editor.budgetNextReset",
+    new Date("2027-01-01T16:00:00Z").toLocaleString(undefined, {
+      timeZoneName: "short",
+    }),
   )
-  const timeLabel = ((key: string, options?: { time?: string }) =>
-    key === "keyManagement:native.editor.budgetNextReset"
-      ? options?.time
-      : key) as TFunction
-  const localized = getAccountKeyResourceCardAdapter(
-    SITE_TYPES.RELAYFOR,
-  ).buildDetailFacts(facts, timeLabel)
-  expect(localized[4]?.value).toMatch(/GMT\+8|UTC\+8|CST/)
 })
 
-it.each([true, false])(
-  "renders billing channels independently of account groups (default=%s)",
-  (usesDefault) => {
+it.each([
+  {
+    usesDefault: true,
+    value: ["Openai 官渠"],
+    expected: "keyManagement:keyDetails.defaultChannels (Openai 官渠)",
+  },
+  { usesDefault: false, value: ["Openai 官渠"], expected: "Openai 官渠" },
+  {
+    usesDefault: true,
+    value: [],
+    expected: "keyManagement:keyDetails.defaultChannels",
+  },
+  { usesDefault: false, value: [], expected: "common:labels.notAvailable" },
+])(
+  "renders billing channels independently of account groups ($expected)",
+  ({ usesDefault, value, expected }) => {
     const row: NativeKeyManagementRow = {
       kind: "account-key-resource",
       rowKey: "krill",
@@ -265,8 +782,8 @@ it.each([true, false])(
         displayFacts: [
           {
             fieldId: "channels",
-            kind: "channels",
-            value: ["Openai 官渠"],
+            kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Channels,
+            value,
             usesDefault,
           },
         ],
@@ -278,9 +795,7 @@ it.each([true, false])(
     expect(card.contextFact).toEqual({
       id: "channels",
       label: "keyManagement:keyDetails.channels",
-      value: usesDefault
-        ? "keyManagement:keyDetails.defaultChannels (Openai 官渠)"
-        : "Openai 官渠",
+      value: expected,
     })
     expect(JSON.stringify(card)).not.toContain("followsAccountGroup")
   },
@@ -308,7 +823,7 @@ it("renders spend attribution as a billing fact without inventing a group", () =
       displayFacts: [
         {
           fieldId: "spend_attribution",
-          kind: "attribution",
+          kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Attribution,
           value: "team",
         },
       ],
@@ -347,13 +862,35 @@ it("allocates complete inventory facts to summary or additional detail without o
     actions: { canUpdate: true, canDelete: true },
     fields: [],
     displayFacts: [
-      { fieldId: "credits", kind: "credits", value: 100 },
-      { fieldId: "used", kind: "money", role: "used", amountUsd: 1 },
-      { fieldId: "expires", kind: "expiry", timestampMs: "never" },
+      fixtureBudget({
+        fieldId: "credits",
+        asset: {
+          kind: ASSET_KINDS.Quota,
+          id: "fixture:credits",
+          label: "Credits",
+          displayLabel: "Credits",
+          displayScale: 1,
+        },
+        limitState: BUDGET_LIMIT_STATES.Finite,
+        remaining: 100,
+        metric: BUDGET_AMOUNT_FIELDS.Remaining,
+      }),
+      fixtureBudget({
+        fieldId: "used",
+        asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+        limitState: BUDGET_LIMIT_STATES.Unknown,
+        used: 1,
+        metric: BUDGET_AMOUNT_FIELDS.Used,
+      }),
+      {
+        fieldId: "expires",
+        kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Expiry,
+        timestampMs: ACCOUNT_KEY_EXPIRY_STATES.Never,
+      },
       {
         fieldId: "models",
-        kind: "restriction",
-        role: "models",
+        kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Restriction,
+        role: ACCOUNT_KEY_RESTRICTION_ROLES.Models,
         value: ["model-a"],
       },
     ],
@@ -413,23 +950,28 @@ it("renders declared restriction and group semantics independently of native fie
       displayFacts: [
         {
           fieldId: "routing",
-          kind: "group",
+          kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Group,
           value: ["alpha", "beta"],
-          emptyValue: "ungrouped",
+          emptyValue: ACCOUNT_KEY_GROUP_EMPTY_VALUES.Ungrouped,
         },
         {
           fieldId: "permitted",
-          kind: "restriction",
-          role: "models",
+          kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Restriction,
+          role: ACCOUNT_KEY_RESTRICTION_ROLES.Models,
           value: ["model-a", "model-b"],
         },
         {
           fieldId: "network",
-          kind: "restriction",
-          role: "ip",
+          kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Restriction,
+          role: ACCOUNT_KEY_RESTRICTION_ROLES.Ip,
           value: "192.0.2.1",
         },
-        { fieldId: "empty", kind: "restriction", role: "subnet", value: [] },
+        {
+          fieldId: "empty",
+          kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Restriction,
+          role: ACCOUNT_KEY_RESTRICTION_ROLES.Subnet,
+          value: [],
+        },
       ],
     },
   }
@@ -458,9 +1000,9 @@ it("renders declared restriction and group semantics independently of native fie
       displayFacts: [
         {
           fieldId: "routing",
-          kind: "group",
+          kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Group,
           value: "",
-          emptyValue: "ungrouped",
+          emptyValue: ACCOUNT_KEY_GROUP_EMPTY_VALUES.Ungrouped,
         },
       ],
     }).contextFact?.value,
@@ -471,6 +1013,45 @@ it("renders declared restriction and group semantics independently of native fie
 })
 
 describe("native resource card presentation", () => {
+  it("preserves each adapter's fallback for an unrecognized runtime status", () => {
+    for (const [siteType, expectedStatus] of [
+      [SITE_TYPES.AIHUBMIX, KEY_RESOURCE_CARD_STATUSES.Inactive],
+      [SITE_TYPES.SHAREDCHAT, KEY_RESOURCE_CARD_STATUSES.Inactive],
+      [SITE_TYPES.OPENROUTER, KEY_RESOURCE_CARD_STATUSES.Unknown],
+    ] as const) {
+      const row: NativeKeyManagementRow = {
+        kind: KEY_MANAGEMENT_DISPLAY_ROW_KINDS.AccountKeyResource,
+        rowKey: "unexpected-status",
+        accountId: "account",
+        accountName: "Account",
+        scopeName: "Scope",
+        facts: {
+          ref: {
+            accountId: "account",
+            siteType,
+            scopeKey: "scope",
+            resourceId: "key",
+          },
+          displayName: "Key",
+          maskedLabel: "masked-key",
+          // Malformed runtime data must retain the adapter's existing fallback.
+          status: "unexpected" as AccountKeyResourceStatus,
+          fields: [],
+          actions: { canUpdate: false, canDelete: false },
+        },
+      }
+      expect(
+        getAccountKeyResourceCardAdapter(siteType).buildPresentation(row, t, {
+          hasAssociatedSecret: false,
+        }),
+        siteType,
+      ).toMatchObject({
+        status: expectedStatus,
+        statusLabel: "keyManagement:native.status.unknown",
+      })
+    }
+  })
+
   it("uses common facts without assigning another provider's meaning to fields", () => {
     const row: NativeKeyManagementRow = {
       kind: "account-key-resource",
@@ -573,9 +1154,26 @@ describe("native resource card presentation", () => {
   })
 
   it.each([
-    ["disabled", "inactive", "keyManagement:native.status.disabled"],
-    ["expired", "inactive", "keyManagement:native.status.expired"],
-    ["unknown", "unknown", "keyManagement:native.status.unknown"],
+    [
+      ACCOUNT_KEY_RESOURCE_STATUSES.Enabled,
+      KEY_RESOURCE_CARD_STATUSES.Active,
+      "keyManagement:native.status.enabled",
+    ],
+    [
+      ACCOUNT_KEY_RESOURCE_STATUSES.Disabled,
+      KEY_RESOURCE_CARD_STATUSES.Inactive,
+      "keyManagement:native.status.disabled",
+    ],
+    [
+      ACCOUNT_KEY_RESOURCE_STATUSES.Expired,
+      KEY_RESOURCE_CARD_STATUSES.Inactive,
+      "keyManagement:native.status.expired",
+    ],
+    [
+      ACCOUNT_KEY_RESOURCE_STATUSES.Unknown,
+      KEY_RESOURCE_CARD_STATUSES.Unknown,
+      "keyManagement:native.status.unknown",
+    ],
   ] as const)(
     "maps the %s provider status without inventing provider-specific labels",
     (status, expectedStatus, expectedStatusLabel) => {
@@ -599,17 +1197,27 @@ describe("native resource card presentation", () => {
           actions: { canUpdate: true, canDelete: false },
         },
       }
-      const adapter = getAccountKeyResourceCardAdapter(row.facts.ref.siteType)
-
-      expect(
-        adapter.buildPresentation(row, t, { hasAssociatedSecret: false }),
-      ).toMatchObject({
-        status: expectedStatus,
-        statusLabel: expectedStatusLabel,
-      })
-      expect(adapter.getDetailsLoadFailedMessage(t)).toBe(
-        "keyManagement:native.detailsLoadFailed",
-      )
+      // Exercise both native and generic projection before sharing their mapping.
+      for (const siteType of [SITE_TYPES.AIHUBMIX, SITE_TYPES.SHAREDCHAT]) {
+        const adapter = getAccountKeyResourceCardAdapter(siteType)
+        expect(
+          adapter.buildPresentation(
+            {
+              ...row,
+              facts: { ...row.facts, ref: { ...row.facts.ref, siteType } },
+            },
+            t,
+            { hasAssociatedSecret: false },
+          ),
+          siteType,
+        ).toMatchObject({
+          status: expectedStatus,
+          statusLabel: expectedStatusLabel,
+        })
+        expect(adapter.getDetailsLoadFailedMessage(t)).toBe(
+          "keyManagement:native.detailsLoadFailed",
+        )
+      }
     },
   )
 })
@@ -655,11 +1263,13 @@ it.each([SITE_TYPES.NEW_API, SITE_TYPES.AIHUBMIX])(
           id: "createdAt",
           label: "keyManagement:keyDetails.createTime",
           value: formatLocaleDateTime(createdAt),
+          timestamp: { value: createdAt, mode: TIME_DISPLAY_MODES.Auto },
         },
         {
           id: "accessed_time",
           label: "keyManagement:keyDetails.lastUsedTime",
           value: formatLocaleDateTime(accessedAt),
+          timestamp: { value: accessedAt, mode: TIME_DISPLAY_MODES.Relative },
         },
       ]),
     )
@@ -696,45 +1306,47 @@ it.each([SITE_TYPES.NEW_API, SITE_TYPES.SUB2API])(
       displayFacts: [
         {
           fieldId: "provider_group",
-          kind: "group",
+          kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Group,
           value: [],
           emptyValue:
-            siteType === SITE_TYPES.NEW_API ? "account-group" : "ungrouped",
+            siteType === SITE_TYPES.NEW_API
+              ? ACCOUNT_KEY_GROUP_EMPTY_VALUES.AccountGroup
+              : ACCOUNT_KEY_GROUP_EMPTY_VALUES.Ungrouped,
         },
         {
           fieldId: "models",
-          kind: "restriction",
-          role: "models",
+          kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Restriction,
+          role: ACCOUNT_KEY_RESTRICTION_ROLES.Models,
           value: ["model-a", "model-b"],
         },
         {
           fieldId: "ip_whitelist",
-          kind: "restriction",
-          role: "ip",
+          kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Restriction,
+          role: ACCOUNT_KEY_RESTRICTION_ROLES.Ip,
           value: "192.0.2.1",
         },
         {
           fieldId: "tools",
-          kind: "restriction",
-          role: "tools",
+          kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Restriction,
+          role: ACCOUNT_KEY_RESTRICTION_ROLES.Tools,
           value: ["search/web"],
         },
         {
           fieldId: "subnet",
-          kind: "restriction",
-          role: "subnet",
+          kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Restriction,
+          role: ACCOUNT_KEY_RESTRICTION_ROLES.Subnet,
           value: "192.0.2.0/24",
         },
-        {
+        fixtureBudget({
           fieldId: "quota",
-          kind: "money",
-          role: "total",
-          amountUsd: 2,
-          unlimited: true,
-        },
+          asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+          limitState: BUDGET_LIMIT_STATES.Unlimited,
+          limit: 2,
+          metric: BUDGET_AMOUNT_FIELDS.Limit,
+        }),
         {
           fieldId: "expires_at",
-          kind: "expiry",
+          kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Expiry,
           timestampMs: Date.parse("2030-01-01T00:00:00Z"),
         },
       ],
@@ -771,7 +1383,7 @@ it.each([SITE_TYPES.NEW_API, SITE_TYPES.SUB2API])(
       expect.arrayContaining([
         {
           id: "quota",
-          label: "keyManagement:native.editor.totalQuotaUsd",
+          label: "keyManagement:financial.limit",
           value: "keyManagement:dialog.unlimitedQuota",
         },
         {
@@ -807,7 +1419,11 @@ it.each([SITE_TYPES.NEW_API, SITE_TYPES.SUB2API])(
           ...facts,
           fields: [{ fieldId: "expires_at", kind: "text", value: "" }],
           displayFacts: [
-            { fieldId: "expires_at", kind: "expiry", timestampMs: "never" },
+            {
+              fieldId: "expires_at",
+              kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Expiry,
+              timestampMs: ACCOUNT_KEY_EXPIRY_STATES.Never,
+            },
           ],
         },
         t,
@@ -829,8 +1445,14 @@ it.each([
   undefined,
 ])("keeps scope visibility and terminology consistent for %s", (siteType) => {
   const workspace = siteType === SITE_TYPES.OPENROUTER
-  expect(shouldShowAccountKeyScopeSelector(siteType, 0)).toBe(workspace)
-  expect(shouldShowAccountKeyScopeSelector(siteType, 1)).toBe(workspace)
+  const hasDiscoveredScopes =
+    siteType === SITE_TYPES.OPENROUTER || siteType === SITE_TYPES.KIMI_GLOBAL
+  expect(shouldShowAccountKeyScopeSelector(siteType, 0)).toBe(
+    hasDiscoveredScopes,
+  )
+  expect(shouldShowAccountKeyScopeSelector(siteType, 1)).toBe(
+    hasDiscoveredScopes,
+  )
   expect(shouldShowAccountKeyScopeSelector(siteType, 2)).toBe(true)
   const messages = getAccountKeyScopeMessages(siteType, t)
   const prefix = workspace
@@ -856,12 +1478,13 @@ it("formats explicit display facts without guessing monetary or time units from 
     ],
     actions: { canUpdate: true, canDelete: true },
     displayFacts: [
-      {
+      fixtureBudget({
         fieldId: "balance",
-        kind: "money" as const,
-        role: "remaining" as const,
-        amountUsd: 2.5,
-      },
+        asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+        limitState: BUDGET_LIMIT_STATES.Finite,
+        remaining: 2.5,
+        metric: BUDGET_AMOUNT_FIELDS.Remaining,
+      }),
       { fieldId: "old-expiry", kind: "expiry" as const, timestampMs: 86400000 },
       {
         fieldId: "no-expiry",
@@ -879,13 +1502,14 @@ it("formats explicit display facts without guessing monetary or time units from 
   ).toEqual([
     {
       id: "balance",
-      label: "keyManagement:keyDetails.remainingQuota",
-      value: "$2.5",
+      label: "keyManagement:financial.remaining",
+      value: expect.stringMatching(/USD\s+2\.5/),
     },
     {
       id: "old-expiry",
       label: "keyManagement:keyDetails.expireTime",
-      value: new Date(86400000).toLocaleDateString(),
+      value: formatLocaleDateTime(new Date(86400000)),
+      timestamp: { value: 86400000, mode: TIME_DISPLAY_MODES.Absolute },
     },
     {
       id: "no-expiry",
@@ -914,13 +1538,32 @@ it("keeps credit allowances distinct from dollars and preserves unlimited allowa
     fields: [],
     actions: { canUpdate: true, canDelete: true },
     displayFacts: [
-      { fieldId: "credits", kind: "credits" as const, value: 250 },
-      {
+      fixtureBudget({
+        fieldId: "credits",
+        asset: {
+          kind: ASSET_KINDS.Quota,
+          id: "fixture:credits",
+          label: "Credits",
+          displayLabel: "Credits",
+          displayScale: 1,
+        },
+        limitState: BUDGET_LIMIT_STATES.Finite,
+        remaining: 250,
+        metric: BUDGET_AMOUNT_FIELDS.Remaining,
+      }),
+      fixtureBudget({
         fieldId: "unlimited",
-        kind: "credits" as const,
-        value: 250,
-        unlimited: true,
-      },
+        asset: {
+          kind: ASSET_KINDS.Quota,
+          id: "fixture:credits",
+          label: "Credits",
+          displayLabel: "Credits",
+          displayScale: 1,
+        },
+        limitState: BUDGET_LIMIT_STATES.Unlimited,
+        remaining: 250,
+        metric: BUDGET_AMOUNT_FIELDS.Remaining,
+      }),
     ],
   }
   expect(
@@ -931,12 +1574,12 @@ it("keeps credit allowances distinct from dollars and preserves unlimited allowa
   ).toEqual([
     {
       id: "credits",
-      label: "keyManagement:native.editor.quotaCredits",
-      value: "250",
+      label: "keyManagement:financial.remaining",
+      value: "250 Credits",
     },
     {
       id: "unlimited",
-      label: "keyManagement:native.editor.quotaCredits",
+      label: "keyManagement:financial.remaining",
       value: "keyManagement:dialog.unlimitedQuota",
     },
   ])
@@ -956,18 +1599,21 @@ it("formats native Token facts with their asset unit and quota role", () => {
     fields: [],
     actions: { canUpdate: true, canDelete: true },
     displayFacts: [
-      {
+      fixtureBudget({
         fieldId: "used",
-        kind: "quota",
-        role: "used",
-        value: 1234567,
         asset: {
-          id: "https://emrank.tech/token",
-          label: "Token",
-          displayScale: 1000000,
-          displayLabel: "M Token",
+          kind: ASSET_KINDS.Quota,
+          ...{
+            id: "https://emrank.tech/token",
+            label: "Token",
+            displayScale: 1000000,
+            displayLabel: "M Token",
+          },
         },
-      },
+        limitState: BUDGET_LIMIT_STATES.Unknown,
+        used: 1234567,
+        metric: BUDGET_AMOUNT_FIELDS.Used,
+      }),
     ],
   }
   expect(
@@ -977,7 +1623,7 @@ it("formats native Token facts with their asset unit and quota role", () => {
     ),
   ).toContainEqual({
     id: "used",
-    label: "keyManagement:keyDetails.usedQuota",
+    label: "keyManagement:financial.used",
     value: "1.234567 M Token",
   })
   expect(
@@ -985,25 +1631,28 @@ it("formats native Token facts with their asset unit and quota role", () => {
       {
         ...facts,
         displayFacts: [
-          {
+          fixtureBudget({
             fieldId: "total",
-            kind: "quota",
-            role: "total",
-            value: 1234567,
             asset: {
-              id: "token",
-              label: "Token",
-              displayScale: 1000000,
-              displayLabel: "M Token",
+              kind: "quota",
+              ...{
+                id: "token",
+                label: "Token",
+                displayScale: 1000000,
+                displayLabel: "M Token",
+              },
             },
-          },
+            limitState: "finite",
+            limit: 1234567,
+            metric: "limit",
+          }),
         ],
       },
       t,
     ),
   ).toContainEqual({
     id: "total",
-    label: "keyManagement:keyDetails.totalQuota",
+    label: "keyManagement:financial.limit",
     value: "1.234567 M Token",
   })
 })
@@ -1033,8 +1682,8 @@ describe("Requesty key highlights", () => {
       displayFacts: [
         {
           fieldId: "permissions",
-          kind: "permission",
-          role: "manage",
+          kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Permission,
+          role: ACCOUNT_KEY_PERMISSION_ROLES.Manage,
           granted: true,
         },
       ],
@@ -1075,12 +1724,13 @@ describe("Requesty key highlights", () => {
     const details = adapter.buildDetailFacts(
       requestyRow({
         displayFacts: [
-          {
+          fixtureBudget({
             fieldId: "monthly_limit",
-            kind: "money",
-            role: "total",
-            amountUsd: 10,
-          },
+            asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+            limitState: BUDGET_LIMIT_STATES.Finite,
+            limit: 10,
+            metric: BUDGET_AMOUNT_FIELDS.Limit,
+          }),
         ],
       }).facts,
       t,
@@ -1088,7 +1738,7 @@ describe("Requesty key highlights", () => {
     expect(details).toContainEqual({
       id: "monthly_limit",
       label: "keyManagement:native.editor.requestyMonthlyLimit",
-      value: "$10",
+      value: expect.stringMatching(/USD\s+10/),
     })
   })
 
@@ -1156,8 +1806,8 @@ describe("Requesty key highlights", () => {
         displayFacts: [
           {
             fieldId: "permissions",
-            kind: "permission",
-            role: "manage",
+            kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Permission,
+            role: ACCOUNT_KEY_PERMISSION_ROLES.Manage,
             granted: false,
           },
         ],

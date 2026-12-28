@@ -29,6 +29,7 @@ import {
 } from "~/services/apiService/emrank/surfaces"
 import { readEmRank } from "~/services/apiService/emrank/transport"
 import { API_ERROR_CODES } from "~/services/apiTransport/errors"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
 import { emRankProvider } from "~/services/checkin/autoCheckin/providers/emrank"
 import { calculateModelPrice } from "~/services/models/utils/modelPricing"
@@ -45,6 +46,7 @@ import { buildSiteAccount } from "~~/tests/test-utils/factories"
 const origin = "https://emrank.tech"
 const userId = "6088"
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: origin,
   auth: { authType: AuthTypeEnum.Cookie, userId },
 } satisfies ApiServiceRequest
@@ -143,6 +145,59 @@ const handlers = (
 }
 
 describe("EMRank response and capability boundaries", () => {
+  it("preserves an exact large Token integer and keeps missing quota unavailable", async () => {
+    for (const quota of ["9007199254740993000", undefined]) {
+      handlers({ quota })
+      const result = await fetchAccountData({
+        ...request,
+        checkIn: createCheckInConfig(SITE_TYPES.EMRANK),
+      })
+      expect(result.balance?.positions[0]?.amount).toMatchObject(
+        quota === undefined
+          ? { status: "unavailable" }
+          : { status: "known", value: quota },
+      )
+    }
+  })
+  it("preserves a signed native balance with source and unknown restrictions", async () => {
+    handlers({ quota: "-4500" })
+    const result = await fetchAccountData({
+      ...request,
+      accountId: "emrank-test",
+      checkIn: createCheckInConfig(SITE_TYPES.EMRANK),
+    })
+    expect(result).not.toHaveProperty("quota")
+    expect(result).not.toHaveProperty("nativeBalance")
+    expect(result.balanceRefreshParts).toEqual([
+      expect.objectContaining({
+        enumeration: "complete",
+        positions: result.balance?.positions,
+      }),
+    ])
+    expect(result.balance).toMatchObject({
+      schemaVersion: 2,
+      subject: { kind: "account", accountId: "emrank-test" },
+      positions: [
+        {
+          role: "available",
+          nature: "prepaid",
+          cashClassification: "not-cash",
+          asset: { kind: "quota", ...EMRANK_TOKEN_ASSET },
+          amount: {
+            status: "known",
+            value: "-4500",
+            source: {
+              adapter: "emrank",
+              operation: "/api/account",
+              kind: "reported",
+            },
+          },
+          scope: { authority: origin, models: { kind: "unknown" } },
+          validity: { kind: "unknown" },
+        },
+      ],
+    })
+  })
   const storedAccount = () =>
     buildSiteAccount({
       site_url: origin,
@@ -156,6 +211,132 @@ describe("EMRank response and capability boundaries", () => {
       PROTECTION_BYPASS_USER_COMMANDS.ManualCheckin,
     ),
   }
+
+  it("confirms the current scoped GET claim observation after month-end", async () => {
+    const startedAt = new Date(2026, 0, 31, 23, 59, 59).getTime()
+    vi.useFakeTimers()
+    vi.setSystemTime(startedAt)
+    let reads = 0
+    const write = vi.fn(() =>
+      HttpResponse.json({ record: claimedState.state.record }),
+    )
+    const saved = storedAccount()
+    try {
+      server.use(
+        http.get(`${origin}/api/account/check-ins`, async () => {
+          if (reads++ === 0) {
+            await Promise.resolve()
+            vi.setSystemTime(startedAt + 2_000)
+          }
+          return HttpResponse.json(claimedState)
+        }),
+        http.post(`${origin}/api/account/check-ins`, write),
+      )
+      await expect(
+        emRankProvider.checkIn(saved, claimContext),
+      ).resolves.toMatchObject({
+        status: "already_checked",
+        awards: [
+          {
+            asset: { kind: "quota", ...EMRANK_TOKEN_ASSET },
+            amount: { status: "known", value: "2000000" },
+          },
+        ],
+        confirmation: {
+          kind: "observed",
+          accountId: saved.id,
+          siteUrl: origin,
+          userId,
+          observedAt: startedAt + 2_000,
+          status: {
+            outcome: "known",
+            today: "checked",
+            evidence: { source: "probe", observedAt: startedAt + 2_000 },
+          },
+          awards: [
+            {
+              asset: { kind: "quota", ...EMRANK_TOKEN_ASSET },
+              amount: { status: "known", value: "2000000" },
+            },
+          ],
+        },
+      })
+      expect(reads).toBe(2)
+      expect(write).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("returns unavailable uncertainty without a native claim after two unstable reads", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 0, 31, 23, 59, 59))
+    let reads = 0
+    const write = vi.fn(() =>
+      HttpResponse.json({ record: claimedState.state.record }),
+    )
+    try {
+      server.use(
+        http.get(`${origin}/api/account/check-ins`, async () => {
+          await Promise.resolve()
+          vi.setSystemTime(new Date(2026, 1, ++reads, 0, 0, 1))
+          return HttpResponse.json(readyState)
+        }),
+        http.post(`${origin}/api/account/check-ins`, write),
+      )
+      const result = await emRankProvider.checkIn(storedAccount(), claimContext)
+      expect(result).toMatchObject({
+        status: "uncertain",
+        reasonCode: "checkin_unconfirmed",
+        confirmation: { kind: "unavailable", siteUrl: origin, userId },
+      })
+      expect(result.reward).toBeUndefined()
+      expect(reads).toBe(2)
+      expect(write).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps a native POST grant delivered across midnight as a response without resubmission", async () => {
+    const startedAt = new Date(2026, 0, 31, 23, 59, 59).getTime()
+    vi.useFakeTimers()
+    vi.setSystemTime(startedAt)
+    const write = vi.fn(async () => {
+      await Promise.resolve()
+      vi.setSystemTime(startedAt + 2_000)
+      return HttpResponse.json({
+        record: { ...claimedState.state.record, day: "2026-01-31" },
+      })
+    })
+    try {
+      server.use(
+        http.get(`${origin}/api/account/check-ins`, () =>
+          HttpResponse.json(readyState),
+        ),
+        http.post(`${origin}/api/account/check-ins`, write),
+      )
+      await expect(
+        emRankProvider.checkIn(storedAccount(), claimContext),
+      ).resolves.toMatchObject({
+        status: "success",
+        awards: [
+          {
+            asset: { kind: "quota", ...EMRANK_TOKEN_ASSET },
+            amount: { status: "known", value: "2000000" },
+          },
+        ],
+        confirmation: {
+          kind: "response",
+          observedAt: startedAt + 2_000,
+          completedAt: new Date(2026, 1, 1).getTime() - 1,
+        },
+      })
+      expect(write).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
   beforeEach(() => {
     installCookieTransport(EMRANK_SESSION_COOKIE_NAME, "emrank.tech")
     handlers()
@@ -235,7 +416,19 @@ describe("EMRank response and capability boundaries", () => {
         request,
         code: " voucher ",
       }),
-    ).resolves.toBe(2500000)
+    ).resolves.toMatchObject({
+      awards: [
+        {
+          asset: { kind: "quota", id: "https://emrank.tech/token" },
+          amount: {
+            status: "known",
+            value: "2500000",
+            source: { inputs: ["delta"] },
+          },
+          fulfillment: "credited",
+        },
+      ],
+    })
     expect(write).toHaveBeenCalledTimes(1)
     server.use(
       http.post(`${origin}/api/user/topup`, () => HttpResponse.json({})),
@@ -246,7 +439,7 @@ describe("EMRank response and capability boundaries", () => {
   })
 
   it.each([undefined, null, "bad", 1.5])(
-    "rejects an invalid account balance %j",
+    "retains unknown amount for an invalid account balance %j",
     async (quota) => {
       handlers({ quota })
       await expect(
@@ -254,7 +447,9 @@ describe("EMRank response and capability boundaries", () => {
           ...request,
           checkIn: createCheckInConfig(SITE_TYPES.EMRANK),
         }),
-      ).rejects.toMatchObject({ code: API_ERROR_CODES.JSON_PARSE_ERROR })
+      ).resolves.toMatchObject({
+        balance: { positions: [{ amount: { status: "unavailable" } }] },
+      })
     },
   )
   it("accepts a numeric signed balance and falls back to the login name", async () => {
@@ -275,7 +470,9 @@ describe("EMRank response and capability boundaries", () => {
         ...request,
         checkIn: createCheckInConfig(SITE_TYPES.EMRANK),
       }),
-    ).resolves.toMatchObject({ nativeBalance: { total: -12 } })
+    ).resolves.toMatchObject({
+      balance: { positions: [{ amount: { value: "-12" } }] },
+    })
   })
   it.each([null, {}, { check_in_available: "yes" }])(
     "rejects malformed support capabilities %j",
@@ -396,7 +593,16 @@ describe("EMRank response and capability boundaries", () => {
       emRankProvider.checkIn(storedAccount(), claimContext),
     ).resolves.toMatchObject({
       status: "success",
-      reward: { amount: 2000000 },
+      awards: [
+        {
+          asset: { kind: "quota", id: EMRANK_TOKEN_ASSET.id },
+          amount: {
+            status: "known",
+            value: "2000000",
+            source: { inputs: ["record.reward"] },
+          },
+        },
+      ],
       rawMessage: undefined,
     })
   })
@@ -413,7 +619,7 @@ describe("EMRank response and capability boundaries", () => {
       emRankProvider.checkIn(storedAccount(), claimContext),
     ).resolves.toMatchObject({
       status: "already_checked",
-      reward: undefined,
+      awards: [],
       data: undefined,
     })
     server.use(
@@ -555,6 +761,117 @@ describe("EMRank console contract", () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
+  it("rereads a claimed state delivered across month-end and preserves its native observation", async () => {
+    const startedAt = new Date(2026, 0, 31, 23, 59, 59).getTime()
+    vi.useFakeTimers()
+    vi.setSystemTime(startedAt)
+    let reads = 0
+    const write = vi.fn(() =>
+      HttpResponse.json({ record: claimedState.state.record }),
+    )
+    try {
+      server.use(
+        http.get(`${origin}/api/auth/session`, () =>
+          HttpResponse.json(session),
+        ),
+        http.get(`${origin}/api/account/check-ins`, async () => {
+          if (reads++ === 0) {
+            await Promise.resolve()
+            vi.setSystemTime(startedAt + 2_000)
+          }
+          return HttpResponse.json({
+            ...claimedState,
+            state: {
+              ...claimedState.state,
+              record: { day: "2026-02-01", reward: reads * 2_000_000 },
+            },
+          })
+        }),
+        http.post(`${origin}/api/account/check-ins`, write),
+      )
+      await expect(performCheckIn(request)).resolves.toMatchObject({
+        alreadyChecked: true,
+        statusObservation: {
+          observedAt: startedAt + 2_000,
+          observation: {
+            status: "already_claimed",
+            record: { day: "2026-02-01", reward: 4_000_000 },
+          },
+        },
+      })
+      expect(reads).toBe(2)
+      expect(write).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("claims once when the fresh day replaces a delayed claimed state with ready", async () => {
+    const startedAt = new Date(2026, 0, 31, 23, 59, 59).getTime()
+    vi.useFakeTimers()
+    vi.setSystemTime(startedAt)
+    let reads = 0
+    const write = vi.fn(() =>
+      HttpResponse.json({ record: claimedState.state.record }),
+    )
+    try {
+      server.use(
+        http.get(`${origin}/api/auth/session`, () =>
+          HttpResponse.json(session),
+        ),
+        http.get(`${origin}/api/account/check-ins`, async () => {
+          if (reads++ === 0) {
+            await Promise.resolve()
+            vi.setSystemTime(startedAt + 2_000)
+            return HttpResponse.json(claimedState)
+          }
+          return HttpResponse.json(readyState)
+        }),
+        http.post(`${origin}/api/account/check-ins`, write),
+      )
+      await expect(performCheckIn(request)).resolves.toMatchObject({
+        alreadyChecked: false,
+        record: { reward: 2_000_000 },
+      })
+      expect(reads).toBe(2)
+      expect(write).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not claim when both state reads cross a day", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 0, 31, 23, 59, 59))
+    let reads = 0
+    const write = vi.fn(() =>
+      HttpResponse.json({ record: claimedState.state.record }),
+    )
+    try {
+      server.use(
+        http.get(`${origin}/api/auth/session`, () =>
+          HttpResponse.json(session),
+        ),
+        http.get(`${origin}/api/account/check-ins`, async () => {
+          await Promise.resolve()
+          vi.setSystemTime(new Date(2026, 1, ++reads, 0, 0, 1))
+          return HttpResponse.json(readyState)
+        }),
+        http.post(`${origin}/api/account/check-ins`, write),
+      )
+      await expect(performCheckIn(request)).resolves.toEqual({
+        alreadyChecked: false,
+        message: "",
+        record: null,
+        statusObservation: undefined,
+      })
+      expect(reads).toBe(2)
+      expect(write).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("exposes the native onboarding routes without a token or access-token path", async () => {
     const bootstrap = getSiteTypeCapabilities(SITE_TYPES.EMRANK).account!
       .bootstrap!
@@ -620,16 +937,9 @@ describe("EMRank console contract", () => {
       ...request,
       checkIn: createCheckInConfig(SITE_TYPES.EMRANK),
     })
-    expect(data.quota).toBe(0)
-    expect(data.nativeBalance).toEqual({
-      unit: "quota",
-      total: 22000000,
-      asset: {
-        id: `${origin}/token`,
-        label: "Token",
-        displayScale: 1000000,
-        displayLabel: "M Token",
-      },
+    expect(data.balance?.positions[0]).toMatchObject({
+      asset: { kind: "quota", id: `${origin}/token`, displayScale: 1000000 },
+      amount: { value: "22000000" },
     })
     expect(data.todayStatsAvailability!.consumption).toMatchObject({
       status: "unavailable",
@@ -647,7 +957,9 @@ describe("EMRank console contract", () => {
       ...request,
       checkIn: createCheckInConfig(SITE_TYPES.EMRANK),
     })
-    expect(data.nativeBalance?.total).toBe(-1234567)
+    expect(data.balance?.positions[0]?.amount).toMatchObject({
+      value: "-1234567",
+    })
   })
 
   it("reads the authoritative check-in state without performing a claim", async () => {
@@ -740,7 +1052,12 @@ describe("EMRank console contract", () => {
     )
     expect(result).toMatchObject({
       status: "already_checked",
-      reward: { amount: 2_000_000, asset: EMRANK_TOKEN_ASSET },
+      awards: [
+        {
+          asset: { kind: "quota", id: EMRANK_TOKEN_ASSET.id },
+          amount: { status: "known", value: "2000000" },
+        },
+      ],
     })
     expect(write).not.toHaveBeenCalled()
   })
@@ -1196,9 +1513,8 @@ describe("EMRank console contract", () => {
 
   it("completes Cookie onboarding with the verified identity and no invented token", async () => {
     handlers()
-    const { createAccountCompletionHelpersMock } = await import(
-      "~~/tests/services/apiAdapters/checkInFixtures"
-    )
+    const { createAccountCompletionHelpersMock } =
+      await import("~~/tests/services/apiAdapters/checkInFixtures")
     const completion = getSiteTypeCapabilities(SITE_TYPES.EMRANK).account!
       .completion!
     const result = await completion.complete(

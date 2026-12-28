@@ -1,8 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
 import { accountSub2ApiAuthSession } from "~/services/accounts/accountSiteProfile/sub2apiAuthSession"
+import { prepareDefaultAccountKeyCreation } from "~/services/accounts/keys/accountKeyCreation"
+import { prepareAccountKeyProvisioning } from "~/services/accounts/keys/accountKeyProvisioning"
 import { buildAccountKeyResourceRuntimeKey } from "~/services/accounts/keys/accountRuntimeKeys"
+import { accountRuntimeKeySecretCache } from "~/services/accounts/keys/accountRuntimeKeySecretCache"
+import { openAccountKeyResourceSession } from "~/services/accounts/keys/openAccountKeyResourceSession"
 import {
   ACCOUNT_RUNTIME_KEY_SECRET_SOURCES,
   canFetchDisplayAccountInviteLink,
@@ -15,15 +27,26 @@ import {
   StoredAccountApiContextError,
 } from "~/services/accounts/utils/apiServiceRequest"
 import {
+  ACCOUNT_KEY_DEFAULT_CREATION_POLICIES,
   ACCOUNT_KEY_RUNTIME_KEY_RESOLUTION_KINDS,
   AccountKeyResourceError,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
 import { INVENTORY_SECRET_AVAILABILITIES } from "~/services/apiAdapters/contracts/inventorySecret"
+import type { ServiceCredentialCapability } from "~/services/apiAdapters/contracts/serviceCredential"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
-import { resolveAssociatedProfileSecret } from "~/services/apiCredentialProfiles/accountImport/accountRuntimeKeyRecovery"
+import { teamRouterAccountPersistence } from "~/services/apiAdapters/teamorouter/accountPersistence"
+import {
+  ASSOCIATED_PROFILE_SECRET_RESOLUTION_STATUSES,
+  resolveAssociatedProfileSecret,
+} from "~/services/apiCredentialProfiles/accountImport/accountRuntimeKeyRecovery"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
 import { INVITE_LINK_FAILURE_REASONS } from "~/services/inviteLinks/errors"
+import { PROTECTION_BYPASS_USER_COMMANDS } from "~/services/protectionBypass/contracts"
 import { AuthTypeEnum } from "~/types"
+import { ACCOUNT_KEY_AUTO_PROVISION_MODES } from "~/types/accountKeyAutoProvisioning"
+import { userCommandExecution } from "~~/tests/services/protectionBypass/fixtures"
+import { createDeferred } from "~~/tests/test-utils/deferred"
+import { buildDisplaySiteData } from "~~/tests/test-utils/factories"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 
 vi.mock("~/services/apiAdapters/registry", () => ({
@@ -123,7 +146,9 @@ const buildStoredAccount = (overrides: Record<string, unknown> = {}) => ({
 
 describe("display account API context and native runtime keys", () => {
   let fetchInviteLink: ReturnType<typeof vi.fn>
-  let fetchServiceCredential: ReturnType<typeof vi.fn>
+  let fetchServiceCredential: ReturnType<
+    typeof vi.fn<ServiceCredentialCapability["fetch"]>
+  >
   let capabilities: {
     siteType: string
     account?: {
@@ -136,7 +161,7 @@ describe("display account API context and native runtime keys", () => {
   }
   beforeEach(() => {
     fetchInviteLink = vi.fn()
-    fetchServiceCredential = vi.fn()
+    fetchServiceCredential = vi.fn<ServiceCredentialCapability["fetch"]>()
     capabilities = {
       siteType: "new-api",
       account: { inviteLink: { fetchInviteLink } },
@@ -203,7 +228,7 @@ describe("display account API context and native runtime keys", () => {
     vi.mocked(getSiteTypeCapabilities).mockReturnValue({
       siteType: SITE_TYPES.NEW_API,
       account: { keyResourceManagement: { open } },
-    } as any)
+    })
     const keys = await fetchDisplayAccountRuntimeKeys({
       ...ACCOUNT,
       tagIds: [],
@@ -219,6 +244,120 @@ describe("display account API context and native runtime keys", () => {
       },
     ])
     expect(resolve).not.toHaveBeenCalled()
+    expect(open.mock.calls[0]?.[0].request).toMatchObject({
+      allowAccountCredentialRecovery: true,
+      protectionBypassExecution: {
+        kind: "automatic",
+        feature: "key_management",
+      },
+      directRequestReason: undefined,
+    })
+  })
+
+  it("keeps the originating execution and session across both runtime-key inventories", async () => {
+    const open = vi.fn().mockResolvedValue({
+      resolveDefaultScope: async () => ({ scopeKey: "account" }),
+      openCollection: async () => ({ list: async () => ({ items: [] }) }),
+    })
+    fetchServiceCredential.mockResolvedValue({
+      kind: "singleton_service_key",
+      service: "codex",
+      label: "Codex",
+      key: "",
+      isAuthenticated: false,
+    })
+    vi.mocked(getSiteTypeCapabilities).mockReturnValue({
+      siteType: SITE_TYPES.SUB2API,
+      account: {
+        keyResourceManagement: { open },
+        serviceCredential: { fetch: fetchServiceCredential },
+      },
+    })
+    const protectionBypassExecution = userCommandExecution(
+      PROTECTION_BYPASS_USER_COMMANDS.ManageApiKeys,
+    )
+    const signal = new AbortController().signal
+    await fetchDisplayAccountRuntimeKeys(
+      { ...ACCOUNT, tagIds: [], siteType: SITE_TYPES.SUB2API },
+      { signal, protectionBypassExecution },
+    )
+    const expected = {
+      accountId: ACCOUNT.id,
+      sub2apiAuthSession: accountSub2ApiAuthSession,
+      allowAccountCredentialRecovery: true,
+      protectionBypassExecution,
+      directRequestReason: undefined,
+      abortSignal: signal,
+    }
+    expect(open.mock.calls[0]?.[0].request).toMatchObject(expected)
+    expect(fetchServiceCredential).toHaveBeenCalledWith(
+      expect.objectContaining(expected),
+    )
+  })
+
+  it("stops before native inventory when the service credential read is cancelled", async () => {
+    const controller = new AbortController()
+    const cancelled = new DOMException("Account changed", "AbortError")
+    const open = vi.fn()
+    fetchServiceCredential.mockImplementationOnce(async () => {
+      controller.abort(cancelled)
+      throw cancelled
+    })
+    vi.mocked(getSiteTypeCapabilities).mockReturnValue({
+      siteType: SITE_TYPES.NANOGPT,
+      account: {
+        keyResourceManagement: { open },
+        serviceCredential: { fetch: fetchServiceCredential },
+      },
+    })
+
+    const result = fetchDisplayAccountRuntimeKeys(
+      { ...ACCOUNT, tagIds: [], siteType: SITE_TYPES.NANOGPT },
+      { signal: controller.signal },
+    )
+    await expect(result).rejects.toBe(cancelled)
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it("passes explicit execution through native key management, creation and provisioning", async () => {
+    const account = buildDisplaySiteData({ siteType: SITE_TYPES.SUB2API })
+    const protectionBypassExecution = userCommandExecution(
+      PROTECTION_BYPASS_USER_COMMANDS.ManageApiKeys,
+    )
+    const failure = new Error("inventory unavailable")
+    const open = vi.fn().mockRejectedValue(failure)
+    vi.mocked(getSiteTypeCapabilities).mockReturnValue({
+      siteType: account.siteType,
+      account: {
+        keyResourceManagement: {
+          defaultCreation: ACCOUNT_KEY_DEFAULT_CREATION_POLICIES.EditorDefaults,
+          open,
+        },
+      },
+    })
+
+    await expect(
+      openAccountKeyResourceSession(account, protectionBypassExecution, {}),
+    ).rejects.toBe(failure)
+    await expect(
+      prepareDefaultAccountKeyCreation(account, { protectionBypassExecution }),
+    ).rejects.toBe(failure)
+    await expect(
+      prepareAccountKeyProvisioning(
+        account,
+        ACCOUNT_KEY_AUTO_PROVISION_MODES.Default,
+        { protectionBypassExecution },
+      ),
+    ).rejects.toBe(failure)
+    expect(open).toHaveBeenCalledTimes(3)
+    for (const [input] of open.mock.calls) {
+      expect(input.request).toMatchObject({
+        accountId: account.id,
+        sub2apiAuthSession: accountSub2ApiAuthSession,
+        protectionBypassExecution,
+        directRequestReason: undefined,
+      })
+    }
   })
 
   it("projects account-native key resources without inventing legacy key management", () => {
@@ -427,6 +566,18 @@ describe("display account API context and native runtime keys", () => {
     }
   })
 
+  it("admits the Qulink browser session without a stored cookie", () => {
+    const context = createDisplayAccountRequestContext({
+      ...ACCOUNT,
+      tagIds: [],
+      baseUrl: "https://qulink.cyou",
+      siteType: "qulink",
+      authType: AuthTypeEnum.Cookie,
+      token: "",
+    })
+    expect(context.request.auth.authType).toBe(AuthTypeEnum.Cookie)
+  })
+
   it("keeps cookie-auth sessions in request auth for display snapshots", () => {
     const context = createDisplayAccountRequestContext({
       ...ACCOUNT,
@@ -603,6 +754,29 @@ describe("display account API context and native runtime keys", () => {
     )
   })
 
+  it("binds explicit execution for stored reads while leaving mixed operations caller-managed", () => {
+    const account = buildStoredAccount({ site_type: SITE_TYPES.SUB2API })
+    const execution = userCommandExecution(
+      PROTECTION_BYPASS_USER_COMMANDS.RefreshAccount,
+    )
+    expect(
+      createAccountApiRequestFromStoredAccount(account, {
+        protectionBypassExecution: execution,
+      }).request,
+    ).toMatchObject({
+      allowAccountCredentialRecovery: true,
+      sub2apiAuthSession: accountSub2ApiAuthSession,
+      protectionBypassExecution: execution,
+      directRequestReason: undefined,
+    })
+    expect(
+      createAccountApiRequestFromStoredAccount(account).request,
+    ).toMatchObject({
+      directRequestReason: "caller_managed",
+      protectionBypassExecution: undefined,
+    })
+  })
+
   it("throws a stable error when a stored account has a blank id", () => {
     expect(() =>
       createAccountApiRequestFromStoredAccount(
@@ -697,6 +871,28 @@ describe("display account API context and native runtime keys", () => {
     )
   })
 
+  it("allows a Luna browser-session account without exporting its cookie", () => {
+    const context = createAccountApiRequestFromStoredAccount(
+      buildStoredAccount({
+        site_url: "https://luna-ai.shop",
+        site_type: SITE_TYPES.SUB2API,
+        authType: AuthTypeEnum.Cookie,
+        account_info: {
+          id: "2519",
+          username: "1193119293",
+          access_token: "",
+        },
+        cookieAuth: undefined,
+      }) as any,
+    )
+    expect(context.request.auth).toMatchObject({
+      authType: AuthTypeEnum.Cookie,
+      userId: "2519",
+      accessToken: "",
+      cookie: undefined,
+    })
+  })
+
   it("throws a stable error when a stored account has no supported auth type", () => {
     expect(() =>
       createAccountApiRequestFromStoredAccount(
@@ -726,54 +922,74 @@ describe("display account API context and native runtime keys", () => {
     })
   })
 
-  it("resolves service credential runtime key secrets through serviceCredential fetch", async () => {
-    const serviceCredentialAccount = {
-      ...ACCOUNT,
-      siteType: SITE_TYPES.SHAREDCHAT,
-      baseUrl: "https://runtime.example.invalid",
-    }
-    capabilities = {
-      siteType: SITE_TYPES.SHAREDCHAT,
-      account: {
-        serviceCredential: {
-          fetch: fetchServiceCredential,
+  it.each([false, true])(
+    "resolves service credential secrets with caller recovery options (%s)",
+    async (withRecovery) => {
+      const requestScheduling = { priority: "foreground" as const }
+      const protectionBypassExecution = withRecovery
+        ? userCommandExecution(PROTECTION_BYPASS_USER_COMMANDS.AddAccount)
+        : undefined
+      const serviceCredentialAccount = {
+        ...ACCOUNT,
+        siteType: SITE_TYPES.SHAREDCHAT,
+        baseUrl: "https://runtime.example.invalid",
+      }
+      capabilities = {
+        siteType: SITE_TYPES.SHAREDCHAT,
+        account: {
+          serviceCredential: {
+            fetch: fetchServiceCredential,
+          },
         },
-      },
-    }
-    vi.mocked(getSiteTypeCapabilities).mockReturnValue(capabilities as any)
-    fetchServiceCredential.mockResolvedValueOnce({
-      kind: "singleton_service_key",
-      service: "codex",
-      label: "Codex",
-      key: "service-credential-secret",
-      isAuthenticated: true,
-    })
-    const runtimeKey = atIndex(
-      await fetchDisplayAccountRuntimeKeys(serviceCredentialAccount as any),
-      0,
-    )
+      }
+      vi.mocked(getSiteTypeCapabilities).mockReturnValue(capabilities as any)
+      fetchServiceCredential.mockResolvedValueOnce({
+        kind: "singleton_service_key",
+        service: "codex",
+        label: "Codex",
+        key: "service-credential-secret",
+        isAuthenticated: true,
+      })
+      const runtimeKey = atIndex(
+        await fetchDisplayAccountRuntimeKeys(serviceCredentialAccount as any),
+        0,
+      )
 
-    fetchServiceCredential.mockResolvedValueOnce({
-      kind: "singleton_service_key",
-      service: "codex",
-      label: "Codex",
-      key: "fresh-service-secret",
-      isAuthenticated: true,
-    })
-
-    await expect(
-      resolveDisplayAccountRuntimeKeySecret(
-        serviceCredentialAccount as any,
-        runtimeKey,
-      ),
-    ).resolves.toMatchObject({
-      ...runtimeKey,
-      credential: expect.objectContaining({
+      fetchServiceCredential.mockResolvedValueOnce({
+        kind: "singleton_service_key",
+        service: "codex",
+        label: "Codex",
         key: "fresh-service-secret",
-      }),
-      secret: "fresh-service-secret",
-    })
-  })
+        isAuthenticated: true,
+      })
+
+      await expect(
+        resolveDisplayAccountRuntimeKeySecret(
+          serviceCredentialAccount as any,
+          runtimeKey,
+          { requestScheduling, protectionBypassExecution },
+        ),
+      ).resolves.toMatchObject({
+        ...runtimeKey,
+        credential: expect.objectContaining({
+          key: "fresh-service-secret",
+        }),
+        secret: "fresh-service-secret",
+      })
+      expect(fetchServiceCredential).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          requestScheduling,
+          protectionBypassExecution:
+            protectionBypassExecution ??
+            expect.objectContaining({
+              kind: "automatic",
+              feature: "key_management",
+            }),
+          directRequestReason: undefined,
+        }),
+      )
+    },
+  )
 
   it("resolves inactive service credential runtime keys with refreshed base URL", async () => {
     const serviceCredentialAccount = {
@@ -1081,6 +1297,25 @@ describe("display account API context and native runtime keys", () => {
     expect(resolve).toHaveBeenCalledWith(runtimeKey.resourceRef, {
       signal: abortController.signal,
     })
+
+    resolve.mockResolvedValueOnce({
+      kind: ACCOUNT_KEY_RUNTIME_KEY_RESOLUTION_KINDS.Unavailable,
+    })
+    vi.mocked(getSiteTypeCapabilities).mockReturnValueOnce({
+      siteType: SITE_TYPES.OPENROUTER,
+      account: { keyResourceManagement: { open } },
+    } as any)
+    await expect(
+      resolveDisplayAccountRuntimeKeySecret(
+        resourceAccount as any,
+        runtimeKey,
+        {
+          secretSource: ACCOUNT_RUNTIME_KEY_SECRET_SOURCES.Provider,
+        },
+      ),
+    ).rejects.toThrow(
+      "account_runtime_key_secret_unavailable:provider-resolution-failed",
+    )
   })
 
   it("keeps native provider-first resolution authoritative when fallback also fails", async () => {
@@ -1159,10 +1394,147 @@ describe("display account API context and native runtime keys", () => {
     expect(resolve).toHaveBeenCalledTimes(1)
   })
 
+  it.each([true, false])(
+    "isolates concurrent Qulink reads by execution policy (command first: %s)",
+    async (commandFirst) => {
+      const account = buildDisplaySiteData({
+        siteType: SITE_TYPES.QULINK,
+        authType: AuthTypeEnum.Cookie,
+      })
+      const key = buildAccountKeyResourceRuntimeKey(account, {
+        ref: {
+          accountId: account.id,
+          siteType: account.siteType,
+          scopeKey: "account",
+          resourceId: "overlap",
+        },
+        label: "Overlapping",
+        secret: "",
+      })
+      onTestFinished(() => {
+        accountRuntimeKeySecretCache.invalidate(key.resourceRef)
+      })
+      const gate = createDeferred<void>()
+      const command = userCommandExecution(
+        PROTECTION_BYPASS_USER_COMMANDS.ManageApiKeys,
+      )
+      const controller = new AbortController()
+      let commandSignal: AbortSignal | undefined
+      const open = vi.fn().mockImplementation(async ({ request }) => {
+        const manual = request.protectionBypassExecution?.kind === command.kind
+        if (manual) commandSignal = request.abortSignal
+        await gate.promise
+        return {
+          runtimeKey: {
+            resolve: async () =>
+              manual
+                ? {
+                    kind: ACCOUNT_KEY_RUNTIME_KEY_RESOLUTION_KINDS.Resolved,
+                    secret: "command-result",
+                  }
+                : {
+                    kind: ACCOUNT_KEY_RUNTIME_KEY_RESOLUTION_KINDS.Unavailable,
+                  },
+          },
+        }
+      })
+      vi.mocked(getSiteTypeCapabilities).mockReturnValue({
+        siteType: account.siteType,
+        account: { keyResourceManagement: { open } },
+      })
+      const read = (manual: boolean) =>
+        resolveDisplayAccountRuntimeKeySecret(account, key, {
+          shareInventoryRead: true,
+          ...(manual
+            ? {
+                protectionBypassExecution: command,
+                abortSignal: controller.signal,
+              }
+            : {}),
+        }).then(
+          (value) => value.secret,
+          (error: unknown) => error,
+        )
+      const first = read(commandFirst)
+      const second = read(!commandFirst)
+      if (commandFirst) controller.abort()
+      gate.resolve()
+      const [a, b] = await Promise.all([first, second])
+      expect(open).toHaveBeenCalledTimes(2)
+      expect(commandFirst ? b : a).toBeInstanceOf(Error)
+      if (commandFirst) {
+        expect(commandSignal?.aborted).toBe(true)
+        expect(a).toMatchObject({ name: "AbortError" })
+      } else {
+        expect(b).toBe("command-result")
+        expect(accountRuntimeKeySecretCache.peek(account, key)).toBe(
+          "command-result",
+        )
+      }
+    },
+  )
+
+  it("shares a recovered native plaintext between account-key consumers", async () => {
+    const sharedAccount = {
+      ...ACCOUNT,
+      id: "shared-key-cache-account",
+      siteType: SITE_TYPES.NEW_API,
+      tagIds: [],
+    }
+    const resolve = vi.fn().mockResolvedValue({
+      kind: ACCOUNT_KEY_RUNTIME_KEY_RESOLUTION_KINDS.Resolved,
+      secret: "shared-provider-secret",
+    })
+    vi.mocked(getSiteTypeCapabilities).mockReturnValue({
+      siteType: SITE_TYPES.NEW_API,
+      account: {
+        keyResourceManagement: {
+          open: vi.fn().mockResolvedValue({ runtimeKey: { resolve } }),
+        },
+      },
+    })
+    const runtimeKey = buildAccountKeyResourceRuntimeKey(sharedAccount, {
+      ref: {
+        accountId: sharedAccount.id,
+        siteType: SITE_TYPES.NEW_API,
+        scopeKey: "account",
+        resourceId: "shared-secret-resource",
+      },
+      label: "Shared secret",
+      secret: "",
+    })
+
+    onTestFinished(() => {
+      accountRuntimeKeySecretCache.invalidate(runtimeKey.resourceRef)
+    })
+    const onInventoryCacheHit = vi.fn()
+    await expect(
+      resolveDisplayAccountRuntimeKeySecret(sharedAccount, runtimeKey, {
+        onInventoryCacheHit,
+        shareInventoryRead: true,
+      }),
+    ).resolves.toMatchObject({ secret: "sk-shared-provider-secret" })
+    expect(onInventoryCacheHit).not.toHaveBeenCalled()
+    await expect(
+      resolveDisplayAccountRuntimeKeySecret(
+        sharedAccount,
+        { ...runtimeKey },
+        { shareInventoryRead: true, onInventoryCacheHit },
+      ),
+    ).resolves.toMatchObject({ secret: "sk-shared-provider-secret" })
+
+    expect(onInventoryCacheHit).toHaveBeenCalledExactlyOnceWith()
+    expect(resolve).toHaveBeenCalledOnce()
+    await resolveDisplayAccountRuntimeKeySecret(sharedAccount, runtimeKey, {
+      shareInventoryRead: true,
+      secretSource: ACCOUNT_RUNTIME_KEY_SECRET_SOURCES.Provider,
+    })
+    expect(resolve).toHaveBeenCalledTimes(2)
+  })
+
   it("throws when adapter invite-link loading is not implemented", async () => {
-    const { requireDisplayAccountInviteLink } = await import(
-      "~/services/accounts/utils/apiServiceRequest"
-    )
+    const { requireDisplayAccountInviteLink } =
+      await import("~/services/accounts/utils/apiServiceRequest")
 
     expect(() =>
       requireDisplayAccountInviteLink(
@@ -1204,6 +1576,51 @@ describe("display account API context and native runtime keys", () => {
 })
 
 describe("account credential secret resolution", () => {
+  it("keeps provider-confirmed account credentials and in-hand keys eligible in a create-only inventory", async () => {
+    const siteType = SITE_TYPES.REQUESTY
+    const account = buildDisplaySiteData({
+      siteType,
+      token: "rqsty-account-credential",
+    })
+    const items = ["self", "known", "unknown"].map((resourceId) => ({
+      ref: { accountId: account.id, siteType, scopeKey: "account", resourceId },
+      displayName: resourceId,
+      status: "enabled",
+      runtimeKey: {},
+      runtimeSecret: resourceId === "known" ? "sk-created" : undefined,
+      accountCredentialIdentity:
+        resourceId === "self"
+          ? { source: "provider", status: "confirmed" }
+          : undefined,
+    }))
+    const open = vi.fn().mockResolvedValue({
+      resolveDefaultScope: async () => ({ scopeKey: "account" }),
+      openCollection: async () => ({ list: async () => ({ items }) }),
+    })
+    vi.mocked(getSiteTypeCapabilities).mockReturnValue({
+      siteType,
+      account: {
+        keyResourceManagement: {
+          inventorySecretAvailability: "create-response-only",
+          open,
+        },
+      },
+    })
+    const keys = await fetchDisplayAccountRuntimeKeys(account)
+    expect(keys.map((key) => key.capabilities.verify)).toEqual([
+      true,
+      true,
+      false,
+    ])
+    await expect(
+      resolveDisplayAccountRuntimeKeySecret(account, atIndex(keys, 0)),
+    ).resolves.toMatchObject({ secret: account.token })
+    await expect(
+      resolveDisplayAccountRuntimeKeySecret(account, atIndex(keys, 1)),
+    ).resolves.toMatchObject({ secret: "sk-created" })
+    expect(open).toHaveBeenCalledTimes(1)
+  })
+
   it("resolves the account's own credential from the stored token", async () => {
     const open = vi.fn()
     vi.mocked(getSiteTypeCapabilities).mockReturnValue({
@@ -1246,6 +1663,53 @@ describe("account credential secret resolution", () => {
     expect(open).not.toHaveBeenCalled()
     expect(resolveAssociatedProfileSecret).not.toHaveBeenCalled()
   })
+
+  it.each([
+    [
+      'teamorouter-credentials:{"apiKey":"sk-teamo-known","consoleToken":"private-console"}',
+      "sk-teamo-known",
+    ],
+    ["teamorouter-console:private-console", undefined],
+  ])(
+    "resolves only the provider-selected API key from %s",
+    async (token, expected) => {
+      const open = vi.fn()
+      vi.mocked(getSiteTypeCapabilities).mockReturnValue({
+        siteType: SITE_TYPES.TEAMO_ROUTER,
+        account: {
+          persistence: teamRouterAccountPersistence,
+          keyResourceManagement: {
+            inventorySecretAvailability:
+              INVENTORY_SECRET_AVAILABILITIES.CreateResponseOnly,
+            open,
+          },
+        },
+      })
+      vi.mocked(resolveAssociatedProfileSecret).mockResolvedValue({
+        status: ASSOCIATED_PROFILE_SECRET_RESOLUTION_STATUSES.NotFound,
+      })
+      const account = buildDisplaySiteData({
+        siteType: SITE_TYPES.TEAMO_ROUTER,
+        token,
+      })
+      const key = buildAccountKeyResourceRuntimeKey(account, {
+        ref: {
+          accountId: account.id,
+          siteType: SITE_TYPES.TEAMO_ROUTER,
+          scopeKey: "account",
+          resourceId: "known",
+        },
+        label: "Account key",
+        secret: "",
+        accountCredential: true,
+      })
+      const result = resolveDisplayAccountRuntimeKeySecret(account, key)
+      if (expected)
+        await expect(result).resolves.toMatchObject({ secret: expected })
+      else await expect(result).rejects.toThrow()
+      expect(open).not.toHaveBeenCalled()
+    },
+  )
 
   it("keeps other create-response-only keys on the associated-profile path", async () => {
     const open = vi.fn()
@@ -1323,23 +1787,21 @@ it.each([false, true])(
       scopeKey: "account",
       resourceId: "native-key",
     }
-    const list = vi
-      .fn()
-      .mockResolvedValue({
-        items: hasNativeKey
-          ? [
-              {
-                ref,
-                displayName: "Native key",
-                status: "enabled",
-                fields: [],
-                actions: { canUpdate: true, canDelete: true },
-                runtimeKey: { modelAccess: { allowedModelIds: ["model-a"] } },
-              },
-            ]
-          : [],
-        total: hasNativeKey ? 1 : 0,
-      })
+    const list = vi.fn().mockResolvedValue({
+      items: hasNativeKey
+        ? [
+            {
+              ref,
+              displayName: "Native key",
+              status: "enabled",
+              fields: [],
+              actions: { canUpdate: true, canDelete: true },
+              runtimeKey: { modelAccess: { allowedModelIds: ["model-a"] } },
+            },
+          ]
+        : [],
+      total: hasNativeKey ? 1 : 0,
+    })
     vi.mocked(getSiteTypeCapabilities).mockReturnValue({
       siteType: SITE_TYPES.NANOGPT,
       account: {

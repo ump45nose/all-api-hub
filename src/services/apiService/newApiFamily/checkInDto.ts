@@ -4,7 +4,9 @@ export interface NewApiCheckInRecord {
    * @example "2026-01-03"
    */
   checkin_date: string
-  quota_awarded: number
+  quota_awarded: number | string
+  /** Flowbee welfare points; independent of the legacy quota field. */
+  points_awarded?: number
 }
 
 export interface NewApiCheckInStatus {
@@ -29,7 +31,7 @@ export interface NewApiCheckInStatus {
 }
 
 export type NewApiCheckInResponse = {
-  data: NewApiCheckInRecord
+  data?: NewApiCheckInRecord
   success: boolean
   /**
    * Response message from the API.

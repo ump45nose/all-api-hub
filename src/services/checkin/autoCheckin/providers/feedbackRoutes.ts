@@ -1,4 +1,5 @@
 import type { AccountSiteType } from "~/constants/siteType"
+import { tryParseHttpUrl } from "~/utils/core/urlParsing"
 
 import {
   AUTO_CHECKIN_METHOD_DEFINITIONS,
@@ -29,17 +30,27 @@ export function getCheckInFeedbackStatusRoutes(
     (method): AutoCheckinMethodDefinition =>
       AUTO_CHECKIN_METHOD_DEFINITIONS[method],
   )
-  // A deployment's own contract must get a chance before generic fork probes
-  // can consume the bounded scan time.
-  definitions.sort(
-    (a, b) =>
-      Number(Boolean(b.origins?.length)) - Number(Boolean(a.origins?.length)),
-  )
+  // Origin restrictions take precedence. Discovery hints only rank the
+  // remaining probes within the scan budget, never authorize a new route.
+  const origin = tryParseHttpUrl(siteUrl)?.origin
+  const priority = (definition: AutoCheckinMethodDefinition) => {
+    if (definition.origins?.length) return 2
+    return origin && definition.discoveryOrigins?.includes(origin) ? 1 : 0
+  }
+  definitions.sort((a, b) => priority(b) - priority(a))
   for (const definition of definitions) {
     const declared = definition.feedbackStatusRoutes
     const methodRoutes =
       typeof declared === "function" ? declared(now) : declared
-    for (const route of methodRoutes) routes.set(route.path, route)
+    for (const route of methodRoutes) {
+      routes.set(route.path, route)
+      // Saved overrides omit the month query, but require the same authentication.
+      if (route.requiresSession) {
+        const [path] = route.path.split("?")
+        if (path && routes.has(path))
+          routes.set(path, { path, requiresSession: true })
+      }
+    }
   }
   // The scan reader owns request, byte and time budgets; never silently discard
   // a registered candidate here as new methods are introduced.

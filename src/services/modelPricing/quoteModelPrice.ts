@@ -1,3 +1,4 @@
+import { CURRENCIES } from "~/constants/money"
 import {
   PRICE_RATE_UNITS,
   PRICING_GROUP_MULTIPLIERS,
@@ -13,7 +14,10 @@ import {
   TOKENS_PER_MILLION,
 } from "~/services/modelPricing/pricingConstants"
 
-import { matchesPricingCondition } from "./pricingConditions"
+import {
+  excludesCacheUsage,
+  matchesPricingCondition,
+} from "./pricingConditions"
 import {
   getPriceMeterUnit,
   PRICE_METERS,
@@ -37,7 +41,7 @@ function getCurrencyConversion(
 ) {
   return source === target
     ? 1
-    : target === "CNY"
+    : target === CURRENCIES.CNY
       ? cnyPerUsd
       : cnyPerUsd === undefined
         ? undefined
@@ -61,7 +65,7 @@ function calculateQuote(
     scenario.purpose === PRICING_PURPOSES.TOKEN_INDEX
   const comparisonQuantity = isUnitIndex
     ? scenario.taskUsage && Object.hasOwn(scenario.taskUsage, comparison.meter)
-      ? scenario.taskUsage[comparison.meter] ?? NaN
+      ? (scenario.taskUsage[comparison.meter] ?? NaN)
       : comparison.meter === PRICING_METERS.CHARACTERS
         ? 1000
         : 1
@@ -103,7 +107,7 @@ function calculateQuote(
             : scenario.usage.videoOutput,
       },
     }
-  const currency = cost.currency ?? "USD"
+  const currency = cost.currency ?? CURRENCIES.USD
   const publishedSchedule = [
     { id: "base", conditions: [], rates: plan.rates },
     ...plan.rules,
@@ -248,10 +252,11 @@ function calculateQuote(
     }
   }
   const rates = { ...plan.rates }
+  const excludesCache = excludesCacheUsage(scenario, plan)
   const unresolvedMeters = new Map<PriceMeter, QuoteResult["issues"]>()
   for (const rule of plan.rules) {
     const matches = rule.conditions.map((condition) =>
-      matchesPricingCondition(condition, scenario),
+      matchesPricingCondition(condition, scenario, excludesCache),
     )
     if (matches.includes(false)) continue
     const unresolved = matches.filter((match) => match !== true)
@@ -367,6 +372,7 @@ function calculateQuote(
       result.issues.push({ code: PRICING_ISSUE_CODES.USAGE_INVALID, meter })
       continue
     }
+    if (meter === PRICING_METERS.REQUEST && plan.noRequestFee && !rate) continue
     weight += quantity
     if (!Number.isFinite(weight)) {
       result.status = QUOTE_STATUSES.UNAVAILABLE
@@ -488,7 +494,16 @@ export function quoteModelPrice(
   scenario: PricingScenario,
   cost: PricingCostContext = {},
 ): QuoteResult {
+  const tier = scenario.serviceTier ?? PRICING_SERVICE_TIERS.STANDARD
+  if (plan.issues.some((issue) => issue.serviceTier))
+    plan = {
+      ...plan,
+      issues: plan.issues.filter(
+        (issue) => !issue.serviceTier || issue.serviceTier === tier,
+      ),
+    }
   const quote = calculateQuote(plan, scenario, cost)
+  quote.purpose = scenario.purpose
   const details = getQuoteRequirementDetails(plan, scenario, quote)
   if (details) quote.requirementDetails = details
   return quote

@@ -7,8 +7,11 @@ import {
   performHiyoDailyCheckIn,
 } from "~/services/apiService/sub2api/checkin/hiyoCheckIn"
 import { fetchApiResponse } from "~/services/apiTransport/request"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
+
+import { expiredCheckInJwt } from "./jwtFixture"
 
 vi.mock("~/services/apiTransport/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/services/apiTransport/request")>()),
@@ -34,6 +37,7 @@ vi.mock(
 )
 
 const request: ApiServiceRequest = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://free.hiyo.top",
   auth: {
     authType: AuthTypeEnum.AccessToken,
@@ -155,7 +159,12 @@ describe("Hiyo daily check-in protocol", () => {
       expect.objectContaining({ auth: request.auth }),
       {
         endpoint: "/api/v1/checkin",
-        options: { method: "POST", cache: "no-store", body: "{}" },
+        options: {
+          method: "POST",
+          cache: "no-store",
+          redirect: "error",
+          body: "{}",
+        },
       },
     )
   })
@@ -182,7 +191,10 @@ describe("Hiyo daily check-in protocol", () => {
         ok: false,
         status,
         headers: {},
-        body: { code: status, message: "error" },
+        body:
+          status === 401
+            ? expiredCheckInJwt
+            : { code: status, message: "error" },
       })
       await expect(fetchHiyoDailyCheckInStatus(request)).rejects.toMatchObject({
         statusCode: status,

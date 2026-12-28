@@ -37,8 +37,7 @@ export interface KiloCodeLegacySelection extends KiloCodeRuntimeKeyExportInput {
   legacyModelId?: string
 }
 
-export interface KiloCodeV7ProviderSelection
-  extends KiloCodeRuntimeKeyExportInput {
+export interface KiloCodeV7ProviderSelection extends KiloCodeRuntimeKeyExportInput {
   selectionId: string
   providerName?: string
   protocol?: KiloCodeProviderProtocol
@@ -170,22 +169,29 @@ export function buildUniqueKiloCodeProviderNames<
     ].join("\u0000")
   }
 
-  return withDomainNames.map((item) => {
-    const group = byName.get(item.name) ?? []
-    if (group.length <= 1) {
-      return { selection: item.selection, name: item.name }
-    }
-
-    const sorted = [...group].sort((left, right) =>
+  const reserved = new Set([...byBaseName.keys(), ...byName.keys()])
+  for (const group of byName.values()) {
+    if (group.length <= 1) continue
+    group.sort((left, right) =>
       stableSortKey(left.selection).localeCompare(
         stableSortKey(right.selection),
       ),
     )
-    const index = sorted.findIndex(
-      (candidate) => candidate.selection === item.selection,
-    )
-    return { selection: item.selection, name: `${item.name} #${index + 1}` }
-  })
+    let ordinal = 1
+    for (const item of group) {
+      while (reserved.has(`${item.name} #${ordinal}`)) ordinal++
+      item.name = `${item.name} #${ordinal++}`
+      reserved.add(item.name)
+    }
+  }
+  return withDomainNames.map(({ selection, name }) => ({ selection, name }))
+}
+
+/** Resolve the same names for model discovery rows before the catalog is complete. */
+export function getKiloCodeV7ProviderNames(
+  selections: KiloCodeV7ProviderSelection[],
+) {
+  return buildUniqueKiloCodeProviderNames(selections, getBaseProviderName)
 }
 
 /** Validate and normalize one V7 provider selection. */
@@ -245,10 +251,7 @@ export function prepareKiloCodeV7Catalog(
     throw new Error("Kilo Code provider IDs must be settings-safe")
   }
 
-  const providerNames = buildUniqueKiloCodeProviderNames(
-    selections,
-    getBaseProviderName,
-  )
+  const providerNames = getKiloCodeV7ProviderNames(selections)
   const providers: PreparedKiloCodeV7Provider[] = normalizedSelections.flatMap(
     (normalized, index) => {
       const providerId = providerIds[index]

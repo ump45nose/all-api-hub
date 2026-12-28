@@ -5,7 +5,6 @@
   "attention": {
     "accountsAllDisabled": {
       "description": "Tài khoản đã tắt sẽ không tham gia làm mới, điểm danh và các tự động hóa khác. Hãy bật lại những tài khoản bạn còn dùng.",
-      "title_one": "Tất cả {{count}} tài khoản đều đã tắt",
       "title_other": "Tất cả {{count}} tài khoản đều đã tắt"
     },
     "accountTempWindowIssue": {
@@ -20,6 +19,7 @@
       "addAccount": "Thêm tài khoản",
       "addProfile": "Thêm thông tin xác thực API",
       "editAccount": "Chỉnh sửa tài khoản",
+      "filterUnknown": "Lọc tài khoản chưa nhận diện",
       "fixAccount": "Sửa tài khoản",
       "handleCheckIn": "Xử lý điểm danh",
       "manageAccounts": "Quản lý tài khoản",
@@ -40,13 +40,11 @@
       "title": "Chưa có thông tin xác thực API"
     },
     "autoCheckinGloballyDisabled": {
-      "description_one": "{{count}} tài khoản đã bật điểm danh tự động nhưng sẽ không chạy khi công tắc toàn cục đang tắt. Hãy bật lại trong cài đặt điểm danh.",
       "description_other": "{{count}} tài khoản đã bật điểm danh tự động nhưng sẽ không chạy khi công tắc toàn cục đang tắt. Hãy bật lại trong cài đặt điểm danh.",
       "title": "Điểm danh tự động đang tắt toàn cục"
     },
     "autoCheckinNeedsAttention": {
       "description": "Lần chạy gần nhất có lỗi hoặc kết quả chưa được xác nhận. Hãy mở trang điểm danh tự động để xem nguyên nhân và thử lại.",
-      "title_one": "{{count}} tài khoản cần xử lý điểm danh",
       "title_other": "{{count}} tài khoản cần xử lý điểm danh"
     },
     "categories": {
@@ -58,7 +56,6 @@
     "categoryFilterLabel": "Danh mục",
     "checkInAccountDataMissing": {
       "description": "Thông tin đăng nhập hoặc dữ liệu tài khoản chưa đầy đủ. Hãy nhận diện lại tài khoản trong Quản lý tài khoản rồi thử lại.",
-      "title_one": "{{count}} tài khoản thiếu dữ liệu đăng nhập đã lưu",
       "title_other": "{{count}} tài khoản thiếu dữ liệu đăng nhập đã lưu"
     },
     "checkInMethodUnresolved": {
@@ -67,12 +64,10 @@
     },
     "checkInPermissionDenied": {
       "description": "Trang đã từ chối yêu cầu điểm danh. Hãy đăng nhập lại hoặc kiểm tra quyền của tài khoản trước khi thử lại.",
-      "title_one": "{{count}} tài khoản bị từ chối khi điểm danh",
       "title_other": "{{count}} tài khoản bị từ chối khi điểm danh"
     },
     "checkInReloginRequired": {
       "description": "Lần chạy gần nhất đã bỏ qua các tài khoản này vì phiên đăng nhập đã hết hạn. Hãy đăng nhập lại trên trang rồi chạy điểm danh lại.",
-      "title_one": "{{count}} tài khoản cần đăng nhập lại",
       "title_other": "{{count}} tài khoản cần đăng nhập lại"
     },
     "filterAll": "Tất cả",
@@ -82,20 +77,21 @@
       "title": "{{name}} có thể đang sai loại trang web"
     },
     "siteTypeUnknown": {
-      "description": "Điểm danh tự động không thể xác định giao thức của trang này. Hãy chỉnh sửa tài khoản và chọn đúng loại trang, hoặc chạy lại tự động phát hiện.",
-      "title": "{{name}} có loại trang web không xác định"
+      "description": "Đã bật điểm danh tự động nhưng chưa xác định được giao thức. Các tính năng khác có thể bị hạn chế. Hãy dò lại hoặc chọn loại trang.",
+      "info": "Đã lưu ở chế độ tương thích. Quản lý khóa và danh sách mô hình có thể không khả dụng. Hãy dò lại hoặc chọn loại trang.",
+      "title": "Chưa nhận diện loại trang của {{name}}"
+    },
+    "siteTypeUnknownGroup": {
+      "title_other": "{{count}} tài khoản chưa nhận diện được loại trang"
     },
     "sortHint": "Sắp xếp theo mức ảnh hưởng",
-    "summary_one": "{{count}} việc cần xử lý",
     "summary_other": "{{count}} việc cần xử lý",
     "unreadSiteAnnouncements": {
       "description": "Mở thông báo trang để đánh dấu đã đọc và tránh bỏ lỡ thông tin bảo trì hoặc rủi ro.",
-      "title_one": "{{count}} thông báo trang chưa đọc",
       "title_other": "{{count}} thông báo trang chưa đọc"
     },
     "usageRefreshPending": {
       "description": "Làm mới tài khoản để hoàn tất thống kê yêu cầu, token và chi phí hôm nay.",
-      "title_one": "{{count}} tài khoản cần làm mới thống kê hôm nay",
       "title_other": "{{count}} tài khoản cần làm mới thống kê hôm nay"
     }
   },
@@ -310,15 +306,6 @@
     }
   },
   "title": "Tổng quan",
-  "todayMetricAvailability": {
-    "coverage": "Đầy đủ {{complete}} · một phần {{partial}} · đủ điều kiện {{eligible}}",
-    "coverageWithRefresh": "Đầy đủ {{complete}} · Một phần {{partial}} · Cần làm mới {{refresh}} · Đủ điều kiện {{eligible}}",
-    "includesPendingRefresh": "Có mục chờ làm mới",
-    "partial": "Thống kê ngày một phần",
-    "pendingRefresh": "Chờ làm mới",
-    "pendingRefreshHelp": "Số liệu thống kê hôm nay chưa được xác nhận. Hãy làm mới tài khoản liên quan trong danh sách tài khoản.",
-    "unavailable": "Không khả dụng"
-  },
   "unifiedApiGuidance": {
     "actions": {
       "addAccount": "Thêm tài khoản",
@@ -388,14 +375,48 @@
   },
   "usage": {
     "activityMix": "Xu hướng gần đây",
+    "allSitesNoUsage_one": "{{count}} trang không ghi nhận lượt sử dụng. Xem chi tiết",
+    "allSitesNoUsage_other": "{{count}} trang không ghi nhận lượt sử dụng. Xem chi tiết",
     "empty": {
       "description": "Sau khi bạn gửi một yêu cầu hoặc đồng bộ lịch sử sử dụng, thẻ này sẽ tự tóm tắt yêu cầu, Token, chi phí hôm nay và xu hướng 7 ngày gần nhất.",
       "title": "Chưa có bản ghi sử dụng"
     },
+    "hideAllSites": "Ẩn chi tiết",
+    "hotspot": {
+      "details_one": "{{count}} trang",
+      "details_other": "{{count}} trang",
+      "leader": "Nổi bật",
+      "noUsage": "Chưa có lượt sử dụng",
+      "noUsageWithExceptions_one": "{{count}} trang không phát sinh lượt sử dụng",
+      "noUsageWithExceptions_other": "{{count}} trang không phát sinh lượt sử dụng",
+      "pendingRefresh": "Cần làm mới {{number}}",
+      "requestFailed": "Lỗi tải dữ liệu {{number}}"
+    },
     "noRecentActivity": "Chưa ghi nhận sử dụng gần đây.",
+    "noSiteDayUsage": "Chưa có dữ liệu sử dụng theo ngày của trang",
+    "noSiteSearchResults": "Không tìm thấy trang phù hợp",
+    "providerReportingDay": "Ngày tính cước của nhà cung cấp",
+    "referenceCostExplanation": "Ước tính theo tiền tệ tham chiếu; chi phí do nhà cung cấp báo cáo có thể khác.",
     "requestShare": "Tỷ trọng yêu cầu",
+    "searchSites": "Tìm trang hoặc tài khoản",
     "sevenDayRequests": "Yêu cầu 7 ngày",
     "sevenDayTokens": "Token 7 ngày",
+    "showAllSites_one": "Xem {{count}} trang",
+    "showAllSites_other": "Xem tất cả {{count}} trang",
+    "showZeroSites_one": "Hiện trang không phát sinh lượt dùng ({{count}})",
+    "showZeroSites_other": "Hiện các trang không phát sinh lượt dùng ({{count}})",
+    "siteDay": "Mức sử dụng theo ngày của trang web",
+    "siteDayFocus": "Mức dùng trang nổi bật",
+    "siteGroups": {
+      "active": "Đang dùng {{number}}",
+      "activeHeading": "Trang đang sử dụng",
+      "all": "Tất cả {{number}}",
+      "label": "Nhóm trang",
+      "unknown": "Không có dữ liệu {{number}}",
+      "unknownHeading": "Không có dữ liệu khả dụng",
+      "zero": "Không phát sinh lượt sử dụng {{number}}",
+      "zeroHeading": "Không có lượt sử dụng"
+    },
     "todayCost": "Chi phí hôm nay",
     "todayRequests": "Yêu cầu hôm nay",
     "todayShare": "Tỷ trọng hôm nay trong 7 ngày gần nhất",

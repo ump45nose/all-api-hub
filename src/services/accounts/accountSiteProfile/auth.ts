@@ -1,5 +1,10 @@
 import { isAccountSiteType, type AccountSiteType } from "~/constants/siteType"
 import { getAccountSiteDefinitions } from "~/services/accountSiteDefinitions"
+import {
+  ANYROUTER_CONSOLE,
+  isAnyRouterConsole,
+} from "~/services/accountSiteDefinitions/deployments"
+import { getSub2ApiBrowserSessionPolicy } from "~/services/accountSiteDefinitions/sub2apiBrowserSessions"
 import { AuthTypeEnum } from "~/types"
 
 import { getAccountSiteProductProfile } from "./registry"
@@ -46,11 +51,21 @@ export function resolveAccountSiteDefaultAuthType({
   siteType?: AccountSiteType | string | null
   url?: string | null
 } = {}): AuthTypeEnum {
+  const deploymentDefault = getSub2ApiBrowserSessionPolicy({
+    url,
+  })?.defaultAuthType
+  if (deploymentDefault) return deploymentDefault
+
   const resolvedSiteType = isAccountSiteType(siteType)
     ? siteType
     : resolveAccountSiteTypeForDefaultAuthUrl(url)
+  if (
+    resolvedSiteType === ANYROUTER_CONSOLE.legacySiteType &&
+    isAnyRouterConsole(url)
+  )
+    return AuthTypeEnum.AccessToken
   const profile = resolvedSiteType
-    ? getAccountSiteProductProfile(resolvedSiteType)
+    ? getAccountSiteProductProfile(resolvedSiteType, url ?? undefined)
     : null
   const hostname = getHostname(url)
 

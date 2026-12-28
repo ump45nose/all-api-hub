@@ -4,13 +4,14 @@ import {
   getAccountRuntimeKeyLocatorIdentity,
   type AccountRuntimeKeyLocator,
 } from "~/services/accounts/keys/accountRuntimeKeys"
+import type { BalanceRefreshPart } from "~/services/amounts/balance"
 import {
   planApiCredentialProfileCapture,
   planApiCredentialProfileLink,
   planApiCredentialProfileRelink,
   planApiCredentialProfileUnlink,
 } from "~/services/apiCredentialProfiles/links/associationPlan"
-import { API_CREDENTIAL_PROFILE_LINK_RESOLUTION_STATUSES } from "~/services/apiCredentialProfiles/links/contracts"
+import { resolveCredentialProfileLink } from "~/services/apiCredentialProfiles/links/resolution"
 import {
   addProfileLinkTombstones,
   coerceAccountRuntimeKeyLocator,
@@ -20,7 +21,6 @@ import {
   clonePersistedValue,
   coerceApiCredentialProfilesConfigWithRemap,
   coerceApiCredentialTelemetryConfig,
-  createDefaultConfig,
   createNextConfig,
   createNormalizedProfile,
   dedupeProfiles,
@@ -28,7 +28,10 @@ import {
   isSameTelemetryConfig,
   mergeApiCredentialProfilesConfigsWithRemap,
 } from "~/services/apiCredentialProfiles/storage/configCodec"
-import { readApiCredentialProfilesConfig } from "~/services/apiCredentialProfiles/storage/configReader"
+import {
+  readApiCredentialProfilesConfig,
+  readApiCredentialProfilesTelemetryGeneration,
+} from "~/services/apiCredentialProfiles/storage/configReader"
 import type {
   ApiCredentialProfileCaptureInput,
   ApiCredentialProfileCaptureResult,
@@ -40,6 +43,7 @@ import type {
 } from "~/services/apiCredentialProfiles/storage/contracts"
 import { planApiCredentialProfileCreation } from "~/services/apiCredentialProfiles/storage/creationPlan"
 import { planApiCredentialProfileUpdate } from "~/services/apiCredentialProfiles/storage/updatePlan"
+import { acceptTelemetrySnapshot } from "~/services/apiCredentialProfiles/telemetry/acceptance"
 import { coerceTelemetrySnapshot } from "~/services/apiCredentialProfiles/telemetry/snapshotCodec"
 import { normalizeHeaderOverrides } from "~/services/apiTransport/headerOverrides"
 import {
@@ -55,12 +59,12 @@ import type {
   ApiCredentialProfilesConfig,
   ApiCredentialTelemetrySnapshot,
 } from "~/types/apiCredentialProfiles"
-import {
-  API_CREDENTIAL_PROFILE_LINK_STATES,
-  API_CREDENTIAL_PROFILES_CONFIG_VERSION,
-} from "~/types/apiCredentialProfiles"
+import { API_CREDENTIAL_PROFILES_CONFIG_VERSION } from "~/types/apiCredentialProfiles"
 import { onStorageChanged } from "~/utils/browser/storage"
 import { createLogger } from "~/utils/core/logger"
+
+import { confirmedProfileExpiry, reminderDate } from "../telemetry/config"
+import { TelemetryRefreshSupersededError } from "../telemetry/contracts"
 
 /**
  * Unified logger scoped to API credential profiles storage.
@@ -148,6 +152,23 @@ class ApiCredentialProfilesStorageService {
     )
   }
 
+  /** Called under the profile write lock; backups cannot rewind this local clock. */
+  private async reserveTelemetryGeneration(minimum = 0): Promise<number> {
+    const raw = await this.storage.get<number>(
+      API_CREDENTIAL_PROFILES_STORAGE_KEYS.TELEMETRY_GENERATION,
+    )
+    if (raw !== undefined && (!Number.isSafeInteger(raw) || raw < 0))
+      throw new Error("Invalid telemetry admission clock")
+    const next = Math.max(raw ?? 0, minimum) + 1
+    if (!Number.isSafeInteger(next))
+      throw new Error("Telemetry refresh generation overflow")
+    await this.storage.set(
+      API_CREDENTIAL_PROFILES_STORAGE_KEYS.TELEMETRY_GENERATION,
+      next,
+    )
+    return next
+  }
+
   /**
    * Export the persisted profiles config for backup/sync.
    */
@@ -156,15 +177,10 @@ class ApiCredentialProfilesStorageService {
   }
 
   /**
-   * Get the current profiles config with a safe default.
+   * Read the current config; unreadable or future data must never become an empty backup.
    */
   async getConfig(): Promise<ApiCredentialProfilesConfig> {
-    try {
-      return await readApiCredentialProfilesConfig()
-    } catch (error) {
-      logger.error("Failed to load API credential profiles config", error)
-      return createDefaultConfig()
-    }
+    return readApiCredentialProfilesConfig()
   }
 
   /**
@@ -180,9 +196,15 @@ class ApiCredentialProfilesStorageService {
         // merges rather than removals; the remap keeps their results reachable.
         const { config: coerced, profileIdRemap } =
           coerceApiCredentialProfilesConfigWithRemap(raw, { now })
+        const generation = await this.reserveTelemetryGeneration(
+          await readApiCredentialProfilesTelemetryGeneration(),
+        )
         const next: ApiCredentialProfilesConfig = {
           version: API_CREDENTIAL_PROFILES_CONFIG_VERSION,
-          profiles: coerced.profiles,
+          profiles: coerced.profiles.map((profile) => ({
+            ...profile,
+            telemetryRefreshGeneration: generation,
+          })),
           links: coerced.links,
           linkTombstones: coerced.linkTombstones,
           lastUpdated: now,
@@ -204,13 +226,25 @@ class ApiCredentialProfilesStorageService {
     const { config, profileIdRemap } = await this.withStorageWriteLock(
       async () => {
         const now = Date.now()
+        const local = await readApiCredentialProfilesConfig()
         const { config: merged, profileIdRemap } =
           mergeApiCredentialProfilesConfigsWithRemap({
-            local: await readApiCredentialProfilesConfig(),
+            local,
             incoming: raw,
             now,
           })
-
+        const generation = await this.reserveTelemetryGeneration(
+          Math.max(
+            0,
+            ...local.profiles.map(
+              (profile) => profile.telemetryRefreshGeneration ?? 0,
+            ),
+          ),
+        )
+        merged.profiles = merged.profiles.map((profile) => ({
+          ...profile,
+          telemetryRefreshGeneration: generation,
+        }))
         await this.saveConfig(merged)
         return { config: merged, profileIdRemap }
       },
@@ -295,35 +329,8 @@ class ApiCredentialProfilesStorageService {
   async resolveLink(
     locator: AccountRuntimeKeyLocator,
   ): Promise<ApiCredentialProfileLinkResolution> {
-    const links = await this.findLinksForLocator(locator)
-    const [link] = links
-    if (!link) {
-      return {
-        status: API_CREDENTIAL_PROFILE_LINK_RESOLUTION_STATUSES.NotFound,
-      }
-    }
-    if (links.length > 1) {
-      return {
-        status: API_CREDENTIAL_PROFILE_LINK_RESOLUTION_STATUSES.Ambiguous,
-        links,
-      }
-    }
-
-    if (link.state !== API_CREDENTIAL_PROFILE_LINK_STATES.Active) {
-      return {
-        status:
-          API_CREDENTIAL_PROFILE_LINK_RESOLUTION_STATUSES.NeedsConfirmation,
-        links,
-      }
-    }
-    const profile = await this.getProfileById(link.profileId)
-    return profile
-      ? {
-          status: API_CREDENTIAL_PROFILE_LINK_RESOLUTION_STATUSES.Resolved,
-          link,
-          profile,
-        }
-      : { status: API_CREDENTIAL_PROFILE_LINK_RESOLUTION_STATUSES.Stale }
+    const { links, profiles } = await this.getConfig()
+    return resolveCredentialProfileLink(links, profiles, locator)
   }
 
   async linkProfile(
@@ -398,10 +405,20 @@ class ApiCredentialProfilesStorageService {
   async updateProfile(
     id: string,
     updates: ApiCredentialProfileUpdateInput,
+    expectedProfile?: ApiCredentialProfile,
   ): Promise<ApiCredentialProfile> {
     const { profile, reconciliation } = await this.withStorageWriteLock(
       async () => {
         const config = cloneConfig(await readApiCredentialProfilesConfig())
+        if (expectedProfile) {
+          const current = config.profiles.find((item) => item.id === id)
+          if (
+            !current ||
+            current.id !== expectedProfile.id ||
+            !sameQuery(current, expectedProfile)
+          )
+            throw new Error("Credential changed")
+        }
         const plan = planApiCredentialProfileUpdate(config, id, updates)
         await this.saveConfig(plan.config)
         return plan
@@ -417,14 +434,74 @@ class ApiCredentialProfilesStorageService {
     return profile
   }
 
-  /**
-   * Persist the latest read-only telemetry query snapshot for a profile.
-   */
+  /** Change only the reminder seen by the caller, never a new key or date. */
+  async setExpiryPaused(
+    expected: ApiCredentialProfile,
+    paused: boolean,
+    displayedAt = Date.now(),
+  ) {
+    await this.withStorageWriteLock(async () => {
+      const config = cloneConfig(await readApiCredentialProfilesConfig())
+      const current = config.profiles.find((item) => item.id === expected.id)
+      const expiry = reminderDate(expected)
+      if (
+        !expiry ||
+        !current ||
+        !sameQuery(current, expected) ||
+        expiry !== reminderDate(current)
+      )
+        throw new Error("Expiry changed")
+      current.pausedExpiry = paused ? expiry : undefined
+      current.pausedBeforeExpiry = (paused && expiry > displayedAt) || undefined
+      current.expiryReminderUpdatedAt = Math.max(
+        Date.now(),
+        (current.expiryReminderUpdatedAt ?? 0) + 1,
+      )
+      await this.saveConfig(
+        createNextConfig({
+          current: config,
+          profiles: config.profiles,
+          now: Date.now(),
+        }),
+      )
+    })
+  }
+
+  /** Reserve the next generation before querying telemetry. */
+  async beginTelemetryRefresh(
+    id: string,
+    expected?: ApiCredentialProfile,
+  ): Promise<ApiCredentialProfile> {
+    return this.withStorageWriteLock(async () => {
+      const config = cloneConfig(await readApiCredentialProfilesConfig())
+      const current = config.profiles.find((profile) => profile.id === id)
+      if (!current) throw new Error("Profile not found.")
+      if (expected && !sameQuery(current, expected))
+        throw new TelemetryRefreshSupersededError()
+      const generation = await this.reserveTelemetryGeneration(
+        current.telemetryRefreshGeneration ?? 0,
+      )
+      const admitted = { ...current, telemetryRefreshGeneration: generation }
+      await this.saveConfig(
+        createNextConfig({
+          current: config,
+          profiles: config.profiles.map((profile) =>
+            profile.id === id ? admitted : profile,
+          ),
+          now: Date.now(),
+        }),
+      )
+      return admitted
+    })
+  }
+
+  /** Commit only the latest admitted observation for the same credential context. */
   async updateTelemetrySnapshot(
     id: string,
     snapshot: ApiCredentialTelemetrySnapshot,
     expectedProfile?: ApiCredentialProfile,
-  ): Promise<ApiCredentialProfile> {
+    balanceEnumeration?: BalanceRefreshPart["enumeration"],
+  ): Promise<{ accepted: boolean; profile: ApiCredentialProfile }> {
     return this.withStorageWriteLock(async () => {
       const config = cloneConfig(await readApiCredentialProfilesConfig())
       const profiles = Array.isArray(config.profiles) ? config.profiles : []
@@ -435,26 +512,40 @@ class ApiCredentialProfilesStorageService {
 
       if (
         expectedProfile &&
-        (getIdentityKey(current) !== getIdentityKey(expectedProfile) ||
-          JSON.stringify(normalizeHeaderOverrides(current.requestHeaders)) !==
-            JSON.stringify(
-              normalizeHeaderOverrides(expectedProfile.requestHeaders),
-            ) ||
-          !isSameTelemetryConfig(
-            coerceApiCredentialTelemetryConfig(current.telemetryConfig),
-            coerceApiCredentialTelemetryConfig(expectedProfile.telemetryConfig),
-          ))
+        (current.telemetryRefreshGeneration !==
+          expectedProfile.telemetryRefreshGeneration ||
+          !sameQuery(current, expectedProfile))
       )
-        return current
+        return { accepted: false, profile: current }
 
       const telemetrySnapshot = coerceTelemetrySnapshot(snapshot)
       if (!telemetrySnapshot) {
         throw new Error("Invalid telemetry snapshot.")
       }
 
+      // A failed observation replaces the current facts. Only the previous
+      // credential-bound deadline survives for scheduled reminders.
+      if (!telemetrySnapshot.source && current.telemetrySnapshot) {
+        const previous = current.telemetrySnapshot
+        const deadline = previous.source
+          ? confirmedProfileExpiry(current)
+          : previous.lastConfirmedExpiry
+        if (deadline) telemetrySnapshot.lastConfirmedExpiry = deadline
+      }
       const nextProfile: ApiCredentialProfile = {
         ...current,
-        telemetrySnapshot,
+        telemetrySnapshot: acceptTelemetrySnapshot(
+          current.telemetrySnapshot,
+          telemetrySnapshot,
+          balanceEnumeration,
+        ),
+      }
+
+      const expiry = telemetrySnapshot.facts?.usage?.expiresAt
+      if (expiry !== undefined && expiry !== reminderDate(current)) {
+        delete nextProfile.pausedExpiry
+        delete nextProfile.pausedBeforeExpiry
+        delete nextProfile.expiryReminderUpdatedAt
       }
 
       const nextProfiles = profiles.map((profile) =>
@@ -469,7 +560,7 @@ class ApiCredentialProfilesStorageService {
         }),
       )
 
-      return nextProfile
+      return { accepted: true, profile: nextProfile }
     })
   }
 
@@ -589,3 +680,21 @@ class ApiCredentialProfilesStorageService {
 
 export const apiCredentialProfilesStorage =
   new ApiCredentialProfilesStorageService()
+
+/** The same query must still own both admission and the completed observation. */
+function sameQuery(
+  current: ApiCredentialProfile,
+  expectedProfile: ApiCredentialProfile,
+) {
+  return !(
+    getIdentityKey(current) !== getIdentityKey(expectedProfile) ||
+    JSON.stringify(normalizeHeaderOverrides(current.requestHeaders)) !==
+      JSON.stringify(
+        normalizeHeaderOverrides(expectedProfile.requestHeaders),
+      ) ||
+    !isSameTelemetryConfig(
+      coerceApiCredentialTelemetryConfig(current.telemetryConfig),
+      coerceApiCredentialTelemetryConfig(expectedProfile.telemetryConfig),
+    )
+  )
+}

@@ -6,22 +6,25 @@ import { useTranslation } from "react-i18next"
 import { useUserPreferencesContext } from "~/contexts/UserPreferencesContext"
 import { useAccountActionsContext } from "~/features/AccountManagement/actions/AccountActionsContext"
 import { useAccountDataContext } from "~/features/AccountManagement/data/AccountDataContext"
-import { useDialogStateContext } from "~/features/AccountManagement/dialogs/useDialogStateContext"
+import { useAccountDialogActions } from "~/features/AccountManagement/dialogs/useDialogStateContext"
 import { useCheckInRedetection } from "~/features/CheckIn/useCheckInRedetection"
 import { useCheckInFeedback } from "~/features/CheckInFeedback/useCheckInFeedback"
+import { keySecretFailureMessage } from "~/features/KeyManagement/presentation/keySecretFailure"
 import { exportShareSnapshotWithToast } from "~/features/ShareSnapshots/utils/exportShareSnapshotWithToast"
 import { useAccountKeyProvisioning } from "~/features/TokenProvisioning/creation/useAccountKeyProvisioning"
 import toast from "~/lib/notify"
+import { resolveAccountKeyForUserCommand } from "~/services/accounts/keys/accountKeyCommands"
 import {
   canCreateAccountKeyResources,
   canResolveAccountRuntimeKeySecret,
   supportsRecoverableAccountRuntimeKeySecrets,
 } from "~/services/accounts/keys/keyProductCapabilities"
-import { isAccountTodayMetricComplete } from "~/services/accounts/metrics/accountTodayStats"
+import { getSiteDayReadings } from "~/services/accounts/metrics/accountTodayStats"
 import {
-  fetchDisplayAccountRuntimeKeys,
-  resolveDisplayAccountRuntimeKeySecret,
-} from "~/services/accounts/utils/apiServiceRequest"
+  getDisplayConsumptionProjection,
+  getDisplayIncomeProjection,
+} from "~/services/accounts/metrics/consumptionProjection"
+import { fetchDisplayAccountRuntimeKeys } from "~/services/accounts/utils/apiServiceRequest"
 import {
   getStaticAccountSiteRouteUrl,
   SITE_ROUTE_KINDS,
@@ -40,10 +43,12 @@ import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_ENTRYPOINTS,
   PRODUCT_ANALYTICS_ERROR_CATEGORIES,
+  PRODUCT_ANALYTICS_FAILURE_STAGES,
   PRODUCT_ANALYTICS_FEATURE_IDS,
   PRODUCT_ANALYTICS_RESULTS,
   PRODUCT_ANALYTICS_SURFACE_IDS,
   PRODUCT_ANALYTICS_TARGET_STATES,
+  type ProductAnalyticsFailureStage,
 } from "~/services/productAnalytics/contracts"
 import { buildAccountShareSnapshotPayload } from "~/services/sharing/shareSnapshots"
 import { toSanitizedErrorSummary } from "~/services/verification/aiApiVerification/utils"
@@ -87,11 +92,16 @@ export function useAccountRowActions({
   const { t } = useTranslation([
     "account",
     "shareSnapshots",
+    "keyManagement",
     "messages",
     "common",
   ])
-  const { currencyType, showTodayCashflow, preferences } =
-    useUserPreferencesContext()
+  const {
+    currencyType,
+    currencyDisplay = currencyType,
+    showTodayCashflow,
+    preferences,
+  } = useUserPreferencesContext()
   const {
     refreshingAccountId,
     handleRefreshAccount,
@@ -110,7 +120,7 @@ export function useAccountRowActions({
     selectionDialog,
     onMenuCloseAutoFocus,
   } = useCheckInRedetection(site.id, loadAccountData)
-  const { openEditAccount } = useDialogStateContext()
+  const { openEditAccount } = useAccountDialogActions()
   const [isCheckingTokens, setIsCheckingTokens] = useState(false)
   const [isRefreshMenuPending, setIsRefreshMenuPending] = useState(false)
   const [isMoreActionsOpen, setIsMoreActionsOpen] = useState(false)
@@ -118,8 +128,10 @@ export function useAccountRowActions({
   const disableToggleInFlightRef = useRef(false)
   const suppressMoreActionsFocusRestoreRef = useRef(false)
 
-  const { isQuickCheckinEligible, handleQuickCheckin } =
-    useAccountQuickCheckin(site)
+  const { isQuickCheckinEligible, handleQuickCheckin } = useAccountQuickCheckin(
+    site,
+    preferences?.autoCheckin?.globalEnabled ?? true,
+  )
   const {
     canCopyInviteLink,
     isCopyingInviteLink,
@@ -200,13 +212,15 @@ export function useAccountRowActions({
 
     if (!canSmartCopyKey) {
       onCopyKey(site)
-      tracker.complete(PRODUCT_ANALYTICS_RESULTS.Success, {
+      tracker.complete(PRODUCT_ANALYTICS_RESULTS.ActionRequired, {
         insights: { fallbackUsed: true },
       })
       return
     }
 
     setIsCheckingTokens(true)
+    let failureStage: ProductAnalyticsFailureStage =
+      PRODUCT_ANALYTICS_FAILURE_STAGES.Request
     const secretsToRedact = new Set<string>()
     addRedactionSecrets(secretsToRedact, [
       site.baseUrl,
@@ -219,19 +233,26 @@ export function useAccountRowActions({
       addRuntimeKeyRedactionSecrets(secretsToRedact, runtimeKeys)
 
       const [runtimeKey] = runtimeKeys
-      if (runtimeKeys.length !== 1 || !runtimeKey) {
+      if (
+        runtimeKeys.length !== 1 ||
+        !runtimeKey ||
+        runtimeKey.capabilities.copy === false
+      ) {
         onCopyKey(site)
-        tracker.complete(PRODUCT_ANALYTICS_RESULTS.Skipped, {
+        tracker.complete(PRODUCT_ANALYTICS_RESULTS.ActionRequired, {
           insights: {
+            fallbackUsed: true,
             itemCount: runtimeKeys.length,
           },
         })
       } else {
-        const resolvedRuntimeKey = await resolveDisplayAccountRuntimeKeySecret(
+        failureStage = PRODUCT_ANALYTICS_FAILURE_STAGES.Response
+        const resolvedRuntimeKey = await resolveAccountKeyForUserCommand(
           site,
           runtimeKey,
         )
         addRuntimeKeyRedactionSecrets(secretsToRedact, [resolvedRuntimeKey])
+        failureStage = PRODUCT_ANALYTICS_FAILURE_STAGES.Execute
         await navigator.clipboard.writeText(resolvedRuntimeKey.secret)
         toast.success(t("actions.keyCopied"))
         tracker.complete(PRODUCT_ANALYTICS_RESULTS.Success, {
@@ -241,17 +262,31 @@ export function useAccountRowActions({
         })
       }
     } catch (error) {
-      logger.error("Failed to fetch key list", {
+      logger.error("Failed to copy account key", {
+        failureStage,
         diagnostic: toSanitizedErrorSummary(error, Array.from(secretsToRedact)),
         siteId: site.id,
         siteType: site.siteType,
       })
-      const errorMessage = getErrorMessage(error)
-      toast.error(t("actions.fetchKeyListFailed", { errorMessage }))
+      if (failureStage === PRODUCT_ANALYTICS_FAILURE_STAGES.Request) {
+        toast.error(
+          t("actions.fetchKeyListFailed", {
+            errorMessage: getErrorMessage(error),
+          }),
+        )
+      } else if (failureStage === PRODUCT_ANALYTICS_FAILURE_STAGES.Response) {
+        toast.error(
+          keySecretFailureMessage(error, t) ??
+            t("keyManagement:messages.revealFailed"),
+        )
+      } else {
+        toast.error(t("common:feedback.copyFailed"))
+      }
       // Fallback to opening dialog
       onCopyKey(site)
       tracker.complete(PRODUCT_ANALYTICS_RESULTS.Failure, {
         errorCategory: resolveProductAnalyticsErrorCategoryFromError(error),
+        insights: { failureStage, fallbackUsed: true },
       })
     } finally {
       setIsCheckingTokens(false)
@@ -280,9 +315,9 @@ export function useAccountRowActions({
 
   const canOpenUsagePage = Boolean(
     getStaticAccountSiteRouteUrl(site, SITE_ROUTE_KINDS.Usage) ||
-      getSiteTypeCapabilities(
-        site.siteType,
-      ).account?.bootstrap?.dynamicRoutes?.includes(SITE_ROUTE_KINDS.Usage),
+    getSiteTypeCapabilities(
+      site.siteType,
+    ).account?.bootstrap?.dynamicRoutes?.includes(SITE_ROUTE_KINDS.Usage),
   )
   const canOpenRedeemPage = Boolean(
     getStaticAccountSiteRouteUrl(
@@ -389,24 +424,28 @@ export function useAccountRowActions({
       return
     }
 
-    const includeToday =
-      showTodayCashflow !== false &&
-      isAccountTodayMetricComplete(site.todayStatsAvailability.consumption) &&
-      isAccountTodayMetricComplete(site.todayStatsAvailability.income)
-
+    const siteDayUsage = getSiteDayReadings(site)
     // Build an allowlisted, share-safe payload (origin-only URL; no secret-bearing fields).
     const payload = buildAccountShareSnapshotPayload({
+      ...(siteDayUsage.length ? { siteDayUsage } : {}),
       currencyType,
+      currencyDisplay,
+      exchangeRate: site.exchangeRate,
       siteName: site.name,
       originUrl: sanitizeOriginUrl(site.baseUrl),
-      balance: site.balance?.[currencyType] ?? 0,
-      includeTodayCashflow: includeToday,
-      todayIncome: includeToday
-        ? site.todayIncome?.[currencyType] ?? 0
-        : undefined,
-      todayOutcome: includeToday
-        ? site.todayConsumption?.[currencyType] ?? 0
-        : undefined,
+      balanceSnapshot: site.manualBalanceSnapshot ?? site.balanceSnapshot,
+      allowances: site.allowances,
+      income:
+        showTodayCashflow !== false
+          ? getDisplayIncomeProjection([
+              { ...site, excludeFromTodayIncome: false },
+            ])
+          : undefined,
+      consumption:
+        showTodayCashflow !== false
+          ? getDisplayConsumptionProjection([site])
+          : undefined,
+      includeTodayCashflow: showTodayCashflow !== false,
       asOf:
         site.last_sync_time && site.last_sync_time > 0
           ? site.last_sync_time

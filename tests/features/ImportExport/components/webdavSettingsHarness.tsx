@@ -16,6 +16,7 @@ import { IMPORT_EXPORT_TEST_IDS } from "~/features/ImportExport/testIds"
 import { resolveProductAnalyticsActionContext } from "~/services/productAnalytics/actionConfig"
 import { PRODUCT_ANALYTICS_ERROR_CATEGORIES } from "~/services/productAnalytics/contracts"
 import { WebdavAutoSyncMessageTypes } from "~/services/runtimeMessaging/messageTypes"
+import { WEBDAV_SYNC_STATUSES } from "~/types/webdav"
 import { testI18n } from "~~/tests/test-utils/i18n"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 import {
@@ -89,7 +90,7 @@ const {
     exportPreferences: vi.fn(),
     exportPreferencesForBackup: vi.fn(),
   },
-  mockAccountStorage: { exportData: vi.fn() },
+  mockAccountStorage: { exportData: vi.fn(), exportDataWithTags: vi.fn() },
   mockTagStorage: { exportTagStore: vi.fn() },
   mockChannelConfigStorage: { exportConfigs: vi.fn() },
   mockApiCredentialProfilesStorage: { exportConfig: vi.fn() },
@@ -171,10 +172,16 @@ vi.mock("~/services/webdav/backup/webdavBackupEncryption", () => ({
     mockTryParseEncryptedWebdavBackupEnvelope,
 }))
 
-vi.mock("~/services/webdav/sync/webdavSelectiveSync", () => ({
-  buildWebdavImportPayloadBySelection: mockBuildWebdavImportPayloadBySelection,
-  mergeWebdavBackupPayloadBySelection: mockMergeWebdavBackupPayloadBySelection,
-}))
+vi.mock(
+  import("~/services/webdav/sync/webdavSelectiveSync"),
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    buildWebdavImportPayloadBySelection:
+      mockBuildWebdavImportPayloadBySelection,
+    mergeWebdavBackupPayloadBySelection:
+      mockMergeWebdavBackupPayloadBySelection,
+  }),
+)
 
 vi.mock("~/services/webdav/webdavService", () => ({
   downloadBackup: mockDownloadBackup,
@@ -396,6 +403,10 @@ export function setupWebdavSettingsTestHarness() {
     )
     mockAccountStorage.exportData.mockResolvedValue([{ id: "acc-1" }])
     mockTagStorage.exportTagStore.mockResolvedValue({ tags: [] })
+    mockAccountStorage.exportDataWithTags.mockImplementation(async () => ({
+      accounts: await mockAccountStorage.exportData(),
+      tagStore: await mockTagStorage.exportTagStore(),
+    }))
     mockChannelConfigStorage.exportConfigs.mockResolvedValue([{ id: 1 }])
     mockApiCredentialProfilesStorage.exportConfig.mockResolvedValue([{ id: 2 }])
     mockDownloadBackup.mockResolvedValue('{"version":2,"accounts":[]}')
@@ -458,7 +469,7 @@ export function setupWebdavSettingsTestHarness() {
             data: {
               isSyncing: false,
               lastSyncTime: 0,
-              lastSyncStatus: "idle",
+              lastSyncStatus: WEBDAV_SYNC_STATUSES.Idle,
               lastSyncError: null,
             },
           }

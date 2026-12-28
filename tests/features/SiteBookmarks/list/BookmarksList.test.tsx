@@ -219,6 +219,18 @@ beforeEach(() => {
 })
 
 describe("BookmarksList", () => {
+  it("keeps the empty bookmark badge unless the host provides a page header", async () => {
+    const { rerender } = render(<BookmarksList />)
+    const heading = await screen.findByRole("heading", {
+      name: "bookmark:emptyState",
+    })
+    expect(heading.previousElementSibling).toHaveClass("bg-primary-soft")
+    expect(heading.previousElementSibling).not.toHaveClass("sm:bg-transparent")
+
+    rerender(<BookmarksList hasPageHeader />)
+    expect(heading.previousElementSibling).toHaveClass("sm:bg-transparent")
+  })
+
   it("waits for saved bookmarks before showing first-use guidance", async () => {
     isInitialLoadMock = true
     const { rerender } = render(<BookmarksList />)
@@ -572,7 +584,7 @@ describe("BookmarksList", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("supports pin and delete actions", async () => {
+  it("pins a bookmark from its actions menu", async () => {
     const user = userEvent.setup()
     const bookmark: SiteBookmark = {
       id: "b1",
@@ -591,7 +603,6 @@ describe("BookmarksList", () => {
 
     render(<BookmarksList />)
 
-    // Pin
     await user.click(
       await screen.findByRole("button", { name: "common:actions.more" }),
     )
@@ -609,8 +620,27 @@ describe("BookmarksList", () => {
         "messages:toast.success.bookmarkPinned",
       )
     })
+  })
 
-    // Delete
+  it("deletes a bookmark after confirmation", async () => {
+    const user = userEvent.setup()
+    const bookmark: SiteBookmark = {
+      id: "b1",
+      name: "Docs",
+      url: "https://example.com/docs",
+      tagIds: [],
+      notes: "",
+      created_at: 0,
+      updated_at: 0,
+    }
+
+    bookmarksMock = [bookmark]
+    togglePinAccountMock.mockResolvedValue(true)
+    loadAccountDataMock.mockResolvedValue(undefined)
+    mockDeleteBookmark.mockResolvedValue(true)
+
+    render(<BookmarksList />)
+
     await user.click(
       await screen.findByRole("button", { name: "common:actions.more" }),
     )

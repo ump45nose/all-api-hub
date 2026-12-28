@@ -7,6 +7,7 @@ import {
   XIAOBAI_CODE_STATUS_OUTCOMES,
 } from "~/services/apiService/sub2api/checkin/xiaobaiCodeCheckIn"
 import { fetchApiResponse } from "~/services/apiTransport/request"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 
@@ -16,6 +17,7 @@ vi.mock("~/services/apiTransport/request", async (importOriginal) => ({
 }))
 
 const request: ApiServiceRequest = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://relay.example",
   auth: {
     authType: AuthTypeEnum.AccessToken,
@@ -57,6 +59,7 @@ describe("小白Code status probe", () => {
     })
     expect(fetchApiResponse).toHaveBeenCalledWith(expect.anything(), {
       endpoint: "/checkin/api/status",
+      operationSemantics: "read",
       options: { method: "GET", cache: "no-store" },
       responseType: "text",
     })
@@ -164,7 +167,7 @@ describe("小白Code check-in", () => {
     vi.mocked(fetchApiResponse).mockReset()
   })
 
-  it.each([0.25, "0.25", "1.75000000"])(
+  it.each([0, 0.25, "0.25", "1.75000000", "0.1234567890123456789"])(
     "reads a new award of %s without keeping the record",
     async (rewardAmount) => {
       vi.mocked(fetchApiResponse).mockResolvedValue(
@@ -185,7 +188,7 @@ describe("小白Code check-in", () => {
       )
       await expect(performXiaobaiCodeDailyCheckIn(request)).resolves.toEqual({
         kind: XIAOBAI_CODE_DAILY_CHECK_IN_RESULT_KINDS.Applied,
-        data: { rewardAmount: Number(rewardAmount) },
+        data: { rewardAmount, rewardRecordId: "120662" },
       })
     },
   )
@@ -214,6 +217,7 @@ describe("小白Code check-in", () => {
       options: {
         method: "POST",
         cache: "no-store",
+        redirect: "error",
         headers: { "Content-Type": "application/json" },
         body: "{}",
       },
@@ -244,7 +248,7 @@ describe("小白Code check-in", () => {
     await expect(performXiaobaiCodeDailyCheckIn(request)).rejects.toThrow()
   })
 
-  it.each([401, 403, 404, 405, 429, 500])(
+  it.each([403, 404, 405, 429, 500])(
     "preserves HTTP %s for the caller's error mapping",
     async (status) => {
       vi.mocked(fetchApiResponse).mockResolvedValue(
@@ -253,6 +257,28 @@ describe("小白Code check-in", () => {
       await expect(
         performXiaobaiCodeDailyCheckIn(request),
       ).rejects.toMatchObject({ statusCode: status })
+    },
+  )
+
+  it.each([
+    { code: "LOGIN_REQUIRED", message: "请先登录后再签到" },
+    { ok: true, code: "LOGIN_REQUIRED", message: "请先登录后再签到" },
+    {
+      ok: false,
+      code: "LOGIN_REQUIRED",
+      message: "请先登录后再签到",
+      data: { alreadyChecked: true },
+    },
+  ])(
+    "keeps a contradictory or incomplete login rejection unconfirmed",
+    async (body) => {
+      vi.mocked(fetchApiResponse).mockResolvedValue(
+        textResponse(JSON.stringify(body), 401),
+      )
+      await expect(
+        performXiaobaiCodeDailyCheckIn(request),
+      ).rejects.toMatchObject({ code: "JSON_PARSE_ERROR" })
+      expect(fetchApiResponse).toHaveBeenCalledOnce()
     },
   )
 

@@ -269,12 +269,19 @@ describe("accountAutoDetection", () => {
       exchangeRate: 6.6,
       checkIn: expect.objectContaining({
         automaticExecutionEnabled: true,
-        selection: expect.objectContaining({
-          methodId: "new-api:daily-checkin",
+        // Cookie identity alone cannot confirm the newly competing Xingya method.
+        selection: { mode: "automatic" },
+        methodKnowledge: expect.objectContaining({
+          methods: expect.objectContaining({
+            "xingya:daily-checkin": expect.objectContaining({
+              detection: expect.objectContaining({ outcome: "unknown" }),
+            }),
+          }),
         }),
       }),
     })
     expect(mockFetchUserInfo).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://cookie.example.com",
       auth: {
         authType: AuthTypeEnum.Cookie,
@@ -322,6 +329,7 @@ describe("accountAutoDetection", () => {
       }),
     })
     expect(mockGetOrCreateAccessToken).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://anyrouter.example.com",
       fetchContext: currentTabFetchContext("https://anyrouter.example.com"),
       auth: {
@@ -331,6 +339,7 @@ describe("accountAutoDetection", () => {
     })
     expect(mockFetchSupportCheckIn).toHaveBeenCalledWith(
       {
+        directRequestReason: "caller_managed" as const,
         baseUrl: "https://anyrouter.example.com",
         fetchContext: currentTabFetchContext("https://anyrouter.example.com"),
         auth: {
@@ -379,6 +388,7 @@ describe("accountAutoDetection", () => {
     })
     expect(mockFetchSupportCheckIn).toHaveBeenCalledWith(
       {
+        directRequestReason: "caller_managed" as const,
         baseUrl: "https://wong.example.com",
         fetchContext: currentTabFetchContext("https://wong.example.com"),
         auth: {
@@ -422,6 +432,7 @@ describe("accountAutoDetection", () => {
     expect(mockGetOrCreateAccessToken).not.toHaveBeenCalled()
     expect(mockFetchUserInfo).not.toHaveBeenCalled()
     expect(mockLoadBootstrapFacts).toHaveBeenCalledWith({
+      directRequestReason: "caller_managed" as const,
       baseUrl: "https://aihubmix.com",
       fetchContext: currentTabFetchContext("https://aihubmix.com"),
       auth: {

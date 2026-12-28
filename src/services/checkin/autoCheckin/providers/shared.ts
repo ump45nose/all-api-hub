@@ -6,9 +6,28 @@
  */
 
 import {
+  BROWSER_LOGIN_FAILURE_REASONS,
+  BROWSER_LOGIN_STATUS,
+} from "~/constants/browserLogin"
+import {
+  CHECK_IN_PROVIDER_READINESS_REASONS,
+  OAUTH_VERIFICATION_MESSAGE_KEY,
+} from "~/constants/checkIn"
+import { CURRENCIES } from "~/constants/money"
+import type { ConfirmedAward } from "~/services/amounts/awards"
+import {
+  ASSET_KINDS,
+  AWARD_FULFILLMENT,
+  AWARD_TARGETS,
+} from "~/services/amounts/financialConstants"
+import type { AccountLoginResult } from "~/services/apiAdapters/contracts/accountLogin"
+import { NEW_API_OAUTH_PROVIDER_LABELS } from "~/services/apiService/newApiFamily/oauth/contracts"
+import { isNewApiLoginProvider } from "~/services/apiService/newApiFamily/oauth/discovery"
+import {
   API_ERROR_CODES,
   hasUnattributedMessage,
 } from "~/services/apiTransport/errors"
+import { accountAward } from "~/services/checkin/autoCheckin/awards"
 import {
   AUTO_CHECKIN_ERROR_CATEGORIES,
   classifyAutoCheckinError,
@@ -17,17 +36,66 @@ import type { AutoCheckinProviderOutcome } from "~/services/checkin/autoCheckin/
 import { AuthTypeEnum, type SiteAccount } from "~/types"
 import {
   AUTO_CHECKIN_SKIP_REASON,
+  CHECK_IN_RESULT_MESSAGE_KEYS,
+  CHECKIN_RECONCILIATION_OUTCOME,
+  CHECKIN_REQUEST_FAILURE_STAGE,
   CHECKIN_RESULT_STATUS,
   getAutoCheckinSkipReasonTranslationKey,
   type AutoCheckinSkipReason,
-  type CheckInReward,
+  type CheckinRequestFailure,
 } from "~/types/autoCheckin"
-import type { TempWindowCheckinPageAction } from "~/types/tempWindowFetch"
+import {
+  TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS,
+  type TempWindowCheckinPageAction,
+} from "~/types/tempWindowFetch"
+import { PAGE_VERIFICATION_STATUSES } from "~/types/turnstile"
+
+/** Require account identity and an access token only for token authentication. */
+export function getAccountIdentityCheckinReadiness(account: SiteAccount) {
+  if (!account.account_info?.id) {
+    return {
+      ready: false,
+      reason: CHECK_IN_PROVIDER_READINESS_REASONS.AccountDataMissing,
+    } as const
+  }
+
+  const authType = getEffectiveAuthType(account)
+
+  if (authType === AuthTypeEnum.AccessToken) {
+    return account.account_info?.access_token
+      ? ({ ready: true } as const)
+      : ({
+          ready: false,
+          reason: CHECK_IN_PROVIDER_READINESS_REASONS.CredentialsMissing,
+        } as const)
+  }
+
+  return { ready: true } as const
+}
+
+/** Require Cookie authentication and a saved account identity for Cookie-only check-in. */
+export function getCookieAccountCheckinReadiness(account: SiteAccount) {
+  return account.authType === AuthTypeEnum.Cookie && !!account.account_info.id
+    ? ({ ready: true } as const)
+    : ({
+        ready: false,
+        reason: CHECK_IN_PROVIDER_READINESS_REASONS.CredentialsMissing,
+      } as const)
+}
 
 export const AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS = {
   alreadyCheckedToday: "autoCheckin:providerFallback.alreadyCheckedToday",
   checkinSuccessful: "autoCheckin:providerFallback.checkinSuccessful",
   checkinFailed: "autoCheckin:providerFallback.checkinFailed",
+  checkinRulesConfirmation: CHECK_IN_RESULT_MESSAGE_KEYS.RulesConfirmation,
+  checkinSessionUnconfirmed: CHECK_IN_RESULT_MESSAGE_KEYS.SessionUnconfirmed,
+  dashboardSessionRequired:
+    CHECK_IN_RESULT_MESSAGE_KEYS.DashboardSessionRequired,
+  checkinVerificationLimited:
+    "autoCheckin:providerFallback.checkinVerificationLimited",
+  checkinVerificationRequired:
+    "autoCheckin:providerFallback.checkinVerificationRequired",
+  oauthPreparationFailed: "autoCheckin:providerFallback.oauthPreparationFailed",
   checkinDisabled: "autoCheckin:providerWong.checkinDisabled",
   sessionBusy: "autoCheckin:providerFallback.sessionBusy",
   /** A login-based provider was selected but its browser login method is unset. */
@@ -41,23 +109,40 @@ export const AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS = {
     "autoCheckin:providerFallback.nativePageTargetNotFound",
   nativePageTriggerFailed:
     "autoCheckin:providerFallback.nativePageTriggerFailed",
+  nativePageClickUnconfirmed:
+    "autoCheckin:providerFallback.nativePageClickUnconfirmed",
   nativePageStatusUnconfirmed:
     "autoCheckin:providerFallback.nativePageStatusUnconfirmed",
   nativePageVerificationRequired:
     "autoCheckin:providerFallback.nativePageVerificationRequired",
+  verificationAssistanceDisabled:
+    "autoCheckin:providerFallback.verificationAssistanceDisabled",
   unknownError: "autoCheckin:providerFallback.unknownError",
 } as const
 
+/** Only describe a manual wait when the user allowed one. */
+export function manualVerificationMessageKey(allowManualVerification: boolean) {
+  return allowManualVerification
+    ? AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.nativePageVerificationRequired
+    : AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.verificationAssistanceDisabled
+}
+
 /**
- * Builds the retryable upstream failure shared by message-only check-in
- * backends. Backend copy wins when present; the localized generic failure is
- * the fallback.
+ * Classify explicit terminal refusals before a generic message-only rejection.
+ * Backend copy is retained; the localized generic failure is the fallback.
  */
 export function createUpstreamFailureResult(params: {
   rawMessage?: string
   data?: unknown
 }): AutoCheckinProviderOutcome {
   const rawMessage = params.rawMessage || undefined
+  const terminalReason = rawMessage && matchTerminalFailureReason(rawMessage)
+  if (terminalReason)
+    return createTerminalFailureResult({
+      reasonCode: terminalReason,
+      rawMessage,
+      data: params.data,
+    })
   return {
     status: CHECKIN_RESULT_STATUS.FAILED,
     reasonCode: AUTO_CHECKIN_SKIP_REASON.UPSTREAM_REJECTED,
@@ -91,33 +176,30 @@ export function normalizeCheckinMessage(message: unknown): string {
   return typeof message === "string" ? message : ""
 }
 
-const DECIMAL_AMOUNT_PATTERN = /^\d+(?:\.\d+)?$/
-
-/**
- * Read a strictly positive decimal amount from a backend field.
- *
- * Deployments in these families report the same field as a number or as a
- * decimal string, so both shapes are accepted. Anything else — missing, empty,
- * zero, negative, signed, non-decimal, or non-finite — yields `undefined`: a
- * zero or malformed award carries no information and must not become a shown
- * "0" amount.
- */
-export function readPositiveDecimalAmount(value: unknown): number | undefined {
-  const parsed =
-    typeof value === "number"
-      ? value
-      : typeof value === "string" && DECIMAL_AMOUNT_PATTERN.test(value.trim())
-        ? Number(value.trim())
-        : Number.NaN
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined
-}
-
-/**
- * Read an award a deployment already reports in the internal quota unit.
- */
-export function readQuotaReward(value: unknown): CheckInReward | undefined {
-  const quota = readPositiveDecimalAmount(value)
-  return quota === undefined ? undefined : { quota }
+/** Known 500,000/USD protocol grants normalize once at the adapter boundary. */
+export function readQuotaAwards(
+  account: SiteAccount,
+  value: unknown,
+  source: {
+    operation: string
+    field: string
+    event?: ConfirmedAward["event"]
+    id?: string
+  },
+) {
+  return value === undefined
+    ? undefined
+    : [
+        accountAward(account, {
+          id: source.id ?? source.field,
+          ...source,
+          value,
+          nativeUnitsPerAsset: 500000,
+          asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+          target: AWARD_TARGETS.Wallet,
+          fulfillment: AWARD_FULFILLMENT.Credited,
+        }),
+      ]
 }
 
 /**
@@ -144,8 +226,9 @@ function isAuthenticationFailureMessage(message: string): boolean {
     invalidAccessToken ||
     normalized.includes("unauthorized") ||
     normalized.includes("unauthenticated") ||
-    normalized.includes("authentication") ||
-    normalized.includes("authenticate") ||
+    /\bauthentication (?:is )?(?:required|failed)\b/.test(normalized) ||
+    /\b(?:please|must) authenticate\b/.test(normalized) ||
+    /\bfailed to authenticate\b/.test(normalized) ||
     normalized.includes("auth required") ||
     normalized.includes("invalid auth") ||
     normalized.includes("not logged") ||
@@ -181,8 +264,6 @@ function isMethodDisabledMessage(message: string): boolean {
     normalized.includes("check-in is disabled") ||
     normalized.includes("checkin closed") ||
     normalized.includes("check-in closed") ||
-    normalized.includes("check-in unavailable") ||
-    normalized.includes("checkin unavailable") ||
     message.includes("签到已关闭") ||
     message.includes("签到未开放") ||
     message.includes("暂未开放签到") ||
@@ -274,6 +355,8 @@ export function resolveProviderErrorResult(params: {
   isAlreadyChecked?: (message: string) => boolean
   /** The business mutation may have reached the remote handler. */
   mutationDispatched?: boolean
+  /** Identifies a readback failure that follows a dispatched mutation. */
+  failureStage?: CheckinRequestFailure["stage"]
 }): AutoCheckinProviderOutcome {
   const errorMessage = (() => {
     const error = params.error
@@ -341,11 +424,28 @@ export function resolveProviderErrorResult(params: {
   // Only structured transport status is protocol evidence. A backend message
   // can contain the digits "404" for unrelated business data.
   if (statusCode === 404 || statusCode === 405) {
+    if (
+      params.failureStage === CHECKIN_REQUEST_FAILURE_STAGE.READBACK &&
+      params.mutationDispatched === true
+    ) {
+      return {
+        status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+        messageKey: getAutoCheckinSkipReasonTranslationKey(
+          AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+        ),
+        requestFailure: {
+          httpStatus: statusCode,
+          stage: CHECKIN_REQUEST_FAILURE_STAGE.READBACK,
+        },
+        reconciliation: CHECKIN_RECONCILIATION_OUTCOME.UNAVAILABLE,
+      }
+    }
     return {
       status: CHECKIN_RESULT_STATUS.FAILED,
       messageKey:
         AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.endpointNotSupported,
-      reasonCode: AUTO_CHECKIN_SKIP_REASON.NO_PROVIDER,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.ENDPOINT_UNAVAILABLE,
     }
   }
 
@@ -426,9 +526,19 @@ export function resolveNativePageFailureResult(params: {
   action: TempWindowCheckinPageAction
   checkInUrl: string
 }): AutoCheckinProviderOutcome {
+  if (
+    params.action.reason ===
+    TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS.AccountUnavailable
+  )
+    return {
+      status: CHECKIN_RESULT_STATUS.SKIPPED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.ACCOUNT_UNAVAILABLE,
+    }
   const identityReasonCode =
-    params.action.reason === "identity_missing" ||
-    params.action.reason === "identity_mismatch"
+    params.action.reason ===
+      TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS.IdentityMissing ||
+    params.action.reason ===
+      TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS.IdentityMismatch
       ? AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED
       : AUTO_CHECKIN_SKIP_REASON.CHECKIN_PAGE_UNAVAILABLE
   const base = {
@@ -439,7 +549,34 @@ export function resolveNativePageFailureResult(params: {
     data: params.action,
   } satisfies Partial<AutoCheckinProviderOutcome>
 
-  if (params.action.reason === "identity_missing") {
+  if (
+    params.action.reason ===
+    TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS.VerificationContinuationDisabled
+  )
+    return {
+      ...base,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+      messageKey: getAutoCheckinSkipReasonTranslationKey(
+        AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+      ),
+    }
+
+  if (
+    params.action.trigger?.verification?.status ===
+    PAGE_VERIFICATION_STATUSES.Required
+  ) {
+    return {
+      ...base,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+      messageKey:
+        AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.nativePageVerificationRequired,
+    }
+  }
+
+  if (
+    params.action.reason ===
+    TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS.IdentityMissing
+  ) {
     return {
       ...base,
       messageKey:
@@ -447,7 +584,10 @@ export function resolveNativePageFailureResult(params: {
     }
   }
 
-  if (params.action.reason === "identity_mismatch") {
+  if (
+    params.action.reason ===
+    TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS.IdentityMismatch
+  ) {
     return {
       ...base,
       messageKey:
@@ -455,7 +595,10 @@ export function resolveNativePageFailureResult(params: {
     }
   }
 
-  if (params.action.reason === "target_not_found") {
+  if (
+    params.action.reason ===
+    TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS.TargetNotFound
+  ) {
     return {
       ...base,
       messageKey:
@@ -468,6 +611,52 @@ export function resolveNativePageFailureResult(params: {
     messageKey:
       AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.nativePageTriggerFailed,
   }
+}
+
+/** Distinguishes a different webpage account from a queued login or verification. */
+export function resolveCheckinLoginFailure(
+  result: AccountLoginResult,
+  checkInUrl: string,
+  methodId?: string,
+): AutoCheckinProviderOutcome {
+  if (
+    result.status === BROWSER_LOGIN_STATUS.IdentityMismatch ||
+    ("reason" in result &&
+      result.reason === BROWSER_LOGIN_FAILURE_REASONS.SessionConflict)
+  )
+    return resolveNativePageFailureResult({
+      action: {
+        success: false,
+        reason: TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS.IdentityMismatch,
+      },
+      checkInUrl,
+    })
+  if (
+    "reason" in result &&
+    result.reason ===
+      BROWSER_LOGIN_FAILURE_REASONS.AuthorizationVerificationRequired &&
+    methodId &&
+    isNewApiLoginProvider(methodId)
+  ) {
+    return {
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+      messageKey: OAUTH_VERIFICATION_MESSAGE_KEY,
+      messageParams: { provider: NEW_API_OAUTH_PROVIDER_LABELS[methodId] },
+    }
+  }
+  return createTerminalFailureResult({
+    reasonCode:
+      result.status === BROWSER_LOGIN_STATUS.SessionBusy
+        ? AUTO_CHECKIN_SKIP_REASON.SESSION_BUSY
+        : "reason" in result &&
+            (result.reason ===
+              BROWSER_LOGIN_FAILURE_REASONS.VerificationRequired ||
+              result.reason ===
+                BROWSER_LOGIN_FAILURE_REASONS.AuthorizationVerificationRequired)
+          ? AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED
+          : AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
+  })
 }
 
 /**

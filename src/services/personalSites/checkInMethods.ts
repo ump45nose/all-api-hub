@@ -1,5 +1,4 @@
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
-import { AGENT_ROUTER_ORIGINS } from "~/services/accountLogin/providers/agentrouter/config"
 import { SITE_TYPES } from "~/services/accountSiteDefinitions/identifiers"
 import type { AutoCheckinMethodDefinition } from "~/services/checkin/autoCheckin/providers/registry"
 import { IMAGE_REWARD_SITES } from "~/services/checkin/imageRewards/protocol"
@@ -8,11 +7,8 @@ import type { CheckInMethodId } from "~/types/checkIn"
 import type { PersonalCheckInMethodId } from "./identifiers"
 import {
   IMAGE_PLAYGROUND_REWARD_SITE,
-  LOXO_CHECKIN_ENDPOINT,
-  LOXO_CHECKIN_ORIGIN,
   PERSONAL_BROWSER_CHECKIN_SITES,
   PERSONAL_IMAGE_REWARD_SITES,
-  XINGCHI_CHECKIN_ORIGIN,
 } from "./sites"
 
 const OFFICIAL_CHECK_IN_METHOD_SOURCE = {
@@ -40,16 +36,6 @@ const { songbey, flowrealm, lupi } = PERSONAL_IMAGE_REWARD_SITES
 
 export const PERSONAL_AUTO_CHECKIN_METHOD_DEFINITIONS = {
   [AUTO_CHECKIN_METHOD_IDS.HuanBrowserCheckIn]: newApiBrowserMethod(huan),
-  [AUTO_CHECKIN_METHOD_IDS.LoxoDailyCheckIn]: {
-    id: AUTO_CHECKIN_METHOD_IDS.LoxoDailyCheckIn,
-    siteTypes: [SITE_TYPES.SUB2API],
-    origins: [LOXO_CHECKIN_ORIGIN],
-    source: OFFICIAL_CHECK_IN_METHOD_SOURCE,
-    supportsStatusReadback: true,
-    feedbackStatusRoutes: [{ path: LOXO_CHECKIN_ENDPOINT }],
-    legacy: false,
-    newAccountCompatibility: false,
-  },
   [AUTO_CHECKIN_METHOD_IDS.CcwuBrowserCheckIn]: newApiBrowserMethod(ccwu),
   [AUTO_CHECKIN_METHOD_IDS.KeungliangBrowserCheckIn]:
     newApiBrowserMethod(keungliang),
@@ -163,6 +149,7 @@ export const PERSONAL_AUTO_CHECKIN_METHOD_DEFINITIONS = {
  * POST. WONG is included because its personal path clicks the site's button.
  */
 export const PERSONAL_NON_REPEAT_SAFE_CHECKIN_METHOD_IDS = [
+  AUTO_CHECKIN_METHOD_IDS.HuanBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.CcwuBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.KeungliangBrowserCheckIn,
   AUTO_CHECKIN_METHOD_IDS.FortyTwoBrowserCheckIn,
@@ -188,29 +175,16 @@ export function getPersonalCandidateMethodIds(
   if (!siteUrl) return undefined
   try {
     const origin = new URL(siteUrl).origin
-    const browserSite = [fortyTwo, ccwu, keungliang].find(
-      (site) => site.origin === origin,
-    )
+    const browserSite = [
+      fortyTwo,
+      ccwu,
+      keungliang,
+      huan,
+      IMAGE_PLAYGROUND_REWARD_SITE,
+    ].find((site) => site.origin === origin)
     if (browserSite) return [browserSite.methodId]
-    if (origin === XINGCHI_CHECKIN_ORIGIN)
-      return [AUTO_CHECKIN_METHOD_IDS.XingchiDailyCheckIn]
-    if (AGENT_ROUTER_ORIGINS.some((candidate) => candidate === origin))
-      return [AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn]
     return undefined
   } catch {
     return undefined
   }
-}
-
-/** Applies {@link getPersonalCandidateMethodIds} to executable registrations. */
-export function filterPersonalCandidates<T extends { id: CheckInMethodId }>(
-  registrations: readonly T[],
-  siteUrl?: string,
-): T[] | undefined {
-  const methodIds = getPersonalCandidateMethodIds(siteUrl)
-  return methodIds
-    ? registrations.filter((registration) =>
-        methodIds.includes(registration.id),
-      )
-    : undefined
 }

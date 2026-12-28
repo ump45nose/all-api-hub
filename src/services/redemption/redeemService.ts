@@ -1,25 +1,33 @@
-import { QUOTA_PER_USD } from "~/constants/money"
 import { accountPresentation } from "~/services/accounts/accountStorage/accountPresentation"
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
 import { accountReadModels } from "~/services/accounts/accountStorage/accountReadModels"
 import { createAccountApiRequestFromStoredAccount } from "~/services/accounts/utils/apiServiceRequest"
-import { formatQuotaAmount } from "~/services/quotaAssets/quotaAsset"
-import { resolveAutomaticRedemptionAvailability } from "~/services/redemption/accountSupport"
+import type { ConfirmedAward } from "~/services/amounts/awards"
+import { isKnownOrStaleObservation } from "~/services/amounts/balance"
+import { ASSET_KINDS } from "~/services/amounts/financialConstants"
+import {
+  acceptsRedemptionCode,
+  resolveAutomaticRedemptionAvailability,
+} from "~/services/redemption/accountSupport"
+import {
+  REDEMPTION_ACCOUNT_SUPPORT_STATUSES,
+  REDEMPTION_RESULT_CODES,
+} from "~/services/redemption/contracts"
+import { RedemptionOutcomeUncertainError } from "~/services/redemption/errors"
 import type { DisplaySiteData } from "~/types"
 import { getErrorMessage } from "~/utils/core/error"
-import { formatMoneyFixed } from "~/utils/core/money"
+import { formatAssetAmount, getAssetLabel } from "~/utils/core/money"
 import { t } from "~/utils/i18n/core"
 
-export const REDEMPTION_RESULT_CODES = {
-  UnsupportedSiteType: "UNSUPPORTED_SITE_TYPE",
-} as const
+export { REDEMPTION_RESULT_CODES } from "./contracts"
 
 interface RedeemResult {
   success: boolean
   message: string
   code?: (typeof REDEMPTION_RESULT_CODES)[keyof typeof REDEMPTION_RESULT_CODES]
-  creditedAmount?: unknown
+  awards?: ConfirmedAward[]
   account?: DisplaySiteData
+  retryable?: boolean
 }
 
 /**
@@ -56,7 +64,10 @@ class RedeemService {
       const redemptionAvailability = resolveAutomaticRedemptionAvailability({
         siteType: account.site_type,
       })
-      if (redemptionAvailability.status === "unsupported") {
+      if (
+        redemptionAvailability.status ===
+        REDEMPTION_ACCOUNT_SUPPORT_STATUSES.Unsupported
+      ) {
         return {
           success: false,
           code: REDEMPTION_RESULT_CODES.UnsupportedSiteType,
@@ -64,50 +75,58 @@ class RedeemService {
         }
       }
 
-      const creditedAmount = await redemptionAvailability.capability.redeem({
+      if (!acceptsRedemptionCode({ siteType: account.site_type }, code)) {
+        return {
+          success: false,
+          code: REDEMPTION_RESULT_CODES.IncompatibleCodeKind,
+          message: t("redemptionAssist:messages.incompatibleCodeKind"),
+        }
+      }
+
+      const redemption = await redemptionAvailability.capability.redeem({
         request: createAccountApiRequestFromStoredAccount(account).request,
         code,
       })
 
       const displayAccount =
-        (await accountReadModels.getDisplayDataById(accountId)) ??
+        (await accountReadModels
+          .getDisplayDataById(accountId)
+          .catch(() => undefined)) ??
         accountPresentation.convertToDisplayData(account)
 
-      const amountStr =
-        typeof creditedAmount === "number"
-          ? redemptionAvailability.capability.quotaAsset
-            ? formatQuotaAmount(
-                creditedAmount,
-                redemptionAvailability.capability.quotaAsset,
-              )
-            : formatMoneyFixed(creditedAmount / QUOTA_PER_USD)
-          : ""
+      const amountStr = redemption.awards
+        .map(({ asset, amount }) => {
+          if (isKnownOrStaleObservation(amount))
+            return asset.kind === ASSET_KINDS.Unknown
+              ? `${amount.value} ${t("common:labels.unknown")}`
+              : formatAssetAmount({ asset, value: amount.value })
+          const unit = getAssetLabel(asset)
+          return [t("common:labels.unknown"), unit].filter(Boolean).join(" ")
+        })
+        .join(" + ")
 
-      const message =
-        creditedAmount &&
-        typeof creditedAmount === "object" &&
-        "message" in creditedAmount &&
-        typeof creditedAmount.message === "string"
-          ? creditedAmount.message
-          : t("redemptionAssist:messages.redeemSuccess", {
-              amount: amountStr,
-            })
+      const message = redemption.message
+        ? redemption.message
+        : t("redemptionAssist:messages.redeemSuccess", {
+            amount: amountStr,
+          })
 
       return {
         success: true,
         message,
-        creditedAmount,
+        awards: redemption.awards,
         account: displayAccount,
       }
     } catch (error) {
       const message =
-        (error as any)?.message ||
-        getErrorMessage(error) ||
-        t("redemptionAssist:messages.redeemFailed")
+        getErrorMessage(error) || t("redemptionAssist:messages.redeemFailed")
 
       return {
         success: false,
         message,
+        ...(error instanceof RedemptionOutcomeUncertainError
+          ? { retryable: false, code: REDEMPTION_RESULT_CODES.OutcomeUncertain }
+          : {}),
       }
     }
   }

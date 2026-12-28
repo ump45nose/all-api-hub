@@ -33,6 +33,320 @@ vi.mock("~/services/apiAdapters/registry", () => ({
 }))
 
 describe("siteRouteResolver", () => {
+  it("opens Qulink's native points check-in page", async () => {
+    const target = {
+      baseUrl: "https://qulink.cyou",
+      siteType: SITE_TYPES.QULINK,
+    }
+    expect(getStaticAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn)).toBe(
+      "https://qulink.cyou/points/check-in",
+    )
+    await expect(
+      resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+    ).resolves.toBe("https://qulink.cyou/points/check-in")
+  })
+
+  it("opens Hanhegufei's native page even before successful detection", () => {
+    const target = {
+      siteType: SITE_TYPES.SUB2API,
+      baseUrl: "https://panel.hanhegufei.online",
+    }
+    expect(getStaticAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn)).toBe(
+      target.baseUrl + "/check-in",
+    )
+    expect(
+      getStaticAccountSiteRouteUrl(
+        { ...target, checkIn: { nativePagePath: "/custom" } },
+        SITE_ROUTE_KINDS.CheckIn,
+      ),
+    ).toBe(target.baseUrl + "/custom")
+  })
+  it("opens the registered VC dashboard for manual check-in", async () => {
+    const target = {
+      baseUrl: "https://sub.vcnovb.cn",
+      siteType: SITE_TYPES.SUB2API,
+    }
+    expect(getStaticAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn)).toBe(
+      "https://sub.vcnovb.cn/dashboard",
+    )
+    await expect(
+      resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+    ).resolves.toBe("https://sub.vcnovb.cn/dashboard")
+    expect(
+      getStaticAccountSiteRouteUrl(
+        { ...target, baseUrl: "https://docs.vcnovb.cn" },
+        SITE_ROUTE_KINDS.CheckIn,
+      ),
+    ).toBeNull()
+  })
+  it.each(["https://kakouai.com", "https://kakouai.top"])(
+    "opens Kakou's check-in tab on the saved origin %s even without status",
+    async (baseUrl) => {
+      const target = { siteType: SITE_TYPES.SUB2API, baseUrl }
+      const expected = `${baseUrl}/welfare?tab=checkin`
+      expect(
+        getStaticAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+      ).toBe(expected)
+      await expect(
+        resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+      ).resolves.toBe(expected)
+    },
+  )
+  it.each([
+    ["jarvisai:daily-checkin", "https://jarvisai.to", "/perks/"],
+    ["zdxjl:daily-checkin", "https://zdxjl.com", "/activity"],
+    ["vc:daily-checkin", "https://custom-vc.example", "/dashboard"],
+    ["guguga:daily-checkin", "https://v2.aicode2api.cc", "/activities"],
+    [
+      "wuxiankeneng:daily-checkin",
+      "https://api.wuxiankeneng.top",
+      "/daily-checkin",
+    ],
+    ["daigua:daily-checkin", "https://api.daigua.icu", "/checkin"],
+    ["openminds:daily-checkin", "https://openminds.one", "/custom/claim"],
+    ["luna-ai:daily-checkin", "https://luna-ai.shop", "/points"],
+    ["nexavlinks:daily-checkin", "https://asia.nexavlinks.com", "/check-in"],
+  ] as const)(
+    "uses the recovery route for a matched %s method",
+    async (methodId, baseUrl, path) => {
+      const target = {
+        baseUrl,
+        siteType: SITE_TYPES.SUB2API,
+        checkIn: {
+          automaticExecutionEnabled: true,
+          selection: { mode: "automatic", methodId },
+          methodKnowledge: {
+            methods: {
+              [methodId]: {
+                detection: {
+                  outcome: "matched",
+                  evidence: { source: "probe", observedAt: 1 },
+                },
+              },
+            },
+          },
+        },
+      } as const
+      await expect(
+        resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+      ).resolves.toBe(baseUrl + path)
+      await expect(
+        resolveAccountSiteRouteUrl(
+          {
+            ...target,
+            checkIn: { ...target.checkIn, nativePagePath: "/manual" },
+          },
+          SITE_ROUTE_KINDS.CheckIn,
+        ),
+      ).resolves.toBe(baseUrl + "/manual")
+      expect(
+        getStaticAccountSiteRouteUrl(
+          {
+            ...target,
+            checkIn: { ...target.checkIn, methodKnowledge: { methods: {} } },
+          },
+          SITE_ROUTE_KINDS.CheckIn,
+        ),
+      ).toBeNull()
+    },
+  )
+  it("opens Loxo's native check-in recovery page and honors an account override", async () => {
+    const target = { baseUrl: "https://loxo.cc", siteType: SITE_TYPES.SUB2API }
+    expect(getStaticAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn)).toBe(
+      "https://loxo.cc/check-in",
+    )
+    await expect(
+      resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+    ).resolves.toBe("https://loxo.cc/check-in")
+    await expect(
+      resolveAccountSiteRouteUrl(
+        { ...target, checkIn: { nativePagePath: "/custom-check-in" } },
+        SITE_ROUTE_KINDS.CheckIn,
+      ),
+    ).resolves.toBe("https://loxo.cc/custom-check-in")
+    expect(
+      getStaticAccountSiteRouteUrl(
+        { ...target, baseUrl: "https://another-sub2api.example" },
+        SITE_ROUTE_KINDS.CheckIn,
+      ),
+    ).toBeNull()
+  })
+
+  it.each([
+    ["https://hubway.cc/", undefined, "https://hubway.cc/daily-benefits"],
+    [
+      "https://hubway.cc",
+      "/custom-checkin",
+      "https://hubway.cc/custom-checkin",
+    ],
+    ["https://hubway.cc", "", "https://hubway.cc/daily-benefits"],
+    ["https://other-sub2api.example", undefined, null],
+    ["https://hubway.cc.example.test", undefined, null],
+    ["http://hubway.cc", undefined, null],
+    ["https://hubway.cc:8443", undefined, null],
+  ])(
+    "resolves HUBWAY's native page without changing other Sub2API origins: %s %s",
+    async (baseUrl, nativePagePath, expected) => {
+      const target = {
+        baseUrl: baseUrl!,
+        siteType: SITE_TYPES.SUB2API,
+        checkIn: { nativePagePath: nativePagePath ?? undefined },
+      }
+      expect(
+        getStaticAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+      ).toBe(expected)
+      await expect(
+        resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+      ).resolves.toBe(expected)
+    },
+  )
+
+  it("opens Huihui's native affiliate check-in page without changing other Sub2API routes", async () => {
+    const target = {
+      baseUrl: "https://api.huihuiyun.top/",
+      siteType: SITE_TYPES.SUB2API,
+    }
+    expect(getStaticAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn)).toBe(
+      "https://api.huihuiyun.top/affiliate",
+    )
+    await expect(
+      resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+    ).resolves.toBe("https://api.huihuiyun.top/affiliate")
+    expect(
+      getStaticAccountSiteRouteUrl(
+        { ...target, baseUrl: "https://other.example" },
+        SITE_ROUTE_KINDS.CheckIn,
+      ),
+    ).toBeNull()
+    expect(
+      getStaticAccountSiteRouteUrl(
+        { ...target, checkIn: { nativePagePath: "/custom" } },
+        SITE_ROUTE_KINDS.CheckIn,
+      ),
+    ).toBe("https://api.huihuiyun.top/custom")
+  })
+
+  it("resolves A6API's hash-router pages without replacing other New API origins", async () => {
+    const target = {
+      baseUrl: "https://a6api.cc/",
+      siteType: SITE_TYPES.NEW_API,
+    }
+    await expect(
+      resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.Redeem),
+    ).resolves.toBe("https://a6api.cc/#/user/wallet")
+    await expect(
+      resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.Usage),
+    ).resolves.toBe("https://a6api.cc/#/console/logs")
+    await expect(
+      resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.Login),
+    ).resolves.toBe("https://a6api.cc/#/login")
+    await expect(
+      resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.AccessToken),
+    ).resolves.toBe("https://a6api.cc/#/user/settings")
+    await expect(
+      resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.AdminCredentials),
+    ).resolves.toBe("https://a6api.cc/#/user/settings")
+    expect(mockLoadBootstrapFacts).not.toHaveBeenCalled()
+
+    await expect(
+      resolveAccountSiteRouteUrl(
+        { ...target, checkIn: { nativePagePath: "/#/custom" } },
+        SITE_ROUTE_KINDS.CheckIn,
+      ),
+    ).resolves.toBe("https://a6api.cc/#/custom")
+    expect(
+      getStaticAccountSiteRouteUrl(
+        { ...target, baseUrl: "https://other.new-api.example" },
+        SITE_ROUTE_KINDS.CheckIn,
+      ),
+    ).toBe("https://other.new-api.example/console/personal")
+  })
+
+  it.each([
+    ["https://ai.facai.cloudns.org", "/dashboard"],
+    ["https://ai.xmiaom.com", "/dashboard/overview"],
+    ["https://token.stellaisle.com", "/start"],
+    ["https://a6api.cc", "/#/free-token"],
+  ])(
+    "uses a registered deployment's check-in page before probing its theme at %s",
+    async (origin, path) => {
+      const target = {
+        baseUrl: origin + "/",
+        siteType: SITE_TYPES.NEW_API,
+      }
+      mockLoadBootstrapFacts.mockResolvedValue({ frontendTheme: "default" })
+      await expect(
+        resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+      ).resolves.toBe(origin + path)
+      expect(
+        getStaticAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+      ).toBe(origin + path)
+      expect(mockLoadBootstrapFacts).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    "https://api.facai.cloudns.org",
+    "https://ai.facai.cloudns.org.example.test",
+    "https://ai.facai.cloudns.org:8443",
+    "http://ai.facai.cloudns.org",
+  ])("uses theme routing for an unregistered origin %s", async (baseUrl) => {
+    mockLoadBootstrapFacts.mockResolvedValue({ frontendTheme: "default" })
+    await expect(
+      resolveAccountSiteRouteUrl(
+        { baseUrl, siteType: SITE_TYPES.NEW_API },
+        SITE_ROUTE_KINDS.CheckIn,
+      ),
+    ).resolves.toBe(`${baseUrl}/profile`)
+  })
+
+  it("opens the newllma check-in profile without requiring a manual page path", async () => {
+    mockLoadBootstrapFacts.mockResolvedValue({ frontendTheme: "newllma" })
+    await expect(
+      resolveAccountSiteRouteUrl(
+        { baseUrl: "https://novaapi.ai", siteType: SITE_TYPES.NEW_API },
+        SITE_ROUTE_KINDS.CheckIn,
+      ),
+    ).resolves.toBe("https://novaapi.ai/profile")
+  })
+
+  it.each([
+    "https://flowbee.top",
+    "https://ai.xmiaom.com",
+    "https://ai.facai.cloudns.org",
+    "https://unusual.example",
+  ])(
+    "uses the configured native page on %s without probing the theme",
+    async (baseUrl) => {
+      const target = {
+        baseUrl,
+        siteType: SITE_TYPES.NEW_API,
+        checkIn: { nativePagePath: "/invite?daily=1#/claim" },
+      }
+      mockLoadBootstrapFacts.mockResolvedValue({ frontendTheme: "default" })
+      expect(
+        getStaticAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+      ).toBe(`${baseUrl}/invite?daily=1#/claim`)
+      await expect(
+        resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+      ).resolves.toBe(`${baseUrl}/invite?daily=1#/claim`)
+      expect(mockLoadBootstrapFacts).not.toHaveBeenCalled()
+    },
+  )
+  it("restores the theme default when the page is cleared, including on Flowbee", async () => {
+    const target = {
+      baseUrl: "https://flowbee.top",
+      siteType: SITE_TYPES.NEW_API,
+      checkIn: { nativePagePath: undefined },
+    }
+    mockLoadBootstrapFacts.mockResolvedValue({ frontendTheme: "default" })
+    expect(getStaticAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn)).toBe(
+      "https://flowbee.top/console/personal",
+    )
+    await expect(
+      resolveAccountSiteRouteUrl(target, SITE_ROUTE_KINDS.CheckIn),
+    ).resolves.toBe("https://flowbee.top/profile")
+  })
   it("resolves account token acquisition separately from administrator credentials when pages differ", async () => {
     await expect(
       resolveAccountSiteRouteUrl(
@@ -332,6 +646,7 @@ describe("siteRouteResolver", () => {
       ),
     ).resolves.toBe("https://new-api.example/sign-in")
     expect(mockLoadBootstrapFacts).toHaveBeenCalledWith({
+      directRequestReason: "provider_protocol" as const,
       baseUrl: "https://new-api.example",
       auth: { authType: AuthTypeEnum.None },
     })

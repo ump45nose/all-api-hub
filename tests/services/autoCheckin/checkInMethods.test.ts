@@ -1,5 +1,10 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { http, HttpResponse } from "msw"
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
+import {
+  ACCOUNT_LOGIN_METHODS,
+  ACCOUNT_LOGIN_PROVIDERS,
+} from "~/constants/accountLogin"
 import {
   AUTO_CHECKIN_METHOD_IDS,
   CHECK_IN_METHOD_AVAILABILITIES,
@@ -7,9 +12,15 @@ import {
   CHECK_IN_METHOD_STATUS_OUTCOMES,
   CHECK_IN_METHOD_TODAY_STATUSES,
   CHECK_IN_METHOD_UNKNOWN_REASON_CODES,
+  CHECK_IN_ROUTE_OVERRIDE_SOURCES,
 } from "~/constants/checkIn"
 import { SITE_TYPES, type AccountSiteType } from "~/constants/siteType"
+import { handlePerformTempWindowFetch } from "~/entrypoints/content/messageHandlers/handlers/tempWindowFetch"
+import { ANYROUTER_CONSOLE } from "~/services/accountSiteDefinitions/deployments"
+import { NEW_API_OAUTH_PROVIDERS } from "~/services/apiService/newApiFamily/oauth/contracts"
+import { newApiFamilyRequests } from "~/services/apiService/newApiFamily/request"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
+import type { TempContextTaskLocalHooks } from "~/services/browsingContext/tempPage/contracts"
 import { createCompatibilityCheckInConfig } from "~/services/checkin/autoCheckin/configuration/compatibilityConfig"
 import {
   discoverCheckInMethods,
@@ -25,10 +36,15 @@ import {
   inspectSelectedCheckInCompatibility,
 } from "~/services/checkin/autoCheckin/methods"
 import { autoCheckinMethodRegistry } from "~/services/checkin/autoCheckin/providers"
+import type { AutoCheckinProvider } from "~/services/checkin/autoCheckin/providers/contracts"
 import {
   createAutoCheckinMethodRegistry,
   getLegacyAutoCheckinMethodIds,
 } from "~/services/checkin/autoCheckin/providers/registry"
+import {
+  AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS,
+  AUTO_CHECKIN_USER_CHECKIN_ENDPOINT,
+} from "~/services/checkin/autoCheckin/providers/shared"
 import { refreshSelectedStatus } from "~/services/checkin/autoCheckin/scheduling/refresh"
 import {
   markCheckInMethodExecuted,
@@ -38,14 +54,32 @@ import {
   mergeUserOwnedCheckInDraft,
   replaceCheckInMethodStatus,
 } from "~/services/checkin/autoCheckin/state"
-import { PROTECTION_BYPASS_USER_COMMANDS } from "~/services/protectionBypass/contracts"
+import { buildCheckInFeedbackDetails } from "~/services/checkin/feedback/report"
+import {
+  PROTECTION_BYPASS_USER_COMMANDS,
+  TEMP_CONTEXT_TASK_KINDS,
+  type ProtectionBypassExecuteRequest,
+} from "~/services/protectionBypass/contracts"
 import { AuthTypeEnum } from "~/types"
-import { AUTO_CHECKIN_SKIP_REASON } from "~/types/autoCheckin"
+import {
+  AUTO_CHECKIN_SKIP_REASON,
+  CHECKIN_RESULT_STATUS,
+  isSiteTypeRelatedSkipReason,
+} from "~/types/autoCheckin"
 import type { CheckInConfig } from "~/types/checkIn"
-import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
+import {
+  TEMP_WINDOW_REQUEST_SOURCES,
+  type TempWindowFetch,
+} from "~/types/tempWindowFetch"
+import { registerBackgroundProtectionBypassExecutor } from "~/utils/browser/tempWindowFetch"
+import { formatLocalDayKey } from "~/utils/core/dayKey"
+import { server } from "~~/tests/msw/server"
 import { userCommandExecution } from "~~/tests/services/protectionBypass/fixtures"
 import { buildSiteAccount } from "~~/tests/test-utils/factories"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
+
+const ALIYUN_SCRIPT_CHALLENGE_HTML =
+  '<html><script>const marker = "acw_sc__v2";</script></html>'
 
 function markSelectedCheckInExecuted(input: {
   config: CheckInConfig
@@ -68,7 +102,7 @@ describe("check-in methods compatibility activation", () => {
 
   const getNewApiExecutionRegistration = () => {
     const registration = autoCheckinMethodRegistry.resolveById(
-      "new-api:daily-checkin",
+      AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
     )
     if (!registration?.provider.getStatus) {
       throw new Error("New API check-in status reader is not registered")
@@ -118,6 +152,1534 @@ describe("check-in methods compatibility activation", () => {
     protectionBypassExecution: userCommandExecution(
       PROTECTION_BYPASS_USER_COMMANDS.ManualCheckin,
     ),
+  })
+
+  const mockNewApiExecutionDetection = (provider: AutoCheckinProvider) => {
+    const createAttempt = provider.forExecution
+    if (!createAttempt) throw new Error("New API execution is not registered")
+    const detect = vi.fn<NonNullable<AutoCheckinProvider["detect"]>>()
+    vi.spyOn(provider, "forExecution").mockImplementation((context) => ({
+      ...createAttempt(context),
+      detect,
+    }))
+    return detect
+  }
+
+  it.each([
+    { recovered: true, expected: CHECKIN_RESULT_STATUS.SUCCESS },
+    { recovered: false, expected: "blocked" },
+  ])(
+    "keeps the daily status admission when the browser receives $expected",
+    async ({ recovered, expected }) => {
+      const account = {
+        ...createNewApiExecutionAccount(),
+        site_url: "https://checkin.example.invalid",
+      }
+      const endpoint = `${account.site_url}${AUTO_CHECKIN_USER_CHECKIN_ENDPOINT}`
+      const status = { enabled: true, stats: { checked_in_today: false } }
+      const readIdentity = vi.fn(() => new HttpResponse(null, { status: 404 }))
+      const claim = vi.fn(() => {
+        return HttpResponse.json({
+          success: true,
+          data: { checkin_date: formatLocalDayKey(), quota_awarded: 500 },
+        })
+      })
+      server.use(
+        http.get(endpoint, ({ request }) =>
+          request.credentials === "include"
+            ? HttpResponse.json({ success: true, data: status })
+            : HttpResponse.html(ALIYUN_SCRIPT_CHALLENGE_HTML),
+        ),
+        http.get(`${account.site_url}/api/user/self`, readIdentity),
+        http.get(`${account.site_url}/api/status`, () =>
+          HttpResponse.json({ success: true, data: { checkin_enabled: true } }),
+        ),
+        http.post(endpoint, claim),
+      )
+      const recover = vi.fn().mockResolvedValue({
+        success: true,
+        status: 200,
+        data: recovered
+          ? {
+              success: true,
+              data: status,
+            }
+          : ALIYUN_SCRIPT_CHALLENGE_HTML,
+      })
+      onTestFinished(
+        registerBackgroundProtectionBypassExecutor({ execute: recover }),
+      )
+
+      const outcome = await executeSelectedCheckIn({
+        account,
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+      })
+
+      expect(outcome).toMatchObject(
+        expected === "blocked"
+          ? { kind: "blocked" }
+          : {
+              kind: "executed",
+              methodId: AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+              result: { status: expected },
+            },
+      )
+      expect(recover).toHaveBeenCalledOnce()
+      expect(readIdentity).not.toHaveBeenCalled()
+      for (const [message] of recover.mock.calls) {
+        expect(message).toMatchObject({
+          task: {
+            kind: TEMP_CONTEXT_TASK_KINDS.ApiFallbackFetch,
+            params: {
+              fetchUrl: expect.stringContaining(`${endpoint}?month=`),
+              fetchOptions: {
+                method: "GET",
+                credentials: "include",
+                redirect: "error",
+                headers: { Authorization: "Bearer test-token" },
+              },
+            },
+          },
+        })
+      }
+      expect(claim).toHaveBeenCalledTimes(recovered ? 1 : 0)
+    },
+  )
+
+  it.each([true, false])(
+    "uses the check-in route's authentication decision after recovery (%s)",
+    async (accepted) => {
+      const account = createNewApiExecutionAccount()
+      const endpoint = `${account.site_url}${AUTO_CHECKIN_USER_CHECKIN_ENDPOINT}`
+      const status = { enabled: true, stats: { checked_in_today: false } }
+      const claim = vi.fn(({ request }: { request: Request }) =>
+        request.credentials === "omit" &&
+        request.headers.get("authorization") === "Bearer test-token" &&
+        request.headers.get("new-api-user") === String(account.account_info.id)
+          ? HttpResponse.json({ success: true })
+          : HttpResponse.html("<html>Unexpected request</html>"),
+      )
+      server.use(
+        http.get(endpoint, ({ request }) =>
+          request.credentials === "include"
+            ? HttpResponse.json({ success: true, data: status })
+            : HttpResponse.html(ALIYUN_SCRIPT_CHALLENGE_HTML),
+        ),
+        http.get(
+          `${account.site_url}/api/user/self`,
+          () => new HttpResponse(null, { status: 404 }),
+        ),
+        http.get(`${account.site_url}/api/status`, () =>
+          HttpResponse.json({ success: true, data: { checkin_enabled: true } }),
+        ),
+        http.post(endpoint, claim),
+      )
+      const recover = vi.fn().mockResolvedValue({
+        success: accepted,
+        status: accepted ? 200 : 401,
+        data: accepted
+          ? { success: true, data: status }
+          : {
+              success: false,
+              message: "Saved user does not match login session",
+            },
+      })
+      onTestFinished(
+        registerBackgroundProtectionBypassExecutor({ execute: recover }),
+      )
+
+      const outcome = await executeSelectedCheckIn({
+        account,
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+      })
+
+      expect(outcome).toMatchObject(
+        accepted
+          ? {
+              kind: "executed",
+              result: { status: CHECKIN_RESULT_STATUS.SUCCESS },
+            }
+          : {
+              kind: "skipped",
+              reason: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
+            },
+      )
+      expect(recover).toHaveBeenCalledOnce()
+      expect(recover.mock.calls[0]![0]).toMatchObject({
+        task: {
+          kind: TEMP_CONTEXT_TASK_KINDS.ApiFallbackFetch,
+          params: {
+            fetchOptions: {
+              method: "GET",
+              credentials: "include",
+              redirect: "error",
+              headers: {
+                Authorization: "Bearer test-token",
+                "New-API-User": String(account.account_info.id),
+              },
+            },
+          },
+        },
+      })
+      expect(claim).toHaveBeenCalledTimes(accepted ? 1 : 0)
+    },
+  )
+
+  function claimChallenge(edgeInterception = false) {
+    return edgeInterception
+      ? HttpResponse.html("<html>Challenge</html>", {
+          headers: { "cf-mitigated": "challenge" },
+        })
+      : HttpResponse.html(ALIYUN_SCRIPT_CHALLENGE_HTML)
+  }
+
+  const unchecked = { enabled: true, stats: { checked_in_today: false } }
+  const checked = { enabled: true, stats: { checked_in_today: true } }
+  const disabled = { ...unchecked, enabled: false }
+  const tokenRequired = "Turnstile token is required"
+  const verificationRequired = "Turnstile verification required"
+  const readOnly = ["GET", "GET"] as const
+  const retryClaim = [...readOnly, "POST"] as const
+  const verifyRetry = [...retryClaim, "GET"] as const
+  it.each([
+    {
+      response: "unrecognized HTML",
+      readback: checked,
+      expected: CHECKIN_RESULT_STATUS.SUCCESS,
+    },
+    {
+      response: "unrecognized HTML",
+      readback: unchecked,
+      expected: CHECKIN_RESULT_STATUS.FAILED,
+    },
+    {
+      response: "unrecognized HTML",
+      readback: undefined,
+      expected: CHECKIN_RESULT_STATUS.UNCERTAIN,
+    },
+    {
+      response: "invalid JSON",
+      readback: checked,
+      expected: CHECKIN_RESULT_STATUS.SUCCESS,
+    },
+  ])(
+    "reconciles $response after a daily claim without replay ($expected)",
+    async ({ response, readback, expected }) => {
+      const account = {
+        ...createNewApiExecutionAccount(),
+        site_url: ANYROUTER_CONSOLE.origin,
+        login: { methodId: ACCOUNT_LOGIN_PROVIDERS.LinuxDo },
+      }
+      const endpoint = `${account.site_url}${AUTO_CHECKIN_USER_CHECKIN_ENDPOINT}`
+      const methods: string[] = []
+      server.use(
+        http.get(endpoint, () => {
+          methods.push("GET")
+          const data = methods.length === 1 ? unchecked : readback
+          return data
+            ? HttpResponse.json({ success: true, data })
+            : HttpResponse.error()
+        }),
+        http.post(endpoint, () => {
+          methods.push("POST")
+          if (response === "invalid JSON")
+            return new HttpResponse('{"success":', {
+              headers: { "content-type": "application/json" },
+            })
+          return HttpResponse.html(
+            "<html><body>Unexpected page</body></html>",
+            {
+              headers: { "content-type": "text/html; charset=utf-8" },
+            },
+          )
+        }),
+        http.get(`${account.site_url}/api/status`, () =>
+          HttpResponse.json({ success: true, data: { checkin_enabled: true } }),
+        ),
+      )
+      const recover = vi.fn()
+      onTestFinished(
+        registerBackgroundProtectionBypassExecutor({ execute: recover }),
+      )
+      const outcome = await executeSelectedCheckIn({
+        account,
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+        revalidateAccount: createMergingRevalidate(account).revalidateAccount,
+      })
+      expect(methods).toEqual(["GET", "POST", "GET"])
+      expect(recover).not.toHaveBeenCalled()
+      expect(outcome).toMatchObject({
+        kind: "executed",
+        result: {
+          status: expected,
+          ...(expected === CHECKIN_RESULT_STATUS.SUCCESS
+            ? {}
+            : {
+                reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+                messageKey: "autoCheckin:skipReasons.checkin_unconfirmed",
+              }),
+        },
+      })
+    },
+  )
+
+  const configuredClaimScenarios = [
+    {
+      scenario: "not yet granted",
+      methods: retryClaim,
+      status: CHECKIN_RESULT_STATUS.SUCCESS,
+    },
+    {
+      scenario: "edge interception",
+      edgeInterception: true,
+      methods: ["GET", "POST"],
+      status: CHECKIN_RESULT_STATUS.SUCCESS,
+    },
+    {
+      scenario: "already granted",
+      directReadback: checked,
+      methods: readOnly,
+      status: CHECKIN_RESULT_STATUS.SUCCESS,
+    },
+    {
+      scenario: "unknown",
+      directReadback: ALIYUN_SCRIPT_CHALLENGE_HTML,
+      methods: readOnly,
+      status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+    },
+    {
+      scenario: "missing enabled flag",
+      directReadback: { stats: unchecked.stats },
+      methods: readOnly,
+      status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+    },
+    {
+      scenario: "disabled",
+      directReadback: disabled,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED,
+      methods: readOnly,
+      status: CHECKIN_RESULT_STATUS.FAILED,
+    },
+    {
+      scenario: "token changed",
+      rotateToken: true,
+      methods: readOnly,
+      status: CHECKIN_RESULT_STATUS.SKIPPED,
+    },
+    {
+      scenario: "still protected",
+      browserRejection: ALIYUN_SCRIPT_CHALLENGE_HTML,
+      methods: verifyRetry,
+      status: CHECKIN_RESULT_STATUS.FAILED,
+    },
+    {
+      scenario: "Turnstile required after recovery",
+      browserRejection: tokenRequired,
+      methods: verifyRetry,
+      status: CHECKIN_RESULT_STATUS.FAILED,
+    },
+    {
+      scenario: "Turnstile verification wording",
+      browserRejection: verificationRequired,
+      methods: verifyRetry,
+      status: CHECKIN_RESULT_STATUS.FAILED,
+    },
+    {
+      scenario: "Turnstile readback unavailable",
+      browserRejection: tokenRequired,
+      retryReadback: ALIYUN_SCRIPT_CHALLENGE_HTML,
+      methods: verifyRetry,
+      status: CHECKIN_RESULT_STATUS.FAILED,
+    },
+    {
+      scenario: "Turnstile readback checked",
+      browserRejection: verificationRequired,
+      retryReadback: checked,
+      methods: verifyRetry,
+      status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
+    },
+    {
+      scenario: "Turnstile readback disabled",
+      browserRejection: verificationRequired,
+      retryReadback: disabled,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED,
+      methods: verifyRetry,
+      status: CHECKIN_RESULT_STATUS.FAILED,
+    },
+    {
+      scenario: "confirmed after recovery",
+      browserRejection: ALIYUN_SCRIPT_CHALLENGE_HTML,
+      retryReadback: checked,
+      methods: verifyRetry,
+      status: CHECKIN_RESULT_STATUS.SUCCESS,
+    },
+  ] as const
+  const fixtureOrigin = "https://new-api.example.invalid"
+  const lostReply = "Lost browser response"
+  it.each([
+    { delayMs: 10, injectDeadline: false, dispatched: true },
+    { delayMs: 50, injectDeadline: false, dispatched: false },
+    { delayMs: 50, injectDeadline: true, dispatched: false },
+  ])(
+    "bounds a readback-based POST at content dispatch (delay=$delayMs ms, injected deadline=$injectDeadline)",
+    async ({ delayMs, injectDeadline, dispatched }) => {
+      const account = {
+        ...createNewApiExecutionAccount(),
+        site_url: fixtureOrigin,
+        login: { methodId: ACCOUNT_LOGIN_PROVIDERS.LinuxDo },
+      }
+      const endpoint = fixtureOrigin + AUTO_CHECKIN_USER_CHECKIN_ENDPOINT
+      const midnight = new Date().setHours(24, 0, 0, 0)
+      const beforeSend = midnight - 20
+      vi.useFakeTimers({ toFake: ["Date"], now: beforeSend })
+      vi.stubGlobal("location", { origin: fixtureOrigin })
+      onTestFinished(() => {
+        vi.useRealTimers()
+        vi.unstubAllGlobals()
+      })
+      const read = vi.fn(() =>
+        HttpResponse.json({ success: true, data: unchecked }),
+      )
+      const claim = vi.fn(() => claimChallenge())
+      server.use(http.get(endpoint, read), http.post(endpoint, claim))
+
+      const browserFetch = vi.fn(async () =>
+        Response.json({
+          success: true,
+          data: { checkin_date: formatLocalDayKey(), quota_awarded: 500 },
+        }),
+      )
+      let receivedOptions: RequestInit | undefined
+      let reply: TempWindowFetch | undefined
+      const execute = vi
+        .fn()
+        .mockImplementation(
+          async (
+            message: ProtectionBypassExecuteRequest,
+            hooks?: TempContextTaskLocalHooks,
+          ) => {
+            if (message.task.kind !== TEMP_CONTEXT_TASK_KINDS.ApiFallbackFetch)
+              throw new Error("Expected browser API fetch")
+            if (!hooks?.beforeFetchDispatch)
+              throw new Error("Missing replay guard")
+            await hooks.beforeFetchDispatch()
+            const { fetchUrl, fetchOptions } = structuredClone(
+              message.task.params,
+            )
+            receivedOptions = fetchOptions
+            vi.setSystemTime(beforeSend + delayMs)
+            const fetchSpy = vi
+              .spyOn(globalThis, "fetch")
+              .mockImplementation(browserFetch)
+            try {
+              reply = await new Promise<TempWindowFetch>((resolve) => {
+                handlePerformTempWindowFetch(
+                  {
+                    expectedOrigin: fixtureOrigin,
+                    fetchUrl,
+                    fetchOptions: injectDeadline
+                      ? { ...fetchOptions, dispatchDeadlineAt: midnight }
+                      : fetchOptions,
+                  },
+                  resolve,
+                )
+              })
+              return reply
+            } finally {
+              fetchSpy.mockRestore()
+            }
+          },
+        )
+      onTestFinished(registerBackgroundProtectionBypassExecutor({ execute }))
+      const outcome = await executeSelectedCheckIn({
+        account,
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+        revalidateAccount: createMergingRevalidate(account).revalidateAccount,
+      })
+      expect(claim).toHaveBeenCalledOnce()
+      expect(execute).toHaveBeenCalledOnce()
+      expect(browserFetch).toHaveBeenCalledTimes(dispatched ? 1 : 0)
+      expect(reply?.transportLifecycle).toEqual({
+        upstreamRequestDispatched: dispatched,
+        upstreamResponseReceived: dispatched,
+      })
+      expect(outcome).toMatchObject({
+        kind: "executed",
+        result: dispatched
+          ? { status: CHECKIN_RESULT_STATUS.SUCCESS }
+          : {
+              status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+              reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+            },
+      })
+      expect(read).toHaveBeenCalledTimes(2)
+      if (!injectDeadline)
+        expect(receivedOptions).toMatchObject({
+          method: "POST",
+          dispatchDeadlineAt: midnight,
+        })
+    },
+  )
+
+  const configuredClaims = [
+    {
+      siteUrl: ANYROUTER_CONSOLE.origin,
+      login: { methodId: ACCOUNT_LOGIN_PROVIDERS.LinuxDo },
+    },
+    ...Object.values(NEW_API_OAUTH_PROVIDERS).map((methodId) => ({
+      siteUrl: fixtureOrigin,
+      login: { methodId },
+    })),
+    {
+      siteUrl: fixtureOrigin,
+      login: {
+        methodId: ACCOUNT_LOGIN_METHODS.Password,
+        credentials: { username: "target", password: "fixture" },
+      },
+    },
+  ].flatMap(({ siteUrl, login }) =>
+    configuredClaimScenarios.map((scenario) => ({
+      ...scenario,
+      siteUrl,
+      login,
+      method: login.methodId,
+    })),
+  )
+  it.each([
+    ...configuredClaims,
+    ...[
+      { scenario: "unchecked", directReadback: unchecked },
+      { scenario: "checked", directReadback: checked },
+      { scenario: "disabled", directReadback: disabled },
+    ].map(({ scenario, directReadback }) => ({
+      siteUrl: fixtureOrigin,
+      login: { methodId: ACCOUNT_LOGIN_PROVIDERS.LinuxDo },
+      method: "Linux DO",
+      scenario: `midnight in claim readback: ${scenario}`,
+      directReadback,
+      rolloverDuringClaimReadback: true,
+      methods: ["GET", "GET", "GET"],
+      status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+    })),
+    {
+      siteUrl: fixtureOrigin,
+      login: { methodId: ACCOUNT_LOGIN_PROVIDERS.LinuxDo },
+      method: "Linux DO",
+      scenario: "midnight before initial dispatch",
+      rolloverBeforeClaim: true,
+      methods: retryClaim,
+      status: CHECKIN_RESULT_STATUS.SUCCESS,
+    },
+    ...[
+      { scenario: "lost reply", browserRejection: lostReply },
+      {
+        scenario: "no login lost reply",
+        browserRejection: lostReply,
+        tokenOnly: true,
+      },
+      { scenario: "challenge", browserRejection: ALIYUN_SCRIPT_CHALLENGE_HTML },
+      { scenario: "rejection", browserRejection: verificationRequired },
+      {
+        scenario: "edge block",
+        browserRejection: lostReply,
+        edgeInterception: true,
+      },
+      {
+        scenario: "no login",
+        browserRejection: ALIYUN_SCRIPT_CHALLENGE_HTML,
+        tokenOnly: true,
+      },
+    ].map(({ scenario, browserRejection, edgeInterception, tokenOnly }) => ({
+      siteUrl: fixtureOrigin,
+      login: tokenOnly
+        ? undefined
+        : { methodId: ACCOUNT_LOGIN_PROVIDERS.LinuxDo },
+      method: tokenOnly ? "token only" : "Linux DO",
+      scenario: `midnight during readback: ${scenario}`,
+      browserRejection,
+      edgeInterception: Boolean(edgeInterception),
+      retryReadback: checked,
+      rolloverDuringReadback: true,
+      methods:
+        edgeInterception || tokenOnly
+          ? ["GET", "POST", "GET", "GET"]
+          : [...verifyRetry, "GET"],
+      status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+    })),
+    {
+      siteUrl: fixtureOrigin,
+      login: { methodId: ACCOUNT_LOGIN_PROVIDERS.LinuxDo },
+      method: "Linux DO",
+      scenario: "same-day readback after lost reply",
+      browserRejection: lostReply,
+      retryReadback: checked,
+      methods: verifyRetry,
+      status: CHECKIN_RESULT_STATUS.SUCCESS,
+    },
+    ...[
+      {
+        retryReadback: checked,
+        status: CHECKIN_RESULT_STATUS.SUCCESS,
+        reconciliation: "checked",
+      },
+      {
+        retryReadback: unchecked,
+        status: CHECKIN_RESULT_STATUS.FAILED,
+        reconciliation: "not_checked",
+      },
+      {
+        retryReadback: ALIYUN_SCRIPT_CHALLENGE_HTML,
+        status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+        reconciliation: "unavailable",
+      },
+    ].map(({ retryReadback, status, reconciliation }) => ({
+      siteUrl: fixtureOrigin,
+      login: undefined,
+      method: "token only",
+      scenario: `lost reply same day: ${reconciliation}`,
+      browserRejection: lostReply,
+      retryReadback,
+      methods: ["GET", "POST", "GET"],
+      status,
+      reconciliation,
+    })),
+    {
+      siteUrl: fixtureOrigin,
+      login: { methodId: ACCOUNT_LOGIN_PROVIDERS.LinuxDo },
+      method: "Linux DO",
+      scenario: "day changed after readback",
+      crossMidnight: true,
+      methods: readOnly,
+      status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+    },
+    {
+      siteUrl: ANYROUTER_CONSOLE.origin,
+      login: undefined,
+      method: "token only",
+      scenario: "no login",
+      methods: ["GET", "POST"],
+      status: CHECKIN_RESULT_STATUS.SUCCESS,
+    },
+  ])(
+    "reconciles a challenged New API daily claim on $siteUrl with $method ($scenario)",
+    async (testCase) => {
+      const {
+        methods,
+        status,
+        siteUrl,
+        login,
+        directReadback,
+        retryReadback,
+        browserRejection,
+        edgeInterception,
+        rotateToken,
+        crossMidnight,
+        rolloverDuringReadback,
+        rolloverDuringClaimReadback,
+        rolloverBeforeClaim,
+      } = {
+        directReadback: unchecked,
+        retryReadback: unchecked,
+        browserRejection: undefined,
+        edgeInterception: false,
+        rotateToken: false,
+        crossMidnight: false,
+        rolloverDuringReadback: false,
+        rolloverDuringClaimReadback: false,
+        rolloverBeforeClaim: false,
+        ...testCase,
+      }
+      const account = {
+        ...createNewApiExecutionAccount(),
+        site_url: siteUrl,
+        login,
+      }
+      const endpoint = `${account.site_url}${AUTO_CHECKIN_USER_CHECKIN_ENDPOINT}`
+      const claim = vi.fn(() => claimChallenge(edgeInterception))
+      const read = vi.fn(() => claimChallenge())
+      server.use(
+        http.get(endpoint, read),
+        http.post(endpoint, claim),
+        http.get(`${account.site_url}/api/status`, () =>
+          HttpResponse.json({ success: true, data: { checkin_enabled: true } }),
+        ),
+      )
+      const requests: string[] = []
+      const advanceToTomorrow = () => {
+        const tomorrow = new Date()
+        tomorrow.setDate(tomorrow.getDate() + 1)
+        vi.useFakeTimers({ toFake: ["Date"], now: tomorrow })
+        onTestFinished(() => {
+          vi.useRealTimers()
+        })
+      }
+      const recover = vi
+        .fn()
+        .mockImplementation(
+          async (
+            message: ProtectionBypassExecuteRequest,
+            hooks?: TempContextTaskLocalHooks,
+          ) => {
+            if (message.task.kind !== TEMP_CONTEXT_TASK_KINDS.ApiFallbackFetch)
+              throw new Error("Expected browser API fetch")
+            const { fetchOptions } = message.task.params
+            if (!fetchOptions?.method)
+              throw new Error("Missing browser request method")
+            if (fetchOptions.method === "GET" || !login || edgeInterception)
+              expect(fetchOptions).not.toHaveProperty("dispatchDeadlineAt")
+            expect(fetchOptions).toMatchObject({
+              credentials: "include",
+              redirect: "error",
+              headers: {
+                Authorization: "Bearer test-token",
+                "New-API-User": String(account.account_info.id),
+              },
+            })
+            await hooks?.beforeFetchDispatch?.()
+            requests.push(fetchOptions.method)
+            const ok = { success: true, status: 200 }
+            if (fetchOptions.method === "POST") {
+              if (browserRejection === lostReply)
+                return { success: false, error: lostReply }
+              if (browserRejection === ALIYUN_SCRIPT_CHALLENGE_HTML)
+                return { ...ok, data: browserRejection }
+              return {
+                ...ok,
+                data: browserRejection
+                  ? { success: false, message: browserRejection }
+                  : {
+                      success: true,
+                      data: {
+                        checkin_date: formatLocalDayKey(),
+                        quota_awarded: 500,
+                      },
+                    },
+              }
+            }
+            if (
+              (rolloverDuringReadback && requests.at(-2) === "POST") ||
+              (rolloverDuringClaimReadback && requests.length === 2)
+            ) {
+              advanceToTomorrow()
+              return { ...ok, data: { success: true, data: unchecked } }
+            }
+            const readback = requests.includes("POST")
+              ? retryReadback
+              : directReadback
+            const data = requests.length === 1 ? unchecked : readback
+            return {
+              ...ok,
+              data:
+                data === ALIYUN_SCRIPT_CHALLENGE_HTML
+                  ? data
+                  : { success: true, data },
+            }
+          },
+        )
+      onTestFinished(
+        registerBackgroundProtectionBypassExecutor({ execute: recover }),
+      )
+
+      const { revalidateAccount } = createMergingRevalidate(account)
+      const outcome = await executeSelectedCheckIn({
+        account,
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+        async revalidateAccount(config) {
+          const latest = await revalidateAccount(config)
+          if (rolloverBeforeClaim && requests.length === 1) advanceToTomorrow()
+          if (crossMidnight && requests.length >= 2) advanceToTomorrow()
+          if (rotateToken && requests.length >= 2) {
+            return {
+              ...latest,
+              account_info: {
+                ...latest.account_info,
+                access_token: "new-token",
+              },
+            }
+          }
+          return latest
+        },
+      })
+
+      expect(claim).toHaveBeenCalledOnce()
+      expect(read).toHaveBeenCalledTimes(
+        methods.filter((method) => method === "GET").length,
+      )
+      expect(requests).toEqual(methods)
+      expect(outcome).toMatchObject({
+        kind: "executed",
+        result: { status },
+      })
+      if (rolloverDuringReadback || rolloverDuringClaimReadback) {
+        expect(outcome).toMatchObject({ confirmation: { kind: "unavailable" } })
+      }
+      if (requests.includes("POST"))
+        expect(recover).toHaveBeenCalledTimes(methods.length)
+      if (status === CHECKIN_RESULT_STATUS.ALREADY_CHECKED) {
+        expect(outcome).toMatchObject({
+          confirmation: {
+            status: { today: CHECK_IN_METHOD_TODAY_STATUSES.Checked },
+          },
+        })
+      } else if ("reasonCode" in testCase) {
+        expect(outcome).toMatchObject({
+          result: { reasonCode: testCase.reasonCode },
+        })
+      } else if ("reconciliation" in testCase) {
+        expect(outcome).toMatchObject({
+          result: { reconciliation: testCase.reconciliation },
+        })
+      } else if (status === CHECKIN_RESULT_STATUS.FAILED && browserRejection) {
+        expect(outcome).toMatchObject({
+          retryable: false,
+          confirmation:
+            retryReadback === ALIYUN_SCRIPT_CHALLENGE_HTML
+              ? { kind: "unavailable" }
+              : {
+                  status: { today: CHECK_IN_METHOD_TODAY_STATUSES.NotChecked },
+                },
+          result: {
+            reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+            ...(browserRejection === ALIYUN_SCRIPT_CHALLENGE_HTML
+              ? {}
+              : { rawMessage: browserRejection }),
+            messageKey:
+              AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.checkinVerificationRequired,
+            messageParams: {
+              checkInUrl: `${siteUrl}/console/personal`,
+            },
+          },
+        })
+      }
+    },
+  )
+
+  it.each([
+    { scenario: "granted", status: CHECKIN_RESULT_STATUS.SUCCESS },
+    {
+      scenario: "already recorded",
+      status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
+    },
+    {
+      scenario: "route edited",
+      status: CHECKIN_RESULT_STATUS.SKIPPED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.ACCOUNT_UNAVAILABLE,
+    },
+    {
+      scenario: "token rotated",
+      status: CHECKIN_RESULT_STATUS.SKIPPED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.ACCOUNT_UNAVAILABLE,
+    },
+    {
+      scenario: "auth changed",
+      status: CHECKIN_RESULT_STATUS.SKIPPED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.ACCOUNT_UNAVAILABLE,
+    },
+    {
+      scenario: "still protected",
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+    },
+    {
+      scenario: "readback unavailable",
+      status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+    },
+    {
+      scenario: "manual verification",
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+    },
+    {
+      scenario: "account rejected",
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
+    },
+  ])(
+    "uses one browser POST for a challenged New API daily claim ($scenario)",
+    async ({ scenario, status, reasonCode }) => {
+      const account = createNewApiExecutionAccount()
+      const endpoint = `${account.site_url}${AUTO_CHECKIN_USER_CHECKIN_ENDPOINT}`
+      const alreadyRecorded = scenario === "already recorded"
+      const claim = vi.fn(({ request }: { request: Request }) => {
+        expect(request.credentials).toBe("omit")
+        expect(request.headers.get("authorization")).toBe("Bearer test-token")
+        return HttpResponse.html(ALIYUN_SCRIPT_CHALLENGE_HTML)
+      })
+      const identity = vi.fn(() => new HttpResponse(null, { status: 404 }))
+      let reads = 0
+      server.use(
+        http.get(endpoint, () => {
+          reads++
+          if (reads > 1 && scenario === "readback unavailable")
+            return new HttpResponse(null, { status: 503 })
+          return HttpResponse.json({
+            success: true,
+            data: {
+              enabled: true,
+              stats: { checked_in_today: reads > 1 && alreadyRecorded },
+            },
+          })
+        }),
+        http.get(`${account.site_url}/api/user/self`, identity),
+        http.get(`${account.site_url}/api/status`, () =>
+          HttpResponse.json({ success: true, data: { checkin_enabled: true } }),
+        ),
+        http.post(endpoint, claim),
+      )
+
+      const browserClaim = vi.fn()
+      const recover = vi
+        .fn()
+        .mockImplementation(
+          async (
+            message: { task: { params: unknown } },
+            hooks?: { beforeFetchDispatch?: () => Promise<void> },
+          ) => {
+            expect(message.task.params).toMatchObject({
+              fetchUrl: endpoint,
+              fetchOptions: {
+                method: "POST",
+                credentials: "include",
+                redirect: "error",
+                headers: {
+                  Authorization: "Bearer test-token",
+                  "New-API-User": String(account.account_info.id),
+                },
+              },
+            })
+            await hooks?.beforeFetchDispatch?.()
+            browserClaim()
+            if (
+              scenario === "still protected" ||
+              scenario === "readback unavailable"
+            )
+              return {
+                success: true,
+                status: 200,
+                data: ALIYUN_SCRIPT_CHALLENGE_HTML,
+              }
+            if (scenario === "account rejected")
+              return {
+                success: false,
+                status: 401,
+                data: {
+                  success: false,
+                  message: "Saved user does not match login session",
+                },
+              }
+            if (scenario === "manual verification")
+              return {
+                success: true,
+                status: 200,
+                data: {
+                  success: false,
+                  message: tokenRequired,
+                },
+              }
+            if (alreadyRecorded)
+              return {
+                success: true,
+                status: 200,
+                data: { success: false, message: "Already checked in today" },
+              }
+            return { success: true, status: 200, data: { success: true } }
+          },
+        )
+      onTestFinished(
+        registerBackgroundProtectionBypassExecutor({ execute: recover }),
+      )
+      let reloads = 0
+      const accountEdited = status === CHECKIN_RESULT_STATUS.SKIPPED
+      const outcome = await executeSelectedCheckIn({
+        account,
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+        ...(accountEdited
+          ? {
+              async revalidateAccount(checkIn = account.checkIn) {
+                reloads++
+                if (reloads === 1) return { ...account, checkIn }
+                if (scenario === "auth changed")
+                  return {
+                    ...account,
+                    checkIn,
+                    authType: AuthTypeEnum.Cookie,
+                    cookieAuth: { sessionCookie: "session=updated" },
+                  }
+                if (scenario === "token rotated")
+                  return {
+                    ...account,
+                    checkIn,
+                    account_info: {
+                      ...account.account_info,
+                      access_token: "updated-token",
+                    },
+                  }
+                return {
+                  ...account,
+                  checkIn: {
+                    ...checkIn,
+                    routeOverrides: {
+                      [AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn]: {
+                        path: "/api/user/other-checkin",
+                        source: CHECK_IN_ROUTE_OVERRIDE_SOURCES.Manual,
+                        observedAt: Date.now(),
+                      },
+                    },
+                  },
+                }
+              },
+            }
+          : {}),
+      })
+
+      expect(outcome).toMatchObject({
+        kind: "executed",
+        result: { status, ...(reasonCode ? { reasonCode } : {}) },
+      })
+      expect(recover).toHaveBeenCalledOnce()
+      expect(browserClaim).toHaveBeenCalledTimes(accountEdited ? 0 : 1)
+      expect(identity).not.toHaveBeenCalled()
+      expect(claim).toHaveBeenCalledOnce()
+      if (scenario === "granted") expect(reads).toBe(1)
+      if (scenario === "manual verification")
+        expect(outcome).toMatchObject({
+          result: {
+            messageKey: undefined,
+            rawMessage: "Turnstile token is required",
+          },
+        })
+    },
+  )
+
+  it.each([
+    {
+      readback: "unavailable",
+      checked: undefined,
+      status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+    },
+    {
+      readback: "checked",
+      checked: true,
+      status: CHECKIN_RESULT_STATUS.SUCCESS,
+    },
+    {
+      readback: "configured login with a custom route",
+      configured: true,
+      checked: false,
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+    },
+    {
+      readback: "configured login with Cookie authentication",
+      configured: true,
+      cookie: true,
+      checked: false,
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+    },
+    {
+      readback: "unavailable after confirmed edge interception",
+      checked: undefined,
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+      edgeInterception: true,
+    },
+  ])(
+    "does not replay a challenged New API POST outside token recovery ($readback)",
+    async ({
+      checked,
+      status,
+      reasonCode,
+      edgeInterception,
+      configured,
+      cookie,
+    }) => {
+      const account = createNewApiExecutionAccount()
+      if (configured)
+        account.login = { methodId: ACCOUNT_LOGIN_PROVIDERS.Github }
+      const path = cookie
+        ? AUTO_CHECKIN_USER_CHECKIN_ENDPOINT
+        : "/api/user/custom-checkin"
+      if (cookie) {
+        account.authType = AuthTypeEnum.Cookie
+        account.cookieAuth = { sessionCookie: "session=fixture" }
+      } else {
+        account.checkIn.routeOverrides = {
+          [AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn]: {
+            path,
+            source: CHECK_IN_ROUTE_OVERRIDE_SOURCES.Manual,
+            observedAt: Date.now(),
+          },
+        }
+      }
+      const endpoint = `${account.site_url}${path}`
+      const claim = vi.fn(() => claimChallenge(edgeInterception))
+      let reads = 0
+      server.use(
+        http.get(endpoint, () => {
+          reads++
+          if (reads > 1 && checked === undefined)
+            return new HttpResponse(null, { status: 503 })
+          return HttpResponse.json({
+            success: true,
+            data: {
+              enabled: true,
+              stats: { checked_in_today: reads > 1 && checked },
+            },
+          })
+        }),
+        http.get(`${account.site_url}/api/status`, () =>
+          HttpResponse.json({ success: true, data: { checkin_enabled: true } }),
+        ),
+        http.post(endpoint, claim),
+      )
+      const recover = vi.fn()
+      if (edgeInterception)
+        recover.mockRejectedValue(
+          new ApiError(
+            "Browser recovery permission required",
+            undefined,
+            path,
+            API_ERROR_CODES.TEMP_WINDOW_PERMISSION_REQUIRED,
+          ),
+        )
+      onTestFinished(
+        registerBackgroundProtectionBypassExecutor({ execute: recover }),
+      )
+
+      const outcome = await executeSelectedCheckIn({
+        account,
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+      })
+
+      expect(
+        outcome,
+        JSON.stringify({ outcome, recoveryCalls: recover.mock.calls.length }),
+      ).toMatchObject({
+        kind: "executed",
+        result: {
+          status,
+          ...(reasonCode ? { reasonCode } : {}),
+        },
+      })
+      expect(reads).toBeGreaterThan(1)
+      expect(claim).toHaveBeenCalledOnce()
+      expect(recover).toHaveBeenCalledTimes(edgeInterception ? 1 : 0)
+    },
+  )
+
+  it.each([404, 405])(
+    "reports AnyRouter HTTP %s as an endpoint failure without retrying or losing its matched method",
+    async (statusCode) => {
+      const account = buildSiteAccount({
+        site_type: SITE_TYPES.ANYROUTER,
+        checkIn: createCompatibilityCheckInConfig({
+          siteType: SITE_TYPES.ANYROUTER,
+          supported: true,
+          automaticExecutionEnabled: true,
+        }),
+      })
+      const request = vi
+        .spyOn(newApiFamilyRequests, "envelope")
+        .mockImplementation(async (_request, { endpoint }) => {
+          throw new ApiError("Request rejected", statusCode, endpoint)
+        })
+
+      const outcome = await executeSelectedCheckIn({
+        account,
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+      })
+
+      expect(outcome).toMatchObject({
+        kind: "executed",
+        methodId: AUTO_CHECKIN_METHOD_IDS.AnyrouterDailyCheckIn,
+        result: {
+          status: "failed",
+          reasonCode: "endpoint_unavailable",
+          messageKey: "autoCheckin:providerFallback.endpointNotSupported",
+        },
+        retryable: false,
+      })
+      expect(request).toHaveBeenCalledTimes(1)
+      expect(request.mock.calls[0]?.[1].endpoint).toBe("/api/user/sign_in")
+      expect(
+        resolveSelectedCheckInMethod({
+          config: account.checkIn,
+          siteType: account.site_type,
+        }),
+      ).toBe(AUTO_CHECKIN_METHOD_IDS.AnyrouterDailyCheckIn)
+      if (outcome.kind !== "executed")
+        throw new Error("Expected check-in execution")
+      expect(isSiteTypeRelatedSkipReason(outcome.result.reasonCode!)).toBe(
+        false,
+      )
+      const details = buildCheckInFeedbackDetails(
+        {
+          siteType: account.site_type,
+          baseUrl: account.site_url,
+          checkIn: account.checkIn,
+          execution: outcome.result,
+        },
+        { version: "test", platform: "test" },
+      )
+      expect(details).toContain("endpoint_unavailable")
+      expect(details).not.toContain("no_provider")
+    },
+  )
+
+  it("retires the hosted legacy method while keeping the saved account intact", async () => {
+    const account = buildSiteAccount({
+      site_url: "https://anyrouter.top",
+      site_type: SITE_TYPES.ANYROUTER,
+      checkIn: createCompatibilityCheckInConfig({
+        siteType: SITE_TYPES.ANYROUTER,
+        supported: true,
+        automaticExecutionEnabled: true,
+      }),
+    })
+    const claim = vi.spyOn(newApiFamilyRequests, "envelope")
+
+    await executeSelectedCheckIn({
+      account,
+      globalAutomaticExecutionEnabled: true,
+      context: createExecutionContext(),
+    })
+
+    expect(claim).not.toHaveBeenCalled()
+    expect(account.checkIn.selection.methodId).toBe(
+      AUTO_CHECKIN_METHOD_IDS.AnyrouterDailyCheckIn,
+    )
+  })
+
+  it("skips the retired hosted method for an account without an Access Token", async () => {
+    const base = buildSiteAccount()
+    const account = buildSiteAccount({
+      site_type: SITE_TYPES.ANYROUTER,
+      site_url: "https://anyrouter.top",
+      account_info: { ...base.account_info, access_token: "" },
+      checkIn: createCompatibilityCheckInConfig({
+        siteType: SITE_TYPES.ANYROUTER,
+        supported: true,
+        automaticExecutionEnabled: true,
+      }),
+    })
+    const request = vi.spyOn(newApiFamilyRequests, "envelope")
+
+    const outcome = await executeSelectedCheckIn({
+      account,
+      globalAutomaticExecutionEnabled: true,
+      context: createExecutionContext(),
+    })
+
+    expect(outcome).toEqual({
+      kind: "skipped",
+      reason: "method_unavailable",
+    })
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it("keeps generic provider status reads passive during execution admission", async () => {
+    const registration = getNewApiExecutionRegistration()
+    const account = createNewApiExecutionAccount()
+    const context = createExecutionContext()
+    const read = vi
+      .spyOn(registration.provider, "getStatus")
+      .mockImplementation(async () => ({
+        outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+        availability: CHECK_IN_METHOD_AVAILABILITIES.Enabled,
+        today: CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
+        evidence: {
+          source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
+          observedAt: Date.now(),
+        },
+      }))
+    vi.spyOn(registration.provider, "checkIn").mockResolvedValue({
+      status: "uncertain",
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE,
+    })
+
+    await executeSelectedCheckIn({
+      account,
+      globalAutomaticExecutionEnabled: true,
+      context,
+    })
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(read.mock.calls[0]?.[0]).not.toHaveProperty("authenticationRecovery")
+    expect(read.mock.calls[1]?.[0]).not.toHaveProperty("authenticationRecovery")
+
+    read.mockClear()
+    await refreshSelectedStatus({
+      config: account.checkIn,
+      siteType: account.site_type,
+      account,
+    })
+    expect(read).toHaveBeenCalledOnce()
+    expect(read.mock.calls[0]?.[0]).not.toHaveProperty("authenticationRecovery")
+
+    read.mockClear()
+    await executeSelectedCheckIn({
+      account,
+      globalAutomaticExecutionEnabled: false,
+      context,
+    })
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    {
+      name: "uses the new day's unchecked admission after yesterday's checked response",
+      firstChecked: true,
+      secondChecked: false,
+      rollover: "once",
+    },
+    {
+      name: "skips mutation after the new day's checked admission replaces yesterday's unchecked response",
+      firstChecked: false,
+      secondChecked: true,
+      rollover: "once",
+    },
+    {
+      name: "blocks authoritative admission when both bounded reads cross midnight",
+      firstChecked: false,
+      secondChecked: false,
+      rollover: "twice",
+    },
+    {
+      name: "uses one status read when ordinary admission stays in the same day",
+      firstChecked: false,
+      secondChecked: false,
+      rollover: "none",
+    },
+  ])(
+    "ordinary status admission: $name",
+    async ({ firstChecked, secondChecked, rollover }) => {
+      const startedAt = new Date(2026, 0, 31, 23, 59, 59).getTime()
+      const nextDayAt = startedAt + 2_000
+      vi.useFakeTimers()
+      vi.setSystemTime(startedAt)
+      try {
+        const methodId = AUTO_CHECKIN_METHOD_IDS.Sub2ApiProDailyCheckIn
+        const registration = autoCheckinMethodRegistry.resolveById(methodId)!
+        const account = buildSiteAccount({
+          site_type: SITE_TYPES.SUB2API,
+          checkIn: {
+            automaticExecutionEnabled: true,
+            selection: { mode: "manual", methodId },
+            methodKnowledge: {
+              methods: {
+                [methodId]: {
+                  detection: {
+                    outcome: "matched",
+                    evidence: { source: "probe", observedAt: startedAt },
+                  },
+                },
+              },
+            },
+          },
+        })
+        const firstStatus = {
+          outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+          availability: CHECK_IN_METHOD_AVAILABILITIES.Enabled,
+          today: firstChecked
+            ? CHECK_IN_METHOD_TODAY_STATUSES.Checked
+            : CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
+          evidence: {
+            source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
+            observedAt: startedAt,
+          },
+        }
+        const secondStatus = {
+          ...firstStatus,
+          today: secondChecked
+            ? CHECK_IN_METHOD_TODAY_STATUSES.Checked
+            : CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
+          evidence: { ...firstStatus.evidence, observedAt: nextDayAt },
+        }
+        const read = vi
+          .spyOn(registration.provider, "getStatus")
+          .mockImplementationOnce(async () => {
+            if (rollover !== "none") vi.setSystemTime(nextDayAt)
+            return firstStatus
+          })
+          .mockImplementationOnce(async () => {
+            if (rollover === "twice") vi.setSystemTime(nextDayAt + 86_400_000)
+            return secondStatus
+          })
+        const mutate = vi
+          .spyOn(registration.provider, "checkIn")
+          .mockImplementation(async (_account, context) =>
+            context.statusProof?.today ===
+            CHECK_IN_METHOD_TODAY_STATUSES.NotChecked
+              ? { status: "success" }
+              : {
+                  status: "failed",
+                  reasonCode: AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE,
+                },
+          )
+        const { revalidateAccount, currentConfig } =
+          createMergingRevalidate(account)
+
+        const result = await executeSelectedCheckIn({
+          account,
+          globalAutomaticExecutionEnabled: true,
+          context: createExecutionContext(),
+          revalidateAccount,
+        })
+        if (rollover === "twice") {
+          expect(result).toMatchObject({
+            kind: "blocked",
+            reason: "status_unavailable",
+            retryable: true,
+          })
+          expect(mutate).not.toHaveBeenCalled()
+          expect(revalidateAccount).not.toHaveBeenCalled()
+        } else {
+          const admittedStatus =
+            rollover === "none" ? firstStatus : secondStatus
+          expect(
+            currentConfig().methodKnowledge.methods[methodId]?.status,
+          ).toEqual(admittedStatus)
+          if (secondChecked) {
+            expect(result).toMatchObject({
+              kind: "skipped",
+              reason: "already_checked",
+            })
+            expect(mutate).not.toHaveBeenCalled()
+          } else {
+            expect(result).toMatchObject({
+              kind: "executed",
+              result: { status: "success" },
+            })
+            expect(mutate).toHaveBeenCalledOnce()
+            expect(mutate.mock.calls[0]?.[1].statusProof).toEqual(
+              admittedStatus,
+            )
+          }
+        }
+        expect(read).toHaveBeenCalledTimes(rollover === "none" ? 1 : 2)
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it.each([false, true])(
+    "preserves optional unavailable status policy after admission rollover (requires proof: %s)",
+    async (requiresProof) => {
+      const startedAt = new Date(2026, 0, 31, 23, 59, 59).getTime()
+      vi.useFakeTimers()
+      vi.setSystemTime(startedAt)
+      try {
+        const registration = autoCheckinMethodRegistry.resolveById(
+          AUTO_CHECKIN_METHOD_IDS.VeloeraDailyCheckIn,
+        )!
+        const account = buildSiteAccount({
+          site_type: SITE_TYPES.VELOERA,
+          checkIn: createCompatibilityCheckInConfig({
+            siteType: SITE_TYPES.VELOERA,
+            supported: true,
+            automaticExecutionEnabled: true,
+          }),
+        })
+        const read = vi
+          .spyOn(registration.provider, "getStatus")
+          .mockImplementationOnce(async () => {
+            vi.setSystemTime(startedAt + 2_000)
+            return {
+              outcome: "known",
+              availability: "enabled",
+              today: "checked",
+              evidence: { source: "probe", observedAt: startedAt },
+            }
+          })
+          .mockResolvedValueOnce(undefined)
+        const mutate = vi
+          .spyOn(registration.provider, "checkIn")
+          .mockResolvedValue({ status: "success" })
+        const result = await executeSelectedCheckIn({
+          account,
+          globalAutomaticExecutionEnabled: true,
+          context: createExecutionContext(),
+          requireStatusConfirmationBeforeMutation: requiresProof,
+        })
+        if (requiresProof) {
+          expect(result).toMatchObject({
+            kind: "blocked",
+            reason: "status_unavailable",
+            retryable: true,
+          })
+          expect(mutate).not.toHaveBeenCalled()
+        } else {
+          expect(result).toMatchObject({
+            kind: "executed",
+            result: { status: "success" },
+          })
+          expect(mutate).toHaveBeenCalledOnce()
+          expect(mutate.mock.calls[0]?.[1].statusProof).toBeUndefined()
+        }
+        expect(read).toHaveBeenCalledTimes(2)
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it("allows Xingya to confirm status inside its configured login session", async () => {
+    const registration = autoCheckinMethodRegistry.resolveById(
+      "xingya:daily-checkin",
+    )!
+    const account = buildSiteAccount({
+      site_type: SITE_TYPES.NEW_API,
+      site_url: "https://xingya.site",
+      authType: AuthTypeEnum.Cookie,
+      login: {
+        methodId: "password",
+        credentials: { username: "fixture", password: "fixture-password" },
+      },
+      checkIn: {
+        automaticExecutionEnabled: true,
+        selection: { mode: "manual", methodId: "xingya:daily-checkin" },
+        methodKnowledge: {
+          methods: {
+            "xingya:daily-checkin": {
+              detection: {
+                outcome: "matched",
+                evidence: { source: "probe", observedAt: 100 },
+              },
+            },
+          },
+        },
+      },
+    })
+    vi.spyOn(registration.provider, "getStatus").mockRejectedValue({
+      statusCode: 401,
+    })
+    const execute = vi
+      .spyOn(registration.provider, "checkIn")
+      .mockResolvedValue({ status: "success" })
+    const result = await executeSelectedCheckIn({
+      account,
+      globalAutomaticExecutionEnabled: true,
+      context: createExecutionContext(),
+    })
+    expect(result).toMatchObject({
+      kind: "executed",
+      result: { status: "success" },
+    })
+    expect(execute).toHaveBeenCalledOnce()
   })
 
   it.each([
@@ -550,7 +2112,7 @@ describe("check-in methods compatibility activation", () => {
     "does not create a selection for $name",
     async ({ outcomes, decision }) => {
       const methodIds = [
-        "new-api:daily-checkin",
+        "xingya:daily-checkin",
         "veloera:daily-checkin",
       ] as const
       const registry = createAutoCheckinMethodRegistry(
@@ -1300,23 +2862,23 @@ describe("check-in methods compatibility activation", () => {
                   evidence: { source: "probe", observedAt: 100 },
                 },
         }
-      const detect = vi
-        .spyOn(registration.provider, "detect")
-        .mockResolvedValue({
-          detection: {
-            outcome: "matched",
-            evidence: { source: "probe", observedAt: 400 },
+      const detect = mockNewApiExecutionDetection(
+        registration.provider,
+      ).mockResolvedValue({
+        detection: {
+          outcome: "matched",
+          evidence: { source: "probe", observedAt: 400 },
+        },
+        status: {
+          outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+          availability: CHECK_IN_METHOD_AVAILABILITIES.Enabled,
+          today: CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
+          evidence: {
+            source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
+            observedAt: 400,
           },
-          status: {
-            outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
-            availability: CHECK_IN_METHOD_AVAILABILITIES.Enabled,
-            today: CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
-            evidence: {
-              source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
-              observedAt: 400,
-            },
-          },
-        })
+        },
+      })
       const otherDetect = vi.spyOn(other.provider, "detect").mockResolvedValue({
         outcome: "matched",
         evidence: { source: "probe", observedAt: 400 },
@@ -1367,7 +2929,7 @@ describe("check-in methods compatibility activation", () => {
   it("does not execute or save an uncertain probe of an unrecorded manual method", async () => {
     const registration = getNewApiExecutionRegistration()
     const account = createUnrecordedMethodAccount()
-    vi.spyOn(registration.provider, "detect").mockResolvedValue({
+    mockNewApiExecutionDetection(registration.provider).mockResolvedValue({
       outcome: "unknown",
       reason: "invalid_response",
       attemptedAt: 400,
@@ -1389,10 +2951,46 @@ describe("check-in methods compatibility activation", () => {
     expect(revalidateAccount).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ["identity", "account_unavailable"],
+    ["selection", "no_selected_method"],
+    ["disabled account", "account_disabled"],
+  ] as const)(
+    "honors the changed %s returned while saving a selected method probe",
+    async (change, reason) => {
+      const registration = getNewApiExecutionRegistration()
+      const account = createUnrecordedMethodAccount()
+      mockNewApiExecutionDetection(registration.provider).mockResolvedValue({
+        outcome: "matched",
+        evidence: { source: "probe", observedAt: 400 },
+      })
+      const read = vi
+        .spyOn(registration.provider, "getStatus")
+        .mockResolvedValue(undefined)
+      const claim = vi.spyOn(registration.provider, "checkIn")
+      const persisted = { ...account, checkIn: { ...account.checkIn } }
+      if (change === "identity")
+        persisted.site_url = "https://different.example"
+      if (change === "selection")
+        persisted.checkIn.selection = { mode: "automatic" }
+      if (change === "disabled account") persisted.disabled = true
+      await expect(
+        executeSelectedCheckIn({
+          account,
+          globalAutomaticExecutionEnabled: true,
+          context: createExecutionContext(),
+          revalidateAccount: async () => persisted,
+        }),
+      ).resolves.toMatchObject({ kind: "skipped", reason })
+      expect(read).not.toHaveBeenCalled()
+      expect(claim).not.toHaveBeenCalled()
+    },
+  )
+
   it("records an unsupported manual method and does not switch away from it", async () => {
     const registration = getNewApiExecutionRegistration()
     const original = createUnrecordedMethodAccount()
-    vi.spyOn(registration.provider, "detect").mockResolvedValue({
+    mockNewApiExecutionDetection(registration.provider).mockResolvedValue({
       outcome: "unsupported",
       evidence: { source: "probe", observedAt: 400 },
     })
@@ -1426,7 +3024,9 @@ describe("check-in methods compatibility activation", () => {
   it("probes an unrecorded automatic selection and stops when support remains unknown", async () => {
     const registration = getNewApiExecutionRegistration()
     const account = createUnrecordedMethodAccount("automatic")
-    const detect = vi.spyOn(registration.provider, "detect").mockResolvedValue({
+    const detect = mockNewApiExecutionDetection(
+      registration.provider,
+    ).mockResolvedValue({
       outcome: "unknown",
       reason: "invalid_response",
       attemptedAt: 400,
@@ -1477,7 +3077,7 @@ describe("check-in methods compatibility activation", () => {
   it("skips an unrecorded manual method when its probe throws", async () => {
     const registration = getNewApiExecutionRegistration()
     const account = createUnrecordedMethodAccount()
-    vi.spyOn(registration.provider, "detect").mockRejectedValue(
+    mockNewApiExecutionDetection(registration.provider).mockRejectedValue(
       new Error("status read failed"),
     )
     const checkInRequest = vi.spyOn(registration.provider, "checkIn")
@@ -1521,7 +3121,9 @@ describe("check-in methods compatibility activation", () => {
     async (_name, revalidateAccount): Promise<void> => {
       const registration = getNewApiExecutionRegistration()
       const account = createUnrecordedMethodAccount()
-      vi.spyOn(registration.provider, "detect").mockResolvedValue({
+      const detect = mockNewApiExecutionDetection(
+        registration.provider,
+      ).mockResolvedValue({
         detection: {
           outcome: "matched",
           evidence: { source: "probe", observedAt: 400 },
@@ -1536,10 +3138,12 @@ describe("check-in methods compatibility activation", () => {
         revalidateAccount,
       })
 
+      expect(detect).toHaveBeenCalledOnce()
       expect(result).toEqual({
         kind: "blocked",
         reason: "account_unavailable",
         retryable: false,
+        completedAt: expect.any(Number),
       })
       expect(checkInRequest).not.toHaveBeenCalled()
     },
@@ -1580,11 +3184,59 @@ describe("check-in methods compatibility activation", () => {
     })
 
     expect(result.kind).toBe("executed")
-    expect(getStatus).toHaveBeenCalledTimes(2)
+    expect(getStatus).toHaveBeenCalledTimes(1)
     expect(checkInRequest).toHaveBeenCalledOnce()
     expect(getStatus.mock.invocationCallOrder[0]).toBeLessThan(
       atIndex(checkInRequest.mock.invocationCallOrder, 0),
     )
+  })
+
+  it("lets configured login confirm status despite a cached disabled method", async () => {
+    const registration = getNewApiExecutionRegistration()
+    const account = createNewApiExecutionAccount()
+    account.login = {
+      methodId: "password",
+      credentials: { username: "target", password: "fixture" },
+    }
+    account.checkIn.methodKnowledge.methods["new-api:daily-checkin"]!.status = {
+      outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+      availability: CHECK_IN_METHOD_AVAILABILITIES.Disabled,
+      today: CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
+      evidence: {
+        source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
+        observedAt: 100,
+      },
+    }
+    const checkInRequest = vi
+      .spyOn(registration.provider, "checkIn")
+      .mockResolvedValue({ status: "success" })
+    const result = await executeSelectedCheckIn({
+      account,
+      globalAutomaticExecutionEnabled: true,
+      context: createExecutionContext(),
+    })
+    expect(result.kind).toBe("executed")
+    expect(checkInRequest).toHaveBeenCalledOnce()
+  })
+
+  it("does not reuse skipped status proof when configured login is removed during revalidation", async () => {
+    const registration = getNewApiExecutionRegistration()
+    const account = createNewApiExecutionAccount()
+    account.login = {
+      methodId: "password",
+      credentials: { username: "target", password: "fixture" },
+    }
+    const latest = { ...account, login: undefined }
+    const checkInRequest = vi
+      .spyOn(registration.provider, "checkIn")
+      .mockResolvedValue({ status: "success" })
+    await executeSelectedCheckIn({
+      account,
+      globalAutomaticExecutionEnabled: true,
+      context: createExecutionContext(),
+      revalidateAccount: async () => latest,
+    })
+    expect(checkInRequest).not.toHaveBeenCalled()
   })
 
   it("does not post when execution-time status says the method is disabled", async () => {
@@ -1635,6 +3287,55 @@ describe("check-in methods compatibility activation", () => {
       retryable: true,
     })
     expect(checkInRequest).not.toHaveBeenCalled()
+  })
+
+  it("allows a later FreeGG retry after a failed preflight without submitting the claim", async () => {
+    const registration = autoCheckinMethodRegistry.resolveById(
+      AUTO_CHECKIN_METHOD_IDS.FreeGgDailyAllowance,
+    )!
+    const account = buildSiteAccount({
+      site_url: "https://freegg.app",
+      site_type: SITE_TYPES.NEW_API,
+      authType: AuthTypeEnum.AccessToken,
+      account_info: {
+        ...buildSiteAccount().account_info,
+        access_token: "freegg-token",
+      },
+      checkIn: {
+        automaticExecutionEnabled: true,
+        selection: {
+          mode: "manual",
+          methodId: AUTO_CHECKIN_METHOD_IDS.FreeGgDailyAllowance,
+        },
+        methodKnowledge: {
+          methods: {
+            [AUTO_CHECKIN_METHOD_IDS.FreeGgDailyAllowance]: {
+              detection: {
+                outcome: "matched",
+                evidence: { source: "probe", observedAt: Date.now() },
+              },
+            },
+          },
+        },
+      },
+    })
+    vi.spyOn(registration.provider, "getStatus").mockRejectedValue(
+      new TypeError("Failed to fetch"),
+    )
+    const claim = vi.spyOn(registration.provider, "checkIn")
+
+    expect(
+      await executeSelectedCheckIn({
+        account,
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+      }),
+    ).toMatchObject({
+      kind: "blocked",
+      reason: "network_error",
+      retryable: true,
+    })
+    expect(claim).not.toHaveBeenCalled()
   })
 
   it("blocks the initial New API mutation when status readback is invalid", async () => {
@@ -1779,7 +3480,12 @@ describe("check-in methods compatibility activation", () => {
           context: createExecutionContext(),
           requireStatusConfirmationBeforeMutation,
         })
-        expect(result).toEqual(expected)
+        expect(result).toEqual({
+          ...expected,
+          ...(expected.kind === "blocked"
+            ? { completedAt: expect.any(Number) }
+            : {}),
+        })
       }
       expect(mutate).not.toHaveBeenCalled()
     },
@@ -1812,6 +3518,7 @@ describe("check-in methods compatibility activation", () => {
         kind: "blocked",
         reason: expectedReason,
         retryable: true,
+        completedAt: expect.any(Number),
       })
       expect(mutate).not.toHaveBeenCalled()
     },
@@ -1890,7 +3597,7 @@ describe("check-in methods compatibility activation", () => {
     expect(result).toMatchObject({ kind: "executed", retryable: true })
   })
 
-  it.each(["uncertain", "manual_verification"])(
+  it.each(["uncertain", "manual_verification", "upstream_rejection"])(
     "reconciles %s with one authoritative checked read",
     async (outcome) => {
       const registration = getNewApiExecutionRegistration()
@@ -1929,7 +3636,10 @@ describe("check-in methods compatibility activation", () => {
             reasonCode:
               outcome === "uncertain"
                 ? AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED
-                : AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+                : outcome === "upstream_rejection"
+                  ? AUTO_CHECKIN_SKIP_REASON.UPSTREAM_ERROR
+                  : AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+            rawMessage: "Turnstile 校验失败，请刷新重试！",
           }
         },
       )
@@ -1943,9 +3653,17 @@ describe("check-in methods compatibility activation", () => {
       expect(result).toMatchObject({
         kind: "executed",
         methodId: "new-api:daily-checkin",
-        result: { status: "success", reconciliation: "checked" },
+        result: {
+          status:
+            outcome === "upstream_rejection" ? "already_checked" : "success",
+          reconciliation: "checked",
+        },
         retryable: false,
       })
+      if (result.kind === "executed") {
+        expect(result.result.rawMessage).toBeUndefined()
+        expect(result.result.reasonCode).toBeUndefined()
+      }
       expect(requestOrder).toEqual([
         "status-before",
         "mutation",
@@ -1954,9 +3672,333 @@ describe("check-in methods compatibility activation", () => {
     },
   )
 
-  it.each(["checked", "not_checked", "unavailable"] as const)(
-    "preserves a confirmed grant and its reward after final readback is %s",
-    async (finalStatus) => {
+  it("reuses post-attempt confirmation from the provider without another status query", async () => {
+    const registration = getNewApiExecutionRegistration()
+    const account = createNewApiExecutionAccount()
+    const eligible = {
+      outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+      availability: CHECK_IN_METHOD_AVAILABILITIES.Enabled,
+      today: CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
+      evidence: {
+        source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
+        observedAt: Date.now(),
+      },
+    }
+    const read = vi
+      .spyOn(registration.provider, "getStatus")
+      .mockResolvedValue(eligible)
+    const mutate = vi
+      .spyOn(registration.provider, "checkIn")
+      .mockImplementation(async () => ({
+        status: "failed",
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.UPSTREAM_REJECTED,
+        rawMessage: "verification rejected",
+        confirmation: {
+          kind: "observed",
+          accountId: account.id,
+          siteUrl: account.site_url,
+          userId: String(account.account_info.id),
+          observedAt: Date.now(),
+          status: {
+            ...eligible,
+            today: CHECK_IN_METHOD_TODAY_STATUSES.Checked,
+            evidence: { ...eligible.evidence, observedAt: Date.now() },
+          },
+        },
+      }))
+
+    const outcome = await executeSelectedCheckIn({
+      account,
+      globalAutomaticExecutionEnabled: true,
+      context: createExecutionContext(),
+    })
+    expect(outcome).toMatchObject({
+      kind: "executed",
+      confirmation: { kind: "observed" },
+      result: {
+        status: "already_checked",
+        messageKey: "autoCheckin:providerFallback.alreadyCheckedToday",
+        reconciliation: "checked",
+      },
+      retryable: false,
+    })
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(mutate).toHaveBeenCalledTimes(1)
+    if (outcome.kind === "executed") {
+      expect(outcome.result.rawMessage).toBeUndefined()
+      expect(outcome.result).not.toHaveProperty("confirmation")
+    }
+  })
+
+  it.each(
+    [
+      "identity",
+      "account",
+      "site",
+      "stale",
+      "pre_admission",
+      "future",
+      "legacy",
+    ].flatMap((invalidScope) =>
+      (["failed", "success", "already_checked"] as const).map((status) => ({
+        invalidScope,
+        status,
+      })),
+    ),
+  )(
+    "does not reuse invalid $invalidScope confirmation for $status",
+    async ({ invalidScope, status }) => {
+      const registration = getNewApiExecutionRegistration()
+      const account = createNewApiExecutionAccount()
+      const eligible = {
+        outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+        availability: CHECK_IN_METHOD_AVAILABILITIES.Enabled,
+        today: CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
+        evidence: {
+          source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
+          observedAt: Date.now(),
+        },
+      }
+      const read = vi
+        .spyOn(registration.provider, "getStatus")
+        .mockResolvedValue(eligible)
+      vi.spyOn(registration.provider, "checkIn").mockImplementation(
+        async () => ({
+          ...(status === "failed"
+            ? {
+                status,
+                reasonCode: AUTO_CHECKIN_SKIP_REASON.UPSTREAM_REJECTED,
+                rawMessage: "claim rejected",
+              }
+            : {
+                status,
+                reward: { quota: 100 },
+                rawMessage: "observed completion",
+              }),
+          confirmation: {
+            kind: "observed",
+            accountId:
+              invalidScope === "account" ? "another-account" : account.id,
+            siteUrl:
+              invalidScope === "site"
+                ? "https://another.example"
+                : account.site_url,
+            userId:
+              invalidScope === "identity"
+                ? "another-user"
+                : String(account.account_info.id),
+            observedAt:
+              Date.now() +
+              (invalidScope === "stale"
+                ? -60_000
+                : invalidScope === "future"
+                  ? 60_000
+                  : 0),
+            status: {
+              ...eligible,
+              today: CHECK_IN_METHOD_TODAY_STATUSES.Checked,
+              evidence:
+                invalidScope === "legacy"
+                  ? {
+                      source:
+                        CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.LegacyMigration,
+                      legacyObservedAt: Date.now(),
+                    }
+                  : {
+                      ...eligible.evidence,
+                      observedAt:
+                        Date.now() -
+                        (invalidScope === "pre_admission" ? 60_000 : 0),
+                    },
+            },
+          },
+        }),
+      )
+      const outcome = await executeSelectedCheckIn({
+        account,
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+      })
+      expect(outcome).toMatchObject({
+        kind: "executed",
+        result:
+          status === "failed"
+            ? { status: "failed", rawMessage: "claim rejected" }
+            : {
+                status: "failed",
+                reasonCode: "checkin_unconfirmed",
+                reconciliation: "not_checked",
+              },
+      })
+      if (outcome.kind === "executed" && status !== "failed") {
+        expect(outcome.result.reward).toBeUndefined()
+        expect(outcome.result.rawMessage).toBeUndefined()
+      }
+      expect(read).toHaveBeenCalledTimes(2)
+    },
+  )
+
+  it.each([
+    {
+      methodId: AUTO_CHECKIN_METHOD_IDS.AnyrouterDailyCheckIn,
+      siteType: SITE_TYPES.ANYROUTER,
+      siteUrl: "https://anyrouter-mirror.example.invalid",
+    },
+    {
+      methodId: AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn,
+      siteType: SITE_TYPES.NEW_API,
+      siteUrl: "https://agentrouter.org",
+    },
+  ])(
+    "records unsupported readback for $methodId without immediately replaying a mutation",
+    async ({ methodId, siteType, siteUrl }) => {
+      const registration = autoCheckinMethodRegistry.resolveById(methodId)!
+      const account = buildSiteAccount({
+        site_type: siteType,
+        site_url: siteUrl,
+        checkIn: {
+          ...createCompatibilityCheckInConfig({
+            siteType,
+            supported: true,
+            automaticExecutionEnabled: true,
+          }),
+          selection: { mode: "manual", methodId },
+          methodKnowledge: {
+            methods: {
+              [methodId]: {
+                detection: {
+                  outcome: "matched",
+                  evidence: { source: "probe", observedAt: Date.now() },
+                },
+              },
+            },
+          },
+        },
+      })
+      const mutate = vi
+        .spyOn(registration.provider, "checkIn")
+        .mockResolvedValue({
+          status: "uncertain",
+          reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+        })
+      const outcome = await executeSelectedCheckIn({
+        account,
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+      })
+      expect(outcome).toMatchObject({
+        kind: "executed",
+        confirmation: { kind: "unsupported" },
+        result: { status: "uncertain" },
+        retryable: true,
+      })
+      expect(registration.provider.getStatus).toBeUndefined()
+      expect(mutate).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it.each(
+    [
+      {
+        methodId: AUTO_CHECKIN_METHOD_IDS.WongGongyiDailyCheckIn,
+        siteType: SITE_TYPES.WONG_GONGYI,
+      },
+      {
+        methodId: AUTO_CHECKIN_METHOD_IDS.VeloeraDailyCheckIn,
+        siteType: SITE_TYPES.VELOERA,
+      },
+    ].flatMap((method) =>
+      ["checked", "not_checked", "unavailable"].map((finalStatus) => ({
+        ...method,
+        finalStatus,
+      })),
+    ),
+  )(
+    "reconciles a rejected $methodId claim with $finalStatus readback",
+    async ({ methodId, siteType, finalStatus }) => {
+      const registration = autoCheckinMethodRegistry.resolveById(methodId)!
+      const account = buildSiteAccount({
+        site_type: siteType,
+        checkIn: createCompatibilityCheckInConfig({
+          siteType,
+          supported: true,
+          automaticExecutionEnabled: true,
+        }),
+      })
+      const eligible = {
+        outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+        availability: CHECK_IN_METHOD_AVAILABILITIES.Enabled,
+        today: CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
+        evidence: {
+          source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
+          observedAt: Date.now(),
+        },
+      }
+      const read = vi
+        .spyOn(registration.provider, "getStatus")
+        .mockResolvedValueOnce(eligible)
+        .mockResolvedValueOnce(
+          finalStatus === "unavailable"
+            ? undefined
+            : {
+                ...eligible,
+                today:
+                  finalStatus === "checked"
+                    ? CHECK_IN_METHOD_TODAY_STATUSES.Checked
+                    : CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
+              },
+        )
+      const mutate = vi
+        .spyOn(registration.provider, "checkIn")
+        .mockResolvedValue({
+          status: "failed",
+          reasonCode: AUTO_CHECKIN_SKIP_REASON.UPSTREAM_REJECTED,
+          rawMessage: "verification rejected",
+        })
+
+      const outcome = await executeSelectedCheckIn({
+        account,
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+      })
+      if (finalStatus === "checked") {
+        expect(outcome).toMatchObject({
+          kind: "executed",
+          methodId,
+          retryable: false,
+          result: {
+            status: "already_checked",
+            messageKey: "autoCheckin:providerFallback.alreadyCheckedToday",
+            reconciliation: "checked",
+          },
+        })
+      } else {
+        expect(outcome).toMatchObject({
+          kind: "executed",
+          methodId,
+          result: {
+            status: "failed",
+            reasonCode: "upstream_rejected",
+            rawMessage: "verification rejected",
+          },
+        })
+      }
+      if (outcome.kind === "executed" && finalStatus === "checked") {
+        expect(outcome.result.reasonCode).toBeUndefined()
+        expect(outcome.result.rawMessage).toBeUndefined()
+      }
+      expect(read).toHaveBeenCalledTimes(2)
+      expect(mutate).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it.each([
+    AUTO_CHECKIN_SKIP_REASON.NETWORK_ERROR,
+    AUTO_CHECKIN_SKIP_REASON.TIMEOUT,
+    AUTO_CHECKIN_SKIP_REASON.SOURCE_UNAVAILABLE,
+  ])(
+    "confirms completion after a recoverable %s failure",
+    async (reasonCode) => {
       const registration = getNewApiExecutionRegistration()
       const eligible = {
         outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
@@ -1964,40 +4006,150 @@ describe("check-in methods compatibility activation", () => {
         today: CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
         evidence: {
           source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
-          observedAt: 200,
+          observedAt: Date.now(),
         },
       }
-      const read = vi
-        .spyOn(registration.provider, "getStatus")
+      vi.spyOn(registration.provider, "getStatus")
         .mockResolvedValueOnce(eligible)
-      if (finalStatus === "unavailable")
-        read.mockRejectedValueOnce(new TypeError("Failed to fetch"))
-      else read.mockResolvedValueOnce({ ...eligible, today: finalStatus })
-      const grant = {
-        status: "success" as const,
-        reward: { quota: 95000 },
-        messageKey: "autoCheckin:providerFallback.checkinSuccessful",
-        data: { rewardAmount: 0.19 },
-      }
-      vi.spyOn(registration.provider, "checkIn").mockResolvedValue(grant)
-
-      await expect(
-        executeSelectedCheckIn({
-          account: createNewApiExecutionAccount(),
-          globalAutomaticExecutionEnabled: true,
-          context: createExecutionContext(),
-        }),
-      ).resolves.toMatchObject({
+        .mockResolvedValueOnce({
+          ...eligible,
+          today: CHECK_IN_METHOD_TODAY_STATUSES.Checked,
+        })
+      const mutate = vi
+        .spyOn(registration.provider, "checkIn")
+        .mockResolvedValue({
+          status: "failed",
+          reasonCode,
+          rawMessage: "original transport failure",
+          messageKey: `autoCheckin:skipReasons.${reasonCode}`,
+        })
+      const execution = await executeSelectedCheckIn({
+        account: createNewApiExecutionAccount(),
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+      })
+      expect(execution).toMatchObject({
         kind: "executed",
-        result: grant,
+        result: {
+          status: "already_checked",
+          messageKey: "autoCheckin:providerFallback.alreadyCheckedToday",
+        },
         retryable: false,
       })
-      expect(read).toHaveBeenCalledTimes(2)
+      if (execution.kind === "executed") {
+        expect(execution.result.reasonCode).toBeUndefined()
+        expect(execution.result.rawMessage).toBeUndefined()
+        expect(execution.result.reward).toBeUndefined()
+      }
+      expect(mutate).toHaveBeenCalledOnce()
     },
   )
 
+  it.each(["unchecked", "unavailable", "repeated_rollover"])(
+    "discards a final status response crossing midnight (%s)",
+    async (secondRead) => {
+      const startedAt = new Date(2026, 0, 31, 23, 59, 59).getTime()
+      vi.useFakeTimers()
+      vi.setSystemTime(startedAt)
+      try {
+        const registration = getNewApiExecutionRegistration()
+        const status = {
+          outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+          availability: CHECK_IN_METHOD_AVAILABILITIES.Enabled,
+          today: CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
+          evidence: {
+            source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
+            observedAt: startedAt,
+          },
+        }
+        const read = vi
+          .spyOn(registration.provider, "getStatus")
+          .mockResolvedValueOnce(status)
+          .mockImplementationOnce(async () => {
+            vi.setSystemTime(startedAt + 2_000)
+            return { ...status, today: CHECK_IN_METHOD_TODAY_STATUSES.Checked }
+          })
+          .mockImplementationOnce(async () => {
+            if (secondRead === "unavailable") return undefined
+            if (secondRead === "repeated_rollover")
+              vi.setSystemTime(startedAt + 86_402_000)
+            return {
+              ...status,
+              today:
+                secondRead === "unchecked"
+                  ? CHECK_IN_METHOD_TODAY_STATUSES.NotChecked
+                  : CHECK_IN_METHOD_TODAY_STATUSES.Checked,
+              evidence: { ...status.evidence, observedAt: Date.now() },
+            }
+          })
+        const mutate = vi
+          .spyOn(registration.provider, "checkIn")
+          .mockResolvedValue({
+            status: "uncertain",
+            reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+          })
+        const outcome = await executeSelectedCheckIn({
+          account: createNewApiExecutionAccount(),
+          globalAutomaticExecutionEnabled: true,
+          context: createExecutionContext(),
+        })
+        expect(outcome).toMatchObject({
+          kind: "executed",
+          result: {
+            status: secondRead === "unchecked" ? "failed" : "uncertain",
+            reconciliation:
+              secondRead === "unchecked" ? "not_checked" : "unavailable",
+          },
+        })
+        expect(read).toHaveBeenCalledTimes(3)
+        expect(mutate).toHaveBeenCalledOnce()
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
+
+  it("uses a confirmed grant and its reward without querying status again", async () => {
+    const registration = getNewApiExecutionRegistration()
+    const eligible = {
+      outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+      availability: CHECK_IN_METHOD_AVAILABILITIES.Enabled,
+      today: CHECK_IN_METHOD_TODAY_STATUSES.NotChecked,
+      evidence: {
+        source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
+        observedAt: 200,
+      },
+    }
+    const read = vi
+      .spyOn(registration.provider, "getStatus")
+      .mockResolvedValueOnce(eligible)
+    read.mockRejectedValueOnce(new TypeError("no additional query is needed"))
+    const grant = {
+      status: "success" as const,
+      reward: { quota: 95000 },
+      messageKey: "autoCheckin:providerFallback.checkinSuccessful",
+      data: { rewardAmount: 0.19 },
+    }
+    vi.spyOn(registration.provider, "checkIn").mockResolvedValue(grant)
+
+    await expect(
+      executeSelectedCheckIn({
+        account: createNewApiExecutionAccount(),
+        globalAutomaticExecutionEnabled: true,
+        context: createExecutionContext(),
+      }),
+    ).resolves.toMatchObject({
+      kind: "executed",
+      result: grant,
+      confirmation: { kind: "response" },
+      retryable: false,
+    })
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
   it.each([
     AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
+    AUTO_CHECKIN_SKIP_REASON.PERMISSION_DENIED,
     AUTO_CHECKIN_SKIP_REASON.ACCOUNT_UNAVAILABLE,
     AUTO_CHECKIN_SKIP_REASON.ACCOUNT_STATE_WRITE_FAILED,
   ])("preserves definitive %s after a checked readback", async (reasonCode) => {

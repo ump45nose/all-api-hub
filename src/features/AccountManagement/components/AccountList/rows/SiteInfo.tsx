@@ -3,19 +3,24 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { LdohIcon } from "~/components/icons/LdohIcon"
+import { HelpHintIcon } from "~/components/icons/productIcons"
 import { WorkflowTransitionIcon } from "~/components/icons/WorkflowTransitionIcon"
 import Tooltip from "~/components/Tooltip"
 import { Badge, BodySmall, Button, IconButton } from "~/components/ui"
+import { isUnknownAccountSiteType } from "~/constants/siteType"
 import { useAccountActionsContext } from "~/features/AccountManagement/actions/AccountActionsContext"
+import { ACCOUNT_FORM_SECTIONS } from "~/features/AccountManagement/components/AccountDialog/form/accountFormSections"
 import type { SearchResultWithHighlight } from "~/features/AccountManagement/components/AccountList/filtering/useAccountSearch"
 import { SiteInfoCheckInIndicators } from "~/features/AccountManagement/components/AccountList/rows/SiteInfoCheckInIndicators"
 import { SiteInfoDetails } from "~/features/AccountManagement/components/AccountList/rows/SiteInfoDetails"
 import { SiteInfoHealthIndicator } from "~/features/AccountManagement/components/AccountList/rows/SiteInfoHealthIndicator"
 import { SiteInfoHighlightedText } from "~/features/AccountManagement/components/AccountList/rows/SiteInfoHighlightedText"
 import { useAccountDataContext } from "~/features/AccountManagement/data/AccountDataContext"
+import { useAccountDialogActions } from "~/features/AccountManagement/dialogs/useDialogStateContext"
 import { ACCOUNT_MANAGEMENT_TEST_IDS } from "~/features/AccountManagement/testIds"
 import { useLdohSiteLookupContext } from "~/features/LdohSiteLookup/hooks/LdohSiteLookupContext"
 import toast from "~/lib/notify"
+import { ACCOUNT_CONTEXT_BOOSTS } from "~/services/preferences/utils/sortingPriority"
 import type { DisplaySiteData } from "~/types"
 import { createTab } from "~/utils/browser/tabs"
 import { getErrorMessage } from "~/utils/core/error"
@@ -73,9 +78,10 @@ export default function SiteInfo({
     : undefined
   // Both related-page tiers share one badge; the viewed tab only changes ordering.
   const isRelatedPageOpen =
-    contextBoost === "open-tabs" || contextBoost === "active-tab"
+    contextBoost === ACCOUNT_CONTEXT_BOOSTS.OpenTabs ||
+    contextBoost === ACCOUNT_CONTEXT_BOOSTS.ActiveTab
   const contextHint =
-    contextBoost === "current-site"
+    contextBoost === ACCOUNT_CONTEXT_BOOSTS.CurrentSite
       ? t("list.site.currentSiteBoostHint")
       : isRelatedPageOpen
         ? t("list.site.openTabsBoostHint")
@@ -87,6 +93,7 @@ export default function SiteInfo({
   const isRefreshLocked = isRefreshing || activeRefreshTarget !== null
   const isAccountDisabled = site.disabled === true
   const ldohSearchUrl = getLdohSearchUrlForAccountUrl(site.baseUrl)
+  const { openEditAccount } = useAccountDialogActions()
   const siteTypeLabel = t("list.site.siteType")
   const openSiteTooltip =
     site.name && site.name.trim() !== (site.baseUrl ?? "").trim()
@@ -157,8 +164,8 @@ export default function SiteInfo({
   }
 
   return (
-    <div className="gap-y-density-2 flex w-full min-w-0 items-center gap-x-2">
-      <div className="gap-y-density-2 flex shrink-0 flex-col items-center justify-center gap-x-2 self-stretch">
+    <div className="flex w-full min-w-0 items-center gap-x-2 gap-y-density-2 @max-sm/account-row:contents">
+      <div className="flex shrink-0 flex-col items-center justify-center gap-x-2 gap-y-density-2 self-stretch @max-sm/account-row:col-start-1 @max-sm/account-row:row-span-2 @max-sm/account-row:row-start-1 @max-sm/account-row:self-start @max-sm/account-row:pt-1">
         <SiteInfoHealthIndicator
           site={site}
           isRefreshing={isRefreshing}
@@ -178,7 +185,7 @@ export default function SiteInfo({
               aria-label={pinTooltipLabel}
             >
               <Pin
-                className="dark:text-muted-foreground text-faint-foreground h-3 w-3 -rotate-12 transition-colors"
+                className="h-3 w-3 -rotate-12 text-faint-foreground transition-colors dark:text-muted-foreground"
                 aria-hidden="true"
               />
             </IconButton>
@@ -186,9 +193,9 @@ export default function SiteInfo({
         )}
       </div>
 
-      <div className="min-w-0 flex-1">
-        <div className="gap-y-density-1 flex flex-wrap items-center gap-x-1.5 sm:gap-x-2">
-          <div className="gap-y-density-1-5 flex min-w-0 flex-wrap items-center gap-x-1.5">
+      <div className="min-w-0 flex-1 @max-sm/account-row:contents">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-density-1 sm:gap-x-2 @max-sm/account-row:col-span-2 @max-sm/account-row:col-start-2 @max-sm/account-row:row-start-1 @max-sm/account-row:flex-col @max-sm/account-row:items-start @max-sm/account-row:self-start @max-sm/account-row:overflow-x-clip">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-density-1-5">
             {(contextBoost || isDetectedAccount) && (
               <Tooltip content={contextHint} anchorAsChild position="top">
                 <Badge
@@ -212,35 +219,66 @@ export default function SiteInfo({
                 {t("list.site.disabled")}
               </Badge>
             )}
-            <Tooltip
-              content={`${siteTypeLabel}: ${site.siteType}`}
-              position="top"
-            >
-              <Badge
-                variant="secondary"
-                size="sm"
-                className="max-w-[10rem] shrink-0 truncate whitespace-nowrap"
+            {isUnknownAccountSiteType(site.siteType) ? (
+              <Tooltip
+                anchorAsChild
+                position="top"
+                positionStrategy="fixed"
+                portalContainer={document.body}
+                className="max-w-[min(20rem,calc(100vw-4rem))] opacity-100"
+                content={t("list.site.unrecognizedTooltip")}
               >
-                {site.siteType}
-              </Badge>
-            </Tooltip>
+                <Badge
+                  asChild
+                  variant={isAccountDisabled ? "secondary" : "warning"}
+                  size="sm"
+                  className="border-dashed border-current/50 whitespace-nowrap"
+                >
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      openEditAccount(site, {
+                        focusSection: ACCOUNT_FORM_SECTIONS.SITE_INFO,
+                      })
+                    }}
+                  >
+                    <HelpHintIcon aria-hidden="true" />
+                    {t("list.site.unrecognized")}
+                  </button>
+                </Badge>
+              </Tooltip>
+            ) : (
+              <Tooltip
+                content={`${siteTypeLabel}: ${site.siteType}`}
+                position="top"
+              >
+                <Badge
+                  variant="secondary"
+                  size="sm"
+                  className="max-w-[10rem] shrink-0 truncate whitespace-nowrap"
+                >
+                  {site.siteType}
+                </Badge>
+              </Tooltip>
+            )}
           </div>
 
-          <div className="gap-y-density-1 flex min-w-0 items-center gap-x-0.5 sm:gap-x-1">
+          <div className="flex min-w-0 items-center gap-x-0.5 gap-y-density-1 sm:gap-x-1 @max-sm/account-row:order-first @max-sm/account-row:min-h-6 @max-sm/account-row:w-full">
             {/* Keep the site URL clickable even when the account is disabled so users can still open the provider site. */}
             {/* Avoid `bleed`/non-shrinking button layout that can overflow into the action buttons column. */}
             <Button
               type="button"
               variant="link"
               size="sm"
-              className="group/site-link h-auto min-h-0 min-w-0 flex-1 shrink items-center justify-start gap-x-0.5 p-0 text-left has-[>svg]:p-0 has-[>svg]:px-0"
+              className="group/site-link h-auto min-h-0 min-w-0 flex-1 shrink items-center justify-start gap-x-0.5 p-0 text-left has-[>svg]:p-0 has-[>svg]:px-0 @max-sm/account-row:focus-visible:ring-inset"
               title={openSiteTooltip}
               onClick={handleOpenAccountSite}
               data-testid={ACCOUNT_MANAGEMENT_TEST_IDS.rowOpenButton}
             >
               <BodySmall
                 weight="medium"
-                className="group-hover/site-link:text-primary min-w-0 truncate transition-colors"
+                className="min-w-0 truncate transition-colors group-hover/site-link:text-primary"
               >
                 <SiteInfoHighlightedText
                   fragments={highlights?.name}
@@ -248,7 +286,7 @@ export default function SiteInfo({
                 />
               </BodySmall>
               <WorkflowTransitionIcon
-                className="text-muted-foreground group-hover/site-link:text-primary group-focus-visible/site-link:text-primary h-3 w-3 shrink-0 opacity-40 transition-all group-hover/site-link:opacity-100 group-focus-visible/site-link:opacity-100"
+                className="h-3 w-3 shrink-0 text-muted-foreground opacity-40 transition-all group-hover/site-link:text-primary group-hover/site-link:opacity-100 group-focus-visible/site-link:text-primary group-focus-visible/site-link:opacity-100"
                 aria-hidden="true"
               />
             </Button>
@@ -286,11 +324,13 @@ export default function SiteInfo({
           </div>
         </div>
 
-        <SiteInfoDetails
-          site={site}
-          highlights={highlights}
-          showCreatedAt={showCreatedAt}
-        />
+        <div className="min-w-0 @max-sm/account-row:col-span-2 @max-sm/account-row:col-start-3 @max-sm/account-row:row-start-2 @max-sm/account-row:flex @max-sm/account-row:flex-col @max-sm/account-row:items-end @max-sm/account-row:pe-7 @max-sm/account-row:[&>div]:max-w-full">
+          <SiteInfoDetails
+            site={site}
+            highlights={highlights}
+            showCreatedAt={showCreatedAt}
+          />
+        </div>
       </div>
     </div>
   )

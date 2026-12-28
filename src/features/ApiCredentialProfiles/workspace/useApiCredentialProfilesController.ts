@@ -92,7 +92,7 @@ export function useApiCredentialProfilesController() {
     "messages",
     "settings",
   ])
-  const { managedSiteType } = useUserPreferencesContext()
+  const { managedSiteType, updateManagedSiteType } = useUserPreferencesContext()
 
   const managedSiteLabel = getManagedSiteLabel(t, managedSiteType)
 
@@ -196,7 +196,7 @@ export function useApiCredentialProfilesController() {
         await navigator.clipboard.writeText(value)
         toast.success(successMessage)
       } catch {
-        toast.error(t("apiCredentialProfiles:messages.copyFailed"))
+        toast.error(t("common:feedback.copyFailed"))
       }
     },
     [t],
@@ -244,9 +244,9 @@ export function useApiCredentialProfilesController() {
     (profileId: string) => {
       const target = createProfileVerificationHistoryTarget(profileId)
       return target
-        ? verificationSummariesByKey[
+        ? (verificationSummariesByKey[
             serializeVerificationHistoryTarget(target)
-          ] ?? null
+          ] ?? null)
         : null
     },
     [verificationSummariesByKey],
@@ -278,6 +278,7 @@ export function useApiCredentialProfilesController() {
     toggleKeyVisibility,
 
     managedSiteType,
+    updateManagedSiteType,
     managedSiteLabel,
 
     isEditorOpen,

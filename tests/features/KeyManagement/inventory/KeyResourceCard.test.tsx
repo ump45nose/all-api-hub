@@ -2,26 +2,42 @@ import userEvent from "@testing-library/user-event"
 import { useState, type ReactElement } from "react"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 
+import Tooltip from "~/components/Tooltip"
+import { SITE_TYPES } from "~/constants/siteType"
 import {
   KEY_RESOURCE_CONTENT_LAYOUTS,
   KeyResourceActionGroup,
+  KeyResourceActionToolbar,
   KeyResourceCard,
   KeyResourceCardHeader,
   KeyResourceFactList,
   KeyResourceSecretDisplay,
 } from "~/features/KeyManagement/inventory/KeyResourceCard"
+import { getAccountKeyResourceCardAdapter } from "~/features/KeyManagement/presentation/accountKeyResourcePresentation"
+import {
+  KEY_RESOURCE_CARD_STATUSES,
+  KEY_RESOURCE_DETAIL_STATUSES,
+  KEY_RESOURCE_FACT_LAYOUTS,
+} from "~/features/KeyManagement/presentation/keyResourceCard"
 import type { KeyResourceCardPresentation } from "~/features/KeyManagement/presentation/keyResourceCard"
 import { KEY_MANAGEMENT_TEST_IDS } from "~/features/KeyManagement/testIds"
 import enCommon from "~/locales/en/common.json"
 import enKeyManagement from "~/locales/en/keyManagement.json"
+import {
+  ASSET_KINDS,
+  BUDGET_LIMIT_STATES,
+  BUDGET_WINDOW_KINDS,
+} from "~/services/amounts/financialConstants"
+import { keyBudgetFact } from "~/services/apiAdapters/accountKeyResources/budgetFacts"
+import { TIME_DISPLAY_MODES } from "~/utils/core/timeDisplay"
 import { testI18n } from "~~/tests/test-utils/i18n"
-import { render, screen, within } from "~~/tests/test-utils/render"
+import { act, render, screen, within } from "~~/tests/test-utils/render"
 
 const presentation: KeyResourceCardPresentation = {
   id: "key-example",
   title: "Example key",
   accountLabel: "Account example",
-  status: "active",
+  status: KEY_RESOURCE_CARD_STATUSES.Active,
   statusLabel: "Active",
   secretAvailability: "recoverable",
   secretAvailabilityMessage:
@@ -50,6 +66,155 @@ function renderKeyResourceCard(ui: ReactElement) {
 }
 
 describe("KeyResourceCard", () => {
+  it("keeps long model scopes scrollable without constraining the routing label", () => {
+    const models = Array.from(
+      { length: 90 },
+      (_, index) => "model-" + index,
+    ).join(", ")
+    renderKeyResourceCard(
+      <KeyResourceFactList
+        facts={[
+          {
+            id: "route",
+            label: "Route",
+            value: "Automatic",
+            layout: KEY_RESOURCE_FACT_LAYOUTS.Stacked,
+          },
+          {
+            id: "models",
+            label: "Models",
+            value: models,
+            layout: KEY_RESOURCE_FACT_LAYOUTS.Scrollable,
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByText(models)).toHaveClass("overflow-y-auto")
+    expect(screen.getByText(models).parentElement).toHaveClass("col-span-full")
+    expect(screen.getByText("Automatic")).not.toHaveClass("overflow-y-auto")
+  })
+
+  it("renders timestamp facts by purpose while keeping exact deadlines", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date(2026, 10, 28, 14, 30))
+    try {
+      const now = Date.now()
+      renderKeyResourceCard(
+        <KeyResourceFactList
+          facts={[
+            {
+              id: "created",
+              label: "Created",
+              value: "fallback",
+              timestamp: {
+                value: now - 14 * 86_400_000,
+                mode: TIME_DISPLAY_MODES.Auto,
+              },
+            },
+            {
+              id: "used",
+              label: "Last used",
+              value: "fallback",
+              timestamp: {
+                value: now - 14 * 86_400_000,
+                mode: TIME_DISPLAY_MODES.Relative,
+              },
+            },
+            {
+              id: "expiry",
+              label: "Expires",
+              value: "fallback",
+              timestamp: {
+                value: new Date(2026, 11, 1, 12, 45, 30).getTime(),
+                mode: TIME_DISPLAY_MODES.Absolute,
+              },
+            },
+          ]}
+        />,
+      )
+      expect(screen.getByText("11/14 14:30")).toBeVisible()
+      expect(screen.getByText("14 days ago")).toBeVisible()
+      expect(screen.getByText("2026/12/01 12:45:30")).toBeVisible()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it("shows compact budget metrics and reveals their exact values through key details", async () => {
+    const user = userEvent.setup()
+    const ref = {
+      accountId: "account",
+      siteType: SITE_TYPES.NEW_API,
+      scopeKey: "account",
+      resourceId: "key",
+    }
+    const budget = keyBudgetFact(
+      ref,
+      { authority: "https://fixture.invalid", observedAt: 1 },
+      {
+        fieldId: "spending",
+        operation: "fixture",
+        asset: { kind: ASSET_KINDS.Currency, code: "USD" },
+        limitState: BUDGET_LIMIT_STATES.Finite,
+        remaining: "2.469134",
+        used: "0.000642",
+        window: { kind: BUDGET_WINDOW_KINDS.Lifetime },
+      },
+    )
+    const card = getAccountKeyResourceCardAdapter(
+      SITE_TYPES.NEW_API,
+    ).buildPresentation(
+      {
+        kind: "account-key-resource",
+        rowKey: "key",
+        accountId: "account",
+        accountName: "Example",
+        scopeName: "Account",
+        facts: {
+          ref,
+          displayName: "Example key",
+          maskedLabel: "masked",
+          status: "enabled",
+          fields: [],
+          actions: { canUpdate: true, canDelete: true },
+          detailAvailability: "complete",
+          displayFacts: [budget],
+        },
+      },
+      testI18n.t,
+      { hasAssociatedSecret: false },
+    )
+    function BudgetCard() {
+      const [expanded, setExpanded] = useState(false)
+      return (
+        <KeyResourceCard
+          presentation={card}
+          secret="masked"
+          isDetailsExpanded={expanded}
+          onDetailsExpandedChange={setExpanded}
+        />
+      )
+    }
+    renderKeyResourceCard(<BudgetCard />)
+    const summary = screen.getByTestId(
+      KEY_MANAGEMENT_TEST_IDS.keyResourceSummaryFacts,
+    )
+    const metrics = within(summary).getByRole("group", {
+      name: "Spending budget",
+    })
+    expect(metrics).toHaveTextContent("USD 2.47")
+    expect(metrics).toHaveTextContent("<USD 0.01")
+    expect(metrics).not.toHaveTextContent("N/A")
+    expect(metrics).not.toHaveTextContent("2.469134")
+    await user.click(
+      screen.getByRole("button", { name: "View details for Example key" }),
+    )
+    const details = screen.getByRole("region", {
+      name: "View details for Example key",
+    })
+    expect(details).toHaveTextContent("USD 2.469134")
+    expect(details).toHaveTextContent("USD 0.000642")
+    expect(details).toHaveTextContent("N/A")
+  })
   beforeAll(() => {
     testI18n.addResourceBundle(
       "en",
@@ -66,6 +231,147 @@ describe("KeyResourceCard", () => {
     testI18n.removeResourceBundle("en", "common")
   })
 
+  it.each(["header", "toolbar"])(
+    "updates %s separators when actions wrap and recover after resizing",
+    (layout) => {
+      let wrapped = false
+      let resize!: () => void
+      const observe = vi.fn()
+      const disconnect = vi.fn()
+      const bounds = vi
+        .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+        .mockImplementation(function (this: HTMLElement) {
+          const isManagement = this.textContent === "Edit"
+          const isHidden = this.textContent === "Hidden"
+          return {
+            width: isHidden ? 0 : 40,
+            height: isManagement ? 40 : 24,
+            // Unequal tops still share center 20; hidden content is on another row.
+            top: isHidden ? 100 : isManagement ? (wrapped ? 40 : 0) : 8,
+          } as DOMRect
+        })
+      vi.stubGlobal(
+        "ResizeObserver",
+        class {
+          constructor(callback: () => void) {
+            resize = callback
+          }
+          observe = observe
+          disconnect = disconnect
+        },
+      )
+      const actions = (
+        <>
+          <KeyResourceActionGroup label="Hidden">
+            <span>Hidden</span>
+          </KeyResourceActionGroup>
+          <KeyResourceActionGroup label="Management" separated>
+            <button>Edit</button>
+          </KeyResourceActionGroup>
+        </>
+      )
+      try {
+        const { unmount } = renderKeyResourceCard(
+          layout === "header" ? (
+            <KeyResourceCardHeader
+              presentation={presentation}
+              detailsTrigger={<button>Details</button>}
+              actions={actions}
+            />
+          ) : (
+            <KeyResourceActionToolbar label="Actions">
+              <KeyResourceActionGroup label="Details">
+                <button>Details</button>
+              </KeyResourceActionGroup>
+              {actions}
+            </KeyResourceActionToolbar>
+          ),
+        )
+        const management = screen.getByRole("group", {
+          name: "Management",
+        }).parentElement!
+        expect(observe).toHaveBeenCalledWith(management.parentElement)
+        for (const group of Array.from(management.parentElement!.children)) {
+          expect(observe).toHaveBeenCalledWith(group)
+        }
+        expect(management).toHaveAttribute("data-row-start", "false")
+        wrapped = true
+        act(() => resize())
+        expect(management).toHaveAttribute("data-row-start", "true")
+        wrapped = false
+        act(() => resize())
+        expect(management).toHaveAttribute("data-row-start", "false")
+        unmount()
+        expect(disconnect).toHaveBeenCalledOnce()
+      } finally {
+        bounds.mockRestore()
+        vi.unstubAllGlobals()
+      }
+    },
+  )
+
+  it("measures the initial action row when resize observation is unavailable", () => {
+    vi.stubGlobal("ResizeObserver", undefined)
+    const bounds = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({ width: 40, height: 24, top: 0 } as DOMRect)
+    try {
+      renderKeyResourceCard(
+        <KeyResourceActionToolbar label="Actions">
+          <KeyResourceActionGroup label="Management" separated>
+            <button>Edit</button>
+          </KeyResourceActionGroup>
+        </KeyResourceActionToolbar>,
+      )
+      expect(
+        screen.getByRole("group", { name: "Management" }).parentElement,
+      ).toHaveAttribute("data-row-start", "true")
+    } finally {
+      bounds.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("keeps tooltip descriptions accessible without treating them as action rows", () => {
+    vi.stubGlobal("ResizeObserver", undefined)
+    const bounds = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockImplementation(function (this: HTMLElement) {
+        return this.classList.contains("sr-only")
+          ? ({ width: 1, height: 1, top: 100 } as DOMRect)
+          : ({ width: 40, height: 24, top: 0 } as DOMRect)
+      })
+    try {
+      renderKeyResourceCard(
+        <>
+          <style>{".sr-only { position: absolute; }"}</style>
+          <KeyResourceCardHeader
+            presentation={presentation}
+            detailsTrigger={
+              <Tooltip content="More detail" anchorAsChild>
+                <button>Details</button>
+              </Tooltip>
+            }
+            actions={
+              <KeyResourceActionGroup label="Management" separated>
+                <button>Edit</button>
+              </KeyResourceActionGroup>
+            }
+          />
+        </>,
+      )
+      expect(
+        screen.getByRole("button", { name: "Details" }),
+      ).toHaveAccessibleDescription("More detail")
+      expect(
+        screen.getByRole("group", { name: "Management" }).parentElement,
+      ).toHaveAttribute("data-row-start", "false")
+    } finally {
+      bounds.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("renders the common hierarchy and expands safe details", async () => {
     const user = userEvent.setup()
     function Harness() {
@@ -75,7 +381,10 @@ describe("KeyResourceCard", () => {
           presentation={presentation}
           secret={<code>sk-example</code>}
           actions={<button type="button">Edit</button>}
-          details={{ status: "ready", facts: presentation.detailFacts }}
+          details={{
+            status: KEY_RESOURCE_DETAIL_STATUSES.Ready,
+            facts: presentation.detailFacts,
+          }}
           isDetailsExpanded={isExpanded}
           onDetailsExpandedChange={setIsExpanded}
         />
@@ -299,7 +608,7 @@ describe("KeyResourceCard", () => {
             ...presentation,
             id: "inactive-key",
             title: "Inactive key",
-            status: "inactive",
+            status: KEY_RESOURCE_CARD_STATUSES.Inactive,
             statusLabel: "Inactive",
           }}
         />
@@ -308,7 +617,7 @@ describe("KeyResourceCard", () => {
             ...presentation,
             id: "unknown-key",
             title: "Unknown key",
-            status: "unknown",
+            status: KEY_RESOURCE_CARD_STATUSES.Unknown,
             statusLabel: "Unknown",
           }}
         />
@@ -324,7 +633,10 @@ describe("KeyResourceCard", () => {
       <KeyResourceCard
         presentation={presentation}
         actions={<button type="button">Edit composed key</button>}
-        details={{ status: "ready", facts: presentation.detailFacts }}
+        details={{
+          status: KEY_RESOURCE_DETAIL_STATUSES.Ready,
+          facts: presentation.detailFacts,
+        }}
         isDetailsExpanded={false}
         onDetailsExpandedChange={vi.fn()}
         renderHeader={(headerProps) => (
@@ -405,27 +717,28 @@ describe("KeyResourceCard", () => {
     )
   })
 
-  it("renders adaptive availability guidance without requiring a secret label", async () => {
-    const user = userEvent.setup()
+  it("renders passive adaptive availability guidance with an optional action", async () => {
     renderKeyResourceCard(
       <KeyResourceSecretDisplay
         message="The saved secret cannot be retrieved."
+        messageAction={<button type="button">Open key page</button>}
         layout={KEY_RESOURCE_CONTENT_LAYOUTS.Adaptive}
       />,
     )
 
-    const availabilityButton = screen.getByRole("button", {
-      name: "The saved secret cannot be retrieved.",
-    })
-    expect(availabilityButton).toBeVisible()
-    expect(availabilityButton).toHaveAttribute("type", "button")
     expect(screen.getByRole("note")).toHaveTextContent(
       "The saved secret cannot be retrieved.",
     )
-    await user.hover(availabilityButton)
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "The saved secret cannot be retrieved.",
+    expect(screen.getByRole("button", { name: "Open key page" })).toBeVisible()
+    expect(screen.getByRole("note").parentElement?.parentElement).toHaveClass(
+      "flex-col",
+      "items-start",
     )
+    expect(
+      screen.queryByRole("button", {
+        name: "The saved secret cannot be retrieved.",
+      }),
+    ).not.toBeInTheDocument()
     expect(screen.queryByText("Key")).not.toBeInTheDocument()
   })
 
@@ -435,7 +748,7 @@ describe("KeyResourceCard", () => {
     const { rerender } = renderKeyResourceCard(
       <KeyResourceCard
         presentation={presentation}
-        details={{ status: "loading" }}
+        details={{ status: KEY_RESOURCE_DETAIL_STATUSES.Loading }}
         isDetailsExpanded={true}
         onDetailsExpandedChange={vi.fn()}
       />,
@@ -445,7 +758,7 @@ describe("KeyResourceCard", () => {
       <KeyResourceCard
         presentation={presentation}
         details={{
-          status: "error",
+          status: KEY_RESOURCE_DETAIL_STATUSES.Error,
           message: "Details unavailable",
           onRetry,
         }}
@@ -460,7 +773,7 @@ describe("KeyResourceCard", () => {
     rerender(
       <KeyResourceCard
         presentation={presentation}
-        details={{ status: "error", message: "" }}
+        details={{ status: KEY_RESOURCE_DETAIL_STATUSES.Error, message: "" }}
         isDetailsExpanded={true}
         onDetailsExpandedChange={vi.fn()}
       />,
@@ -507,7 +820,7 @@ describe("KeyResourceCard", () => {
     renderKeyResourceCard(
       <KeyResourceCard
         presentation={{ ...presentation, secretAvailabilityMessage: undefined }}
-        details={{ status: "ready", facts: [] }}
+        details={{ status: KEY_RESOURCE_DETAIL_STATUSES.Ready, facts: [] }}
         isDetailsExpanded={true}
         onDetailsExpandedChange={vi.fn()}
       />,
@@ -521,7 +834,10 @@ describe("KeyResourceCard", () => {
     const { rerender } = renderKeyResourceCard(
       <KeyResourceCard
         presentation={presentation}
-        details={{ status: "ready", facts: presentation.detailFacts }}
+        details={{
+          status: KEY_RESOURCE_DETAIL_STATUSES.Ready,
+          facts: presentation.detailFacts,
+        }}
         isDetailsExpanded={false}
         onDetailsExpandedChange={onDetailsExpandedChange}
       />,
@@ -541,7 +857,10 @@ describe("KeyResourceCard", () => {
     rerender(
       <KeyResourceCard
         presentation={presentation}
-        details={{ status: "ready", facts: presentation.detailFacts }}
+        details={{
+          status: KEY_RESOURCE_DETAIL_STATUSES.Ready,
+          facts: presentation.detailFacts,
+        }}
         isDetailsExpanded={true}
         onDetailsExpandedChange={onDetailsExpandedChange}
       />,

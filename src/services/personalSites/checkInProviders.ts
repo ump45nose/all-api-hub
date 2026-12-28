@@ -1,6 +1,5 @@
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import type { AutoCheckinProvider } from "~/services/checkin/autoCheckin/providers/contracts"
-import { loxoProvider } from "~/services/checkin/autoCheckin/providers/loxo"
 import { createPersonalBrowserProvider } from "~/services/checkin/autoCheckin/providers/personalBrowser"
 import { createImageRewardProvider } from "~/services/checkin/imageRewards/provider"
 import { PERSONAL_CHECKIN_SITES } from "~/services/checkin/personalGroup/siteActions"
@@ -11,7 +10,6 @@ export const PERSONAL_AUTO_CHECKIN_PROVIDERS = {
   [AUTO_CHECKIN_METHOD_IDS.HuanBrowserCheckIn]: createPersonalBrowserProvider(
     PERSONAL_CHECKIN_SITES.Huan,
   ),
-  [AUTO_CHECKIN_METHOD_IDS.LoxoDailyCheckIn]: loxoProvider,
   [AUTO_CHECKIN_METHOD_IDS.CcwuBrowserCheckIn]: createPersonalBrowserProvider(
     PERSONAL_CHECKIN_SITES.Ccwu,
   ),

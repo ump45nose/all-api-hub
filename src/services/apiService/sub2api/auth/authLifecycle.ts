@@ -12,10 +12,16 @@ import {
 } from "~/services/apiService/sub2api/auth/authSession"
 import {
   recoverSub2ApiBrowserAuth,
-  SUB2API_SESSION_BINDING_MISMATCH_CODE,
   Sub2ApiAuthIdentityMismatchError,
   type Sub2ApiBrowserAuth,
 } from "~/services/apiService/sub2api/auth/browserAuth"
+import { resolveSub2ApiBrowserSession } from "~/services/apiService/sub2api/auth/browserSessionClient"
+import { isSub2ApiCookieBearerRequest } from "~/services/apiService/sub2api/auth/cookieSession"
+import {
+  hasSub2ApiPanelBinding,
+  hasSub2ApiPanelProof,
+} from "~/services/apiService/sub2api/auth/panelProofCapability"
+import { readSub2ApiPanelTokenBinding } from "~/services/apiService/sub2api/auth/panelProofProtocol"
 import {
   refreshSub2ApiTokens,
   SUB2API_TOKEN_REFRESH_BUFFER_MS,
@@ -23,21 +29,31 @@ import {
   Sub2ApiTokenRefreshError,
 } from "~/services/apiService/sub2api/auth/tokenRefresh"
 import { getSafeErrorMessage } from "~/services/apiService/sub2api/redaction"
-import { SUB2API_AUTH_ME_ENDPOINT } from "~/services/apiService/sub2api/type"
-import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
+import {
+  SUB2API_AUTH_ME_ENDPOINT,
+  SUB2API_PANEL_KEY_ERRORS,
+  SUB2API_SESSION_BINDING_MISMATCH_CODE,
+} from "~/services/apiService/sub2api/type"
+import {
+  API_ERROR_CODES,
+  ApiError,
+  isAuthenticationRequiredError,
+} from "~/services/apiTransport/errors"
 import { notifyApiTransportObserver } from "~/services/apiTransport/request"
 import {
   API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES,
   API_TRANSPORT_FETCH_CONTEXT_KINDS,
   type ApiServiceRequest,
 } from "~/services/apiTransport/type"
+import { createKeyedTaskQueue } from "~/services/core/keyedTaskQueue"
+import { STORAGE_LOCKS } from "~/services/core/storageKeys"
 import { withExtensionStorageWriteLock } from "~/services/core/storageWriteLock"
 import { AuthTypeEnum } from "~/types"
 import { createLogger } from "~/utils/core/logger"
 import { t } from "~/utils/i18n/core"
 
 const logger = createLogger("ApiService.Sub2API.AuthLifecycle")
-const sub2ApiAuthMutationLocks = new Map<string, Promise<void>>()
+const sub2ApiAuthMutationQueue = createKeyedTaskQueue()
 const SUB2API_AUTH_ERROR_CODES = {
   REFRESH_TOKEN_INVALID: "sub2api_refresh_token_invalid",
 } as const
@@ -50,14 +66,6 @@ type PersistableSub2ApiAuthUpdate = {
   clearRefreshCredentials?: boolean
 }
 
-type RefreshedSub2ApiRequest<
-  TRequest extends ApiServiceRequest = ApiServiceRequest,
-> = {
-  request: TRequest
-  refreshToken: string
-  tokenExpiresAt: number
-}
-
 type HydratedSub2ApiAuth<
   TRequest extends ApiServiceRequest = ApiServiceRequest,
 > = {
@@ -68,7 +76,11 @@ type HydratedSub2ApiAuth<
 
 type AuthenticatedSub2ApiRunner<T> = (request: ApiServiceRequest) => Promise<T>
 
-export type AuthenticatedSub2ApiRequestOptions = {
+type AuthenticatedSub2ApiRequestOptions = {
+  /** Stop after the first credential repair, even if its replacement token is rejected. */
+  singleRecovery?: boolean
+  /** Bind the authorized transport only when credentials actually need recovery. */
+  prepareRecoveryRequest?: (request: ApiServiceRequest) => ApiServiceRequest
   proactiveRefresh?: boolean
   /** Allow read-only probes to skip refresh and browser recovery for absent tokens. */
   recoverMissingAccessToken?: boolean
@@ -77,7 +89,8 @@ export type AuthenticatedSub2ApiRequestOptions = {
   beforeUnauthorizedRetry?: (request: ApiServiceRequest) => Promise<void>
 }
 
-class Sub2ApiAuthPersistenceError extends Error {
+/** Carries a failure that prevented safe use of the saved account credentials. */
+export class Sub2ApiAuthPersistenceError extends Error {
   constructor(public readonly result: Sub2ApiAuthPersistenceResult) {
     super(t("messages:sub2api.authPersistenceFailed"))
     this.name = "Sub2ApiAuthPersistenceError"
@@ -132,12 +145,16 @@ export const didSub2ApiAuthChange = (
   normalizeSub2ApiTokenExpiresAt(previousRequest.auth?.tokenExpiresAt) !==
     normalizeSub2ApiTokenExpiresAt(nextRequest.auth?.tokenExpiresAt)
 
-const createLoginRequiredError = (endpoint: string) =>
+const createLoginRequiredError = (endpoint: string, cause?: ApiError) =>
   new ApiError(
-    t("messages:sub2api.loginRequired"),
+    isPanelKeyMismatch(cause)
+      ? t("messages:errors.api.browserProofLoginRequired")
+      : t("messages:sub2api.loginRequired"),
     401,
     endpoint,
     API_ERROR_CODES.HTTP_401,
+    undefined,
+    cause,
   )
 
 const createRefreshTokenInvalidError = (endpoint: string) =>
@@ -147,6 +164,25 @@ const createRefreshTokenInvalidError = (endpoint: string) =>
     endpoint,
     API_ERROR_CODES.HTTP_401,
     SUB2API_AUTH_ERROR_CODES.REFRESH_TOKEN_INVALID,
+  )
+
+const isPanelKeyMismatch = (error: unknown): error is ApiError =>
+  error instanceof ApiError &&
+  error.upstreamCode === SUB2API_PANEL_KEY_ERRORS.Mismatch
+
+const hasBoundRefreshCredential = (request: ApiServiceRequest): boolean =>
+  Boolean(
+    normalizeSub2ApiRefreshToken(request.auth.refreshToken) &&
+    readSub2ApiPanelTokenBinding(request.auth.accessToken ?? ""),
+  )
+
+const createManagedPanelLoginRequiredError = (endpoint: string) =>
+  new ApiError(
+    t("messages:sub2api.independentSessionRequired"),
+    401,
+    endpoint,
+    API_ERROR_CODES.HTTP_401,
+    SUB2API_PANEL_KEY_ERRORS.IndependentSessionRequired,
   )
 
 export const isSub2ApiRefreshTokenInvalidError = (
@@ -170,12 +206,31 @@ const isSub2ApiSessionBindingMismatch = (error: unknown): boolean =>
     error.reason ===
       SUB2API_TOKEN_REFRESH_FAILURE_REASONS.SESSION_BINDING_MISMATCH)
 
-const isUnauthorizedError = (error: unknown): error is ApiError =>
-  error instanceof ApiError && error.statusCode === 401
-
 const throwIfSub2ApiAuthPersistenceFailed = (error: unknown): void => {
   if (error instanceof Sub2ApiAuthPersistenceError) {
     throw error
+  }
+}
+
+/** Preserve failures that must not fall through to ordinary refresh recovery. */
+function throwIfTerminalSub2ApiRefreshError(
+  refreshError: unknown,
+  request: ApiServiceRequest,
+  endpoint: string,
+  hasPanelBinding: boolean,
+): void {
+  throwIfSub2ApiAuthPersistenceFailed(refreshError)
+  if (isPanelKeyMismatch(refreshError) && hasBoundRefreshCredential(request))
+    throw createManagedPanelLoginRequiredError(endpoint)
+  if (
+    refreshError instanceof ApiError &&
+    refreshError.code === API_ERROR_CODES.REQUEST_PROOF_INVALID
+  )
+    throw refreshError
+  if (hasPanelBinding) {
+    if (isSub2ApiRefreshTokenContractError(refreshError))
+      throw createRefreshTokenInvalidError(endpoint)
+    throw refreshError
   }
 }
 
@@ -222,20 +277,22 @@ const hydrateSub2ApiAuthRequest = async <TRequest extends ApiServiceRequest>(
         accessToken: storedAccessToken,
         refreshToken: storedRefreshToken || undefined,
       }
-      if (storedAccessToken) accessToken = storedAccessToken
-      if (storedRefreshToken) refreshToken = storedRefreshToken
-      if (typeof storedTokenExpiresAt === "number") {
-        tokenExpiresAt = storedTokenExpiresAt
-      }
+      // A saved credential is one snapshot, including cleared renewal fields.
+      accessToken = storedAccessToken
+      refreshToken = storedRefreshToken
+      tokenExpiresAt = storedTokenExpiresAt
       if (userId === undefined) userId = storedUserId ?? undefined
     }
   }
 
+  const auth = { ...request.auth }
+  delete auth.refreshToken
+  delete auth.tokenExpiresAt
   return {
     request: {
       ...request,
       auth: {
-        ...request.auth,
+        ...auth,
         authType: AuthTypeEnum.AccessToken,
         accessToken,
         ...(refreshToken ? { refreshToken } : {}),
@@ -319,7 +376,6 @@ const applySub2ApiAuthUpdate = <TRequest extends ApiServiceRequest>(
 const createSub2ApiAuthMutationLockKey = (
   request: ApiServiceRequest,
 ): string => {
-  if (request.accountId) return `account:${request.accountId}`
   const lockToken =
     normalizeSub2ApiRefreshToken(request.auth?.refreshToken) ||
     normalizeSub2ApiAccessToken(request.auth?.accessToken) ||
@@ -333,28 +389,14 @@ const withSub2ApiAuthMutationLock = async <T>(
 ): Promise<T> => {
   if (request.accountId) {
     return withExtensionStorageWriteLock(
-      `all-api-hub:sub2api-session-auth:${request.accountId}`,
+      `${STORAGE_LOCKS.SUB2API_SESSION_AUTH}:${request.accountId}`,
       runner,
     )
   }
-  const lockKey = createSub2ApiAuthMutationLockKey(request)
-  const previous = sub2ApiAuthMutationLocks.get(lockKey) ?? Promise.resolve()
-  let releaseCurrent!: () => void
-  const current = new Promise<void>((resolve) => {
-    releaseCurrent = resolve
-  })
-  const queued = previous.catch(() => undefined).then(() => current)
-  sub2ApiAuthMutationLocks.set(lockKey, queued)
-  await previous.catch(() => undefined)
-
-  try {
-    return await runner()
-  } finally {
-    releaseCurrent()
-    if (sub2ApiAuthMutationLocks.get(lockKey) === queued) {
-      sub2ApiAuthMutationLocks.delete(lockKey)
-    }
-  }
+  return sub2ApiAuthMutationQueue.run(
+    createSub2ApiAuthMutationLockKey(request),
+    runner,
+  )
 }
 
 const createSub2ApiBrowserAuthUpdate = (
@@ -438,30 +480,21 @@ const refreshSub2ApiRequestAuth = async <
   TRequest extends ApiServiceRequest,
 >(params: {
   request: TRequest
-  refreshToken: string
   authSession?: Sub2ApiAuthSession
-}): Promise<RefreshedSub2ApiRequest<TRequest>> =>
+}): Promise<TRequest> =>
   withSub2ApiAuthMutationLock(params.request, async () => {
     const latestHydrated = await hydrateSub2ApiAuthRequest(params.request)
     const latestRequest = latestHydrated.request
     const latestAuthSession = latestHydrated.authSession ?? params.authSession
-    const latestRefreshToken =
-      normalizeSub2ApiRefreshToken(latestRequest.auth?.refreshToken) ||
-      normalizeSub2ApiRefreshToken(params.refreshToken)
-    const latestTokenExpiresAt = normalizeSub2ApiTokenExpiresAt(
-      latestRequest.auth?.tokenExpiresAt,
+    const latestRefreshToken = normalizeSub2ApiRefreshToken(
+      latestRequest.auth?.refreshToken,
     )
 
     if (
       didSub2ApiAuthChange(params.request, latestRequest) &&
-      latestRefreshToken &&
-      typeof latestTokenExpiresAt === "number"
+      normalizeSub2ApiAccessToken(latestRequest.auth?.accessToken)
     ) {
-      return {
-        request: latestRequest,
-        refreshToken: latestRefreshToken,
-        tokenExpiresAt: latestTokenExpiresAt,
-      }
+      return latestRequest
     }
 
     const refreshed = await refreshSub2ApiTokens({
@@ -482,11 +515,7 @@ const refreshSub2ApiRequestAuth = async <
       latestAuthSession,
       latestHydrated.storedAuth,
     )
-    return {
-      request: refreshedRequest,
-      refreshToken: refreshed.refreshToken,
-      tokenExpiresAt: refreshed.tokenExpiresAt,
-    }
+    return refreshedRequest
   })
 
 const recoverSub2ApiRequestAuth = async <
@@ -495,6 +524,9 @@ const recoverSub2ApiRequestAuth = async <
   request: TRequest
   endpoint: string
   authSession?: Sub2ApiAuthSession
+  /** Original renewal failure; browser absence cannot establish its rejection. */
+  refreshError?: unknown
+  authError?: ApiError
 }): Promise<TRequest> =>
   withSub2ApiAuthMutationLock(params.request, async () => {
     const latestHydrated = await hydrateSub2ApiAuthRequest(params.request)
@@ -503,11 +535,39 @@ const recoverSub2ApiRequestAuth = async <
     if (didSub2ApiAuthChange(params.request, latestRequest))
       return latestRequest
 
+    if (
+      (await hasSub2ApiPanelBinding(
+        latestRequest.baseUrl,
+        latestRequest.auth.accessToken ?? "",
+      )) ||
+      (!latestRequest.auth.accessToken &&
+        normalizeSub2ApiRefreshToken(latestRequest.auth.refreshToken) &&
+        (await hasSub2ApiPanelProof(latestRequest.baseUrl)))
+    ) {
+      if (isSub2ApiRefreshTokenContractError(params.refreshError))
+        throw createRefreshTokenInvalidError(params.endpoint)
+      if (params.refreshError) throw params.refreshError
+      throw createLoginRequiredError(params.endpoint, params.authError)
+    }
+
+    // A confirmed proof origin and a saved bound pair establish ownership even
+    // when a restored account no longer has a matching extension signing key.
+    if (
+      hasBoundRefreshCredential(latestRequest) &&
+      (isPanelKeyMismatch(params.refreshError) ||
+        (await hasSub2ApiPanelProof(latestRequest.baseUrl)))
+    )
+      throw createManagedPanelLoginRequiredError(params.endpoint)
+
     const expectedUserId = normalizeAccountIdentity(latestRequest.auth?.userId)
     let resynced: Sub2ApiBrowserAuth | null
+    latestRequest.abortSignal?.throwIfAborted()
     try {
       resynced = await recoverSub2ApiBrowserAuth({
         baseUrl: latestRequest.baseUrl,
+        ...(latestRequest.fetchContext
+          ? { fetchContext: latestRequest.fetchContext }
+          : {}),
         ...(expectedUserId ? { expectedUserId } : {}),
         ...(latestRequest.tempWindowRequestSource
           ? {
@@ -529,7 +589,14 @@ const recoverSub2ApiRequestAuth = async <
       }
       throw error
     }
-    if (!resynced) throw createLoginRequiredError(params.endpoint)
+    // A cancelled read must not adopt browser credentials. Token rotation
+    // persists independently because the previous refresh token may be spent.
+    latestRequest.abortSignal?.throwIfAborted()
+    if (!resynced) {
+      if (isUncertainSub2ApiRefreshRotation(params.refreshError))
+        throw params.refreshError
+      throw createLoginRequiredError(params.endpoint, params.authError)
+    }
 
     logger.info("Retrying Sub2API authenticated request after JWT re-sync", {
       endpoint: params.endpoint,
@@ -556,8 +623,8 @@ const runRecoveredSub2ApiRequest = async <T>(params: {
   try {
     return await params.runner(params.request)
   } catch (retryError) {
-    if (isUnauthorizedError(retryError)) {
-      throw createLoginRequiredError(params.endpoint)
+    if (isAuthenticationRequiredError(retryError)) {
+      throw createLoginRequiredError(params.endpoint, retryError)
     }
     throw retryError
   }
@@ -567,6 +634,7 @@ const retrySub2ApiRunnerWithResyncedAuth = async <T>(params: {
   request: ApiServiceRequest
   endpoint: string
   authSession?: Sub2ApiAuthSession
+  authError?: ApiError
   runner: AuthenticatedSub2ApiRunner<T>
   beforeUnauthorizedRetry?: (request: ApiServiceRequest) => Promise<void>
 }): Promise<T> => {
@@ -574,6 +642,7 @@ const retrySub2ApiRunnerWithResyncedAuth = async <T>(params: {
     request: params.request,
     endpoint: params.endpoint,
     authSession: params.authSession,
+    authError: params.authError,
   })
   return await runRecoveredSub2ApiRequest({
     request: updatedRequest,
@@ -588,115 +657,163 @@ const retrySub2ApiRunnerWithResyncedAuth = async <T>(params: {
  * hydration, single-use token rotation, identity verification, and bounded
  * unauthorized recovery hidden behind one interface.
  */
-export async function executeAuthenticatedSub2ApiRequest<T>(
-  request: ApiServiceRequest,
+async function executeSub2ApiAuthLifecycle<T>(
+  state: { request: ApiServiceRequest; recoveryStarted?: boolean },
   endpoint: string,
   runner: AuthenticatedSub2ApiRunner<T>,
   options: AuthenticatedSub2ApiRequestOptions = {},
 ): Promise<T> {
-  const hydrated = await hydrateSub2ApiAuthRequest(request)
-  let effectiveRequest = hydrated.request
-  let refreshToken = normalizeSub2ApiRefreshToken(
-    effectiveRequest.auth?.refreshToken,
+  const hydrated = await hydrateSub2ApiAuthRequest(state.request)
+  state.request = hydrated.request
+  const accessToken = normalizeSub2ApiAccessToken(
+    state.request.auth?.accessToken,
   )
-  let tokenExpiresAt = normalizeSub2ApiTokenExpiresAt(
-    effectiveRequest.auth?.tokenExpiresAt,
-  )
-  let accessToken = normalizeSub2ApiAccessToken(
-    effectiveRequest.auth?.accessToken,
-  )
+  const startRecovery = () => {
+    state.recoveryStarted = true
+    state.request =
+      options.prepareRecoveryRequest?.(state.request) ?? state.request
+  }
 
   if (!accessToken && options.recoverMissingAccessToken !== false) {
-    if (refreshToken) {
+    startRecovery()
+    if (normalizeSub2ApiRefreshToken(state.request.auth?.refreshToken)) {
       try {
         const refreshed = await refreshSub2ApiRequestAuth({
-          request: effectiveRequest,
-          refreshToken,
+          request: state.request,
           authSession: hydrated.authSession,
         })
-        effectiveRequest = refreshed.request
-        refreshToken = refreshed.refreshToken
-        tokenExpiresAt = refreshed.tokenExpiresAt
+        state.request = refreshed
       } catch (refreshError) {
         throwIfSub2ApiAuthPersistenceFailed(refreshError)
-        effectiveRequest = await recoverSub2ApiRequestAuth({
-          request: effectiveRequest,
+        if (
+          refreshError instanceof ApiError &&
+          refreshError.code === API_ERROR_CODES.REQUEST_PROOF_INVALID
+        )
+          throw refreshError
+        state.request = await recoverSub2ApiRequestAuth({
+          request: state.request,
           endpoint,
           authSession: hydrated.authSession,
+          refreshError,
         })
-        refreshToken = normalizeSub2ApiRefreshToken(
-          effectiveRequest.auth?.refreshToken,
-        )
-        tokenExpiresAt = normalizeSub2ApiTokenExpiresAt(
-          effectiveRequest.auth?.tokenExpiresAt,
-        )
       }
     } else {
-      effectiveRequest = await recoverSub2ApiRequestAuth({
-        request: effectiveRequest,
+      state.request = await recoverSub2ApiRequestAuth({
+        request: state.request,
         endpoint,
         authSession: hydrated.authSession,
       })
-      refreshToken = normalizeSub2ApiRefreshToken(
-        effectiveRequest.auth?.refreshToken,
-      )
-      tokenExpiresAt = normalizeSub2ApiTokenExpiresAt(
-        effectiveRequest.auth?.tokenExpiresAt,
-      )
     }
-    accessToken = normalizeSub2ApiAccessToken(
-      effectiveRequest.auth?.accessToken,
-    )
   }
 
-  effectiveRequest = normalizeSub2ApiJwtRequest(effectiveRequest)
+  state.request = normalizeSub2ApiJwtRequest(state.request)
+  let refreshToken = normalizeSub2ApiRefreshToken(
+    state.request.auth.refreshToken,
+  )
+  const tokenExpiresAt = normalizeSub2ApiTokenExpiresAt(
+    state.request.auth.tokenExpiresAt,
+  )
+  const hasPanelBinding = await hasSub2ApiPanelBinding(
+    state.request.baseUrl,
+    state.request.auth.accessToken ?? "",
+  )
+  let rejectedPanelRenewal: ApiError | undefined
   if (
     options.proactiveRefresh !== false &&
+    !(options.singleRecovery && state.recoveryStarted) &&
     refreshToken &&
     typeof tokenExpiresAt === "number" &&
     isCloseToExpiry(tokenExpiresAt)
   ) {
+    startRecovery()
     try {
       const refreshed = await refreshSub2ApiRequestAuth({
-        request: effectiveRequest,
-        refreshToken,
+        request: state.request,
         authSession: hydrated.authSession,
       })
-      effectiveRequest = refreshed.request
-      refreshToken = refreshed.refreshToken
+      state.request = refreshed
+      refreshToken = normalizeSub2ApiRefreshToken(refreshed.auth.refreshToken)
     } catch (refreshError) {
-      throwIfSub2ApiAuthPersistenceFailed(refreshError)
-      if (
-        isUncertainSub2ApiRefreshRotation(refreshError) ||
-        isSub2ApiSessionBindingMismatch(refreshError)
-      ) {
-        effectiveRequest = await recoverSub2ApiRequestAuth({
-          request: effectiveRequest,
-          endpoint,
-          authSession: hydrated.authSession,
-        })
-        refreshToken = normalizeSub2ApiRefreshToken(
-          effectiveRequest.auth?.refreshToken,
-        )
+      // A rejected renewal does not invalidate a still-usable access token.
+      // Remember it so an unauthorized request cannot replay the refresh family.
+      if (hasPanelBinding && isSub2ApiRefreshTokenContractError(refreshError)) {
+        rejectedPanelRenewal = createRefreshTokenInvalidError(endpoint)
       } else {
-        logger.warn("Sub2API proactive auth refresh failed", {
+        throwIfTerminalSub2ApiRefreshError(
+          refreshError,
+          state.request,
           endpoint,
-          error: getSafeErrorMessage(refreshError),
-        })
+          hasPanelBinding,
+        )
+        if (
+          isUncertainSub2ApiRefreshRotation(refreshError) ||
+          isSub2ApiSessionBindingMismatch(refreshError)
+        ) {
+          state.request = await recoverSub2ApiRequestAuth({
+            request: state.request,
+            endpoint,
+            authSession: hydrated.authSession,
+            refreshError,
+          })
+          refreshToken = normalizeSub2ApiRefreshToken(
+            state.request.auth?.refreshToken,
+          )
+        } else {
+          logger.warn("Sub2API proactive auth refresh failed", {
+            endpoint,
+            error: getSafeErrorMessage(refreshError),
+          })
+        }
       }
     }
   }
 
   try {
-    return await runner(effectiveRequest)
+    return await runner(state.request)
   } catch (error) {
-    if (!isUnauthorizedError(error)) throw error
-    notifyApiTransportObserver(request.observer, "onPreHandlerUnauthorized")
-    if (options.recoverUnauthorized === false) throw error
+    if (!isAuthenticationRequiredError(error)) throw error
+    if (rejectedPanelRenewal) throw rejectedPanelRenewal
+    const recoveryLimitReached = options.singleRecovery && state.recoveryStarted
+    // A pre-dispatch key mismatch can reuse the original website context.
+    // Recovery verifies origin/identity before replacing any saved credential.
+    if (isPanelKeyMismatch(error)) {
+      if (options.recoverUnauthorized === false || recoveryLimitReached)
+        throw error
+      notifyApiTransportObserver(
+        state.request.observer,
+        "onPreHandlerUnauthorized",
+      )
+      if (hasBoundRefreshCredential(state.request))
+        throw createManagedPanelLoginRequiredError(endpoint)
+      startRecovery()
+      return await retrySub2ApiRunnerWithResyncedAuth({
+        request: state.request,
+        endpoint,
+        authSession: hydrated.authSession,
+        authError: error,
+        runner,
+        beforeUnauthorizedRetry: options.beforeUnauthorizedRetry,
+      })
+    }
+    if (
+      isSub2ApiSessionBindingMismatch(error) &&
+      (await hasSub2ApiPanelBinding(
+        state.request.baseUrl,
+        state.request.auth.accessToken ?? "",
+      ))
+    )
+      throw error
+    notifyApiTransportObserver(
+      state.request.observer,
+      "onPreHandlerUnauthorized",
+    )
+    if (options.recoverUnauthorized === false || recoveryLimitReached)
+      throw error
+    startRecovery()
 
     if (isSub2ApiSessionBindingMismatch(error)) {
       return await retrySub2ApiRunnerWithResyncedAuth({
-        request: effectiveRequest,
+        request: state.request,
         endpoint,
         authSession: hydrated.authSession,
         runner,
@@ -705,15 +822,22 @@ export async function executeAuthenticatedSub2ApiRequest<T>(
     }
 
     if (refreshToken) {
-      let refreshed: RefreshedSub2ApiRequest
+      let refreshed: ApiServiceRequest
       try {
         refreshed = await refreshSub2ApiRequestAuth({
-          request: effectiveRequest,
-          refreshToken,
+          request: state.request,
           authSession: hydrated.authSession,
         })
       } catch (refreshError) {
-        throwIfSub2ApiAuthPersistenceFailed(refreshError)
+        throwIfTerminalSub2ApiRefreshError(
+          refreshError,
+          state.request,
+          endpoint,
+          await hasSub2ApiPanelBinding(
+            state.request.baseUrl,
+            state.request.auth.accessToken ?? "",
+          ),
+        )
         logger.warn(
           "Failed to restore Sub2API authenticated request via refresh token",
           { endpoint, error: getSafeErrorMessage(refreshError) },
@@ -728,12 +852,21 @@ export async function executeAuthenticatedSub2ApiRequest<T>(
         let updatedRequest: ApiServiceRequest
         try {
           updatedRequest = await recoverSub2ApiRequestAuth({
-            request: effectiveRequest,
+            request: state.request,
             endpoint,
             authSession: hydrated.authSession,
+            refreshError,
           })
         } catch (resyncError) {
           throwIfSub2ApiAuthPersistenceFailed(resyncError)
+          if (
+            isSub2ApiRefreshTokenInvalidError(resyncError) ||
+            (resyncError instanceof ApiError &&
+              resyncError.upstreamCode ===
+                SUB2API_PANEL_KEY_ERRORS.IndependentSessionRequired)
+          )
+            throw resyncError
+          state.request.abortSignal?.throwIfAborted()
           throw refreshError
         }
         return await runRecoveredSub2ApiRequest({
@@ -744,20 +877,128 @@ export async function executeAuthenticatedSub2ApiRequest<T>(
         })
       }
 
-      return await runRecoveredSub2ApiRequest({
-        request: refreshed.request,
-        endpoint,
-        runner,
-        beforeUnauthorizedRetry: options.beforeUnauthorizedRetry,
-      })
+      state.request = refreshed
+      try {
+        return await runRecoveredSub2ApiRequest({
+          request: state.request,
+          endpoint,
+          runner,
+          beforeUnauthorizedRetry: options.beforeUnauthorizedRetry,
+        })
+      } catch (retryError) {
+        if (
+          options.singleRecovery ||
+          !isAuthenticationRequiredError(retryError) ||
+          state.request.allowAccountCredentialRecovery !== true
+        )
+          throw retryError
+        // A rotated token may still lack the browser session's binding. Exhaust
+        // that existing session before admitting a new password/OAuth login.
+        return await retrySub2ApiRunnerWithResyncedAuth({
+          request: state.request,
+          endpoint,
+          authSession: hydrated.authSession,
+          runner,
+          beforeUnauthorizedRetry: options.beforeUnauthorizedRetry,
+        })
+      }
     }
 
     return await retrySub2ApiRunnerWithResyncedAuth({
-      request: effectiveRequest,
+      request: state.request,
       endpoint,
       authSession: hydrated.authSession,
       runner,
       beforeUnauthorizedRetry: options.beforeUnauthorizedRetry,
+    })
+  }
+}
+
+/** Login recovery is the final opt-in fallback after native refresh/session recovery. */
+export async function executeAuthenticatedSub2ApiRequest<T>(
+  request: ApiServiceRequest,
+  endpoint: string,
+  runner: AuthenticatedSub2ApiRunner<T>,
+  options: AuthenticatedSub2ApiRequestOptions = {},
+): Promise<T> {
+  if (isSub2ApiCookieBearerRequest(request)) {
+    const session = await resolveSub2ApiBrowserSession({
+      baseUrl: request.baseUrl,
+      expectedUserId:
+        normalizeAccountIdentity(request.auth.userId) ?? undefined,
+      fetchContext: request.fetchContext,
+      abortSignal: request.abortSignal ?? request.abortDeadline?.signal,
+    })
+    if (!session) throw createLoginRequiredError(endpoint)
+    return runner({
+      ...request,
+      siteType: SITE_TYPES.SUB2API,
+      fetchContext: session.fetchContext,
+      currentTabFallback: API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES.Forbid,
+      forceTempWindow: false,
+      cookieSession: undefined,
+      cookieAuthSessionCookie: undefined,
+      requestHeaders: undefined,
+      auth: { authType: AuthTypeEnum.Cookie, userId: session.userId },
+    })
+  }
+  // Preparation can fail before runner executes; recovery must still compare
+  // against the hydrated/current credential, not the caller's older snapshot.
+  const state = {
+    request,
+    recoveryStarted: false,
+    attemptedAfterRecovery: false,
+  }
+  try {
+    return await executeSub2ApiAuthLifecycle(
+      state,
+      endpoint,
+      (next) => {
+        if (state.recoveryStarted) state.attemptedAfterRecovery = true
+        state.request = next
+        return runner(next)
+      },
+      {
+        ...options,
+        recoverInvalidRefreshTokenViaBrowser:
+          options.recoverInvalidRefreshTokenViaBrowser ??
+          request.allowAccountCredentialRecovery === true,
+      },
+    )
+  } catch (error) {
+    if (
+      request.allowAccountCredentialRecovery !== true ||
+      (options.singleRecovery && state.attemptedAfterRecovery) ||
+      options.recoverUnauthorized === false
+    )
+      throw error
+    let rejected = isSub2ApiRefreshTokenContractError(error)
+      ? createRefreshTokenInvalidError(endpoint)
+      : error
+    if (
+      error instanceof ApiError &&
+      error.upstreamCode === SUB2API_PANEL_KEY_ERRORS.WebsiteKeyMissing
+    ) {
+      // Keep website resync skipped above and admit configured login here.
+      rejected = new ApiError(
+        error.message,
+        401,
+        endpoint,
+        API_ERROR_CODES.HTTP_401,
+        error.upstreamCode,
+        error,
+      )
+    }
+    const { executeWithAccountCredentialRecovery } =
+      await import("~/services/accountCredentialRecovery")
+    let initial = true
+    return executeWithAccountCredentialRecovery(state.request, async (next) => {
+      if (initial) {
+        initial = false
+        throw rejected
+      }
+      await options.beforeUnauthorizedRetry?.(next)
+      return runner(next)
     })
   }
 }

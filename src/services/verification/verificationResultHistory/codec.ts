@@ -1,24 +1,29 @@
-import type {
-  ApiVerificationProbeId,
-  ApiVerificationProbeStatus,
-} from "~/services/verification/aiApiVerification"
+import { sanitizeGenerationMetrics } from "~/services/verification/aiApiVerification/generationMetrics"
 import {
   API_VERIFICATION_MODES,
   API_VERIFICATION_PROBE_IDS,
   API_VERIFICATION_PROBE_STATUSES,
-} from "~/services/verification/aiApiVerification"
+  type ApiVerificationProbeId,
+  type ApiVerificationProbeStatus,
+} from "~/services/verification/aiApiVerification/types"
 import {
   DRAWING_VERIFICATION_OUTCOMES,
   PELICAN_EXECUTION_MODES,
 } from "~/services/verification/modelQuality/constants"
+import { CONTEXT_CAPACITY_REASONS } from "~/services/verification/modelQuality/contextCapacityConstants"
+import { CONTEXT_TOKEN_ENCODINGS } from "~/services/verification/modelQuality/contextTokenConstants"
+import { coerceNeedleResult } from "~/services/verification/modelQuality/needleResultCodec"
 import {
   API_VERIFICATION_HISTORY_STATUSES,
   API_VERIFICATION_HISTORY_TARGET_KINDS,
   API_VERIFICATION_RESULT_HISTORY_CONFIG_VERSION,
+  CONTEXT_CAPACITY_INCONCLUSIVE_REASONS,
   type ApiVerificationHistoryConfig,
   type ApiVerificationHistorySummary,
   type ApiVerificationHistoryTarget,
+  type ContextCapacitySummary,
   type DrawingVerificationSummary,
+  type NeedleSummary,
   type PersistedApiVerificationProbeSummary,
 } from "~/services/verification/verificationResultHistory/types"
 import {
@@ -209,6 +214,7 @@ function coerceProbeSummary(
       ? { mode: value.mode }
       : {}),
     status: value.status,
+    metrics: sanitizeGenerationMetrics(value.metrics),
     latencyMs:
       typeof value.latencyMs === "number" && Number.isFinite(value.latencyMs)
         ? Math.max(0, Math.round(value.latencyMs))
@@ -279,6 +285,7 @@ export function coerceDrawingSummary(
     apiType: value.apiType,
     modelId: sanitizeText(value.modelId),
     latencyMs: count(value.latencyMs),
+    metrics: sanitizeGenerationMetrics(value.metrics),
     executionMode:
       value.executionMode === PELICAN_EXECUTION_MODES.Agent
         ? PELICAN_EXECUTION_MODES.Agent
@@ -326,21 +333,35 @@ export function sanitizeConfig(
     ...(value.drawingSummaries
       ? { drawingSummaries: coerceDrawings(value.drawingSummaries) }
       : {}),
+    ...(Array.isArray(value.needleSummaries)
+      ? {
+          needleSummaries: value.needleSummaries
+            .map(coerceNeedleSummary)
+            .filter((item): item is NeedleSummary => item !== null),
+        }
+      : {}),
+    ...(Array.isArray(value.contextSummaries)
+      ? {
+          contextSummaries: value.contextSummaries
+            .map(coerceContextSummary)
+            .filter((item): item is ContextCapacitySummary => item !== null),
+        }
+      : {}),
     lastUpdated: normalizeTimestamp(value.lastUpdated),
     lastOrphanSweepAt: coercePositiveTimestamp(value.lastOrphanSweepAt),
   }
 }
 
 /**
- * Accept a payload written by this build without walking every entry.
+ * Trust this build's primary summaries; always decode context-capacity entries.
  *
  * The invariant that makes this safe: {@link VerificationResultHistoryStorageService.mutateConfig}
  * is the only writer and every summary it stores already passed
  * `coerceHistorySummary`, so a payload at the current version is sanitized by
  * construction and its target keys are unique. A payload at any other version
  * falls through to {@link sanitizeConfig}. The residual risk is a hand-edited or
- * corrupted current-version payload, which reaches the UI unsanitized instead of
- * being silently dropped.
+ * corrupted current-version primary payload, which reaches the UI unsanitized
+ * instead of being silently dropped. Capacity entries are validated below.
  * @returns The config, or `null` when the payload needs the boundary check.
  */
 export function coerceTrustedConfig(
@@ -367,7 +388,131 @@ export function coerceTrustedConfig(
             value.drawingSummaries as DrawingVerificationSummary[],
         }
       : {}),
+    ...(Array.isArray(value.needleSummaries)
+      ? {
+          needleSummaries: value.needleSummaries
+            .map(coerceNeedleSummary)
+            .filter((item): item is NeedleSummary => item !== null),
+        }
+      : {}),
+    ...(Array.isArray(value.contextSummaries)
+      ? {
+          contextSummaries: value.contextSummaries
+            .map(coerceContextSummary)
+            .filter((item): item is ContextCapacitySummary => item !== null),
+        }
+      : {}),
     lastUpdated: value.lastUpdated,
     lastOrphanSweepAt: coercePositiveTimestamp(value.lastOrphanSweepAt),
+  }
+}
+
+/** Keep only typed capacity facts; discard raw request and response material. */
+export function coerceContextSummary(
+  raw: unknown,
+): ContextCapacitySummary | null {
+  if (!raw || typeof raw !== "object") return null
+  const value = raw as Record<string, unknown>
+  const target =
+    value.target === undefined ? undefined : coerceTarget(value.target)
+  const scopeKey =
+    typeof value.scopeKey === "string" && /^[a-f0-9]{64}$/.test(value.scopeKey)
+      ? value.scopeKey
+      : null
+  const rawCounter = value.counter as Record<string, unknown> | undefined
+  const counter =
+    rawCounter &&
+    Object.values(CONTEXT_TOKEN_ENCODINGS).some(
+      (encoding) => encoding === String(rawCounter.encoding),
+    ) &&
+    typeof rawCounter.estimated === "boolean"
+      ? {
+          encoding: String(rawCounter.encoding),
+          estimated: rawCounter.estimated,
+        }
+      : undefined
+  const count = (input: unknown): input is number =>
+    typeof input === "number" && Number.isSafeInteger(input) && input >= 0
+  if (
+    (value.target !== undefined && !target) ||
+    !scopeKey ||
+    !isApiVerificationApiType(value.apiType) ||
+    typeof value.reason !== "string" ||
+    !Object.values(CONTEXT_CAPACITY_REASONS).some(
+      (reason) => reason === value.reason,
+    ) ||
+    !count(value.lowerBoundTokens) ||
+    (value.lowerBoundTokens > 0 && !counter) ||
+    !count(value.requests) ||
+    (value.upperBoundTokens !== undefined && !count(value.upperBoundTokens))
+  )
+    return null
+  return {
+    ...(target ? { target } : {}),
+    targetKey: target
+      ? serializeVerificationHistoryTarget(target)
+      : `connection:${scopeKey}`,
+    scopeKey,
+    ...(typeof value.inventoryKey === "string" &&
+    /^[a-f0-9]{64}$/.test(value.inventoryKey)
+      ? { inventoryKey: value.inventoryKey }
+      : {}),
+    verifiedAt: normalizeTimestamp(value.verifiedAt),
+    apiType: value.apiType,
+    modelId: sanitizeText(value.modelId),
+    lowerBoundTokens: value.lowerBoundTokens,
+    ...(counter ? { counter } : {}),
+    ...(count(value.declaredContext) && value.declaredContext > 0
+      ? { declaredContext: value.declaredContext }
+      : {}),
+    ...(value.upperBoundTokens !== undefined
+      ? { upperBoundTokens: value.upperBoundTokens }
+      : {}),
+    reason: value.reason as ContextCapacitySummary["reason"],
+    ...(value.reason === CONTEXT_CAPACITY_REASONS.Inconclusive &&
+    (value.inconclusiveReason ===
+      CONTEXT_CAPACITY_INCONCLUSIVE_REASONS.Timeout ||
+      value.inconclusiveReason ===
+        CONTEXT_CAPACITY_INCONCLUSIVE_REASONS.EmptyResponse ||
+      value.inconclusiveReason ===
+        CONTEXT_CAPACITY_INCONCLUSIVE_REASONS.Interrupted)
+      ? { inconclusiveReason: value.inconclusiveReason }
+      : {}),
+    requests: value.requests,
+    outputLimited: value.outputLimited === true,
+    ...(typeof value.latencyMs === "number" &&
+    Number.isFinite(value.latencyMs) &&
+    value.latencyMs >= 0
+      ? { latencyMs: value.latencyMs }
+      : {}),
+    ...(value.mode === API_VERIFICATION_MODES.Streaming ||
+    value.mode === API_VERIFICATION_MODES.NonStreaming
+      ? { mode: value.mode }
+      : {}),
+  }
+}
+
+/** Validate and retain only the compact retrieval measurements. */
+export function coerceNeedleSummary(raw: unknown): NeedleSummary | null {
+  if (!raw || typeof raw !== "object") return null
+  const value = raw as Record<string, unknown>
+  const result = coerceNeedleResult(value.result)
+  const target =
+    value.target === undefined ? undefined : coerceTarget(value.target)
+  if (
+    !result ||
+    (value.target !== undefined && !target) ||
+    typeof value.scopeKey !== "string" ||
+    !/^[a-f0-9]{64}$/.test(value.scopeKey)
+  )
+    return null
+  return {
+    result,
+    ...(target ? { target } : {}),
+    scopeKey: value.scopeKey,
+    verifiedAt: normalizeTimestamp(value.verifiedAt),
+    targetKey: target
+      ? serializeVerificationHistoryTarget(target)
+      : `connection:${value.scopeKey}`,
   }
 }

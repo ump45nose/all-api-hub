@@ -36,6 +36,29 @@ _Avoid_: dedicated override, alias, fallback
 A normalized product-owned shape consumed by features after upstream backend payloads have been adapted.
 _Avoid_: upstream response, New API response
 
+**Service Deployment**:
+An independently operated installation of an upstream backend. One deployment
+may expose several console and API addresses; shared software or branding does
+not establish a shared account store.
+_Avoid_: site type, adapter family, hostname alias
+
+**Site Endpoint**:
+A deployment address with an identified console or API purpose. Its path and
+inference protocol can distinguish it from another endpoint on the same host.
+_Avoid_: domain, origin, account URL
+
+**Endpoint Declaration**:
+Product-maintained facts about a deployment's addresses and their intended uses.
+An address declaration alone does not establish credential validity or account
+equivalence across those addresses.
+_Avoid_: advertised endpoint, credential permission
+
+**Endpoint Observation**:
+Address information observed from a particular site or account, with its source
+and scope. An advertised address may remain unclassified until its purpose is
+established.
+_Avoid_: endpoint declaration, verified account alias
+
 **Announcement Source**:
 An origin of announcements with its own sharing scope and available operations.
 A site-wide source is shared by accounts of that site; an account-scoped source
@@ -72,6 +95,15 @@ _Avoid_: workspace model catalog, provider model catalog
 **Model Display Fact**:
 A typed, product-selected, read-only model fact derived from a catalog item for presentation to users.
 _Avoid_: raw upstream field, model response property
+
+**Model Offer**:
+One source's published or derived pricing for a model within a specific scope,
+such as an account, a route, a group, or a key binding. An offer has an identity
+independent of usage, and access to that scope is a separate fact.
+
+**Model Quote**:
+The result of evaluating a Model Offer for a specific usage scenario. Its billing
+unit and available price evidence determine which other quotes can be compared.
 
 **Managed Upstream Resource**:
 An upstream-native administrative resource managed through a Managed Site Type, such as a channel, provider, or outbound route.
@@ -180,8 +212,10 @@ publish results or clear a newer batch's running state.
 _Avoid_: CLI configuration export, API Verification Probe Session
 
 **Managed Site Batch Import Session**:
-A batch of Account Runtime Keys selected for import into one managed-site target,
-together with its preview, user edits and cumulative execution results. Retrying
+A batch of Account Runtime Keys or API Credential Profiles selected for import
+into one managed-site target, together with its preview, user edits and cumulative
+execution results. Changes to a selected profile’s key, endpoint or protocol, or
+its removal, invalidate the credential batch and cancel pending writes. Retrying
 failed entries retains the successful results; changing the target invalidates
 the previous target's preview and pending feedback.
 _Avoid_: account save, single import attempt
@@ -235,6 +269,10 @@ _Avoid_: provider
 - An **Account-Only Site Type** is an **Account Site Type** that is not a **Managed Site Type**.
 - A **Site Adapter Capability** may use shared **Adapter Family** behavior or site-specific protocol handling behind an explicit account-site seam.
 - An **Upstream Backend** may have deployments or forks whose behavior differs from the default upstream reference.
+- A **Service Deployment** may expose multiple **Site Endpoints** without
+  changing its **Site Type** or **Adapter Family**.
+- An **Endpoint Observation** can support discovery or display without becoming
+  an **Endpoint Declaration** or establishing shared account credentials.
 - A **Product Canonical Model** may retain historical New API field names when
   those fields are now the product contract. Its owner is determined by product
   semantics, not by the upstream backend that originally shaped it.

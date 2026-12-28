@@ -1,22 +1,13 @@
 #!/usr/bin/env node
 import { readFileSync } from "node:fs"
-import path from "node:path"
-import { fileURLToPath } from "node:url"
 
 import { connectDevExtension, defaultCdpUrl } from "./cdp/client.mjs"
 import { applyIsolateFlag } from "./cdp/dev-profile.mjs"
+import { createCdpRunDirectory } from "./cdp/run-directory.mjs"
 import { runClawhudUiTest } from "./suites/clawhud/ui.mjs"
 import { loadLocalEnv } from "./utils/local-env.mjs"
 
 loadLocalEnv()
-
-const DEFAULT_SCREENSHOTS_DIR = path.join(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "..",
-  ".scratch",
-  "issue-1670",
-  "screenshots",
-)
 
 function parseArgs(args) {
   let token = process.env.CLAWHUD_ACCESS_TOKEN || ""
@@ -42,7 +33,7 @@ function parseArgs(args) {
 选项:
   --token=<token>      clawhud 访问令牌 (默认读取 CLAWHUD_ACCESS_TOKEN 环境变量)
   --token-file=<path>  从本地文件读取令牌 (推荐, 文件不入库)
-  --cdp=<url>          CDP 调试端口地址 (默认: 共享模式 9222, 隔离模式按 worktree 偏移)
+  --cdp=<url>          CDP 调试端口地址 (默认: 当前 worktree 的隔离端口)
   --help               显示帮助
 `)
       process.exit(0)
@@ -80,7 +71,7 @@ async function main() {
       extensionId: dev.extensionId,
       serviceWorker: dev.serviceWorker,
       token,
-      screenshotsDir: DEFAULT_SCREENSHOTS_DIR,
+      screenshotsDir: await createCdpRunDirectory("issue-1670", "cdp-checkin"),
     })
     console.log(`\n✅ 詞元公益站 live 校验完成: ${JSON.stringify(result)}`)
   } finally {

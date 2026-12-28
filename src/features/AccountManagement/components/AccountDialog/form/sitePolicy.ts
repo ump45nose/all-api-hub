@@ -1,3 +1,5 @@
+import { DIALOG_MODES, type DialogMode } from "~/constants/dialogModes"
+import { DEFAULT_USD_TO_CNY_RATE } from "~/constants/money"
 import type { AccountSiteType } from "~/constants/siteType"
 import type { AccountDialogDraft } from "~/features/AccountManagement/components/AccountDialog/models"
 import { getAccountSiteProductProfile } from "~/services/accounts/accountSiteProfile"
@@ -5,11 +7,16 @@ import {
   ACCOUNT_SITE_CREATED_TOKEN_SECRET_HANDLING,
   ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS,
 } from "~/services/accounts/accountSiteProfile/contracts"
+import { supportsAccountCookieValidation } from "~/services/accounts/cookieValidation"
 import type { AccountSiteDefinitionOnboardingMetadata } from "~/services/accountSiteDefinitions/contracts"
-import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions/registry"
+import {
+  ACCOUNT_COOKIE_SOURCES,
+  allowsAccountCookieOrigin,
+  getAccountSiteDefinition,
+} from "~/services/accountSiteDefinitions/registry"
+import { getSub2ApiBrowserSessionPolicy } from "~/services/accountSiteDefinitions/sub2apiBrowserSessions"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import { AuthTypeEnum, type Sub2ApiAuthConfig } from "~/types"
-import { type AccountKeyAutoProvisionMode } from "~/types/accountKeyAutoProvisioning"
 
 /**
  * Describes site-specific account-dialog behavior that must stay pure and UI-free.
@@ -26,17 +33,22 @@ export interface AccountDialogSitePolicy {
   canAutoCreateAccessToken: boolean
   canonicalSiteUrl?: string
   defaultSiteName?: string
+  balanceOnly?: boolean
   preserveUserExchangeRateOnDetection?: boolean
   clearAccessTokenOnSiteChange: boolean
   lockSiteUrl: boolean
   forceAccessTokenAuth: boolean
+  requiresChromiumForCookie: boolean
+  connectBrowserSession: boolean
   allowCookieAuthSession: boolean
   usesBrowserCookieSession?: boolean
+  supportsCookieValidation: boolean
   allowCookieAutoImport: boolean
   allowKimiOpenPlatformAuthState: boolean
   allowSub2ApiRefreshTokenState: boolean
   /** The site stores a second static API key beside its primary credential. */
   allowAimlApiKey: boolean
+  allowBackupManagementKey: boolean
   openSub2ApiTokenDialogPostSave: boolean
   deferSuccessForOneTimeKeyPostSaveFlow: boolean
   supportsKeyProvisioning: boolean
@@ -49,15 +61,30 @@ export interface AccountDialogSitePolicy {
  */
 export function getAccountDialogSitePolicy(
   siteType: AccountSiteType,
+  url?: string,
+  mode?: DialogMode,
+  authType?: AuthTypeEnum,
 ): AccountDialogSitePolicy {
-  const productProfile = getAccountSiteProductProfile(siteType)
+  const productProfile = getAccountSiteProductProfile(siteType, url)
+  const accountCapabilities = getSiteTypeCapabilities(siteType).account
   const onboarding = getAccountSiteDefinition(siteType)?.onboarding
-  const allowsCookieAuth = productProfile.auth.allowedAuthTypes.includes(
-    AuthTypeEnum.Cookie,
-  )
+  const allowsCookieAuth =
+    productProfile.auth.allowedAuthTypes.includes(AuthTypeEnum.Cookie) &&
+    productProfile.auth.supportsStoredCookie !== false
   const usesSub2ApiRefreshSession =
     productProfile.authSession.kind ===
     ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS.Sub2ApiRefreshToken
+  const session = getSub2ApiBrowserSessionPolicy({
+    siteType,
+    url,
+    authType: authType ?? productProfile.auth.defaultAuthType,
+  })
+  const requiresChromiumForCookie = Boolean(
+    mode === DIALOG_MODES.ADD && session && !session.supported,
+  )
+
+  const connectBrowserSession =
+    !requiresChromiumForCookie && session?.browserOwnedCookieSession === true
 
   return {
     siteTypeLabel: onboarding?.displayName ?? siteType,
@@ -72,6 +99,7 @@ export function getAccountDialogSitePolicy(
     ),
     canonicalSiteUrl: onboarding?.accountForm?.fixedSiteUrl,
     defaultSiteName: onboarding?.accountForm?.defaultSiteName,
+    balanceOnly: onboarding?.balanceOnly,
     preserveUserExchangeRateOnDetection:
       onboarding?.accountForm?.preserveUserExchangeRateOnDetection,
     clearAccessTokenOnSiteChange: Boolean(
@@ -80,25 +108,36 @@ export function getAccountDialogSitePolicy(
     lockSiteUrl: Boolean(onboarding?.accountForm?.fixedSiteUrl),
     requireUserId: productProfile.identity.userIdRequired,
     forceAccessTokenAuth:
-      productProfile.auth.allowedAuthTypes.length === 1 &&
-      productProfile.auth.allowedAuthTypes[0] === AuthTypeEnum.AccessToken,
+      requiresChromiumForCookie ||
+      (productProfile.auth.allowedAuthTypes.length === 1 &&
+        productProfile.auth.allowedAuthTypes[0] === AuthTypeEnum.AccessToken),
+    requiresChromiumForCookie,
+    connectBrowserSession,
     requireUsername: productProfile.identity.usernameRequired,
-    allowCookieAuthSession: allowsCookieAuth,
+    allowCookieAuthSession:
+      !requiresChromiumForCookie && (allowsCookieAuth || Boolean(session)),
     usesBrowserCookieSession: productProfile.auth.usesBrowserCookieSession,
-    allowCookieAutoImport: allowsCookieAuth,
+    supportsCookieValidation: supportsAccountCookieValidation(siteType),
+    allowCookieAutoImport:
+      allowsCookieAuth &&
+      allowsAccountCookieOrigin(siteType, url, ACCOUNT_COOKIE_SOURCES.Stored),
     allowKimiOpenPlatformAuthState:
       productProfile.authSession.kind ===
       ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS.KimiRefreshToken,
-    allowSub2ApiRefreshTokenState: usesSub2ApiRefreshSession,
+    allowSub2ApiRefreshTokenState:
+      usesSub2ApiRefreshSession && !connectBrowserSession,
     allowAimlApiKey:
       productProfile.authSession.kind ===
       ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS.SecondaryApiKey,
+    allowBackupManagementKey: Boolean(
+      accountCapabilities?.persistence?.validateBackupManagementKey,
+    ),
     openSub2ApiTokenDialogPostSave: usesSub2ApiRefreshSession,
     deferSuccessForOneTimeKeyPostSaveFlow:
       productProfile.createdToken.secretHandling ===
       ACCOUNT_SITE_CREATED_TOKEN_SECRET_HANDLING.OneTimeSecretDialog,
     supportsKeyProvisioning: Boolean(
-      getSiteTypeCapabilities(siteType).account?.keyResourceManagement,
+      accountCapabilities?.keyResourceManagement,
     ),
   }
 }
@@ -113,10 +152,17 @@ export function normalizeAccountDialogDraftForSitePolicy(params: {
   const { draft, policy } = params
   const nextDraft: AccountDialogDraft = {
     ...draft,
-    authType: policy.forceAccessTokenAuth
-      ? AuthTypeEnum.AccessToken
-      : draft.authType,
-    cookieAuthSessionCookie: policy.allowCookieAuthSession
+    // The shared draft requires a rate even though native credits never use it.
+    exchangeRate:
+      policy.balanceOnly && !draft.exchangeRate.trim()
+        ? String(DEFAULT_USD_TO_CNY_RATE)
+        : draft.exchangeRate,
+    authType: policy.balanceOnly
+      ? AuthTypeEnum.Cookie
+      : policy.forceAccessTokenAuth
+        ? AuthTypeEnum.AccessToken
+        : draft.authType,
+    cookieAuthSessionCookie: policy.allowCookieAutoImport
       ? draft.cookieAuthSessionCookie
       : "",
     sub2apiUseRefreshToken: policy.allowSub2ApiRefreshTokenState
@@ -183,13 +229,12 @@ export function buildSub2ApiAuthFromAccountDialogDraft(params: {
 }
 
 /**
- * Defers add completion while the foreground owner provisions keys in either mode.
+ * Only ordinary, opted-in adds with native key management enqueue work.
  */
-export function shouldDeferAccountSaveSuccessForAccountDialogSite(params: {
+export function shouldProvisionOnAccountAdd(params: {
   policy: AccountDialogSitePolicy
   isAddMode: boolean
   autoProvisionKeyOnAccountAdd: boolean
-  autoProvisionKeyOnAccountAddMode: AccountKeyAutoProvisionMode
   skipAutoProvisionKeyOnAccountAdd: boolean
 }): boolean {
   const {
@@ -216,6 +261,7 @@ function arePolicyDraftFieldsEquivalent(
 ): boolean {
   return (
     left.authType === right.authType &&
+    left.exchangeRate === right.exchangeRate &&
     left.cookieAuthSessionCookie === right.cookieAuthSessionCookie &&
     left.sub2apiUseRefreshToken === right.sub2apiUseRefreshToken &&
     left.sub2apiRefreshToken === right.sub2apiRefreshToken &&

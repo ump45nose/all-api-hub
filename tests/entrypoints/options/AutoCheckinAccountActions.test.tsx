@@ -36,6 +36,7 @@ const { toast, getCurrentTempWindowRequestSourceMock } = vi.hoisted(() => ({
     loading: vi.fn(),
     dismiss: vi.fn(),
     success: vi.fn(),
+    warning: vi.fn(),
     error: vi.fn(),
     promise: vi.fn(
       async (
@@ -49,7 +50,7 @@ const { toast, getCurrentTempWindowRequestSourceMock } = vi.hoisted(() => ({
           const value = await promise
           return typeof handlers?.success === "function"
             ? handlers.success(value)
-            : handlers?.success ?? value
+            : (handlers?.success ?? value)
         } catch (error) {
           if (typeof handlers?.error === "function") {
             return handlers.error(error as Error)
@@ -137,9 +138,8 @@ vi.mock("~/services/checkin/autoCheckin/messaging", async (importOriginal) => {
       type: string,
       data?: Record<string, unknown>,
     ) => {
-      const { sendRuntimeMessage } = await import(
-        "~/utils/browser/runtimeMessages"
-      )
+      const { sendRuntimeMessage } =
+        await import("~/utils/browser/runtimeMessages")
       return sendRuntimeMessage(type, data)
     },
   }
@@ -233,7 +233,7 @@ describe("AutoCheckin account actions", () => {
       expect(await screen.findByText("Alpha")).toBeInTheDocument()
 
       await user.click(
-        screen.getByRole("button", { name: "autoCheckin:execution.refresh" }),
+        screen.getByRole("button", { name: "common:actions.refresh" }),
       )
 
       await waitFor(() =>
@@ -244,7 +244,7 @@ describe("AutoCheckin account actions", () => {
       )
       expect(screen.getByText("Alpha")).toBeInTheDocument()
       expect(
-        screen.getByRole("button", { name: "autoCheckin:execution.refresh" }),
+        screen.getByRole("button", { name: "common:actions.refresh" }),
       ).not.toBeDisabled()
     },
   )
@@ -599,8 +599,7 @@ describe("AutoCheckin account actions", () => {
     const browserApi = await import("~/utils/browser/runtimeMessages")
 
     let resolveRetry:
-      | ((value: { success: boolean; error?: string }) => void)
-      | undefined
+      ((value: { success: boolean; error?: string }) => void) | undefined
     const sendRuntimeMessageSpy = vi
       .spyOn(browserApi, "sendRuntimeMessage")
       .mockImplementation(async (message: unknown, data?: unknown) => {
@@ -748,6 +747,60 @@ describe("AutoCheckin account actions", () => {
     },
   )
 
+  it.each([
+    ["checked", "success", "autoCheckin:providerFallback.alreadyCheckedToday"],
+    [
+      "not_checked",
+      "warning",
+      "autoCheckin:messages.warning.websiteCheckInPending",
+    ],
+  ] as const)(
+    "reports a website check-in as %s after checking its status",
+    async (verifiedStatus, level, messageKey) => {
+      const user = userEvent.setup()
+      const browserApi = await import("~/utils/browser/runtimeMessages")
+      vi.spyOn(browserApi, "sendRuntimeMessage").mockImplementation(
+        async (message: any) => {
+          if (message === AutoCheckinMessageTypes.GetStatus) {
+            return {
+              success: true,
+              data: {
+                perAccount: {
+                  alpha: {
+                    accountId: "alpha",
+                    accountName: "Alpha",
+                    status: CHECKIN_RESULT_STATUS.SKIPPED,
+                    reasonCode: "manual_checkin_required",
+                    messageKey:
+                      "autoCheckin:skipReasons.manual_checkin_required",
+                    timestamp: 1700000000000,
+                  },
+                },
+              },
+            }
+          }
+          if (message === AutoCheckinMessageTypes.VerifyAccountStatus)
+            return { success: true, verifiedStatus }
+          return { success: true }
+        },
+      )
+      render(<AutoCheckin routeParams={{}} />)
+      await user.click(
+        await screen.findByRole("button", { name: "common:actions.more" }),
+      )
+      await user.click(
+        await screen.findByRole("menuitem", {
+          name: "autoCheckin:execution.actions.verifyStatus",
+        }),
+      )
+      await waitFor(() =>
+        expect(toast[level]).toHaveBeenCalledWith(messageKey, {
+          id: "website-check-in-status-alpha",
+        }),
+      )
+    },
+  )
+
   it("keeps verification successful when the follow-up account refresh fails", async () => {
     const user = userEvent.setup()
     const browserApi = await import("~/utils/browser/runtimeMessages")
@@ -793,7 +846,12 @@ describe("AutoCheckin account actions", () => {
     await waitFor(() => {
       expect(sendRuntimeMessageSpy).toHaveBeenCalledWith(
         AutoCheckinMessageTypes.VerifyAccountStatus,
-        { accountId: "alpha" },
+        {
+          accountId: "alpha",
+          protectionBypassExecution: expect.objectContaining({
+            command: "verify_checkin_status",
+          }),
+        },
       )
       expect(toast.success).toHaveBeenCalledWith(
         "autoCheckin:messages.success.statusVerified",
@@ -1521,17 +1579,15 @@ describe("AutoCheckin account actions", () => {
     )
     await user.click(
       await screen.findByRole("menuitem", {
-        name: "account:actions.delete",
+        name: "common:actions.delete",
       }),
     )
 
-    expect(
-      await screen.findByText("ui:dialog.delete.title"),
-    ).toBeInTheDocument()
+    expect(await screen.findByText("account:delete.title")).toBeInTheDocument()
 
     await user.click(
       screen.getByRole("button", {
-        name: "ui:dialog.delete.confirmDelete",
+        name: "account:delete.confirmDelete",
       }),
     )
 
@@ -1613,13 +1669,13 @@ describe("AutoCheckin account actions", () => {
     )
     await user.click(
       await screen.findByRole("menuitem", {
-        name: "account:actions.delete",
+        name: "common:actions.delete",
       }),
     )
 
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.delete.confirmDelete",
+        name: "account:delete.confirmDelete",
       }),
     )
 
@@ -1637,7 +1693,7 @@ describe("AutoCheckin account actions", () => {
       PRODUCT_ANALYTICS_RESULTS.Failure,
       { errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unknown },
     )
-    expect(screen.getByText("ui:dialog.delete.title")).toBeInTheDocument()
+    expect(screen.getByText("account:delete.title")).toBeInTheDocument()
     expect(statusCalls).toBe(1)
   })
 
@@ -1914,9 +1970,8 @@ describe("AutoCheckin account actions", () => {
   it("keeps existing results rendered while a manual refresh is loading", async () => {
     const user = userEvent.setup()
     const browserApi = await import("~/utils/browser/runtimeMessages")
-    const { siteTypeObservations } = await import(
-      "~/services/siteDetection/siteTypeObservations"
-    )
+    const { siteTypeObservations } =
+      await import("~/services/siteDetection/siteTypeObservations")
 
     // Status loading also awaits storage after the runtime response arrives.
     vi.spyOn(siteTypeObservations, "readForAccounts")
@@ -1928,8 +1983,7 @@ describe("AutoCheckin account actions", () => {
 
     let statusCalls = 0
     let resolveRefresh:
-      | ((value: { success: boolean; data: any }) => void)
-      | undefined
+      ((value: { success: boolean; data: any }) => void) | undefined
 
     vi.spyOn(browserApi, "sendRuntimeMessage").mockImplementation(
       async (message: any) => {
@@ -1968,7 +2022,7 @@ describe("AutoCheckin account actions", () => {
 
     await user.click(
       screen.getByRole("button", {
-        name: "autoCheckin:execution.refresh",
+        name: "common:actions.refresh",
       }),
     )
 

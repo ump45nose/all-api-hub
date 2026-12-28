@@ -2,135 +2,22 @@
   "schemaVersion": 4,
   "items": [
     {
-      "id": "qiniu-cloud-ai",
-      "locales": {
-        "zh-CN": {
-          "enabled": true,
-          "rank": 92,
-          "supportStatus": "unsupported",
-          "name": "七牛云AI",
-          "tagline": "七牛云旗下企业级大模型 MaaS 平台，一站式调用全球 150+ 主流模型，覆盖文本、图像、音频、视频和文件处理。",
-          "links": {
-            "primary": "https://s.qiniu.com/qE3eai"
-          },
-          "postClickNote": "企业用户通过专属链接可免费领取 1200 万 Token，邀请好友最高可得百亿 Token。",
-          "actions": {
-            "apiCredentialProfileFallback": {
-              "baseUrl": "https://api.qnaigc.com/v1",
-              "apiKeyCreateUrl": "https://portal.qiniu.com/ai-inference/api-key",
-              "apiKeyCreateHint": "登录七牛云控制台后，在 AI 大模型推理的 API Key 页面创建并复制密钥。"
-            }
-          }
-        },
-        "zh-TW": {
-          "enabled": true,
-          "rank": 92,
-          "supportStatus": "unsupported",
-          "name": "七牛雲AI",
-          "tagline": "七牛雲旗下企業級大模型 MaaS 平台，一站式調用全球 150+ 主流模型，涵蓋文字、圖像、音訊、影片與檔案處理。",
-          "links": {
-            "primary": "https://s.qiniu.com/qE3eai"
-          },
-          "postClickNote": "企業用戶透過專屬連結可免費領取 1200 萬 Token，邀請好友最高可得百億 Token。",
-          "actions": {
-            "apiCredentialProfileFallback": {
-              "baseUrl": "https://api.qnaigc.com/v1",
-              "apiKeyCreateUrl": "https://portal.qiniu.com/ai-inference/api-key",
-              "apiKeyCreateHint": "登入七牛雲控制台後，請在 AI 大模型推論的 API Key 頁面建立並複製金鑰。"
-            }
-          }
-        },
-        "en": {
-          "enabled": true,
-          "rank": 92,
-          "supportStatus": "unsupported",
-          "name": "Qiniu Cloud AI",
-          "tagline": "Qiniu Cloud's enterprise MaaS platform with one-stop access to 150+ mainstream models for text, image, audio, video, and file processing.",
-          "links": {
-            "primary": "https://s.qiniu.com/qE3eai"
-          },
-          "postClickNote": "Enterprise users can claim 12 million free tokens through the dedicated link, with referral rewards up to tens of billions of tokens.",
-          "actions": {
-            "apiCredentialProfileFallback": {
-              "baseUrl": "https://api.qnaigc.com/v1",
-              "apiKeyCreateUrl": "https://portal.qiniu.com/ai-inference/api-key",
-              "apiKeyCreateHint": "Sign in to the Qiniu Cloud console, then create and copy a key from the AI Inference API Key page."
-            }
-          }
-        },
-        "pt-BR": {
-          "enabled": true,
-          "rank": 92,
-          "supportStatus": "unsupported",
-          "name": "Qiniu Cloud AI",
-          "tagline": "Plataforma MaaS empresarial da Qiniu Cloud com acesso unificado a mais de 150 modelos para texto, imagem, áudio, vídeo e processamento de arquivos.",
-          "links": {
-            "primary": "https://s.qiniu.com/qE3eai"
-          },
-          "postClickNote": "Usuários empresariais podem receber 12 milhões de tokens gratuitos pelo link exclusivo, além de recompensas por indicação.",
-          "actions": {
-            "apiCredentialProfileFallback": {
-              "baseUrl": "https://api.qnaigc.com/v1",
-              "apiKeyCreateUrl": "https://portal.qiniu.com/ai-inference/api-key",
-              "apiKeyCreateHint": "Entre no console da Qiniu Cloud e crie e copie uma chave na página de chaves da API de inferência de IA."
-            }
-          }
-        },
-        "ja": {
-          "enabled": true,
-          "rank": 92,
-          "supportStatus": "unsupported",
-          "name": "Qiniu Cloud AI",
-          "tagline": "テキスト、画像、音声、動画、ファイル処理に対応する 150 以上の主要モデルへ一括アクセスできる、Qiniu Cloud の企業向け MaaS プラットフォームです。",
-          "links": {
-            "primary": "https://s.qiniu.com/qE3eai"
-          },
-          "postClickNote": "企業ユーザーは専用リンクから 1,200 万 Token を無料で受け取れ、紹介特典も利用できます。",
-          "actions": {
-            "apiCredentialProfileFallback": {
-              "baseUrl": "https://api.qnaigc.com/v1",
-              "apiKeyCreateUrl": "https://portal.qiniu.com/ai-inference/api-key",
-              "apiKeyCreateHint": "Qiniu Cloud コンソールにログインし、AI 大規模モデル推論の API Key ページでキーを作成してコピーしてください。"
-            }
-          }
-        },
-        "vi": {
-          "enabled": true,
-          "rank": 92,
-          "supportStatus": "unsupported",
-          "name": "Qiniu Cloud AI",
-          "tagline": "Nền tảng MaaS cấp doanh nghiệp của Qiniu Cloud, cung cấp quyền truy cập hợp nhất vào hơn 150 mô hình cho văn bản, hình ảnh, âm thanh, video và xử lý tệp.",
-          "links": {
-            "primary": "https://s.qiniu.com/qE3eai"
-          },
-          "postClickNote": "Người dùng doanh nghiệp có thể nhận 12 triệu token miễn phí qua liên kết riêng và nhận thêm phần thưởng giới thiệu.",
-          "actions": {
-            "apiCredentialProfileFallback": {
-              "baseUrl": "https://api.qnaigc.com/v1",
-              "apiKeyCreateUrl": "https://portal.qiniu.com/ai-inference/api-key",
-              "apiKeyCreateHint": "Đăng nhập bảng điều khiển Qiniu Cloud, sau đó tạo và sao chép khóa trên trang API Key của dịch vụ suy luận AI."
-            }
-          }
-        }
-      }
-    },
-    {
-      "id": "fenno-ai",
+      "id": "apinebula",
       "locales": {
         "zh-CN": {
           "enabled": true,
           "rank": 90,
           "supportStatus": "supported",
-          "name": "FennoAI",
-          "tagline": "稳定、高效的 API 中转服务商，主要提供 Codex 中转服务，兼容 OpenAI 及 Anthropic 协议，可灵活接入 Codex、Claude Code、OpenCode 等主流编程工具，稳定支撑千亿 Token/日的企业级调用需求，并支持国内及海外主体公对公结算、开票。",
+          "name": "APINEBULA",
+          "tagline": "Claude、GPT、Gemini 等模型低至 0.6 折，6.3 Astra 限时 0.47 折。",
           "links": {
-            "primary": "https://api.fenno.ai/s/DCGC"
+            "primary": "https://apinebula.cc/ref/97b659cbbcbd035f"
           },
-          "postClickNote": "通过专属链接购买订阅，仅需 1.99 美元即可获得价值 50 美元的 Coding Plan 额度；邀请好友购买最高可获得 20% 返佣，邀请越多，奖励越高。",
+          "postClickNote": "通过专属链接注册，充值时填写优惠码 AIHUB 可享九折优惠。",
           "actions": {
             "addAccount": {
-              "siteType": "sub2api",
-              "siteUrl": "https://api.fenno.ai",
+              "siteType": "new-api",
+              "siteUrl": "https://apinebula.cc",
               "authType": "access_token"
             }
           }
@@ -139,16 +26,16 @@
           "enabled": true,
           "rank": 90,
           "supportStatus": "supported",
-          "name": "FennoAI",
-          "tagline": "穩定、高效的 API 中轉服務商，主要提供 Codex 中轉服務，兼容 OpenAI 及 Anthropic 協議，可靈活接入 Codex、Claude Code、OpenCode 等主流編程工具，穩定支撐每日千億 Token 的企業級調用需求，並支援中國大陸及海外主體對公結算、開立發票。",
+          "name": "APINEBULA",
+          "tagline": "Claude、GPT、Gemini 等模型低至 0.6 折，6.3 Astra 限時 0.47 折。",
           "links": {
-            "primary": "https://api.fenno.ai/s/DCGC"
+            "primary": "https://apinebula.cc/ref/97b659cbbcbd035f"
           },
-          "postClickNote": "透過專屬連結購買訂閱，只需 1.99 美元即可獲得價值 50 美元的 Coding Plan 額度；邀請好友購買最高可獲得 20% 佣金，邀請越多，獎勵越高。",
+          "postClickNote": "透過專屬連結註冊，儲值時輸入優惠碼 AIHUB 可享九折優惠。",
           "actions": {
             "addAccount": {
-              "siteType": "sub2api",
-              "siteUrl": "https://api.fenno.ai",
+              "siteType": "new-api",
+              "siteUrl": "https://apinebula.cc",
               "authType": "access_token"
             }
           }
@@ -157,16 +44,16 @@
           "enabled": true,
           "rank": 90,
           "supportStatus": "supported",
-          "name": "FennoAI",
-          "tagline": "A stable and efficient API relay provider focused on Codex relay services, compatible with OpenAI and Anthropic protocols for popular coding tools including Codex, Claude Code, and OpenCode. It reliably handles enterprise demand at the scale of 100 billion tokens per day and supports business-to-business settlement and invoicing in China and overseas.",
+          "name": "APINEBULA",
+          "tagline": "Models from 6% of regular prices. 6.3 Astra at 4.7% for a limited time.",
           "links": {
-            "primary": "https://api.fenno.ai/s/DCGC"
+            "primary": "https://apinebula.cc/ref/97b659cbbcbd035f"
           },
-          "postClickNote": "Subscribe through the dedicated link for just $1.99 to receive $50 in Coding Plan credits. Referrals earn up to 20% commission, with higher rewards as you invite more people.",
+          "postClickNote": "Sign up on the page opened from the sponsor card in All API Hub. Enter AIHUB when you top up for 10% off.",
           "actions": {
             "addAccount": {
-              "siteType": "sub2api",
-              "siteUrl": "https://api.fenno.ai",
+              "siteType": "new-api",
+              "siteUrl": "https://apinebula.cc",
               "authType": "access_token"
             }
           }
@@ -175,16 +62,16 @@
           "enabled": true,
           "rank": 90,
           "supportStatus": "supported",
-          "name": "FennoAI",
-          "tagline": "Um provedor de retransmissão de API estável e eficiente, focado no Codex e compatível com os protocolos OpenAI e Anthropic para Codex, Claude Code, OpenCode e outras ferramentas de programação. Atende com estabilidade demandas empresariais de até 100 bilhões de tokens por dia e oferece liquidação e faturamento entre empresas na China e no exterior.",
+          "name": "APINEBULA",
+          "tagline": "Modelos a partir de 6% do preço normal. 6.3 Astra a 4,7% por tempo limitado.",
           "links": {
-            "primary": "https://api.fenno.ai/s/DCGC"
+            "primary": "https://apinebula.cc/ref/97b659cbbcbd035f"
           },
-          "postClickNote": "Assine pelo link exclusivo por apenas US$ 1,99 e receba US$ 50 em créditos do Coding Plan. Indicações rendem até 20% de comissão, com recompensas maiores conforme você convida mais pessoas.",
+          "postClickNote": "Cadastre-se na página aberta pelo cartão de patrocinador do All API Hub. Use AIHUB na recarga para obter 10% de desconto.",
           "actions": {
             "addAccount": {
-              "siteType": "sub2api",
-              "siteUrl": "https://api.fenno.ai",
+              "siteType": "new-api",
+              "siteUrl": "https://apinebula.cc",
               "authType": "access_token"
             }
           }
@@ -193,16 +80,16 @@
           "enabled": true,
           "rank": 90,
           "supportStatus": "supported",
-          "name": "FennoAI",
-          "tagline": "Codex 中継サービスを中心に提供する、安定性と効率性に優れた API 中継プロバイダーです。OpenAI と Anthropic のプロトコルに対応し、Codex、Claude Code、OpenCode などへ柔軟に接続できます。1 日あたり 1,000 億 Token 規模の企業利用を安定して支え、中国国内および海外法人との企業間決済と請求書発行にも対応しています。",
+          "name": "APINEBULA",
+          "tagline": "モデル料金は通常価格の 6% から。6.3 Astra は期間限定で通常価格の 4.7% です。",
           "links": {
-            "primary": "https://api.fenno.ai/s/DCGC"
+            "primary": "https://apinebula.cc/ref/97b659cbbcbd035f"
           },
-          "postClickNote": "専用リンクからわずか 1.99 ドルで、50 ドル相当の Coding Plan クレジットを購入できます。紹介報酬は最大 20% で、紹介人数に応じて報酬も増えます。",
+          "postClickNote": "専用リンクから登録し、チャージ時に AIHUB を入力すると 10% オフになります。",
           "actions": {
             "addAccount": {
-              "siteType": "sub2api",
-              "siteUrl": "https://api.fenno.ai",
+              "siteType": "new-api",
+              "siteUrl": "https://apinebula.cc",
               "authType": "access_token"
             }
           }
@@ -211,16 +98,70 @@
           "enabled": true,
           "rank": 90,
           "supportStatus": "supported",
-          "name": "FennoAI",
-          "tagline": "Nhà cung cấp chuyển tiếp API ổn định và hiệu quả, tập trung vào Codex, tương thích với giao thức OpenAI và Anthropic cho Codex, Claude Code, OpenCode cùng các công cụ lập trình phổ biến khác. Dịch vụ đáp ứng ổn định nhu cầu doanh nghiệp ở quy mô 100 tỷ token mỗi ngày và hỗ trợ thanh toán, xuất hóa đơn giữa các doanh nghiệp tại Trung Quốc và nước ngoài.",
+          "name": "APINEBULA",
+          "tagline": "Giá chỉ từ 6% giá gốc. 6.3 Astra chỉ còn 4,7% giá gốc trong thời gian giới hạn.",
           "links": {
-            "primary": "https://api.fenno.ai/s/DCGC"
+            "primary": "https://apinebula.cc/ref/97b659cbbcbd035f"
           },
-          "postClickNote": "Đăng ký qua liên kết riêng với giá chỉ 1,99 USD để nhận 50 USD tín dụng Coding Plan. Giới thiệu bạn bè mua hàng có thể nhận hoa hồng tới 20%, mời càng nhiều, phần thưởng càng cao.",
+          "postClickNote": "Đăng ký trên trang mở từ thẻ nhà tài trợ trong All API Hub. Nhập mã AIHUB khi nạp tiền để được giảm 10%.",
           "actions": {
             "addAccount": {
-              "siteType": "sub2api",
-              "siteUrl": "https://api.fenno.ai",
+              "siteType": "new-api",
+              "siteUrl": "https://apinebula.cc",
+              "authType": "access_token"
+            }
+          }
+        },
+        "ru": {
+          "enabled": true,
+          "rank": 90,
+          "supportStatus": "supported",
+          "name": "APINEBULA",
+          "tagline": "Цены от 6% обычной стоимости. Для 6.3 Astra временно действует цена 4,7% от обычной.",
+          "links": {
+            "primary": "https://apinebula.cc/ref/97b659cbbcbd035f"
+          },
+          "postClickNote": "Зарегистрируйтесь на странице, открытой из карточки спонсора в All API Hub. При пополнении введите код AIHUB для скидки 10%.",
+          "actions": {
+            "addAccount": {
+              "siteType": "new-api",
+              "siteUrl": "https://apinebula.cc",
+              "authType": "access_token"
+            }
+          }
+        },
+        "de": {
+          "enabled": true,
+          "rank": 90,
+          "supportStatus": "supported",
+          "name": "APINEBULA",
+          "tagline": "Modelle ab 6 % des regulären Preises. 6.3 Astra für kurze Zeit für 4,7 %.",
+          "links": {
+            "primary": "https://apinebula.cc/ref/97b659cbbcbd035f"
+          },
+          "postClickNote": "Registriere dich auf der Seite, die sich über die Sponsorenkarte in All API Hub öffnet. Mit AIHUB sparst du beim Aufladen 10 %.",
+          "actions": {
+            "addAccount": {
+              "siteType": "new-api",
+              "siteUrl": "https://apinebula.cc",
+              "authType": "access_token"
+            }
+          }
+        },
+        "es-419": {
+          "enabled": true,
+          "rank": 90,
+          "supportStatus": "supported",
+          "name": "APINEBULA",
+          "tagline": "Modelos desde el 6% del precio habitual. 6.3 Astra al 4.7% por tiempo limitado.",
+          "links": {
+            "primary": "https://apinebula.cc/ref/97b659cbbcbd035f"
+          },
+          "postClickNote": "Regístrate en la página que abre la tarjeta del patrocinador en All API Hub. Usa AIHUB al recargar para ahorrar un 10%.",
+          "actions": {
+            "addAccount": {
+              "siteType": "new-api",
+              "siteUrl": "https://apinebula.cc",
               "authType": "access_token"
             }
           }
@@ -337,117 +278,189 @@
               "authType": "access_token"
             }
           }
+        },
+        "ru": {
+          "enabled": true,
+          "rank": 95,
+          "supportStatus": "supported",
+          "name": "PackyCode",
+          "tagline": "Стабильный и быстрый сервис доступа к API для Claude Code, Codex, Gemini и других инструментов.",
+          "links": {
+            "primary": "https://www.packyapi.ai/register?aff=all-api-hub"
+          },
+          "postClickNote": "Введите промокод all-api-hub при первом пополнении, чтобы получить скидку 10%.",
+          "actions": {
+            "addAccount": {
+              "siteType": "new-api",
+              "siteUrl": "https://www.packyapi.ai",
+              "authType": "access_token"
+            }
+          }
         }
       }
     },
     {
-      "id": "xingchen-ai",
+      "id": "apione",
       "locales": {
         "zh-CN": {
           "enabled": true,
           "rank": 100,
-          "supportStatus": "supported",
-          "name": "星辰AI",
-          "tagline": "稳定高效的 API 中转服务商，提供 Claude Code、Codex、Gemini 等多种中转服务。",
+          "supportStatus": "unsupported",
+          "name": "APIONE",
+          "tagline": "0 掺水、0 注入，支持 Claude、GPT、Gemini，兼容 Claude Code、Codex。",
           "links": {
-            "primary": "https://ai.centos.hk"
+            "primary": "https://apione.ai/?source=all-api-hub"
           },
-          "postClickNote": "充值比例 1:1，可开发票；Claude 低至 4 折。",
+          "postClickNote": "欢迎各大中转站个人用户接入，提供专属代理价格，量大更优惠！",
           "actions": {
-            "addAccount": {
-              "siteType": "new-api",
-              "siteUrl": "https://ai.centos.hk",
-              "authType": "access_token"
+            "apiCredentialProfileFallback": {
+              "baseUrl": "https://api.apione.ai/v1",
+              "apiKeyCreateUrl": "https://apione.ai/zh/app/api-keys",
+              "apiKeyCreateHint": "欢迎各大中转站个人用户接入，提供专属代理价格，量大更优惠！"
             }
           }
         },
         "zh-TW": {
           "enabled": true,
           "rank": 100,
-          "supportStatus": "supported",
-          "name": "星辰AI",
-          "tagline": "穩定高效的 API 中轉服務商，提供 Claude Code、Codex、Gemini 等多種中轉服務。",
+          "supportStatus": "unsupported",
+          "name": "APIONE",
+          "tagline": "0 摻水、0 注入，支援 Claude、GPT、Gemini，相容於 Claude Code、Codex。",
           "links": {
-            "primary": "https://ai.centos.hk"
+            "primary": "https://apione.ai/?source=all-api-hub"
           },
-          "postClickNote": "儲值比例 1:1，可開發票；Claude 低至 4 折。",
+          "postClickNote": "歡迎各大中轉站與個人使用者接入，提供專屬代理價格，量大更優惠！",
           "actions": {
-            "addAccount": {
-              "siteType": "new-api",
-              "siteUrl": "https://ai.centos.hk",
-              "authType": "access_token"
+            "apiCredentialProfileFallback": {
+              "baseUrl": "https://api.apione.ai/v1",
+              "apiKeyCreateUrl": "https://apione.ai/zh/app/api-keys",
+              "apiKeyCreateHint": "歡迎各大中轉站與個人使用者接入，提供專屬代理價格，量大更優惠！"
             }
           }
         },
         "en": {
           "enabled": true,
           "rank": 100,
-          "supportStatus": "supported",
-          "name": "Xingchen AI",
-          "tagline": "A stable and efficient API relay provider for Claude Code, Codex, Gemini, and more.",
+          "supportStatus": "unsupported",
+          "name": "APIONE",
+          "tagline": "No model substitution or prompt injection. Claude, GPT and Gemini for Claude Code and Codex.",
           "links": {
-            "primary": "https://ai.centos.hk"
+            "primary": "https://apione.ai/?source=all-api-hub"
           },
-          "postClickNote": "1:1 recharge ratio with invoice support and Claude from 40% pricing.",
+          "postClickNote": "API relay operators and individual users are welcome. Special reseller rates and volume discounts are available.",
           "actions": {
-            "addAccount": {
-              "siteType": "new-api",
-              "siteUrl": "https://ai.centos.hk",
-              "authType": "access_token"
+            "apiCredentialProfileFallback": {
+              "baseUrl": "https://api.apione.ai/v1",
+              "apiKeyCreateUrl": "https://apione.ai/en/app/api-keys",
+              "apiKeyCreateHint": "API relay operators and individual users are welcome. Special reseller rates and volume discounts are available."
             }
           }
         },
         "pt-BR": {
           "enabled": true,
           "rank": 100,
-          "supportStatus": "supported",
-          "name": "Xingchen AI",
-          "tagline": "Um provedor de retransmissão de API estável e eficiente para Claude Code, Codex, Gemini e muito mais.",
+          "supportStatus": "unsupported",
+          "name": "APIONE",
+          "tagline": "Sem troca de modelos nem injeção de prompts. Claude, GPT e Gemini no Claude Code e no Codex.",
           "links": {
-            "primary": "https://ai.centos.hk"
+            "primary": "https://apione.ai/?source=all-api-hub"
           },
-          "postClickNote": "Recargas na proporção de 1:1, com suporte a faturamento e Claude a partir de 40% do preço padrão.",
+          "postClickNote": "Para serviços de intermediação de APIs e usuários individuais. Tarifas especiais para revendedores e descontos por volume.",
           "actions": {
-            "addAccount": {
-              "siteType": "new-api",
-              "siteUrl": "https://ai.centos.hk",
-              "authType": "access_token"
+            "apiCredentialProfileFallback": {
+              "baseUrl": "https://api.apione.ai/v1",
+              "apiKeyCreateUrl": "https://apione.ai/en/app/api-keys",
+              "apiKeyCreateHint": "Para serviços de intermediação de APIs e usuários individuais. Tarifas especiais para revendedores e descontos por volume."
             }
           }
         },
         "ja": {
           "enabled": true,
           "rank": 100,
-          "supportStatus": "supported",
-          "name": "Xingchen AI",
-          "tagline": "Claude Code、Codex、Gemini などの中継サービスを提供する、安定した高速な API 中継プロバイダーです。",
+          "supportStatus": "unsupported",
+          "name": "APIONE",
+          "tagline": "モデルのすり替えゼロ、プロンプト注入ゼロ。Claude、GPT、Gemini に対応し、Claude Code や Codex でも利用可能。",
           "links": {
-            "primary": "https://ai.centos.hk"
+            "primary": "https://apione.ai/?source=all-api-hub"
           },
-          "postClickNote": "チャージ比率は 1:1、請求書発行に対応。Claude は 40% 価格から利用できます。",
+          "postClickNote": "API 中継事業者も個人の方も歓迎します。代理店向けの特別料金や大口割引があります。",
           "actions": {
-            "addAccount": {
-              "siteType": "new-api",
-              "siteUrl": "https://ai.centos.hk",
-              "authType": "access_token"
+            "apiCredentialProfileFallback": {
+              "baseUrl": "https://api.apione.ai/v1",
+              "apiKeyCreateUrl": "https://apione.ai/en/app/api-keys",
+              "apiKeyCreateHint": "API 中継事業者も個人の方も歓迎します。代理店向けの特別料金や大口割引があります。"
             }
           }
         },
         "vi": {
           "enabled": true,
           "rank": 100,
-          "supportStatus": "supported",
-          "name": "Xingchen AI",
-          "tagline": "Nha cung cap chuyen tiep API on dinh, hieu qua cho Claude Code, Codex, Gemini va nhieu dich vu khac.",
+          "supportStatus": "unsupported",
+          "name": "APIONE",
+          "tagline": "Không tráo mô hình hay chèn prompt. Dùng Claude, GPT và Gemini với Claude Code và Codex.",
           "links": {
-            "primary": "https://ai.centos.hk"
+            "primary": "https://apione.ai/?source=all-api-hub"
           },
-          "postClickNote": "Ty le nap 1:1, ho tro xuat hoa don va Claude tu 40% gia.",
+          "postClickNote": "Dành cho các trạm trung chuyển API và người dùng cá nhân. Có giá riêng cho đại lý và ưu đãi theo sản lượng.",
           "actions": {
-            "addAccount": {
-              "siteType": "new-api",
-              "siteUrl": "https://ai.centos.hk",
-              "authType": "access_token"
+            "apiCredentialProfileFallback": {
+              "baseUrl": "https://api.apione.ai/v1",
+              "apiKeyCreateUrl": "https://apione.ai/en/app/api-keys",
+              "apiKeyCreateHint": "Dành cho các trạm trung chuyển API và người dùng cá nhân. Có giá riêng cho đại lý và ưu đãi theo sản lượng."
+            }
+          }
+        },
+        "ru": {
+          "enabled": true,
+          "rank": 100,
+          "supportStatus": "unsupported",
+          "name": "APIONE",
+          "tagline": "Без подмены моделей и инъекций промптов. Claude, GPT и Gemini в Claude Code и Codex.",
+          "links": {
+            "primary": "https://apione.ai/?source=all-api-hub"
+          },
+          "postClickNote": "Для посредников API и частных пользователей. Специальные тарифы для реселлеров и скидки за объём.",
+          "actions": {
+            "apiCredentialProfileFallback": {
+              "baseUrl": "https://api.apione.ai/v1",
+              "apiKeyCreateUrl": "https://apione.ai/en/app/api-keys",
+              "apiKeyCreateHint": "Для посредников API и частных пользователей. Специальные тарифы для реселлеров и скидки за объём."
+            }
+          }
+        },
+        "de": {
+          "enabled": true,
+          "rank": 100,
+          "supportStatus": "unsupported",
+          "name": "APIONE",
+          "tagline": "Kein Modellaustausch, keine Prompt-Injection. Claude, GPT und Gemini in Claude Code und Codex.",
+          "links": {
+            "primary": "https://apione.ai/?source=all-api-hub"
+          },
+          "postClickNote": "Für API-Vermittler und Einzelpersonen. Sonderpreise für Wiederverkäufer und Mengenrabatte verfügbar.",
+          "actions": {
+            "apiCredentialProfileFallback": {
+              "baseUrl": "https://api.apione.ai/v1",
+              "apiKeyCreateUrl": "https://apione.ai/en/app/api-keys",
+              "apiKeyCreateHint": "Für API-Vermittler und Einzelpersonen. Sonderpreise für Wiederverkäufer und Mengenrabatte verfügbar."
+            }
+          }
+        },
+        "es-419": {
+          "enabled": true,
+          "rank": 100,
+          "supportStatus": "unsupported",
+          "name": "APIONE",
+          "tagline": "Sin sustitución de modelos ni inyección de prompts. Claude, GPT y Gemini en Claude Code y Codex.",
+          "links": {
+            "primary": "https://apione.ai/?source=all-api-hub"
+          },
+          "postClickNote": "Para intermediarios de API y usuarios individuales. Tarifas especiales para distribuidores y descuentos por volumen.",
+          "actions": {
+            "apiCredentialProfileFallback": {
+              "baseUrl": "https://api.apione.ai/v1",
+              "apiKeyCreateUrl": "https://apione.ai/en/app/api-keys",
+              "apiKeyCreateHint": "Para intermediarios de API y usuarios individuales. Tarifas especiales para distribuidores y descuentos por volumen."
             }
           }
         }
@@ -563,6 +576,24 @@
               "authType": "access_token"
             }
           }
+        },
+        "ru": {
+          "enabled": true,
+          "rank": 110,
+          "supportStatus": "supported",
+          "name": "Suixiang AI Relay",
+          "tagline": "Сервис доступа к API Claude, Codex, Gemini и других моделей с упором на конфиденциальность и прозрачность. Поддерживает резервные маршруты, восстановление в другом регионе и автоматическое переключение при сбоях.",
+          "links": {
+            "primary": "https://sui-xiang.com/"
+          },
+          "postClickNote": "Новые аккаунты могут получать 0,5 юаня на тестовый баланс за ежедневную отметку. Пополнение по курсу 1:1, оплата по мере использования, без подписки.",
+          "actions": {
+            "addAccount": {
+              "siteType": "sub2api",
+              "siteUrl": "https://sui-xiang.com",
+              "authType": "access_token"
+            }
+          }
         }
       }
     },
@@ -576,13 +607,13 @@
           "name": "88API Token聚合平台",
           "tagline": "由香港企业运营的一站式多模型 API 平台，面向开发者、创作者与 AI 应用用户，通过统一接口接入文本、图片、语音和视频模型，覆盖 AI 编程、智能翻译、内容创作、配音、图像生成、视频生成等常见工作流。可直接在 CC Switch 中添加并切换 Provider，支持国际主流付款方式、发票与企业级稳定服务。",
           "links": {
-            "primary": "https://88api.ai/register?aff=XcTj"
+            "primary": "https://88api.net/sign-up?aff=XcTj"
           },
           "postClickNote": "通过专属链接注册可获取赠送额度！",
           "actions": {
             "addAccount": {
               "siteType": "new-api",
-              "siteUrl": "https://88api.ai",
+              "siteUrl": "https://88api.net",
               "authType": "access_token"
             }
           }
@@ -594,13 +625,13 @@
           "name": "88API Token聚合平台",
           "tagline": "由香港企業營運的一站式多模型 API 平台，面向開發者、創作者與 AI 應用使用者，透過統一介面接入文字、圖片、語音和影片模型，涵蓋 AI 程式設計、智慧翻譯、內容創作、配音、圖像生成與影片生成等常見工作流程。可直接在 CC Switch 中新增並切換 Provider，支援國際主流付款方式、發票與企業級穩定服務。",
           "links": {
-            "primary": "https://88api.ai/register?aff=XcTj"
+            "primary": "https://88api.net/sign-up?aff=XcTj"
           },
           "postClickNote": "透過專屬連結註冊可獲取贈送額度！",
           "actions": {
             "addAccount": {
               "siteType": "new-api",
-              "siteUrl": "https://88api.ai",
+              "siteUrl": "https://88api.net",
               "authType": "access_token"
             }
           }
@@ -612,13 +643,13 @@
           "name": "88API Token Aggregation Platform",
           "tagline": "A one-stop multi-model API platform operated by a Hong Kong company for developers, creators, and AI application users. Its unified API connects text, image, speech, and video models for AI coding, translation, content creation, voiceovers, image generation, and video generation. Add and switch providers directly in CC Switch, with major international payment methods, invoicing, and stable enterprise services.",
           "links": {
-            "primary": "https://88api.ai/register?aff=XcTj"
+            "primary": "https://88api.net/sign-up?aff=XcTj"
           },
           "postClickNote": "Register through the dedicated link to receive bonus credits!",
           "actions": {
             "addAccount": {
               "siteType": "new-api",
-              "siteUrl": "https://88api.ai",
+              "siteUrl": "https://88api.net",
               "authType": "access_token"
             }
           }
@@ -630,13 +661,13 @@
           "name": "88API Token Aggregation Platform",
           "tagline": "Plataforma de API multimodelo operada por uma empresa de Hong Kong para desenvolvedores, criadores e usuários de IA. Uma interface unificada conecta modelos de texto, imagem, voz e vídeo para programação, tradução, criação de conteúdo, dublagem e geração de imagens e vídeos. Adicione e alterne provedores no CC Switch, com os principais meios de pagamento internacionais, emissão de faturas e serviços empresariais estáveis.",
           "links": {
-            "primary": "https://88api.ai/register?aff=XcTj"
+            "primary": "https://88api.net/sign-up?aff=XcTj"
           },
           "postClickNote": "Cadastre-se pelo link exclusivo para receber créditos de bônus!",
           "actions": {
             "addAccount": {
               "siteType": "new-api",
-              "siteUrl": "https://88api.ai",
+              "siteUrl": "https://88api.net",
               "authType": "access_token"
             }
           }
@@ -648,13 +679,13 @@
           "name": "88API Token集約プラットフォーム",
           "tagline": "香港企業が運営する、開発者・クリエイター・AI アプリユーザー向けのマルチモデル API プラットフォームです。統一 API でテキスト・画像・音声・動画モデルに接続し、AI コーディング、翻訳、コンテンツ制作、ナレーション、画像生成、動画生成に対応します。CC Switch で直接 Provider を追加・切り替えでき、主要な国際決済、請求書発行、安定した企業向けサービスにも対応します。",
           "links": {
-            "primary": "https://88api.ai/register?aff=XcTj"
+            "primary": "https://88api.net/sign-up?aff=XcTj"
           },
           "postClickNote": "専用リンクから登録すると、特典クレジットを受け取れます！",
           "actions": {
             "addAccount": {
               "siteType": "new-api",
-              "siteUrl": "https://88api.ai",
+              "siteUrl": "https://88api.net",
               "authType": "access_token"
             }
           }
@@ -666,13 +697,31 @@
           "name": "88API Token Aggregation Platform",
           "tagline": "Nền tảng API đa mô hình do doanh nghiệp Hồng Kông vận hành dành cho nhà phát triển, nhà sáng tạo và người dùng ứng dụng AI. API thống nhất kết nối các mô hình văn bản, hình ảnh, giọng nói và video cho lập trình AI, dịch thuật, sáng tạo nội dung, lồng tiếng và tạo hình ảnh, video. Thêm và chuyển đổi nhà cung cấp trực tiếp trong CC Switch, hỗ trợ các phương thức thanh toán quốc tế phổ biến, xuất hóa đơn và dịch vụ doanh nghiệp ổn định.",
           "links": {
-            "primary": "https://88api.ai/register?aff=XcTj"
+            "primary": "https://88api.net/sign-up?aff=XcTj"
           },
           "postClickNote": "Đăng ký qua liên kết riêng để nhận tín dụng tặng thêm!",
           "actions": {
             "addAccount": {
               "siteType": "new-api",
-              "siteUrl": "https://88api.ai",
+              "siteUrl": "https://88api.net",
+              "authType": "access_token"
+            }
+          }
+        },
+        "ru": {
+          "enabled": true,
+          "rank": 119.5,
+          "supportStatus": "supported",
+          "name": "88API — агрегатор токенов",
+          "tagline": "Платформа гонконгской компании для разработчиков, авторов контента и пользователей ИИ. Через единый API доступны модели для текста, изображений, речи и видео. Подходит для программирования с ИИ, перевода, создания контента, озвучивания и генерации изображений и видео. Позволяет добавлять и переключать провайдеров в CC Switch, поддерживает основные международные способы оплаты, выставление счетов и надёжное обслуживание компаний.",
+          "links": {
+            "primary": "https://88api.net/sign-up?aff=XcTj"
+          },
+          "postClickNote": "Зарегистрируйтесь по специальной ссылке, чтобы получить бонусные средства на баланс.",
+          "actions": {
+            "addAccount": {
+              "siteType": "new-api",
+              "siteUrl": "https://88api.net",
               "authType": "access_token"
             }
           }
@@ -680,106 +729,261 @@
       }
     },
     {
-      "id": "ccccccapi",
+      "id": "noonoo-ai",
       "locales": {
         "zh-CN": {
           "enabled": true,
-          "rank": 119.75,
+          "rank": 119.875,
           "supportStatus": "supported",
-          "name": "ccccccapi",
-          "tagline": "支持 ChatGPT、Claude、Gemini、Deepseek 等，全网最低价，用的不烧心，是兄弟就来砍我！",
+          "name": "noonoo.ai",
+          "tagline": "面向开发者与企业的一站式 AI API 服务平台，提供 Claude、GPT、Gemini 等主流模型接入，兼容 OpenAI 与 Anthropic API 协议。平台以低价、稳定、易接入为核心，为智能编程、AI 应用与自动化工作流提供稳定可靠的模型服务。",
           "links": {
-            "primary": "https://dzhsmartai.com/"
+            "primary": "https://noonoo.ai/login?aff=Y3u6"
           },
+          "postClickNote": "多款 Claude 模型价格低至官方标价约 0.75 折，部分 GPT 模型输入或输出单价低至官方标价约 0.7 折。",
           "actions": {
             "addAccount": {
-              "siteType": "sub2api",
-              "siteUrl": "https://dzhsmartai.com",
+              "siteType": "new-api",
+              "siteUrl": "https://noonoo.ai",
               "authType": "access_token"
             }
           }
         },
         "zh-TW": {
           "enabled": true,
-          "rank": 119.75,
+          "rank": 119.875,
           "supportStatus": "supported",
-          "name": "ccccccapi",
-          "tagline": "支援 ChatGPT、Claude、Gemini、Deepseek 等，全網最低價，用得不燒心，是兄弟就來砍我！",
+          "name": "noonoo.ai",
+          "tagline": "面向開發者與企業的一站式 AI API 服務平台，提供 Claude、GPT、Gemini 等主流模型接入，相容 OpenAI 與 Anthropic API 協議。平台以低價、穩定、易接入為核心，為智慧程式開發、AI 應用與自動化工作流程提供穩定可靠的模型服務。",
           "links": {
-            "primary": "https://dzhsmartai.com/"
+            "primary": "https://noonoo.ai/login?aff=Y3u6"
           },
+          "postClickNote": "多款 Claude 模型價格低至官方標價約 0.75 折，部分 GPT 模型輸入或輸出單價低至官方標價約 0.7 折。",
           "actions": {
             "addAccount": {
-              "siteType": "sub2api",
-              "siteUrl": "https://dzhsmartai.com",
+              "siteType": "new-api",
+              "siteUrl": "https://noonoo.ai",
               "authType": "access_token"
             }
           }
         },
         "en": {
           "enabled": true,
-          "rank": 119.75,
+          "rank": 119.875,
           "supportStatus": "supported",
-          "name": "ccccccapi",
-          "tagline": "Supports ChatGPT, Claude, Gemini, Deepseek, and more at the lowest prices online. Use AI without burning a hole in your wallet—come grab a bargain!",
+          "name": "noonoo.ai",
+          "tagline": "A one-stop AI API platform for developers and businesses, offering Claude, GPT, Gemini, and other leading models through OpenAI- and Anthropic-compatible APIs. With low prices, stability, and easy integration, it provides reliable model services for AI-assisted coding, AI applications, and automated workflows.",
           "links": {
-            "primary": "https://dzhsmartai.com/"
+            "primary": "https://noonoo.ai/login?aff=Y3u6"
           },
+          "postClickNote": "Several Claude models cost as little as approximately 7.5% of official list prices; input or output rates for some GPT models are as low as approximately 7% of official list prices.",
           "actions": {
             "addAccount": {
-              "siteType": "sub2api",
-              "siteUrl": "https://dzhsmartai.com",
+              "siteType": "new-api",
+              "siteUrl": "https://noonoo.ai",
               "authType": "access_token"
             }
           }
         },
         "ja": {
           "enabled": true,
-          "rank": 119.75,
+          "rank": 119.875,
           "supportStatus": "supported",
-          "name": "ccccccapi",
-          "tagline": "ChatGPT、Claude、Gemini、Deepseek などに対応。ネット最安値で、お財布にもやさしい。仲間なら、お得に使い倒そう！",
+          "name": "noonoo.ai",
+          "tagline": "開発者と企業向けのワンストップ AI API サービスプラットフォームです。Claude、GPT、Gemini などの主要モデルを提供し、OpenAI と Anthropic の API プロトコルに対応しています。低価格、安定性、導入のしやすさを重視し、AI コーディング、AI アプリ、自動化ワークフローに安定した信頼性の高いモデルサービスを提供します。",
           "links": {
-            "primary": "https://dzhsmartai.com/"
+            "primary": "https://noonoo.ai/login?aff=Y3u6"
           },
+          "postClickNote": "複数の Claude モデルは公式定価の約 7.5% から、一部の GPT モデルの入力または出力単価は公式定価の約 7% から利用できます。",
           "actions": {
             "addAccount": {
-              "siteType": "sub2api",
-              "siteUrl": "https://dzhsmartai.com",
+              "siteType": "new-api",
+              "siteUrl": "https://noonoo.ai",
               "authType": "access_token"
             }
           }
         },
         "pt-BR": {
           "enabled": true,
-          "rank": 119.75,
+          "rank": 119.875,
           "supportStatus": "supported",
-          "name": "ccccccapi",
-          "tagline": "Compatível com ChatGPT, Claude, Gemini, Deepseek e outros, com os menores preços da internet. Use IA sem pesar no bolso—venha aproveitar uma pechincha!",
+          "name": "noonoo.ai",
+          "tagline": "Plataforma completa de API de IA para desenvolvedores e empresas, com Claude, GPT, Gemini e outros modelos populares, compatível com os protocolos de API da OpenAI e da Anthropic. Com preços baixos, estabilidade e integração simples, oferece serviços confiáveis para programação assistida por IA, aplicações de IA e fluxos de trabalho automatizados.",
           "links": {
-            "primary": "https://dzhsmartai.com/"
+            "primary": "https://noonoo.ai/login?aff=Y3u6"
           },
+          "postClickNote": "Vários modelos Claude custam a partir de aproximadamente 7,5% dos preços oficiais; as tarifas de entrada ou saída de alguns modelos GPT chegam a aproximadamente 7% dos preços oficiais.",
           "actions": {
             "addAccount": {
-              "siteType": "sub2api",
-              "siteUrl": "https://dzhsmartai.com",
+              "siteType": "new-api",
+              "siteUrl": "https://noonoo.ai",
               "authType": "access_token"
             }
           }
         },
         "vi": {
           "enabled": true,
-          "rank": 119.75,
+          "rank": 119.875,
           "supportStatus": "supported",
-          "name": "ccccccapi",
-          "tagline": "Hỗ trợ ChatGPT, Claude, Gemini, Deepseek và nhiều mô hình khác với mức giá thấp nhất trên mạng. Dùng AI không lo cháy ví—anh em cùng săn giá hời!",
+          "name": "noonoo.ai",
+          "tagline": "Nền tảng API AI toàn diện dành cho nhà phát triển và doanh nghiệp, cung cấp Claude, GPT, Gemini và các mô hình phổ biến khác, tương thích với giao thức API của OpenAI và Anthropic. Với giá thấp, tính ổn định và khả năng tích hợp dễ dàng, nền tảng cung cấp dịch vụ mô hình đáng tin cậy cho lập trình hỗ trợ bởi AI, ứng dụng AI và quy trình tự động hóa.",
           "links": {
-            "primary": "https://dzhsmartai.com/"
+            "primary": "https://noonoo.ai/login?aff=Y3u6"
           },
+          "postClickNote": "Nhiều mô hình Claude có giá chỉ từ khoảng 7,5% giá niêm yết chính thức; đơn giá đầu vào hoặc đầu ra của một số mô hình GPT chỉ từ khoảng 7% giá niêm yết chính thức.",
+          "actions": {
+            "addAccount": {
+              "siteType": "new-api",
+              "siteUrl": "https://noonoo.ai",
+              "authType": "access_token"
+            }
+          }
+        },
+        "ru": {
+          "enabled": true,
+          "rank": 119.875,
+          "supportStatus": "supported",
+          "name": "noonoo.ai",
+          "tagline": "Платформа API для разработчиков и компаний. Даёт доступ к Claude, GPT, Gemini и другим моделям через API, совместимые с OpenAI и Anthropic. Недорогой и стабильный сервис легко подключить к инструментам программирования с ИИ, приложениям и процессам автоматизации.",
+          "links": {
+            "primary": "https://noonoo.ai/login?aff=Y3u6"
+          },
+          "postClickNote": "Цены на ряд моделей Claude составляют от 7,5% официального тарифа. Стоимость входных или выходных токенов некоторых моделей GPT — от 7% официального тарифа.",
+          "actions": {
+            "addAccount": {
+              "siteType": "new-api",
+              "siteUrl": "https://noonoo.ai",
+              "authType": "access_token"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "kejicode",
+      "locales": {
+        "zh-CN": {
+          "enabled": true,
+          "rank": 119.9375,
+          "supportStatus": "supported",
+          "name": "KejiCode",
+          "tagline": "GPT、Claude 均 0.12x 起，独家 GPT 破甲专线 0.35x，真 4K 生图 ¥0.03/张。",
+          "links": {
+            "primary": "https://kejicode.com/register?aff=ALLAPIHUB26"
+          },
+          "postClickNote": "国模专属倍率低至 0.15x（Kimi、DeepSeek 均 0.28x 起，GLM 特惠 0.15x）。充值 1:1，支持支付宝、微信支付，可开发票。",
           "actions": {
             "addAccount": {
               "siteType": "sub2api",
-              "siteUrl": "https://dzhsmartai.com",
+              "siteUrl": "https://kejicode.com",
+              "authType": "access_token"
+            }
+          }
+        },
+        "zh-TW": {
+          "enabled": true,
+          "rank": 119.9375,
+          "supportStatus": "supported",
+          "name": "KejiCode",
+          "tagline": "GPT、Claude 均 0.12x 起，獨家 GPT 破甲專線 0.35x，真 4K 生圖每張人民幣 0.03 元。",
+          "links": {
+            "primary": "https://kejicode.com/register?aff=ALLAPIHUB26"
+          },
+          "postClickNote": "中國模型專屬倍率低至 0.15x（Kimi、DeepSeek 均 0.28x 起，GLM 特惠 0.15x）。儲值 1:1，支援支付寶、微信支付，可開立發票。",
+          "actions": {
+            "addAccount": {
+              "siteType": "sub2api",
+              "siteUrl": "https://kejicode.com",
+              "authType": "access_token"
+            }
+          }
+        },
+        "en": {
+          "enabled": true,
+          "rank": 119.9375,
+          "supportStatus": "supported",
+          "name": "KejiCode",
+          "tagline": "GPT and Claude from 0.12x each, exclusive GPT “破甲” route at 0.35x and true 4K images at CNY 0.03 each.",
+          "links": {
+            "primary": "https://kejicode.com/register?aff=ALLAPIHUB26"
+          },
+          "postClickNote": "Kimi and DeepSeek start at 0.28x each. GLM is on offer at 0.15x. Top up at 1:1 with Alipay or WeChat Pay. Invoices are available.",
+          "actions": {
+            "addAccount": {
+              "siteType": "sub2api",
+              "siteUrl": "https://kejicode.com",
+              "authType": "access_token"
+            }
+          }
+        },
+        "pt-BR": {
+          "enabled": true,
+          "rank": 119.9375,
+          "supportStatus": "supported",
+          "name": "KejiCode",
+          "tagline": "GPT e Claude a partir de 0,12x, rota exclusiva GPT “破甲” a 0,35x e imagens em 4K real por CNY 0,03 cada.",
+          "links": {
+            "primary": "https://kejicode.com/register?aff=ALLAPIHUB26"
+          },
+          "postClickNote": "Kimi e DeepSeek a partir de 0,28x e GLM em promoção a 0,15x. Recargas na proporção de 1:1 via Alipay ou WeChat Pay. Emissão de faturas disponível.",
+          "actions": {
+            "addAccount": {
+              "siteType": "sub2api",
+              "siteUrl": "https://kejicode.com",
+              "authType": "access_token"
+            }
+          }
+        },
+        "ja": {
+          "enabled": true,
+          "rank": 119.9375,
+          "supportStatus": "supported",
+          "name": "KejiCode",
+          "tagline": "GPT と Claude は各 0.12 倍から。独自の GPT「破甲」専用回線は 0.35 倍、ネイティブ 4K 画像生成は 1 枚 0.03 元。",
+          "links": {
+            "primary": "https://kejicode.com/register?aff=ALLAPIHUB26"
+          },
+          "postClickNote": "Kimi と DeepSeek は各 0.28 倍から、GLM は特価 0.15 倍。チャージ比率は 1:1 です。Alipay・WeChat Pay に対応し、請求書も発行できます。",
+          "actions": {
+            "addAccount": {
+              "siteType": "sub2api",
+              "siteUrl": "https://kejicode.com",
+              "authType": "access_token"
+            }
+          }
+        },
+        "vi": {
+          "enabled": true,
+          "rank": 119.9375,
+          "supportStatus": "supported",
+          "name": "KejiCode",
+          "tagline": "GPT và Claude từ 0,12x, tuyến GPT “破甲” độc quyền 0,35x và tạo ảnh 4K thực với giá 0,03 CNY/ảnh.",
+          "links": {
+            "primary": "https://kejicode.com/register?aff=ALLAPIHUB26"
+          },
+          "postClickNote": "Kimi và DeepSeek từ 0,28x, GLM ưu đãi 0,15x. Nạp tiền theo tỷ lệ 1:1 qua Alipay hoặc WeChat Pay. Có thể xuất hóa đơn.",
+          "actions": {
+            "addAccount": {
+              "siteType": "sub2api",
+              "siteUrl": "https://kejicode.com",
+              "authType": "access_token"
+            }
+          }
+        },
+        "ru": {
+          "enabled": true,
+          "rank": 119.9375,
+          "supportStatus": "supported",
+          "name": "KejiCode",
+          "tagline": "GPT и Claude от 0,12x, эксклюзивный канал GPT «破甲» за 0,35x и генерация изображений в настоящем 4K по 0,03 юаня за штуку.",
+          "links": {
+            "primary": "https://kejicode.com/register?aff=ALLAPIHUB26"
+          },
+          "postClickNote": "Kimi и DeepSeek от 0,28x, GLM по акции за 0,15x. Пополнение 1:1 через Alipay или WeChat Pay. Можно получить счёт.",
+          "actions": {
+            "addAccount": {
+              "siteType": "sub2api",
+              "siteUrl": "https://kejicode.com",
               "authType": "access_token"
             }
           }
@@ -894,6 +1098,24 @@
               "baseUrl": "https://ark.ap-southeast.bytepluses.com/api/v3",
               "apiKeyCreateUrl": "https://console.byteplus.com/ark/region:ark+ap-southeast-1/apiKey",
               "apiKeyCreateHint": "Tao API key BytePlus ModelArk trong cung khu vuc voi inference endpoint cua ban. Base URL duoc dien san dung khu vuc AP; hay doi lai neu endpoint cua ban nam o khu vuc khac."
+            }
+          }
+        },
+        "ru": {
+          "enabled": true,
+          "rank": 120,
+          "supportStatus": "unsupported",
+          "name": "Dola Seed на BytePlus ModelArk",
+          "tagline": "Dola Seed 2.0 — универсальная мультимодальная модель ByteDance для международного рынка. В BytePlus ModelArk она поддерживает понимание и генерацию контента, совместную работу агентов, рассуждение, подключение инструментов и написание кода.",
+          "links": {
+            "primary": "https://www.byteplus.com/en/product/modelark?utm_campaign=hw&utm_content=all-api-hub&utm_medium=devrel_tool_web&utm_source=OWO&utm_term=all-api-hub"
+          },
+          "postClickNote": "Зарегистрируйтесь через BytePlus ModelArk, чтобы получить по 500 000 бесплатных токенов на каждую модель. Разработчики в материковом Китае могут воспользоваться https://dis.chatdesks.cn/chatdesk/hsyqallapihub.html.",
+          "actions": {
+            "apiCredentialProfileFallback": {
+              "baseUrl": "https://ark.ap-southeast.bytepluses.com/api/v3",
+              "apiKeyCreateUrl": "https://console.byteplus.com/ark/region:ark+ap-southeast-1/apiKey",
+              "apiKeyCreateHint": "Создайте ключ API BytePlus ModelArk в том же регионе, где находится ваш эндпоинт для инференса. В поле базового URL указан адрес региона AP. Измените его, если ваш эндпоинт находится в другом регионе."
             }
           }
         }

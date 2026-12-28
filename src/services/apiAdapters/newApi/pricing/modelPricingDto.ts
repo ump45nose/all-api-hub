@@ -5,7 +5,10 @@ import {
   normalizeGroupNames,
   normalizeGroupRatios,
 } from "~/services/modelCatalog/groupFacts"
-import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
+import {
+  MODEL_GROUP_ACCESS_EVIDENCE_KINDS,
+  type ModelCatalogSnapshot,
+} from "~/services/modelCatalog/snapshot"
 import {
   PRICE_RATE_UNITS,
   PRICING_GROUP_MULTIPLIERS,
@@ -102,15 +105,29 @@ export function normalizeNewApiModelPricingResponse(
 ): ModelCatalogSnapshot {
   const response = parseNativePricingResponse(value)
   const vendorsById = buildVendorRegistry(response.vendors)
+  // usable_group values can be descriptions. Only group_names labels identifiers.
+  const names = isRecord(response.group_names) ? response.group_names : {}
   const data = response.data.map((row) => {
     const canonicalRow: Record<string, unknown> = { ...row }
-    canonicalRow.enable_groups = normalizeGroupNames(
+    const groups = normalizeGroupNames(
       Array.isArray(row.enable_groups)
         ? row.enable_groups.filter(
             (group): group is string => typeof group === "string",
           )
         : [],
     )
+    canonicalRow.enable_groups = groups
+    const labels = groups.flatMap((id) => {
+      const value = Object.hasOwn(names, id) ? names[id] : undefined
+      const label = typeof value === "string" ? value.trim() : ""
+      return label && label !== id ? [[id, label]] : []
+    })
+    if (labels.length) {
+      canonicalRow.groupDisplayNames = {
+        ...(isRecord(row.groupDisplayNames) ? row.groupDisplayNames : {}),
+        ...Object.fromEntries(labels),
+      }
+    }
     const vendorId = canonicalRow.vendor_id
 
     delete canonicalRow.vendor_id
@@ -232,13 +249,16 @@ export function normalizeNewApiModelPricingResponse(
       : {}),
     groupRatios,
     groupAccess: usableGroups.length
-      ? { kind: "authoritative", usableGroups }
+      ? { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE, usableGroups }
       : Object.keys(groupRatios).length
         ? {
-            kind: "compatible-priced-fallback",
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.COMPATIBLE_PRICED_FALLBACK,
             candidateGroups: Object.keys(groupRatios),
           }
-        : { kind: "authoritative", usableGroups: [] },
+        : {
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+            usableGroups: [],
+          },
   })
 }
 

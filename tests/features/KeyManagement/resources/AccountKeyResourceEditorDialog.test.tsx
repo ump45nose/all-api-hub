@@ -21,7 +21,12 @@ import { NATIVE_RESOURCE_EDITOR_LOADING_REVEALS } from "~/features/ResourceEdito
 import { OneTimeSecretDialog } from "~/features/TokenProvisioning/secretDelivery/OneTimeSecretDialog"
 import zhKeyManagement from "~/locales/zh-CN/keyManagement.json"
 import { createAimlApiKeyEditor } from "~/services/apiAdapters/aimlapi/keyEditor"
-import { RESOURCE_FIELD_OPTION_LOAD_TRIGGERS } from "~/services/apiAdapters/contracts/resourceNative"
+import { APIONE_KEY_FIELD_IDS as apione } from "~/services/apiAdapters/apione/keyResourceFields"
+import { createBananaRouterKeyEditor } from "~/services/apiAdapters/bananarouter/keyEditor"
+import {
+  RESOURCE_FIELD_OPTION_LOAD_TRIGGERS,
+  RESOURCE_FIELD_TYPES as types,
+} from "~/services/apiAdapters/contracts/resourceNative"
 import { createCubenceKeyEditor } from "~/services/apiAdapters/cubence/keyEditor"
 import { createDayaKeyEditor } from "~/services/apiAdapters/daya/keyEditor"
 import { createFoxCodeKeyEditor } from "~/services/apiAdapters/foxcode/keyEditor"
@@ -34,14 +39,240 @@ import {
   OPENROUTER_KEY_LIMIT_RESETS,
 } from "~/services/apiAdapters/openrouter/keys/keyResourceFields"
 import { createPmApiKeyEditor } from "~/services/apiAdapters/pmapi/keyEditor"
+import {
+  createPmplanKeyEditor,
+  editPmplanKeyEditor,
+} from "~/services/apiAdapters/pmplan/keyEditor"
 import { createRightCodeKeyEditor } from "~/services/apiAdapters/rightcode/keys/keyResourceEditor"
 import { createSub2ApiKeyEditor } from "~/services/apiAdapters/sub2api/keys/keyResourceEditor"
 import { createVoApiV2KeyEditor } from "~/services/apiAdapters/voapiV2/keyResourceEditor"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 import { fireEvent, render, screen, waitFor } from "~~/tests/test-utils/render"
 
 const field = OPENROUTER_KEY_FIELD_IDS
+
+const apioneFields: AccountKeyResourceEditorDialogState["fields"] = [
+  { fieldId: apione.Name, type: types.Text },
+  {
+    fieldId: apione.Group,
+    type: types.Select,
+    options: [{ value: "4", displayLabel: "Standard" }],
+  },
+  { fieldId: apione.Models, type: types.MultiSelect, options: [] },
+  { fieldId: apione.ExpiresAt, type: types.DateTime, nullable: true },
+  { fieldId: apione.IdleDays, type: types.Number },
+]
+
+it("labels APIONE's fixed-date reset separately from the idle expiry", async () => {
+  const values = {
+    [apione.Name]: "example",
+    [apione.Group]: "4",
+    [apione.Models]: [],
+    [apione.ExpiresAt]: null,
+    [apione.IdleDays]: 10,
+  }
+  const onValuesChange = vi.fn()
+  render(
+    <AccountKeyResourceEditorDialog
+      editor={{
+        editorId: 1,
+        siteType: SITE_TYPES.APIONE,
+        mode: editorModes.Create,
+        fields: apioneFields,
+        initialValues: values,
+        values,
+      }}
+      onClose={vi.fn()}
+      onSubmit={vi.fn()}
+      onValuesChange={onValuesChange}
+    />,
+    { withUserPreferencesProvider: false, withThemeProvider: false },
+  )
+  const user = userEvent.setup()
+  const picker = screen.getByRole("button", {
+    name: "keyManagement:dialog.expiration",
+  })
+  const reset = "keyManagement:native.editor.apione.noFixedExpiry"
+  expect(picker).toHaveTextContent(reset)
+  await user.click(picker)
+  await user.click(screen.getByRole("button", { name: reset }))
+  expect(onValuesChange.mock.lastCall?.[1]).toMatchObject({
+    [apione.ExpiresAt]: "",
+    [apione.IdleDays]: 10,
+  })
+})
+
+it("reopens an APIONE offset expiry in local time and preserves untouched seconds", async () => {
+  const expiresAt = "2030-01-01T14:35:31+08:00"
+  const values = {
+    [apione.Name]: "example",
+    [apione.Group]: "4",
+    [apione.Models]: [],
+    [apione.ExpiresAt]: expiresAt,
+    [apione.IdleDays]: 0,
+    [apione.Enabled]: true,
+  }
+  const onSubmit = vi.fn()
+  render(
+    <AccountKeyResourceEditorDialog
+      editor={{
+        editorId: 1,
+        siteType: SITE_TYPES.APIONE,
+        mode: editorModes.Edit,
+        fields: [
+          ...apioneFields.map((field) =>
+            field.fieldId === apione.Group
+              ? { ...field, readOnly: true }
+              : field,
+          ),
+          { fieldId: apione.Enabled, type: types.Boolean },
+        ],
+        initialValues: values,
+        values,
+      }}
+      onClose={vi.fn()}
+      onSubmit={onSubmit}
+      onValuesChange={vi.fn()}
+    />,
+    { withUserPreferencesProvider: false, withThemeProvider: false },
+  )
+  expect(
+    screen.getByRole("button", { name: "keyManagement:dialog.expiration" }),
+  ).toHaveTextContent(
+    new Intl.DateTimeFormat("en", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(expiresAt)),
+  )
+  expect(
+    screen.getByText("keyManagement:native.editor.apione.lockedGroup"),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole("spinbutton")).toBeNull()
+  await userEvent.click(
+    screen.getByTestId(KEY_MANAGEMENT_TEST_IDS.nativeEditorSubmitButton),
+  )
+  expect(onSubmit).toHaveBeenCalledWith(1, values)
+})
+
+it("sets and clears BananaRouter expiry from the create form", async () => {
+  const definition = createBananaRouterKeyEditor({ groups: [] })
+  const onValuesChange = vi.fn()
+  render(
+    <AccountKeyResourceEditorDialog
+      editor={{
+        editorId: 1,
+        siteType: SITE_TYPES.BANANAROUTER,
+        mode: editorModes.Create,
+        fields: definition.fields,
+        initialValues: definition.initialValues,
+        values: definition.initialValues,
+      }}
+      onClose={vi.fn()}
+      onSubmit={vi.fn()}
+      onValuesChange={onValuesChange}
+    />,
+    { withUserPreferencesProvider: false, withThemeProvider: false },
+  )
+
+  const user = userEvent.setup()
+  const expiryPicker = screen.getByRole("button", {
+    name: "keyManagement:dialog.expiration",
+  })
+  expect(screen.getAllByText("keyManagement:dialog.expiration")).toHaveLength(1)
+  expect(expiryPicker).toHaveTextContent("common:datePicker.noExpiration")
+  await user.click(expiryPicker)
+  await user.click(
+    screen.getByRole("button", {
+      name: "keyManagement:native.editor.emrank.expirationOptions.day",
+    }),
+  )
+  const expiry = onValuesChange.mock.lastCall?.[1]?.expiresAt
+  expect(new Date(expiry).getTime() - Date.now()).toBeGreaterThan(
+    22 * 3_600_000,
+  )
+  await user.click(expiryPicker)
+  await user.click(
+    screen.getByRole("button", {
+      name: "keyManagement:native.editor.emrank.expirationOptions.never",
+    }),
+  )
+  expect(onValuesChange.mock.lastCall?.[1]?.expiresAt).toBeNull()
+})
+
+it("picks a local expiry date and preserves its time while changing the day", async () => {
+  const user = userEvent.setup()
+  const definition = createBananaRouterKeyEditor({ groups: [] })
+  const values = { ...definition.initialValues, expiresAt: "2030-01-10T09:45" }
+  const onValuesChange = vi.fn()
+  render(
+    <AccountKeyResourceEditorDialog
+      editor={{
+        editorId: 1,
+        siteType: SITE_TYPES.BANANAROUTER,
+        mode: editorModes.Create,
+        fields: definition.fields,
+        initialValues: values,
+        values,
+      }}
+      onClose={vi.fn()}
+      onSubmit={vi.fn()}
+      onValuesChange={onValuesChange}
+    />,
+    { withUserPreferencesProvider: false, withThemeProvider: false },
+  )
+
+  const expiryPicker = screen.getByRole("button", {
+    name: "keyManagement:dialog.expiration",
+  })
+  await user.click(expiryPicker)
+  await user.click(screen.getByRole("button", { name: /January 18th, 2030/ }))
+  expect(onValuesChange.mock.lastCall?.[1]?.expiresAt).toBe("2030-01-18T09:45")
+
+  const time = screen.getByLabelText("common:datePicker.time")
+  expect(time).toHaveValue("09:45")
+  fireEvent.change(time, { target: { value: "17:20" } })
+  expect(onValuesChange.mock.lastCall?.[1]?.expiresAt).toBe("2030-01-18T17:20")
+  await user.keyboard("{Escape}")
+  expect(expiryPicker).toHaveFocus()
+})
+
+it("opens PM-Plan model editing without immutable expiry fields", () => {
+  const definition = editPmplanKeyEditor(
+    {
+      id: 7,
+      key_prefix: "sk-pm-test",
+      status: "active",
+      all_models: false,
+      models: ["model-a"],
+      expires_at: null,
+    },
+    ["model-a", "model-b"],
+  )
+  render(
+    <AccountKeyResourceEditorDialog
+      editor={{
+        editorId: 1,
+        siteType: SITE_TYPES.PMPLAN,
+        mode: editorModes.Edit,
+        fields: definition.fields,
+        initialValues: definition.initialValues,
+        values: definition.initialValues,
+      }}
+      onClose={vi.fn()}
+      onSubmit={vi.fn()}
+      onValuesChange={vi.fn()}
+    />,
+    { withUserPreferencesProvider: false, withThemeProvider: false },
+  )
+  expect(
+    screen.getByRole("combobox", {
+      name: "keyManagement:dialog.availableModels",
+    }),
+  ).toBeVisible()
+  expect(screen.queryByLabelText("keyManagement:dialog.expiration")).toBeNull()
+})
 
 it.each([null, "2026-12-01T00:00:00Z"])(
   "shows immutable AI/ML API expiration as a fact rather than an input: %s",
@@ -155,6 +386,7 @@ it("lets AI/ML API users search and select models without typing IDs", async () 
 
 it("keeps Novita model entry enabled when console options fall back to an empty list", async () => {
   const definition = novitaKeyEditor({
+    directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
     baseUrl: "https://novita.ai",
     auth: {
       authType: AuthTypeEnum.AccessToken,
@@ -212,6 +444,59 @@ it("shows the account-group choice for a PM-API token without an explicit group"
   ).toHaveTextContent("keyManagement:keyDetails.followsAccountGroup")
 })
 
+it("presents PM-Plan expiry and model access with a custom time that cannot be cleared", async () => {
+  const user = userEvent.setup()
+  const definition = createPmplanKeyEditor(["agnes-2.5-flash"])
+  const view = (values = definition.initialValues) => (
+    <AccountKeyResourceEditorDialog
+      editor={{
+        editorId: 1,
+        siteType: SITE_TYPES.PMPLAN,
+        mode: editorModes.Create,
+        fields: definition.fields,
+        initialValues: definition.initialValues,
+        values,
+      }}
+      onClose={vi.fn()}
+      onSubmit={vi.fn()}
+      onValuesChange={vi.fn()}
+    />
+  )
+  const { rerender } = render(view(), {
+    withUserPreferencesProvider: false,
+    withThemeProvider: false,
+  })
+  const basic = screen.getByRole("group", {
+    name: "keyManagement:dialog.basicInfo",
+  })
+  expect(basic).toContainElement(
+    screen.getByRole("combobox", { name: "keyManagement:dialog.expiration" }),
+  )
+  expect(basic).toContainElement(
+    screen.getByRole("combobox", {
+      name: "keyManagement:dialog.availableModels",
+    }),
+  )
+  expect(
+    screen.queryByRole("group", {
+      name: "keyManagement:dialog.advancedSettings",
+    }),
+  ).not.toBeInTheDocument()
+  rerender(view({ ...definition.initialValues, expiry: "custom" }))
+  await user.click(
+    screen.getByRole("button", {
+      name: "keyManagement:native.editor.emrank.expirationOptions.custom",
+    }),
+  )
+  expect(screen.getByRole("grid")).toBeVisible()
+  expect(
+    screen.queryByRole("button", { name: "common:actions.clear" }),
+  ).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole("button", { name: "common:datePicker.noExpiration" }),
+  ).not.toBeInTheDocument()
+})
+
 it("shows Daya routing context and Fast preference while keeping advanced drafts", async () => {
   const user = userEvent.setup()
   const loadOptions = vi.fn()
@@ -243,7 +528,7 @@ it("shows Daya routing context and Fast preference while keeping advanced drafts
     />,
     { withUserPreferencesProvider: false, withThemeProvider: false },
   )
-  for (const section of ["basicInfo", "quotaSettings", "expiration"]) {
+  for (const section of ["basicInfo", "quotaSettings", "lifecycle"]) {
     expect(
       screen.getByRole("button", {
         name: `keyManagement:dialog.${section}`,
@@ -336,6 +621,7 @@ it("keeps the native RightCode command valid after changing the model dependency
   expect(definition.validate(submit.mock.calls[0]![1]).valid).toBe(true)
 })
 const nativeRequest = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://example.invalid",
   auth: {
     authType: AuthTypeEnum.AccessToken,
@@ -1130,7 +1416,7 @@ describe("AccountKeyResourceEditorDialog", () => {
     expect(
       screen
         .getAllByRole("group", {
-          name: /^keyManagement:openRouter\.editor\.sections\./,
+          name: /^keyManagement:(openRouter\.editor\.sections\.|dialog\.lifecycle)/,
         })
         .map(
           (section) =>
@@ -1140,9 +1426,13 @@ describe("AccountKeyResourceEditorDialog", () => {
     ).toEqual([
       "keyManagement:openRouter.editor.sections.basic",
       "keyManagement:openRouter.editor.sections.spending",
-      "keyManagement:openRouter.editor.sections.lifecycle",
-      "keyManagement:openRouter.editor.sections.advanced",
+      "keyManagement:dialog.lifecycle",
     ])
+    expect(
+      screen.getByRole("button", {
+        name: "keyManagement:openRouter.editor.sections.advanced",
+      }),
+    ).toHaveAttribute("aria-expanded", "false")
     expect(
       screen.queryByLabelText(
         "keyManagement:openRouter.editor.fields.limit.label",
@@ -1172,7 +1462,7 @@ describe("AccountKeyResourceEditorDialog", () => {
       screen.getByText("keyManagement:openRouter.editor.summary"),
     ).toBeVisible()
     const cancel = screen.getByRole("button", {
-      name: "keyManagement:native.editor.actions.cancel",
+      name: "common:actions.cancel",
     })
     const save = screen.getByRole("button", {
       name: "keyManagement:native.editor.actions.save",
@@ -1214,9 +1504,11 @@ describe("AccountKeyResourceEditorDialog", () => {
         "keyManagement:openRouter.editor.fields.creator.label",
       ),
     ).toBeDisabled()
-    expect(screen.getByDisplayValue("2030-01-01T00:00")).toHaveAttribute(
-      "readonly",
-    )
+    expect(
+      screen.getByRole("status", {
+        name: "keyManagement:openRouter.editor.fields.expiresAt.label",
+      }),
+    ).toBeVisible()
     expect(
       screen.getByRole("textbox", {
         name: /keyManagement:openRouter\.editor\.fields\.name\.label/,
@@ -1977,14 +2269,12 @@ describe("AccountKeyResourceEditorDialog", () => {
     expect(launcher).toHaveFocus()
   })
 
-  it("normalizes canonical UTC edit expiry values for datetime-local fields", () => {
+  it("displays canonical UTC edit expiry values in the local time zone", () => {
     const expiresAt = "2030-01-01T00:00:00Z"
-    const expected = new Date(expiresAt)
-    const expectedLocalValue = `${expected.getFullYear()}-${String(
-      expected.getMonth() + 1,
-    ).padStart(2, "0")}-${String(expected.getDate()).padStart(2, "0")}T${String(
-      expected.getHours(),
-    ).padStart(2, "0")}:${String(expected.getMinutes()).padStart(2, "0")}`
+    const expected = new Intl.DateTimeFormat("en", {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(new Date(expiresAt))
 
     render(
       <AccountKeyResourceEditorDialog
@@ -2007,10 +2297,10 @@ describe("AccountKeyResourceEditorDialog", () => {
     )
 
     expect(
-      screen.getByLabelText(
-        "keyManagement:openRouter.editor.fields.expiresAt.label",
-      ),
-    ).toHaveValue(expectedLocalValue)
+      screen.getByRole("status", {
+        name: "keyManagement:openRouter.editor.fields.expiresAt.label",
+      }),
+    ).toHaveTextContent(expected)
   })
 
   it("summarizes the live spending, BYOK, and expiry rules and discloses non-default BYOK settings", () => {
@@ -2067,10 +2357,10 @@ describe("AccountKeyResourceEditorDialog", () => {
       ),
     ).toBeVisible()
     expect(
-      screen.getByRole("group", {
+      screen.getByRole("button", {
         name: "keyManagement:openRouter.editor.sections.advanced",
       }),
-    ).toHaveAttribute("open")
+    ).toHaveAttribute("aria-expanded", "true")
   })
 
   it("only summarizes reset cadence for limited spending and keeps BYOK disclosure user-controlled", async () => {
@@ -2102,11 +2392,11 @@ describe("AccountKeyResourceEditorDialog", () => {
     expect(summary).not.toHaveTextContent(
       "keyManagement:openRouter.editor.summaryRules.reset.daily",
     )
-    const advanced = screen.getByRole("group", {
+    const advanced = screen.getByRole("button", {
       name: "keyManagement:openRouter.editor.sections.advanced",
     })
-    await user.click(advanced.querySelector("summary")!)
-    expect(advanced).not.toHaveAttribute("open")
+    await user.click(advanced)
+    expect(advanced).toHaveAttribute("aria-expanded", "false")
 
     rerender(
       <AccountKeyResourceEditorDialog
@@ -2116,7 +2406,7 @@ describe("AccountKeyResourceEditorDialog", () => {
         onValuesChange={() => undefined}
       />,
     )
-    expect(advanced).not.toHaveAttribute("open")
+    expect(advanced).toHaveAttribute("aria-expanded", "false")
 
     await user.click(
       screen.getByRole("combobox", {

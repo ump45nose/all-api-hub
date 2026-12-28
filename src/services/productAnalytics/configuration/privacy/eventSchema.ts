@@ -6,6 +6,16 @@ import {
 } from "~/services/productAnalytics/contracts"
 
 export const EVENT_ALLOWED_KEYS = {
+  [PRODUCT_ANALYTICS_EVENTS.AccountDialogClosed]: [
+    "entrypoint",
+    "dialog_phase",
+    "form_valid",
+    "submission_blocked",
+    "verification_required",
+    "validation_issue_count",
+    "detection_pending",
+    "save_pending",
+  ],
   [PRODUCT_ANALYTICS_EVENTS.AppOpened]: ["entrypoint"],
   [PRODUCT_ANALYTICS_EVENTS.PageViewed]: ["page_id", "entrypoint"],
   [PRODUCT_ANALYTICS_EVENTS.FeatureActionStarted]: [
@@ -173,6 +183,7 @@ export const EVENT_ALLOWED_KEYS = {
     "open_changelog_on_update_enabled",
     "active_tab",
     "currency_type",
+    "currency_display",
     "sort_field",
     "sort_order",
     "sorting_priority_configured",
@@ -246,6 +257,7 @@ export const EVENT_ALLOWED_KEYS = {
     "usage_history_sync_task_enabled",
     "balance_history_capture_task_enabled",
     "site_announcements_task_enabled",
+    "credential_allowance_task_enabled",
     "third_party_channel_count",
     "task_enabled_count",
     "notification_enabled",
@@ -271,6 +283,7 @@ export const EVENT_ALLOWED_KEYS = {
     "open_changelog_on_update_enabled",
     "active_tab",
     "currency_type",
+    "currency_display",
     "sort_field",
     "sort_order",
     "sorting_priority_configured",
@@ -344,6 +357,7 @@ export const EVENT_ALLOWED_KEYS = {
     "usage_history_sync_task_enabled",
     "balance_history_capture_task_enabled",
     "site_announcements_task_enabled",
+    "credential_allowance_task_enabled",
     "third_party_channel_count",
     "task_enabled_count",
     "notification_enabled",
@@ -428,6 +442,7 @@ export const EVENT_ALLOWED_KEYS = {
     "task_notifications_usage_history_sync_task_enabled",
     "task_notifications_balance_history_capture_task_enabled",
     "task_notifications_site_announcements_task_enabled",
+    "task_notifications_credential_allowance_task_enabled",
     "task_notifications_third_party_channel_count",
     "task_notifications_task_enabled_count",
     "site_announcements_enabled",

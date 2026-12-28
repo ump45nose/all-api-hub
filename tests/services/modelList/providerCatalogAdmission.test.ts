@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
 import {
   MODEL_LIST_SOURCE_KINDS,
   MODEL_PRICE_PRECISION_KINDS,
@@ -13,6 +14,7 @@ import {
   PRICING_GROUP_MULTIPLIERS,
   TOKENS_PER_MILLION,
 } from "~/services/modelPricing/pricingConstants"
+import { MODEL_DISPLAY_PRICE_CONDITION_TYPES } from "~/services/models/modelDisplayFacts"
 
 const completeActionPolicy = {
   supportsGroupFiltering: false,
@@ -44,7 +46,7 @@ function createProviderResponse(modelOverrides: Record<string, unknown> = {}) {
     ],
     groupRatios: {},
     success: true,
-    groupAccess: { kind: "not-applicable" as const },
+    groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.NOT_APPLICABLE },
     model_list_source: {
       kind: MODEL_LIST_SOURCE_KINDS.PROVIDER_CATALOG,
       provider: SITE_TYPES.OPENROUTER,
@@ -178,7 +180,10 @@ describe("provider model-catalog admission", () => {
                     overrides: [
                       {
                         conditions: [
-                          { type: "minimum-prompt-tokens", value: 200_000 },
+                          {
+                            type: MODEL_DISPLAY_PRICE_CONDITION_TYPES.MinimumPromptTokens,
+                            value: 200_000,
+                          },
                         ],
                         prices: [price],
                       },
@@ -232,7 +237,13 @@ describe("provider model-catalog admission", () => {
         label: { fallback: "Conditional prices" },
         overrides: [
           {
-            conditions: [{ type: "utc-window", start: 1260, end: 30 }],
+            conditions: [
+              {
+                type: MODEL_DISPLAY_PRICE_CONDITION_TYPES.UtcWindow,
+                start: 1260,
+                end: 30,
+              },
+            ],
             prices: [
               {
                 label: { fallback: "Input price" },
@@ -368,6 +379,64 @@ it("validates shared rule prices before admitting a provider response", () => {
             },
           ],
         },
+      }),
+      SITE_TYPES.OPENROUTER,
+    ),
+  ).toBe(false)
+})
+
+it("admits native-asset prices with independent payment and meter units", () => {
+  const prices = [
+    {
+      asset: {
+        kind: "quota",
+        id: "qulink-points",
+        label: "Points",
+        displayScale: 1,
+        displayLabel: "points",
+      },
+      meter: "image",
+      unit: PRICE_RATE_UNITS.IMAGE,
+      amount: 12,
+      per: 1,
+    },
+  ]
+  expect(
+    isValidProviderModelCatalogPricing(
+      createProviderResponse({
+        token_price_usd_per_million: undefined,
+        publishedUnitPrices: prices,
+      }),
+      SITE_TYPES.OPENROUTER,
+    ),
+  ).toBe(true)
+  expect(
+    isValidProviderModelCatalogPricing(
+      createProviderResponse({
+        token_price_usd_per_million: undefined,
+        publishedOffers: [
+          {
+            scope: { kind: "reference", id: "image-offer", label: "Image" },
+            billingType: 1,
+            publishedUnitPrices: prices,
+          },
+        ],
+      }),
+      SITE_TYPES.OPENROUTER,
+    ),
+  ).toBe(true)
+  expect(
+    isValidProviderModelCatalogPricing(
+      createProviderResponse({
+        publishedUnitPrices: [{ ...prices[0], unit: PRICE_RATE_UNITS.TOKEN }],
+      }),
+      SITE_TYPES.OPENROUTER,
+    ),
+  ).toBe(false)
+  expect(
+    isValidProviderModelCatalogPricing(
+      createProviderResponse({
+        publishedUnitPrices: [{ ...prices[0], unit: "fortnight" }],
       }),
       SITE_TYPES.OPENROUTER,
     ),

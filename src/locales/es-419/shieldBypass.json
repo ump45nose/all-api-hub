@@ -19,6 +19,7 @@
       "add_account": "Agregar cuenta",
       "checkin_feedback": "Recopilar información para reportar el check-in",
       "detect_account": "Detectar cuenta",
+      "find_checkin_page": "Buscar página de registro",
       "manage_api_keys": "Administrar claves API",
       "manage_site_channels": "Administrar canales del sitio",
       "manual_checkin": "Registro diario manual",
@@ -131,7 +132,11 @@
     "unexpectedContent": "La respuesta tenía un formato inesperado y pudo haber sido una página de verificación del sitio."
   },
   "notification": {
+    "authorizationBody": "Abre la ventana de inicio de sesión antes de las {{deadline}} para confirmar que eres una persona en {{provider}}.",
+    "checkInAuthorization": "Registro automático en {{site}} · {{account}}",
     "loginAssistBody": "El inicio de sesión está pendiente. Abre la ventana de acceso para completar la verificación o la autenticación de dos factores; la extensión verificará la cuenta y el resultado de la tarea.",
+    "loginAuthorization": "Acceso a {{site}} · {{account}}",
+    "loginFocusFailed": "No se pudo traer la ventana de inicio de sesión al frente. Cambia a ella manualmente o vuelve a intentarlo.",
     "loginSessionBody": "Esta ventana ya tiene una sesión iniciada. Para evitar cerrar cuentas en otras ventanas, abre la ventana de acceso y cierra la sesión manualmente cuando lo hayas confirmado; la extensión iniciará sesión en la cuenta de destino.",
     "openLogin": "Abrir ventana de acceso",
     "openVerification": "Abrir ventana de verificación",
@@ -140,6 +145,19 @@
     "turnstileAssistTitle": "All API Hub · Aviso de verificación",
     "turnstilePageBody": "El sitio espera una verificación humana. Abre la ventana de verificación para resolver el captcha. La extensión comprobará el resultado después.",
     "verificationEnded": "Esta verificación terminó. No se requiere ninguna acción."
+  },
+  "tempWindowFallbackReminder": {
+    "actions": {
+      "neverRemind": "No recordar nunca",
+      "notNow": "Ahora no",
+      "openSettings": "Abrir ajustes"
+    },
+    "descriptionDisabledTempWindowOnly": "La actualización automática de {{accountName}} encontró una verificación del sitio, pero las tareas automáticas no pueden abrir páginas temporales. Activa esta opción en Ajustes > Actualización de datos.",
+    "descriptionDisabledWithCookieInterceptor": "La actualización automática de {{accountName}} encontró una verificación del sitio, pero las tareas automáticas no pueden abrir páginas temporales. Activa esta opción en Ajustes > Actualización de datos.",
+    "descriptionPermissionTempWindowOnly": "La actualización automática de {{accountName}} necesita abrir una página temporal para verificar el sitio. Concede el permiso necesario en Ajustes > Permisos.",
+    "descriptionPermissionWithCookieInterceptor": "La actualización automática de {{accountName}} necesita los permisos Cookies, Web Request y Web Request Blocking para verificar el sitio. Concédelos en Ajustes > Permisos.",
+    "titleTempWindowOnly": "La actualización automática necesita verificar el sitio",
+    "titleWithCookieInterceptor": "La actualización automática necesita verificar el sitio"
   },
   "titlePrefix": "All API Hub · Omisión de protección",
   "toast": {

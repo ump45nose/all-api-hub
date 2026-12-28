@@ -66,6 +66,14 @@
             "label": "Ver o guia de adição manual",
             "url": "https://all-api-hub.qixing1217.top/en/account-management.html#manual-addition"
           }
+        },
+        "ru": {
+          "title": "Некоторые обновлённые сайты New API пока не определяются автоматически",
+          "message": "Если сайт New API обновлён до последней версии, расширение может не распознать аккаунт автоматически. Вы можете выбрать «Ручное добавление» и ввести данные аккаунта самостоятельно. Поддержка автоматического распознавания появится в версии 3.54.",
+          "cta": {
+            "label": "Открыть инструкцию по ручному добавлению",
+            "url": "https://all-api-hub.qixing1217.top/en/account-management.html#manual-addition"
+          }
         }
       }
     },
@@ -139,6 +147,356 @@
             "kind": "extension",
             "label": "Abrir configurações",
             "url": "options.html?tab=refresh&anchor=shield-method&highlight=shield-method#basic"
+          }
+        },
+        "ru": {
+          "title": "Окна проверки сайта прерывают вашу работу?",
+          "message": "Если при проверке сайта отдельное окно выводит браузер на передний план, откройте «Настройки → Обновление данных» и выберите открытие страниц проверки во вкладках. В зависимости от версии этот режим может называться «Вкладка в текущем окне», «Фоновая вкладка» или «Временная вкладка». Страница проверки откроется в неактивной вкладке текущего окна. Если удобнее проходить проверку в отдельном окне, оставьте оконный режим.",
+          "cta": {
+            "kind": "extension",
+            "label": "Открыть настройки",
+            "url": "options.html?tab=refresh&anchor=shield-method&highlight=shield-method#basic"
+          }
+        }
+      }
+    },
+    {
+      "id": "anyrouter-automatic-checkin-site-changes",
+      "revision": 2,
+      "severity": "warning",
+      "priority": 80,
+      "affectedVersions": "<4.13.0",
+      "startsAt": "2026-12-01T00:00:00.000Z",
+      "expiresAt": "2027-01-01T00:00:00.000Z",
+      "content": {
+        "zh-CN": {
+          "title": "AnyRouter 自动签到在当前版本无法使用",
+          "message": "AnyRouter 改版后，当前扩展版本的自动签到已无法使用。该问题已在 4.13.0 及更新版本中完成适配修复，升级扩展即可恢复自动签到与账号迁移；升级前，你需要到 AnyRouter 官网手动签到。",
+          "cta": {
+            "label": "查看处理进展",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1990"
+          }
+        },
+        "zh-TW": {
+          "title": "AnyRouter 自動簽到在目前版本無法使用",
+          "message": "AnyRouter 改版後，目前擴充功能版本的自動簽到已無法使用。此問題已在 4.13.0 及更新版本中完成適配修正，更新擴充功能即可恢復自動簽到與帳號遷移；更新前，你需要到 AnyRouter 官網手動簽到。",
+          "cta": {
+            "label": "查看處理進度",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1990"
+          }
+        },
+        "en": {
+          "title": "AnyRouter automatic check-in fails in this version",
+          "message": "Following changes on AnyRouter, automatic check-in no longer works in this extension version. This is resolved in version 4.13.0—please update the extension to restore automatic check-in and account migration. In the meantime, you need to check in manually on the AnyRouter website.",
+          "cta": {
+            "label": "See progress",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1990"
+          }
+        },
+        "ja": {
+          "title": "このバージョンでは AnyRouter 自動チェックインを利用できません",
+          "message": "AnyRouter の仕様変更に伴い、現在の拡張機能バージョンでは自動チェックインが失敗します。本件はバージョン 4.13.0 で修正されました。拡張機能を最新版にアップデートすることで自動チェックインとアカウント移行が復旧します。更新までは AnyRouter 公式サイトから手動でチェックインしてください。",
+          "cta": {
+            "label": "対応状況を見る",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1990"
+          }
+        },
+        "vi": {
+          "title": "Tự động điểm danh AnyRouter không thể hoạt động ở phiên bản này",
+          "message": "Do thay đổi từ AnyRouter, tính năng tự động điểm danh trên phiên bản hiện tại đã không còn hoạt động. Sự cố đã được khắc phục trong bản 4.13.0—vui lòng cập nhật tiện ích để khôi phục tự động điểm danh và chuyển đổi tài khoản. Tạm thời bạn cần điểm danh thủ công trên trang AnyRouter.",
+          "cta": {
+            "label": "Xem tiến độ",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1990"
+          }
+        },
+        "es-419": {
+          "title": "El check-in automático de AnyRouter no funciona en esta versión",
+          "message": "Debido a cambios en AnyRouter, el check-in automático ya no funciona en esta versión de la extensión. El problema se corrigió en la versión 4.13.0; actualiza la extensión para restablecer el check-in automático y la migración de cuenta. Mientras tanto, debes hacer el check-in manualmente en AnyRouter.",
+          "cta": {
+            "label": "Ver el progreso",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1990"
+          }
+        },
+        "pt-BR": {
+          "title": "O check-in automático do AnyRouter não funciona nesta versão",
+          "message": "Após mudanças no AnyRouter, o check-in automático não funciona na versão atual da extensão. Isso foi corrigido na versão 4.13.0—atualize a extensão para restabelecer o check-in automático e a migração de conta. Enquanto isso, faça o check-in manualmente no site do AnyRouter.",
+          "cta": {
+            "label": "Ver o progresso",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1990"
+          }
+        },
+        "ru": {
+          "title": "Авто-отметка AnyRouter не работает в этой версии",
+          "message": "Из-за изменений на AnyRouter автоматическая отметка в текущей версии расширения не работает. Проблема решена в версии 4.13.0—обновите расширение для восстановления авто-отметки и переноса аккаунта. До обновления отмечайтесь вручную на сайте AnyRouter.",
+          "cta": {
+            "label": "Посмотреть статус",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1990"
+          }
+        },
+        "de": {
+          "title": "Automatischer AnyRouter-Check-in funktioniert in dieser Version nicht",
+          "message": "Nach Änderungen bei AnyRouter funktioniert der automatische Check-in in dieser Version nicht mehr. Dies wurde in Version 4.13.0 behoben—bitte aktualisieren Sie die Erweiterung, um automatischen Check-in und Kontomigration wiederherzustellen. Bis dahin müssen Sie manuell auf der Website einchecken.",
+          "cta": {
+            "label": "Fortschritt ansehen",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1990"
+          }
+        }
+      }
+    },
+    {
+      "id": "anyrouter-migration-to-new-api-4-13",
+      "revision": 1,
+      "severity": "info",
+      "priority": 70,
+      "affectedVersions": ">=4.13.0",
+      "startsAt": "2026-12-04T00:00:00.000Z",
+      "expiresAt": "2027-03-01T00:00:00.000Z",
+      "content": {
+        "zh-CN": {
+          "title": "AnyRouter 站点升级与账号迁移指引",
+          "message": "AnyRouter 已转向 New API 架构，4.13.0 版本已全面适配：自动签到将自动识别新方式；已保存的 AnyRouter 账号，可在「账号管理 → 编辑账号」中点击「重新识别」，核对同一身份后即可原地平滑迁移为 New API，确认变更后再保存应用。",
+          "cta": {
+            "kind": "extension",
+            "label": "前往账号管理",
+            "url": "options.html#account"
+          }
+        },
+        "zh-TW": {
+          "title": "AnyRouter 站點升級與帳號遷移指引",
+          "message": "AnyRouter 已轉向 New API 架構，4.13.0 版本已全面適配：自動簽到將自動識別新方式；已儲存的 AnyRouter 帳號，可在「帳號管理 → 編輯帳號」中點選「重新識別」，核對同一身分後即可原地平滑遷移為 New API，確認變更後再儲存套用。",
+          "cta": {
+            "kind": "extension",
+            "label": "前往帳號管理",
+            "url": "options.html#account"
+          }
+        },
+        "en": {
+          "title": "AnyRouter upgrade and account migration guide",
+          "message": "AnyRouter has transitioned to the New API architecture, and version 4.13.0 adds full support: automatic check-in detects the new method automatically. For existing AnyRouter accounts, open “Account Management → Edit Account” and click “Re-detect”. Once identity is verified, you can migrate to New API in place and review changes before saving.",
+          "cta": {
+            "kind": "extension",
+            "label": "Open Account Management",
+            "url": "options.html#account"
+          }
+        },
+        "ja": {
+          "title": "AnyRouter の仕様変更とアカウント移行のご案内",
+          "message": "AnyRouter が New API 体系へ移行したことに伴い、バージョン 4.13.0 で正式対応しました。自動チェックインは新しい方式を自動認識します。保存済み AnyRouter アカウントは「アカウント管理 → 編集」から「再認識」を実行し、同一アカウントの認証後に New API へそのまま移行できます。変更内容を確認してから保存してください。",
+          "cta": {
+            "kind": "extension",
+            "label": "アカウント管理を開く",
+            "url": "options.html#account"
+          }
+        },
+        "vi": {
+          "title": "Hướng dẫn nâng cấp và chuyển đổi tài khoản AnyRouter",
+          "message": "AnyRouter đã chuyển sang kiến trúc New API và phiên bản 4.13.0 đã hỗ trợ toàn diện: tính năng tự động điểm danh sẽ tự nhận diện phương thức mới. Đối với tài khoản AnyRouter đã lưu, hãy vào “Quản lý tài khoản → Chỉnh sửa” và nhấn “Nhận diện lại”. Sau khi xác minh cùng danh tính, bạn có thể chuyển đổi mượt mà sang New API ngay tại chỗ và kiểm tra thay đổi trước khi lưu.",
+          "cta": {
+            "kind": "extension",
+            "label": "Đến Quản lý tài khoản",
+            "url": "options.html#account"
+          }
+        },
+        "es-419": {
+          "title": "Guía de actualización y migración de cuentas de AnyRouter",
+          "message": "AnyRouter ha migrado a la arquitectura New API y la versión 4.13.0 es totalmente compatible: el check-in automático detectará el nuevo método. Para cuentas guardadas de AnyRouter, ve a «Gestión de cuentas → Editar» y pulsa «Volver a detectar». Tras verificar la identidad, podrás migrar a New API directamente y revisar los cambios antes de guardar.",
+          "cta": {
+            "kind": "extension",
+            "label": "Ir a gestión de cuentas",
+            "url": "options.html#account"
+          }
+        },
+        "pt-BR": {
+          "title": "Guia de atualização e migração de conta do AnyRouter",
+          "message": "O AnyRouter migrou para a arquitetura New API, com suporte completo na versão 4.13.0: o check-in automático detecta o novo método. Para contas salvas do AnyRouter, acesse “Gerenciamento de contas → Editar conta” e clique em “Reidentificar”. Após verificar a identidade, você pode migrar diretamente para o New API e revisar as alterações antes de salvar.",
+          "cta": {
+            "kind": "extension",
+            "label": "Ir para contas",
+            "url": "options.html#account"
+          }
+        },
+        "ru": {
+          "title": "Обновление AnyRouter и перенос аккаунта",
+          "message": "AnyRouter перешёл на архитектуру New API, и в версии 4.13.0 добавлена полная поддержка: авто-отметка автоматически распознает новый способ. Для сохранённых аккаунтов AnyRouter откройте «Управление аккаунтами → Редактировать» и нажмите «Определить заново». После подтверждения личности аккаунт будет обновлён до New API на месте с предварительным просмотром изменений.",
+          "cta": {
+            "kind": "extension",
+            "label": "Управление аккаунтами",
+            "url": "options.html#account"
+          }
+        },
+        "de": {
+          "title": "AnyRouter-Aktualisierung und Konto-Migration",
+          "message": "AnyRouter wurde auf die New API-Architektur umgestellt und ab Version 4.13.0 vollständig unterstützt: Der automatische Check-in erkennt die neue Methode automatisch. Bei gespeicherten AnyRouter-Konten klicken Sie unter „Kontoverwaltung → Bearbeiten“ auf „Erneut erkennen“. Nach der Identitätsprüfung wird das Konto direkt auf New API migriert; Änderungen können vor dem Speichern überprüft werden.",
+          "cta": {
+            "kind": "extension",
+            "label": "Zur Kontoverwaltung",
+            "url": "options.html#account"
+          }
+        }
+      }
+    },
+    {
+      "id": "cross-site-oauth-login-option-unavailable",
+      "revision": 1,
+      "severity": "warning",
+      "priority": 60,
+      "affectedVersions": ">=4.10.0 <4.13.0",
+      "startsAt": "2026-12-01T00:00:00.000Z",
+      "expiresAt": "2027-01-01T00:00:00.000Z",
+      "content": {
+        "zh-CN": {
+          "title": "部分站点的 Linux DO 或 GitHub 登录选项变灰",
+          "message": "为 AgentRouter 配置 Linux DO 或 GitHub 自动登录后，其他支持同一登录方式的独立站点可能提示该选项「已被占用」，无法选择。修复计划随 4.13.0 发布。升级前，你可以直接到对应站点登录和签到。",
+          "cta": {
+            "label": "查看处理进展",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1975"
+          }
+        },
+        "zh-TW": {
+          "title": "部分站點的 Linux DO 或 GitHub 登入選項變灰",
+          "message": "為 AgentRouter 設定 Linux DO 或 GitHub 自動登入後，其他支援相同登入方式的獨立站點可能顯示該選項「已被佔用」，無法選取。修正預計隨 4.13.0 發布。更新前，你可以直接到對應網站登入與簽到。",
+          "cta": {
+            "label": "查看處理進度",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1975"
+          }
+        },
+        "en": {
+          "title": "Linux DO or GitHub login can be unavailable on other sites",
+          "message": "After enabling automatic login with Linux DO or GitHub for AgentRouter, the same option may show as in use and be unavailable on other sites that support it. A fix is planned for 4.13.0. Until you update, you can sign in and check in directly on the affected sites.",
+          "cta": {
+            "label": "See progress",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1975"
+          }
+        },
+        "ja": {
+          "title": "複数サイトでのログイン方式選択の不具合を 4.13.0 で修正予定",
+          "message": "AgentRouter で Linux DO または GitHub の自動ログインを設定すると、同じログイン方式に対応する他の独立サイトで選択肢がグレーアウトし、「使用中」と表示されて選べなくなる場合があります。4.13.0 で修正予定です。アップデートまでは各サイトの Web ページで直接ログイン・チェックインしてください。",
+          "cta": {
+            "label": "対応状況を見る",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1975"
+          }
+        },
+        "vi": {
+          "title": "Không chọn được Linux DO hoặc GitHub ở một số trang",
+          "message": "Sau khi cấu hình tự động đăng nhập Linux DO hoặc GitHub trên AgentRouter, các trang độc lập khác hỗ trợ cùng phương thức có thể bị làm mờ và báo \"đã được sử dụng\" nên không thể chọn. Sự cố dự kiến được khắc phục trong bản 4.13.0. Trước khi nâng cấp, bạn có thể đăng nhập và điểm danh trực tiếp trên trang web tương ứng.",
+          "cta": {
+            "label": "Xem tiến độ",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1975"
+          }
+        },
+        "es-419": {
+          "title": "Corrección de opciones de inicio de sesión compartidas en 4.13.0",
+          "message": "Tras configurar el inicio de sesión automático con Linux DO o GitHub en AgentRouter, la misma opción en otros sitios independientes puede mostrarse deshabilitada como \"en uso\" sin poder seleccionarse. Está previsto corregirlo en la versión 4.13.0. Antes de actualizar, inicia sesión y haz check-in directamente en la web de cada sitio.",
+          "cta": {
+            "label": "Ver el progreso",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1975"
+          }
+        },
+        "pt-BR": {
+          "title": "Correção na seleção de login compartilhado na 4.13.0",
+          "message": "Ao configurar o login automático com Linux DO ou GitHub no AgentRouter, a mesma opção em outros sites independentes pode ficar esmaecida como \"já em uso\" e indisponível para seleção. A correção está prevista para a versão 4.13.0. Antes de atualizar, faça login e check-in diretamente no site correspondente.",
+          "cta": {
+            "label": "Ver o progresso",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1975"
+          }
+        },
+        "ru": {
+          "title": "Проблема с выбором входа через Linux DO или GitHub",
+          "message": "После настройки автовхода через Linux DO или GitHub для AgentRouter этот же способ входа на других отдельных сайтах может становиться неактивным с пометкой «уже занято». Исправление запланировано на версию 4.13.0. До обновления входите и отмечайтесь напрямую на веб-странице соответствующего сайта.",
+          "cta": {
+            "label": "Посмотреть статус",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1975"
+          }
+        },
+        "de": {
+          "title": "Linux DO- oder GitHub-Anmeldung auf anderen Websites nicht auswählbar",
+          "message": "Nach der Einrichtung der automatischen Anmeldung über Linux DO oder GitHub für AgentRouter kann dieselbe Anmeldeoption auf anderen unterstützten Websites ausgegraut und als „bereits belegt“ markiert sein. Die Korrektur ist für Version 4.13.0 geplant. Bis zum Update können Sie sich direkt auf der jeweiligen Website anmelden und einchecken.",
+          "cta": {
+            "label": "Fortschritt ansehen",
+            "url": "https://github.com/qixing-jk/all-api-hub/issues/1975"
+          }
+        }
+      }
+    },
+    {
+      "id": "firefox-checkin-issues-before-4-13",
+      "revision": 1,
+      "severity": "info",
+      "priority": 40,
+      "affectedVersions": ">=4.11.0 <4.13.0",
+      "startsAt": "2026-12-01T00:00:00.000Z",
+      "expiresAt": "2027-01-01T00:00:00.000Z",
+      "content": {
+        "zh-CN": {
+          "title": "Firefox 部分站点签到失败",
+          "message": "Firefox 版 4.12.0 在尝试打开部分站点的签到页时可能报错。AgentRouter 通过 Linux DO 签到时，也可能在授权前中断。两项修复计划随 4.13.0 发布。升级前，你可以直接到对应站点手动签到。",
+          "cta": {
+            "label": "查看处理进展",
+            "url": "https://github.com/qixing-jk/all-api-hub/pull/1967"
+          }
+        },
+        "zh-TW": {
+          "title": "Firefox 部分站點簽到失敗",
+          "message": "Firefox 版 4.12.0 嘗試開啟部分網站的簽到頁面時可能出錯。AgentRouter 透過 Linux DO 簽到時，也可能在授權前中斷。這兩項修正預計隨 4.13.0 發布。更新前，你可以直接到對應網站手動簽到。",
+          "cta": {
+            "label": "查看處理進度",
+            "url": "https://github.com/qixing-jk/all-api-hub/pull/1967"
+          }
+        },
+        "en": {
+          "title": "Check-in can fail on Firefox",
+          "message": "In Firefox version 4.12.0, the extension may show an error when opening some sites’ check-in pages. On Firefox, AgentRouter check-in via Linux DO can also stop before authorization. Both fixes are planned for 4.13.0. Until you update, you can check in manually on the affected sites.",
+          "cta": {
+            "label": "See progress",
+            "url": "https://github.com/qixing-jk/all-api-hub/pull/1967"
+          }
+        },
+        "ja": {
+          "title": "Firefox 版のチェックイン不具合を 4.13.0 で修正予定",
+          "message": "4.12.0 では、Firefox 版拡張機能が一部サイトの公式チェックインページを開く際にエラーになる場合があります。また、Firefox 上で AgentRouter の Linux DO 経由チェックインが認可前に中断する問題も 4.11.0 から報告されています。どちらも 4.13.0 で修正予定です。アップデートまでは各サイトの Web ページから手動でチェックインしてください。",
+          "cta": {
+            "label": "対応状況を見る",
+            "url": "https://github.com/qixing-jk/all-api-hub/pull/1967"
+          }
+        },
+        "vi": {
+          "title": "Sắp khắc phục lỗi điểm danh trên Firefox",
+          "message": "Ở bản 4.12.0, tiện ích Firefox có thể báo lỗi khi mở trang điểm danh gốc của một số trang web. Ngoài ra, việc điểm danh AgentRouter qua Linux DO trên Firefox cũng có thể bị ngắt trước khi ủy quyền (đã ghi nhận từ 4.11.0). Cả hai lỗi dự kiến được sửa trong bản 4.13.0. Trước khi nâng cấp, bạn vui lòng điểm danh thủ công trực tiếp trên trang web tương ứng.",
+          "cta": {
+            "label": "Xem tiến độ",
+            "url": "https://github.com/qixing-jk/all-api-hub/pull/1967"
+          }
+        },
+        "es-419": {
+          "title": "Correcciones de check-in en Firefox para la versión 4.13.0",
+          "message": "En la versión 4.12.0, la extensión para Firefox puede dar error al abrir la página nativa de check-in de algunos sitios. Además, el check-in de AgentRouter mediante Linux DO en Firefox puede interrumpirse antes de la autorización (reportado en 4.11.0). Está previsto que ambas correcciones lleguen en la versión 4.13.0. Antes de actualizar, puedes hacer check-in manualmente en la web de cada sitio.",
+          "cta": {
+            "label": "Ver el progreso",
+            "url": "https://github.com/qixing-jk/all-api-hub/pull/1967"
+          }
+        },
+        "pt-BR": {
+          "title": "Problemas de check-in no Firefox",
+          "message": "Na versão 4.12.0, a extensão no Firefox pode apresentar erro ao abrir a página nativa de check-in de alguns sites. Além disso, o check-in do AgentRouter via Linux DO no Firefox pode ser interrompido antes da autorização (relatado na 4.11.0). As duas correções estão previstas para a versão 4.13.0. Antes da atualização, faça o check-in manualmente no site correspondente.",
+          "cta": {
+            "label": "Ver o progresso",
+            "url": "https://github.com/qixing-jk/all-api-hub/pull/1967"
+          }
+        },
+        "ru": {
+          "title": "Проблемы с отметкой в Firefox",
+          "message": "В версии 4.12.0 расширение для Firefox может выдавать ошибку при открытии встроенной страницы отметки на ряде сайтов. Отметка AgentRouter через Linux DO в Firefox может прерываться до авторизации (сообщалось с 4.11.0). Оба исправления запланированы на версию 4.13.0. До обновления отмечайтесь вручную на веб-странице нужного сайта.",
+          "cta": {
+            "label": "Посмотреть статус",
+            "url": "https://github.com/qixing-jk/all-api-hub/pull/1967"
+          }
+        },
+        "de": {
+          "title": "Check-in-Probleme in Firefox",
+          "message": "In Version 4.12.0 der Firefox-Erweiterung kann beim Öffnen der Check-in-Seite mancher Websites ein Fehler auftreten. Bei AgentRouter kann der Check-in über Linux DO vor der Autorisierung abbrechen. Beide Korrekturen sind für Version 4.13.0 geplant. Bis zum Update können Sie den Check-in manuell auf der jeweiligen Website durchführen.",
+          "cta": {
+            "label": "Fortschritt ansehen",
+            "url": "https://github.com/qixing-jk/all-api-hub/pull/1967"
           }
         }
       }

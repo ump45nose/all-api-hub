@@ -1,12 +1,9 @@
 import {
   getCoreRowModel,
-  getFilteredRowModel,
   getPaginationRowModel,
   getSortedRowModel,
   useReactTable,
   type ColumnDef,
-  type ColumnFiltersState,
-  type FilterFn,
   type PaginationState,
   type SortingState,
 } from "@tanstack/react-table"
@@ -22,6 +19,7 @@ import {
   TableRow,
 } from "~/components/ui"
 import { Z_INDEX } from "~/constants/designTokens"
+import type { DailyLoginAccount } from "~/features/AccountManagement/credentialRecovery/guidance"
 import type { ResultsTableActionsProps } from "~/features/AutoCheckin/results/ResultsTable.types"
 import ResultsTableRow from "~/features/AutoCheckin/results/ResultsTableRow"
 import SortableTableHead from "~/features/AutoCheckin/table/SortableTableHead"
@@ -35,8 +33,7 @@ import {
   countActiveResultFilterDimensions,
   EMPTY_AUTO_CHECKIN_RESULT_FILTER,
   filterAutoCheckinResults,
-  getAutoCheckinResultMessage,
-  isAutoCheckinReasonFilterActive,
+  withDailyLoginAuth,
   type AutoCheckinResultFilter,
 } from "~/features/AutoCheckin/utils/autoCheckin"
 import FilterBar from "~/features/AutoCheckin/workspace/FilterBar"
@@ -52,7 +49,7 @@ import {
   PRODUCT_ANALYTICS_TARGET_KINDS,
 } from "~/services/productAnalytics/contracts"
 import type { SiteTypeMismatchMap } from "~/services/siteDetection/siteTypeObservations"
-import type { CurrencyType } from "~/types"
+import type { CurrencyType, DisplaySiteData } from "~/types"
 import {
   CHECKIN_RESULT_STATUS,
   type CheckinAccountResult,
@@ -66,11 +63,20 @@ interface ResultsTableProps extends ResultsTableActionsProps {
    * still applies, keyed by account id.
    */
   siteTypeMismatches?: SiteTypeMismatchMap
-  /** Currency a check-in reward is shown in. */
-  currencyType?: CurrencyType
-  /** Each account's USD-to-CNY rate, keyed by account id. */
+  accountInfoById?: Record<string, DisplaySiteData>
+  dailyLoginAccounts?: Record<string, DailyLoginAccount>
   exchangeRateByAccountId?: Record<string, number>
+  currencyType?: CurrencyType
 }
+
+const SORTABLE_RESULT_COLUMNS = {
+  AccountName: "accountName",
+  Status: "status",
+  Timestamp: "timestamp",
+} as const satisfies Record<string, keyof CheckinAccountResult>
+
+type SortableResultColumn =
+  (typeof SORTABLE_RESULT_COLUMNS)[keyof typeof SORTABLE_RESULT_COLUMNS]
 
 const RESULT_STATUS_SORT_RANK: Record<CheckinResultStatus, number> = {
   [CHECKIN_RESULT_STATUS.FAILED]: 0,
@@ -84,20 +90,23 @@ const RESULT_STATUS_SORT_RANK: Record<CheckinResultStatus, number> = {
  * Renders auto-checkin execution results with status badges, timestamps, and action buttons.
  */
 export default function ResultsTable({
-  results,
+  results: storedResults,
   siteTypeMismatches,
-  currencyType,
+  accountInfoById,
+  dailyLoginAccounts,
   exchangeRateByAccountId,
+  currencyType,
+  globalWebAssistEnabled,
   ...actionProps
 }: ResultsTableProps) {
-  const { t } = useTranslation(["autoCheckin", "account"])
+  const { t } = useTranslation(["autoCheckin", "account", "accountDialog"])
   const forceShowActions = Boolean(actionProps.showDevActions)
   const [keyword, setKeyword] = useState("")
   const [filter, setFilter] = useState<AutoCheckinResultFilter>(
     EMPTY_AUTO_CHECKIN_RESULT_FILTER,
   )
   const [sorting, setSorting] = useState<SortingState>([
-    { id: "status", desc: false },
+    { id: SORTABLE_RESULT_COLUMNS.Status, desc: false },
   ])
   const [pagination, setPagination] = useState<PaginationState>({
     pageIndex: 0,
@@ -107,16 +116,14 @@ export default function ResultsTable({
   const columns = useMemo<ColumnDef<CheckinAccountResult>[]>(
     () => [
       {
-        accessorKey: "accountName",
+        accessorKey: SORTABLE_RESULT_COLUMNS.AccountName,
         header: t("execution.table.accountName"),
-        enableGlobalFilter: true,
         sortingFn: (left, right) =>
           compareAccountTableIdentity(left.original, right.original),
       },
       {
-        accessorKey: "status",
+        accessorKey: SORTABLE_RESULT_COLUMNS.Status,
         header: t("execution.table.status"),
-        enableGlobalFilter: false,
         sortingFn: (left, right) => {
           return (
             RESULT_STATUS_SORT_RANK[left.original.status] -
@@ -124,70 +131,57 @@ export default function ResultsTable({
             right.original.timestamp - left.original.timestamp
           )
         },
-        filterFn: ((row, _columnId, value: AutoCheckinResultFilter) =>
-          filterAutoCheckinResults([row.original], value, "", t).length >
-          0) as FilterFn<CheckinAccountResult>,
       },
       {
         id: "message",
-        accessorFn: (result) => getAutoCheckinResultMessage(t, result),
         header: t("execution.table.message"),
-        enableGlobalFilter: false,
         enableSorting: false,
       },
       {
-        accessorKey: "timestamp",
+        accessorKey: SORTABLE_RESULT_COLUMNS.Timestamp,
         header: t("execution.table.time"),
-        enableGlobalFilter: false,
         sortDescFirst: true,
       },
       {
         id: "actions",
         header: t("execution.table.actions"),
-        enableGlobalFilter: false,
         enableSorting: false,
       },
     ],
     [t],
   )
 
-  const globalFilterFn = useMemo<FilterFn<CheckinAccountResult>>(
-    () => (row, _columnId, value) =>
-      filterAutoCheckinResults(
-        [row.original],
-        EMPTY_AUTO_CHECKIN_RESULT_FILTER,
-        String(value),
-        t,
-      ).length > 0,
-    [t],
-  )
-
-  const columnFilters = useMemo<ColumnFiltersState>(
+  const results = useMemo(
     () =>
-      filter.statuses.length === 0 && !isAutoCheckinReasonFilterActive(filter)
-        ? []
-        : [{ id: "status", value: filter }],
-    [filter],
+      storedResults.map((result) =>
+        withDailyLoginAuth(
+          result,
+          dailyLoginAccounts?.[result.accountId]?.authType,
+        ),
+      ),
+    [storedResults, dailyLoginAccounts],
+  )
+  const filteredResults = useMemo(
+    () => filterAutoCheckinResults(results, filter, keyword, t),
+    [results, filter, keyword, t],
   )
 
   const table = useReactTable({
-    data: results,
+    data: filteredResults,
     columns,
-    state: { sorting, pagination, globalFilter: keyword, columnFilters },
+    state: { sorting, pagination },
+    manualFiltering: true,
     onSortingChange: setSorting,
     onPaginationChange: setPagination,
-    onGlobalFilterChange: setKeyword,
-    globalFilterFn,
     getRowId: (result) => result.accountId,
     getCoreRowModel: getCoreRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getPaginationRowModel: getPaginationRowModel(),
     enableMultiSort: false,
     enableSortingRemoval: false,
   })
 
-  const filteredCount = table.getFilteredRowModel().rows.length
+  const filteredCount = filteredResults.length
   useClampedTablePagination(table)
 
   const setResultFilter = (nextFilter: AutoCheckinResultFilter) => {
@@ -216,7 +210,7 @@ export default function ResultsTable({
     })
   }
 
-  const sortableHeader = (columnId: "accountName" | "status" | "timestamp") => {
+  const sortableHeader = (columnId: SortableResultColumn) => {
     const column = table.getColumn(columnId)
     if (!column) return null
     const label = String(column.columnDef.header)
@@ -226,9 +220,12 @@ export default function ResultsTable({
         column={column}
         label={label}
         className={cn(
-          columnId === "accountName" &&
-            "w-40 max-w-40 min-w-40 pl-4 [@container(min-width:48rem)]:w-56 [@container(min-width:48rem)]:max-w-56 [@container(min-width:48rem)]:min-w-56 [@container(min-width:48rem)]:pl-6",
-          columnId === "status" && "px-4 [@container(min-width:48rem)]:px-6",
+          columnId === SORTABLE_RESULT_COLUMNS.AccountName &&
+            "min-w-0 pl-4 [@container(min-width:48rem)]:w-48 [@container(min-width:64rem)]:w-56 [@container(min-width:64rem)]:pl-6",
+          columnId === SORTABLE_RESULT_COLUMNS.Status &&
+            "px-2 [@container(min-width:48rem)]:px-4 [@container(min-width:64rem)]:px-6",
+          columnId === SORTABLE_RESULT_COLUMNS.Timestamp &&
+            "hidden px-4 whitespace-nowrap [@container(min-width:48rem)]:table-cell [@container(min-width:64rem)]:px-6",
         )}
         onSort={trackColumnSort}
       />
@@ -245,7 +242,7 @@ export default function ResultsTable({
         onKeywordChange={setSearchKeyword}
       />
       {forceShowActions && (
-        <div className="border-warning-border bg-warning-soft text-warning-soft-foreground py-density-2 border-b px-6 text-xs">
+        <div className="border-b border-warning-border bg-warning-soft px-6 py-density-2 text-xs text-warning-soft-foreground">
           {t("execution.actions.devModeHint")}
         </div>
       )}
@@ -261,18 +258,24 @@ export default function ResultsTable({
         />
       ) : (
         <div className="[container-type:inline-size]">
-          <Table className="min-w-[64rem]">
+          {/* Narrow rows keep the message below the account, status and actions. */}
+          <Table className="w-full table-fixed [@container(max-width:47.999rem)]:[&_tr]:grid [@container(max-width:47.999rem)]:[&_tr]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5rem] [@container(max-width:47.999rem)]:[&_tr]:items-center [@container(min-width:48rem)]:table-auto">
             <TableHeader className="bg-surface-subtle dark:bg-card">
               <TableRow className="border-border hover:bg-transparent">
-                {sortableHeader("accountName")}
-                {sortableHeader("status")}
-                <TableHead className="text-muted-foreground py-density-3 h-auto px-6 text-xs font-medium tracking-wider uppercase">
-                  {t("execution.table.message")}
+                {sortableHeader(SORTABLE_RESULT_COLUMNS.AccountName)}
+                {sortableHeader(SORTABLE_RESULT_COLUMNS.Status)}
+                <TableHead
+                  aria-label={t("execution.table.message")}
+                  className="h-auto px-4 py-density-3 text-xs font-medium tracking-wider text-muted-foreground uppercase [@container(max-width:47.999rem)]:sr-only [@container(min-width:64rem)]:px-6"
+                >
+                  <span className="[@container(max-width:47.999rem)]:hidden">
+                    {t("execution.table.message")}
+                  </span>
                 </TableHead>
-                {sortableHeader("timestamp")}
+                {sortableHeader(SORTABLE_RESULT_COLUMNS.Timestamp)}
                 <TableHead
                   className={cn(
-                    "border-border bg-surface-subtle text-muted-foreground dark:bg-card py-density-3 sticky right-0 h-auto w-12 min-w-12 border-l px-2 text-right text-xs font-medium tracking-wider uppercase [@container(min-width:48rem)]:w-auto [@container(min-width:48rem)]:min-w-0 [@container(min-width:48rem)]:px-3",
+                    "sticky right-0 h-auto w-20 min-w-20 border-l border-border bg-surface-subtle px-1 py-density-3 text-right text-xs font-medium whitespace-nowrap text-muted-foreground uppercase dark:bg-card [@container(min-width:48rem)]:px-3 [@container(min-width:48rem)]:tracking-wider",
                     Z_INDEX.tableStickyHeader,
                   )}
                 >
@@ -285,9 +288,16 @@ export default function ResultsTable({
                 <ResultsTableRow
                   key={result.accountId}
                   result={result}
-                  siteTypeMismatch={siteTypeMismatches?.[result.accountId]}
+                  account={accountInfoById?.[result.accountId]}
+                  dailyLoginAccount={dailyLoginAccounts?.[result.accountId]}
+                  globalWebAssistEnabled={globalWebAssistEnabled}
+                  exchangeRate={
+                    exchangeRateByAccountId
+                      ? exchangeRateByAccountId[result.accountId]
+                      : accountInfoById?.[result.accountId]?.exchangeRate
+                  }
                   currencyType={currencyType}
-                  exchangeRateByAccountId={exchangeRateByAccountId}
+                  siteTypeMismatch={siteTypeMismatches?.[result.accountId]}
                   {...actionProps}
                 />
               ))}

@@ -3,6 +3,8 @@ import { Tag } from "lucide-react"
 import { http, HttpResponse } from "msw"
 import { describe, expect, it, vi } from "vitest"
 
+import { CURRENCIES } from "~/constants/money"
+import { useTokenListInventoryViewModel } from "~/features/KeyManagement/inventory/useTokenListInventoryViewModel"
 import { getAccountKeyResourceCardAdapter } from "~/features/KeyManagement/presentation/accountKeyResourcePresentation"
 import * as presentationPolicy from "~/features/KeyManagement/presentation/keyResourcePresentationPolicy"
 import { openRouterKeyResourceCardAdapter } from "~/features/KeyManagement/presentation/openRouterKeyResourceCard"
@@ -12,13 +14,22 @@ import { KEY_MANAGEMENT_TEST_IDS } from "~/features/KeyManagement/testIds"
 import type { NativeKeyManagementRow } from "~/features/KeyManagement/types"
 import toast from "~/lib/notify"
 import { buildAccountKeyResourceRuntimeKeyFromFacts } from "~/services/accounts/keys/accountRuntimeKeys"
+import { UNRESTRICTED_RUNTIME_KEY_MODEL_ACCESS } from "~/services/accounts/keys/runtimeKeyModelAccess"
+import {
+  ASSET_KINDS,
+  BUDGET_AMOUNT_FIELDS,
+  BUDGET_LIMIT_STATES,
+} from "~/services/amounts/financialConstants"
+import { keyBudgetFact } from "~/services/apiAdapters/accountKeyResources/budgetFacts"
 import {
   ACCOUNT_KEY_DETAIL_AVAILABILITIES,
+  ACCOUNT_KEY_DISPLAY_FACT_KINDS,
   ACCOUNT_KEY_RESOURCE_EDIT_ACTIONS as editActions,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
 import { server } from "~~/tests/msw/server"
+import { createDeferred } from "~~/tests/test-utils/deferred"
 import { buildApiCredentialProfile } from "~~/tests/test-utils/factories"
-import { render, screen, waitFor } from "~~/tests/test-utils/render"
+import { render, renderHook, screen, waitFor } from "~~/tests/test-utils/render"
 import { createAccount } from "~~/tests/utils/keyManagementFactories"
 
 vi.mock("~/contexts/FeatureGuidanceContext", () => ({
@@ -54,16 +65,147 @@ const row: NativeKeyManagementRow = {
     displayName: "Example key",
     maskedLabel: "sk-or-v1-••••example",
     status: "disabled",
-    fields: [
-      { fieldId: "limit", kind: "number", value: 20 },
-      { fieldId: "limit_remaining", kind: "number", value: -2 },
-      { fieldId: "usage", kind: "number", value: 22 },
-    ],
+    fields: [],
+    displayFacts: (
+      [
+        ["limit", "limit", 20],
+        ["limit_remaining", "remaining", -2],
+        ["usage", "used", 22],
+      ] as const
+    ).map(([fieldId, metric, value]) =>
+      keyBudgetFact(
+        {
+          accountId: "account-example",
+          siteType: "openrouter",
+          scopeKey: "workspace-example",
+          resourceId: "hash-example",
+        },
+        { authority: "https://openrouter.ai", observedAt: 1 },
+        {
+          fieldId,
+          metric,
+          operation: "fixture",
+          asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+          limitState:
+            metric === BUDGET_AMOUNT_FIELDS.Used
+              ? BUDGET_LIMIT_STATES.Unknown
+              : BUDGET_LIMIT_STATES.Finite,
+          [metric]: value,
+        },
+      ),
+    ),
     actions: { canUpdate: true, canDelete: true },
   },
 }
 
 describe("AccountKeyResourceListItem", () => {
+  it("shows TeamoRouter owner, request count and issue time from the inventory", async () => {
+    const nativeRow: NativeKeyManagementRow = {
+      ...row,
+      facts: {
+        ...row.facts,
+        ref: { ...row.facts.ref, siteType: "teamorouter" },
+        detailAvailability: ACCOUNT_KEY_DETAIL_AVAILABILITIES.Complete,
+        runtimeKey: {
+          modelAccess: UNRESTRICTED_RUNTIME_KEY_MODEL_ACCESS,
+          createdAt: Date.parse("2026-11-01T12:00:00Z"),
+        },
+        displayFacts: [],
+        fields: [
+          { fieldId: "owner_email", kind: "text", value: "owner@example.com" },
+          { fieldId: "request_used", kind: "number", value: 0 },
+        ],
+        actions: { canUpdate: false, canDelete: false, canRevoke: true },
+      },
+    }
+    render(
+      <AccountKeyResourceListItem
+        row={nativeRow}
+        cardAdapter={getAccountKeyResourceCardAdapter("teamorouter")}
+        onExpandedChange={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onRevoke={vi.fn()}
+      />,
+    )
+    const summary = await screen.findByTestId(
+      KEY_MANAGEMENT_TEST_IDS.keyResourceSummaryFacts,
+    )
+    expect(summary).toHaveTextContent("keyManagement:keyDetails.owner")
+    expect(summary).toHaveTextContent("owner@example.com")
+    expect(summary).toHaveTextContent("keyManagement:keyDetails.requestCount")
+    expect(summary).toHaveTextContent("0")
+    expect(summary).toHaveTextContent("keyManagement:keyDetails.createTime")
+    expect(summary).toHaveTextContent("2026")
+    expect(
+      screen.queryByRole("button", {
+        name: "keyManagement:actions.detailsFor",
+      }),
+    ).not.toBeInTheDocument()
+  })
+
+  it("shows the linked TeamoRouter API key and authentication badge without disclosing its console companion", async () => {
+    const user = userEvent.setup()
+    const apiKey = "sk-teamo-full-known-key"
+    const account = createAccount({
+      id: row.accountId,
+      siteType: "teamorouter",
+      token:
+        'teamorouter-credentials:{"apiKey":"sk-teamo-full-known-key","consoleToken":"private-console-companion"}',
+    })
+    const nativeRow: NativeKeyManagementRow = {
+      ...row,
+      facts: {
+        ...row.facts,
+        ref: { ...row.facts.ref, siteType: "teamorouter" },
+        maskedLabel: "sk-teamo-full••••••••",
+        status: "enabled",
+        accountCredentialIdentity: { status: "possible", source: "masked-key" },
+        actions: { canUpdate: false, canDelete: false, canRevoke: true },
+      },
+    }
+    const props = {
+      row: nativeRow,
+      account,
+      cardAdapter: getAccountKeyResourceCardAdapter("teamorouter"),
+      onExpandedChange: vi.fn(),
+      onEdit: vi.fn(),
+      onDelete: vi.fn(),
+      onRevoke: vi.fn(),
+    }
+    const { rerender } = render(<AccountKeyResourceListItem {...props} />)
+    expect(
+      await screen.findByText(
+        "keyManagement:native.badges.accountCredentialCandidate",
+      ),
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "keyManagement:actions.showKey" }),
+    ).toBeNull()
+    rerender(
+      <AccountKeyResourceListItem
+        {...props}
+        associatedProfile={buildApiCredentialProfile({ apiKey })}
+      />,
+    )
+    expect(
+      await screen.findByText("keyManagement:native.badges.accountCredential"),
+    ).toBeVisible()
+    await user.click(
+      screen.getByRole("button", { name: "keyManagement:actions.showKey" }),
+    )
+    expect(await screen.findByText(apiKey)).toBeVisible()
+    await user.click(
+      screen.getByRole("button", { name: "common:actions.copyKey" }),
+    )
+    expect(await navigator.clipboard.readText()).toBe(apiKey)
+    expect(screen.queryByText("private-console-companion")).toBeNull()
+    await user.click(
+      screen.getByRole("button", { name: "keyManagement:actions.hideKey" }),
+    )
+    expect(screen.queryByText(apiKey)).toBeNull()
+  })
+
   it("updates the account credential badge when linked plaintext confirms or disproves a masked match", async () => {
     const nativeRow: NativeKeyManagementRow = {
       ...row,
@@ -398,6 +540,65 @@ describe("AccountKeyResourceListItem", () => {
       screen.queryByRole("button", { name: /details/i }),
     ).not.toBeInTheDocument()
   })
+  it.each(["sk-local-credential", "sk-****"])(
+    "keeps a denied provider secret bound to a usable linked credential (%s)",
+    async (apiKey) => {
+      const account = createAccount({
+        id: row.accountId,
+        siteType: row.facts.ref.siteType,
+      })
+      const profile = buildApiCredentialProfile({
+        apiKey,
+        baseUrl: "https://linked.example/v1",
+      })
+      const nativeRow: NativeKeyManagementRow = {
+        ...row,
+        facts: {
+          ...row.facts,
+          status: "enabled",
+          runtimeKey: {
+            secretAvailable: false,
+            modelAccess: UNRESTRICTED_RUNTIME_KEY_MODEL_ACCESS,
+          },
+        },
+      }
+      const inputs = {
+        entries: [],
+        filteredEntries: [],
+        nativeRows: [nativeRow],
+        displayData: [account],
+        selectedAccount: account.id,
+        isLoading: false,
+        getCredentialProfileForLocator: () => profile,
+      }
+      const { result } = renderHook(
+        () => {
+          const inventory = useTokenListInventoryViewModel(inputs)
+          const { entry } = inventory.getNativeRowContext(nativeRow)!
+          return {
+            key: entry.runtimeKey,
+            ...useAccountKeySecretDisclosure({
+              account,
+              runtimeKey: entry.runtimeKey,
+              recoverable: false,
+              associatedProfile: profile,
+              displayName: row.facts.displayName,
+            }),
+          }
+        },
+        { withThemeProvider: false, withUserPreferencesProvider: false },
+      )
+      const allowed = apiKey === "sk-local-credential"
+      expect(result.current.key.capabilities.export).toBe(allowed)
+      expect(Boolean(result.current.secretControls)).toBe(allowed)
+      if (allowed)
+        expect(result.current.key).toMatchObject({
+          linkedProfile: { baseUrl: profile.baseUrl },
+        })
+      else expect(result.current.key).not.toHaveProperty("linkedProfile")
+    },
+  )
+
   it("reveals and hides a recoverable provider key through the shared controls", async () => {
     const user = userEvent.setup()
     const account = createAccount({
@@ -438,6 +639,53 @@ describe("AccountKeyResourceListItem", () => {
     )
     expect(screen.queryByText("sk-recoverable-example")).not.toBeInTheDocument()
     expect(screen.getByText("••••••")).toBeVisible()
+  })
+
+  it("keeps revocation reachable for the provider-confirmed current TeamoRouter key", async () => {
+    const user = userEvent.setup()
+    const onRevoke = vi.fn()
+    const ref = { ...row.facts.ref, siteType: "teamorouter" } as const
+    render(
+      <AccountKeyResourceListItem
+        row={{
+          ...row,
+          facts: {
+            ...row.facts,
+            ref,
+            status: "enabled",
+            runtimeKey: {
+              baseUrl: "https://api.teamorouter.com",
+              modelAccess: UNRESTRICTED_RUNTIME_KEY_MODEL_ACCESS,
+            },
+            accountCredentialIdentity: {
+              status: "confirmed",
+              source: "provider",
+            },
+            actions: {
+              ...row.facts.actions,
+              canDelete: false,
+              canRevoke: true,
+            },
+          },
+        }}
+        account={createAccount({
+          id: row.accountId,
+          siteType: "teamorouter",
+          token: "sk-teamo-test",
+        })}
+        cardAdapter={getAccountKeyResourceCardAdapter("teamorouter")}
+        onExpandedChange={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onRevoke={onRevoke}
+      />,
+    )
+    await user.click(
+      await screen.findByRole("button", {
+        name: "keyManagement:native.actions.revoke",
+      }),
+    )
+    expect(onRevoke).toHaveBeenCalledWith(ref)
   })
 
   it("separates native key management from the detail action", () => {
@@ -492,18 +740,15 @@ describe("AccountKeyResourceListItem", () => {
       screen.getByTestId(KEY_MANAGEMENT_TEST_IDS.keyResourceSummaryFacts),
     ).toBeVisible()
     expect(screen.getByText("keyManagement:keyDetails.key")).toBeVisible()
-    const secretAvailabilityButton = screen.getByRole("button", {
-      name: "keyManagement:keyDetails.createResponseOnlySecret",
-    })
-    expect(secretAvailabilityButton).toBeVisible()
-    expect(secretAvailabilityButton).toHaveAttribute("type", "button")
     expect(screen.getByRole("note")).toHaveTextContent(
       "keyManagement:keyDetails.createResponseOnlySecret",
     )
-    await user.hover(secretAvailabilityButton)
-    expect(await screen.findByRole("tooltip")).toHaveTextContent(
-      "keyManagement:keyDetails.createResponseOnlySecret",
-    )
+    expect(screen.getByRole("note")).toBeVisible()
+    expect(
+      screen.queryByRole("button", {
+        name: "keyManagement:keyDetails.createResponseOnlySecret",
+      }),
+    ).not.toBeInTheDocument()
     expect(
       screen.getByRole("button", {
         name: "keyManagement:native.actions.edit",
@@ -565,7 +810,21 @@ describe("AccountKeyResourceListItem", () => {
               kind: "text",
               value: "Loaded workspace",
             },
-            { fieldId: "byok_usage", kind: "number", value: 7 },
+          ],
+          displayFacts: [
+            ...(row.facts.displayFacts ?? []),
+            keyBudgetFact(
+              row.facts.ref,
+              { authority: "https://openrouter.ai", observedAt: 1 },
+              {
+                fieldId: "byok_usage",
+                metric: BUDGET_AMOUNT_FIELDS.ByokUsed,
+                operation: "fixture",
+                asset: { kind: ASSET_KINDS.Currency, code: "USD" },
+                limitState: BUDGET_LIMIT_STATES.Unknown,
+                byokUsed: 7,
+              },
+            ),
           ],
         }}
       />,
@@ -584,10 +843,27 @@ describe("AccountKeyResourceListItem", () => {
           ...row,
           facts: {
             ...row.facts,
-            fields: [
-              { fieldId: "limit_mode", kind: "text", value: "limited" },
-              { fieldId: "usage", kind: "number", value: 4 },
-            ],
+            fields: [{ fieldId: "limit_mode", kind: "text", value: "limited" }],
+            displayFacts: (
+              [
+                ["limit", "limit", undefined],
+                ["limit_remaining", "remaining", undefined],
+                ["usage", "used", 4],
+              ] as const
+            ).map(([fieldId, metric, value]) =>
+              keyBudgetFact(
+                row.facts.ref,
+                { authority: "https://openrouter.ai", observedAt: 1 },
+                {
+                  fieldId,
+                  metric,
+                  operation: "fixture",
+                  asset: { kind: ASSET_KINDS.Currency, code: "USD" },
+                  limitState: BUDGET_LIMIT_STATES.Unknown,
+                  [metric]: value,
+                },
+              ),
+            ),
           },
         }}
         onExpandedChange={vi.fn()}
@@ -597,9 +873,7 @@ describe("AccountKeyResourceListItem", () => {
       { withUserPreferencesProvider: false, withThemeProvider: false },
     )
 
-    expect(
-      screen.getAllByText("keyManagement:openRouter.list.values.missing"),
-    ).toHaveLength(2)
+    expect(screen.getAllByText("common:labels.notAvailable")).toHaveLength(2)
     expect(
       screen.queryByText("keyManagement:openRouter.list.values.unlimited"),
     ).toBeNull()
@@ -706,9 +980,7 @@ describe("AccountKeyResourceListItem", () => {
           screen.getByRole("button", { name: "common:actions.copyKey" }),
         )
         await waitFor(() =>
-          expect(errorToast).toHaveBeenCalledWith(
-            "keyManagement:messages.copyFailed",
-          ),
+          expect(errorToast).toHaveBeenCalledWith("common:feedback.copyFailed"),
         )
       })
 
@@ -740,7 +1012,11 @@ describe("AccountKeyResourceListItem", () => {
             name: "keyManagement:actions.verifyApi",
           }),
         )
-        expect(await screen.findByRole("dialog")).toBeVisible()
+        expect(
+          await screen.findByRole("dialog", {
+            name: "aiApiVerification:verifyDialog.title",
+          }),
+        ).toBeVisible()
       })
     },
   )
@@ -827,6 +1103,151 @@ describe("AccountKeyResourceListItem", () => {
     await user.click(deleteButton)
     expect(onEdit).toHaveBeenCalledWith(row.facts.ref)
     expect(onDelete).toHaveBeenCalledWith(row.facts.ref)
+  })
+
+  it.each([
+    {
+      availableAction: "canEnable" as const,
+      unavailableAction: "canDisable" as const,
+      label: "keyManagement:native.actions.enable",
+      intent: editActions.Enable,
+    },
+    {
+      availableAction: "canDisable" as const,
+      unavailableAction: "canEnable" as const,
+      label: "keyManagement:native.actions.disable",
+      intent: editActions.Disable,
+    },
+  ])(
+    "runs the supported runtime-key $availableAction lifecycle action",
+    async ({ availableAction, unavailableAction, label, intent }) => {
+      const user = userEvent.setup()
+      const onEdit = vi.fn().mockResolvedValue(undefined)
+      const nativeRow: NativeKeyManagementRow = {
+        ...row,
+        facts: {
+          ...row.facts,
+          runtimeSecret: "recoverable-openrouter-key",
+          actions: {
+            canUpdate: true,
+            canDelete: true,
+            [availableAction]: true,
+            [unavailableAction]: false,
+          },
+        },
+      }
+      render(
+        <AccountKeyResourceListItem
+          row={nativeRow}
+          onExpandedChange={vi.fn()}
+          onEdit={onEdit}
+          onDelete={vi.fn()}
+        />,
+      )
+
+      await user.click(await screen.findByRole("button", { name: label }))
+
+      expect(onEdit).toHaveBeenCalledWith(nativeRow.facts.ref, intent)
+      expect(
+        screen.queryByRole("button", {
+          name:
+            unavailableAction === "canEnable"
+              ? "keyManagement:native.actions.enable"
+              : "keyManagement:native.actions.disable",
+        }),
+      ).not.toBeInTheDocument()
+    },
+  )
+
+  it.each([
+    ["qulink", editActions.Enable],
+    ["qulink", editActions.Disable],
+    ["new-api", editActions.Disable],
+  ] as const)(
+    "shows pending feedback during %s %s on a recoverable key",
+    async (siteType, intent) => {
+      const user = userEvent.setup()
+      const pending = createDeferred<void>()
+      const onEdit = vi.fn(() => pending.promise)
+      const ref = { ...row.facts.ref, siteType }
+      const enabled = intent === editActions.Disable
+      const pointsRow: NativeKeyManagementRow = {
+        ...row,
+        facts: {
+          ...row.facts,
+          ref,
+          runtimeSecret: "fixture-key",
+          status: enabled ? "enabled" : "disabled",
+          actions: {
+            ...row.facts.actions,
+            canDisable: enabled,
+            canEnable: !enabled,
+          },
+        },
+      }
+      render(
+        <AccountKeyResourceListItem
+          row={pointsRow}
+          cardAdapter={getAccountKeyResourceCardAdapter(ref.siteType)}
+          onExpandedChange={vi.fn()}
+          onEdit={onEdit}
+          onDelete={vi.fn()}
+        />,
+      )
+      const button = await screen.findByRole("button", {
+        name: `keyManagement:native.actions.${intent}`,
+      })
+      await user.click(button)
+      expect(button).toHaveAttribute("aria-busy", "true")
+      expect(button).toBeDisabled()
+      expect(onEdit).toHaveBeenCalledExactlyOnceWith(ref, intent)
+      pending.resolve()
+      await waitFor(() => expect(button).toBeEnabled())
+    },
+  )
+
+  it("uses runtime actions for recoverable account keys", async () => {
+    const user = userEvent.setup()
+    const onEdit = vi.fn().mockResolvedValue(undefined)
+    const accountRef = { ...row.facts.ref, siteType: "new-api" as const }
+    const accountRow: NativeKeyManagementRow = {
+      ...row,
+      facts: {
+        ...row.facts,
+        ref: accountRef,
+        runtimeSecret: "recoverable-account-key",
+        actions: {
+          canUpdate: true,
+          canDelete: true,
+          canEnable: true,
+          canDisable: true,
+        },
+      },
+    }
+
+    render(
+      <AccountKeyResourceListItem
+        row={accountRow}
+        cardAdapter={getAccountKeyResourceCardAdapter("new-api")}
+        onExpandedChange={vi.fn()}
+        onEdit={onEdit}
+        onDelete={vi.fn()}
+      />,
+    )
+
+    await user.click(
+      await screen.findByRole("button", {
+        name: "keyManagement:native.actions.enable",
+      }),
+    )
+    await user.click(
+      await screen.findByRole("button", {
+        name: "keyManagement:native.actions.disable",
+      }),
+    )
+
+    expect(onEdit).toHaveBeenNthCalledWith(1, accountRef, editActions.Enable)
+    expect(onEdit).toHaveBeenNthCalledWith(2, accountRef, editActions.Disable)
   })
 
   it("omits mutations that the native resource does not support", () => {
@@ -929,12 +1350,34 @@ it.each(["foxcode", "dahl", "new-api", "sub2api"] as const)(
         displayFacts: [
           {
             fieldId: "channel",
-            kind: "group",
+            kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Group,
             value: "Official",
             emptyValue: "ungrouped",
           },
-          { fieldId: "quota", kind: "money", role: "total", amountUsd: 1 },
-          { fieldId: "used", kind: "money", role: "used", amountUsd: 0.1 },
+          keyBudgetFact(
+            row.facts.ref,
+            { authority: "https://fixture.example", observedAt: 1 },
+            {
+              fieldId: "quota",
+              operation: "fixture",
+              asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+              limitState: BUDGET_LIMIT_STATES.Finite,
+              limit: 1,
+              metric: BUDGET_AMOUNT_FIELDS.Limit,
+            },
+          ),
+          keyBudgetFact(
+            row.facts.ref,
+            { authority: "https://fixture.example", observedAt: 1 },
+            {
+              fieldId: "used",
+              operation: "fixture",
+              asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+              limitState: BUDGET_LIMIT_STATES.Unknown,
+              used: 0.1,
+              metric: BUDGET_AMOUNT_FIELDS.Used,
+            },
+          ),
         ],
         runtimeKey: {
           createdAt: Date.parse("2026-10-01T00:00:00Z"),
@@ -1046,5 +1489,57 @@ it.each([true, false])(
         name: `keyManagement:native.actions.${enabled ? "enable" : "disable"}`,
       }),
     ).toBeNull()
+  },
+)
+
+it.each([
+  { siteType: "refable", enabled: true },
+  { siteType: "refable", enabled: false },
+  { siteType: "bananarouter", enabled: true },
+  { siteType: "bananarouter", enabled: false },
+] as const)(
+  "offers the status action on a recoverable $siteType key (enabled=$enabled)",
+  async ({ siteType, enabled }) => {
+    // Native providers that keep a revealable secret still expose enable/disable
+    // through `statusActions`; the runtime-key header must render them.
+    const user = userEvent.setup()
+    const onEdit = vi.fn()
+    const nativeRow: NativeKeyManagementRow = {
+      ...row,
+      facts: {
+        ...row.facts,
+        ref: { ...row.facts.ref, siteType },
+        status: enabled ? "enabled" : "disabled",
+        actions: {
+          canUpdate: true,
+          canDelete: true,
+          canRotate: false,
+          canEnable: !enabled,
+          canDisable: enabled,
+        },
+      },
+    }
+    render(
+      <NativeAccountKeyResourceListItem
+        row={nativeRow}
+        account={createAccount({
+          id: "account-example",
+          siteType,
+        })}
+        cardAdapter={getAccountKeyResourceCardAdapter(siteType)}
+        onEdit={onEdit}
+        onDelete={vi.fn()}
+        onExpandedChange={vi.fn()}
+      />,
+    )
+    await user.click(
+      await screen.findByRole("button", {
+        name: `keyManagement:native.actions.${enabled ? "disable" : "enable"}`,
+      }),
+    )
+    expect(onEdit).toHaveBeenCalledWith(
+      nativeRow.facts.ref,
+      enabled ? "disable" : "enable",
+    )
   },
 )

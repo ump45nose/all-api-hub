@@ -1,3 +1,4 @@
+import { BROWSER_LOGIN_STATUS } from "~/constants/browserLogin"
 import { COOKIE_IMPORT_FAILURE_REASONS } from "~/constants/cookieImport"
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { RuntimeActionIds } from "~/constants/runtimeActions"
@@ -6,10 +7,12 @@ import { WEB_AI_API_CHECK_TARGET_IDS } from "~/features/BasicSettings/components
 import { setupAccountBrowserIdentityRateLimitMessaging } from "~/services/accountBrowserSession/identityRateLimit"
 import { setupAccountKeyRepairMessagingListeners } from "~/services/accounts/accountKeyAutoProvisioning"
 import { setupAutoRefreshMessagingListeners } from "~/services/accounts/refresh/autoRefreshService"
+import { selectForStorage } from "~/services/accountSiteDefinitions/accountCookies"
 import { API_ERROR_CODES } from "~/services/apiTransport/errors"
 import { getInternalTabIds } from "~/services/browsingContext/internalTabsBackground"
 import { PAGE_CONTEXT } from "~/services/browsingContext/pageContext"
 import { cancelTempCheckinFeedbackScan } from "~/services/browsingContext/tempPage/checkinFeedbackScan"
+import { cancelTempCheckinPageDiscovery } from "~/services/browsingContext/tempPage/checkinPageDiscovery"
 import {
   cancelTempWindowOpenRouterManagementKeyAction,
   markTempWindowOpenRouterManagementKeyDispatched,
@@ -21,10 +24,7 @@ import {
   dismissCheckInFeedbackTabHint,
   openCheckInFeedbackIssueTab,
 } from "~/services/checkin/feedback/githubTab"
-import {
-  handleDailyBalanceHistoryMessage,
-  setupDailyBalanceHistoryMessagingListeners,
-} from "~/services/history/dailyBalanceHistory/scheduler"
+import { setupDailyBalanceHistoryMessagingListeners } from "~/services/history/dailyBalanceHistory/scheduler"
 import { setupUsageHistoryMessagingListeners } from "~/services/history/usageHistory/scheduler"
 import { setupLdohSiteLookupMessagingListeners } from "~/services/integrations/ldohSiteLookup/background"
 import {
@@ -61,7 +61,6 @@ import {
   hasCookieReadPermissionForUrl,
 } from "~/utils/browser/cookieHelper"
 import { getAllCookieStores, hasCookieStoresAPI } from "~/utils/browser/cookies"
-import { extractSessionCookieHeader } from "~/utils/browser/cookieString"
 import { getRawExtensionApi } from "~/utils/browser/devApiExplorer"
 import { containsPermissions } from "~/utils/browser/permissions"
 import { getExtensionURL } from "~/utils/browser/runtime"
@@ -281,6 +280,13 @@ export function setupRuntimeMessageListeners() {
         sendResponse({ success: true })
         return true
       }
+      if (request.action === RuntimeActionIds.CancelCheckinPageDiscovery) {
+        cancelTempCheckinPageDiscovery(
+          typeof request.requestId === "string" ? request.requestId : "",
+        )
+        sendResponse({ success: true })
+        return true
+      }
 
       if (request.action === RuntimeActionIds.CloseTempWindow) {
         void handleCloseTempWindow(request, sendResponse)
@@ -394,9 +400,17 @@ export function setupRuntimeMessageListeners() {
               includeSession: true,
               ...(cookieStoreId ? { storeId: cookieStoreId } : {}),
             })
-            const sessionOnly = extractSessionCookieHeader(result.header)
-            if (sessionOnly) {
-              sendResponse({ success: true, data: sessionOnly })
+            const sessionHeader = selectForStorage(
+              request.siteType,
+              request.url,
+              result.header,
+            )
+            if (sessionHeader) {
+              sendResponse({
+                success: true,
+                data: sessionHeader,
+                ...(cookieStoreId ? { cookieStoreId } : {}),
+              })
             } else {
               sendResponse({
                 success: false,
@@ -410,6 +424,29 @@ export function setupRuntimeMessageListeners() {
             sendResponse({ success: false, error: getErrorMessage(error) })
           }
         })()
+        return true
+      }
+
+      if (
+        request.action === RuntimeActionIds.AccountDialogCancelCookieRecovery
+      ) {
+        void import("~/services/accountCredentialRecovery/manual")
+          .then(({ cancelAccountCookieRecovery }) =>
+            sendResponse(cancelAccountCookieRecovery(request.requestId)),
+          )
+          .catch(() => sendResponse(false))
+        return true
+      }
+
+      if (
+        request.action === RuntimeActionIds.AccountDialogRecoverCookieSession
+      ) {
+        void import("~/services/accountCredentialRecovery/manual")
+          .then(({ recoverAccountCookieForDialog }) =>
+            recoverAccountCookieForDialog(request),
+          )
+          .then(sendResponse)
+          .catch(() => sendResponse({ status: BROWSER_LOGIN_STATUS.Failed }))
         return true
       }
 
@@ -433,7 +470,7 @@ export function setupRuntimeMessageListeners() {
 
       if (request.action === RuntimeActionIds.OpenSettingsTurnstileAssist) {
         void openOrFocusOptionsMenuItem(MENU_ITEM_IDS.BASIC, {
-          tab: "refresh",
+          tab: "notifications",
           anchor: SETTINGS_ANCHORS.SHIELD_TURNSTILE_ASSIST,
         })
           .then(() => sendResponse({ success: true }))
@@ -499,14 +536,6 @@ export function setupRuntimeMessageListeners() {
           .catch((error) => {
             sendResponse({ success: false, error: getErrorMessage(error) })
           })
-        return true
-      }
-
-      if (
-        request.action ===
-        RuntimeActionIds.BalanceHistoryDebugSeedEstimateSnapshots
-      ) {
-        handleDailyBalanceHistoryMessage(request, sendResponse)
         return true
       }
 

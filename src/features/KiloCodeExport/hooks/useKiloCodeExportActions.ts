@@ -80,7 +80,11 @@ export function useKiloCodeExportActions({
   accountExportSelections,
   selectedSiteIds,
   modelDiscovery,
+  profileEntrypoint,
 }: {
+  profileEntrypoint?:
+    | typeof PRODUCT_ANALYTICS_ENTRYPOINTS.Options
+    | typeof PRODUCT_ANALYTICS_ENTRYPOINTS.Popup
   isOpen: boolean
   onClose: () => void
   exportTarget: KiloCodeExportTarget
@@ -88,7 +92,19 @@ export function useKiloCodeExportActions({
   selectedSiteIds: string[]
   modelDiscovery: ReturnType<typeof useKiloCodeAccountModelDiscovery>
 }) {
-  const { t } = useTranslation(["ui", "common", "messages"])
+  const { t } = useTranslation(["exportTools", "common", "messages"])
+  const analyticsContext = profileEntrypoint
+    ? {
+        entrypoint: profileEntrypoint,
+        featureId: PRODUCT_ANALYTICS_FEATURE_IDS.ApiCredentialProfiles,
+        ...(profileEntrypoint === PRODUCT_ANALYTICS_ENTRYPOINTS.Options
+          ? {
+              surfaceId:
+                PRODUCT_ANALYTICS_SURFACE_IDS.OptionsApiCredentialProfilesExportDialog,
+            }
+          : {}),
+      }
+    : kiloCodeAccountExportAnalyticsContext
   const {
     invalidSelection,
     legacySelections,
@@ -240,26 +256,29 @@ export function useKiloCodeExportActions({
     legacySelections.length === accountExportSelections.length
   const canExportV7 = Boolean(
     hasExportableProfiles &&
-      !invalidSelection &&
-      preparedCatalog?.providers.length === v7Selections.length &&
-      v7DefaultModel,
+    !invalidSelection &&
+    preparedCatalog?.providers.length === v7Selections.length &&
+    v7DefaultModel,
   )
   const canExportLegacy = Boolean(
     hasExportableProfiles &&
-      !invalidSelection &&
-      effectiveCurrentApiConfigName &&
-      legacySelections.every((selection) => selection.legacyModelId?.trim()),
+    !invalidSelection &&
+    effectiveCurrentApiConfigName &&
+    legacySelections.every((selection) => selection.legacyModelId?.trim()),
   )
   const canExport = isKiloV7Export ? canExportV7 : canExportLegacy
   const legacyFilename = KILO_CODE_EXPORT_FILENAMES.Legacy
-  const selectionSummary = t("ui:dialog.kiloCode.descriptions.selectedSites", {
-    sites: selectedSiteIds.length,
-    keys: accountExportSelections.length,
-  })
+  const selectionSummary = t(
+    "exportTools:kiloCode.descriptions.selectedSites",
+    {
+      sites: selectedSiteIds.length,
+      keys: accountExportSelections.length,
+    },
+  )
   const exportInsights = {
     itemCount: accountExportSelections.length,
     modelCount: isKiloV7Export
-      ? preparedCatalog?.modelCount ?? 0
+      ? (preparedCatalog?.modelCount ?? 0)
       : legacySelections.filter((selection) => selection.legacyModelId?.trim())
           .length,
     selectedCount: selectedSiteIds.length,
@@ -299,14 +318,16 @@ export function useKiloCodeExportActions({
     if (!action) return
 
     const tracker = startProductAnalyticsAction({
-      ...kiloCodeAccountExportAnalyticsContext,
-      actionId: PRODUCT_ANALYTICS_ACTION_IDS.CopyKiloCodeAccountExportConfig,
+      ...analyticsContext,
+      actionId: profileEntrypoint
+        ? PRODUCT_ANALYTICS_ACTION_IDS.CopyApiCredentialExportConfig
+        : PRODUCT_ANALYTICS_ACTION_IDS.CopyKiloCodeAccountExportConfig,
     })
 
     let actionInsights = exportInsights
     try {
       if (typeof navigator === "undefined") {
-        throw new Error(t("ui:dialog.kiloCode.messages.copyFailed"))
+        throw new Error(t("common:feedback.copyFailed"))
       }
 
       const output = await buildCurrentExportOutput()
@@ -324,7 +345,7 @@ export function useKiloCodeExportActions({
       if (!action.isCurrent()) {
         return
       }
-      toast.success(t("ui:dialog.kiloCode.messages.copiedExportConfig"))
+      toast.success(t("exportTools:kiloCode.messages.copiedExportConfig"))
       tracker.complete(PRODUCT_ANALYTICS_RESULTS.Success, {
         insights: actionInsights,
       })
@@ -332,9 +353,7 @@ export function useKiloCodeExportActions({
       if (!action.isCurrent()) {
         return
       }
-      toast.error(
-        getErrorMessage(error, t("ui:dialog.kiloCode.messages.copyFailed")),
-      )
+      toast.error(getErrorMessage(error, t("common:feedback.copyFailed")))
       tracker.complete(PRODUCT_ANALYTICS_RESULTS.Failure, {
         errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unknown,
         insights: actionInsights,
@@ -350,8 +369,10 @@ export function useKiloCodeExportActions({
     if (!action) return
 
     const tracker = startProductAnalyticsAction({
-      ...kiloCodeAccountExportAnalyticsContext,
-      actionId: PRODUCT_ANALYTICS_ACTION_IDS.ExportKiloCodeAccountSettingsFile,
+      ...analyticsContext,
+      actionId: profileEntrypoint
+        ? PRODUCT_ANALYTICS_ACTION_IDS.ExportApiCredentialSettingsFile
+        : PRODUCT_ANALYTICS_ACTION_IDS.ExportKiloCodeAccountSettingsFile,
     })
 
     let actionInsights = exportInsights
@@ -391,7 +412,7 @@ export function useKiloCodeExportActions({
       if (!action.isCurrent()) {
         return
       }
-      toast.success(t("ui:dialog.kiloCode.messages.downloadedSettings"))
+      toast.success(t("exportTools:kiloCode.messages.downloadedSettings"))
       tracker.complete(PRODUCT_ANALYTICS_RESULTS.Success, {
         insights: actionInsights,
       })
@@ -400,7 +421,10 @@ export function useKiloCodeExportActions({
         return
       }
       toast.error(
-        getErrorMessage(error, t("ui:dialog.kiloCode.messages.downloadFailed")),
+        getErrorMessage(
+          error,
+          t("exportTools:kiloCode.messages.downloadFailed"),
+        ),
       )
       tracker.complete(PRODUCT_ANALYTICS_RESULTS.Failure, {
         errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unknown,

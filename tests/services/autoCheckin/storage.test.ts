@@ -1,39 +1,41 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { Storage } from "@plasmohq/storage"
-
+import {
+  AWARD_KINDS,
+  AWARD_RESTRICTIONS,
+  OBSERVATION_STATUSES,
+} from "~/services/amounts/financialConstants"
+import {
+  preserveCheckinAwards,
+  readCheckinAwards,
+} from "~/services/checkin/autoCheckin/awards"
 import { autoCheckinStorage } from "~/services/checkin/autoCheckin/storage"
 import {
   AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RESULT_STATUS,
+  type AutoCheckinStatus,
+  type CheckinAccountResult,
 } from "~/types/autoCheckin"
 
-const { mockWithExtensionStorageWriteLock, trackStorageWriteFailureMock } =
-  vi.hoisted(() => ({
-    mockWithExtensionStorageWriteLock: vi.fn(
-      async (_key: string, work: () => Promise<unknown>) => await work(),
-    ),
-    trackStorageWriteFailureMock: vi.fn(),
-  }))
+const {
+  storageMocks,
+  mockWithExtensionStorageWriteLock,
+  trackStorageWriteFailureMock,
+} = vi.hoisted(() => ({
+  storageMocks: { get: vi.fn(), set: vi.fn(), remove: vi.fn() },
+  mockWithExtensionStorageWriteLock: vi.fn(
+    async (_key: string, work: () => Promise<unknown>) => await work(),
+  ),
+  trackStorageWriteFailureMock: vi.fn(),
+}))
 
-vi.mock("@plasmohq/storage", () => {
-  const set = vi.fn()
-  const get = vi.fn()
-  const remove = vi.fn()
-
-  /**
-   * Minimal mock implementation of the Plasmo Storage class used in tests.
-   */
-  function Storage(this: any) {
-    this.set = set
-    this.get = get
-    this.remove = remove
-  }
-
-  ;(Storage as any).__mocks = { set, get, remove }
-
-  return { Storage, __esModule: true }
-})
+vi.mock("@plasmohq/storage", () => ({
+  Storage: class {
+    get = storageMocks.get
+    set = storageMocks.set
+    remove = storageMocks.remove
+  },
+}))
 
 vi.mock("~/services/core/storageWriteLock", () => ({
   withExtensionStorageWriteLock: mockWithExtensionStorageWriteLock,
@@ -48,13 +50,404 @@ describe("autoCheckinStorage", () => {
     vi.clearAllMocks()
   })
 
+  it("persists optional award facts inline and reads them back with site-day attribution", async () => {
+    const { get, set } = storageMocks
+    const [baseAward] = readCheckinAwards({
+      accountId: "gift",
+      timestamp: 1234,
+      reward: { quota: 500000 },
+    })
+    const award = {
+      ...baseAward!,
+      kind: AWARD_KINDS.GiftCredit,
+      restrictions: [AWARD_RESTRICTIONS.NonWithdrawable],
+    }
+    const row = {
+      accountId: "gift",
+      accountName: "Gift account",
+      timestamp: 1234,
+      status: CHECKIN_RESULT_STATUS.SUCCESS,
+      siteDay: "1970-01-01",
+      resetTimeZone: "Etc/UTC",
+      awards: [award],
+    }
+    const snapshot = {
+      accountId: "gift",
+      accountName: "Gift account",
+      detectionEnabled: true,
+      autoCheckinEnabled: true,
+      providerAvailable: true,
+      siteType: "sub2api" as const,
+      lastResult: row,
+    }
+    get.mockResolvedValueOnce(undefined)
+    await expect(
+      autoCheckinStorage.updateStatus(() => ({
+        patch: { perAccount: { gift: row }, accountsSnapshot: [snapshot] },
+      })),
+    ).resolves.toMatchObject({ ok: true })
+    const persisted = JSON.parse(JSON.stringify(set.mock.calls[0]![1]))
+    expect(persisted.schemaVersion).toBe(2)
+    expect(persisted.perAccount.gift).toEqual(row)
+    expect(persisted.accountsSnapshot[0]).toEqual(snapshot)
+
+    get.mockResolvedValueOnce(persisted)
+    await expect(autoCheckinStorage.getStatus()).resolves.toEqual({
+      schemaVersion: 2,
+      perAccount: { gift: row },
+      accountsSnapshot: [snapshot],
+    })
+  })
+
+  it("reads and updates v4.12.0 records without optional award facts or site-day attribution", async () => {
+    const { get, set } = storageMocks
+    // Literal released shape: no kind/restrictions on awards and no siteDay on rows.
+    const row: CheckinAccountResult = {
+      accountId: "legacy",
+      accountName: "Legacy account",
+      status: "success",
+      timestamp: 1234,
+      awards: [
+        {
+          id: "checkin-grant",
+          asset: { kind: "currency", code: "USD" },
+          amount: {
+            status: "known",
+            value: "1.25",
+            observedAt: 1234,
+            source: {
+              adapter: "new-api",
+              operation: "checkin",
+              contractVersion: "1",
+              kind: "reported",
+            },
+          },
+          scope: {
+            subject: { kind: "account", accountId: "legacy" },
+            authority: "https://legacy.example.invalid",
+            models: { kind: "unknown" },
+            keys: { kind: "unknown" },
+            groups: { kind: "unknown" },
+            projects: { kind: "unknown" },
+          },
+          validity: { kind: "unknown" },
+          target: "wallet",
+          fulfillment: "credited",
+          event: { namespace: "checkin", id: "record-1" },
+        },
+      ],
+    }
+    const stored: AutoCheckinStatus = {
+      schemaVersion: 2,
+      lastRunAt: "1970-01-01T00:00:01.234Z",
+      lastRunResult: "success",
+      perAccount: { legacy: row },
+      accountsSnapshot: [
+        {
+          accountId: "legacy",
+          accountName: "Legacy account",
+          detectionEnabled: true,
+          autoCheckinEnabled: true,
+          providerAvailable: true,
+          siteType: "new-api",
+          lastResult: row,
+        },
+      ],
+    }
+    get.mockResolvedValueOnce(stored)
+    await expect(autoCheckinStorage.getStatus()).resolves.toEqual(stored)
+
+    get.mockResolvedValueOnce(stored)
+    await expect(
+      autoCheckinStorage.updateStatus((current) => {
+        expect(current).toEqual(stored)
+        return { patch: { pendingRetry: false } }
+      }),
+    ).resolves.toMatchObject({ ok: true })
+    const persisted = JSON.parse(JSON.stringify(set.mock.calls[0]![1]))
+    expect(persisted).toEqual({ ...stored, pendingRetry: false })
+
+    get.mockResolvedValueOnce(persisted)
+    await expect(autoCheckinStorage.getStatus()).resolves.toEqual(persisted)
+  })
+
+  it.each([true, false])(
+    "retains confirmed grants when disabling a historical row (perAccount=%s)",
+    async (inPerAccount) => {
+      const { get, set } = storageMocks
+      const awards = readCheckinAwards({
+        accountId: "partial",
+        timestamp: 1234,
+        reward: { quota: 500000 },
+      })
+      awards[0]!.kind = AWARD_KINDS.GiftCredit
+      awards[0]!.restrictions = [
+        AWARD_RESTRICTIONS.EligibleGroupsOnly,
+        AWARD_RESTRICTIONS.NonWithdrawable,
+      ]
+      const prior = {
+        accountId: "partial",
+        accountName: "Partial",
+        status: "failed",
+        reasonCode: "network_error",
+        retryable: true,
+        awards,
+        timestamp: 1234,
+      }
+      get.mockResolvedValueOnce({
+        perAccount: inPerAccount ? { partial: prior } : {},
+        accountsSnapshot: [
+          { accountId: "partial", accountName: "Partial", lastResult: prior },
+        ],
+      })
+      await expect(
+        autoCheckinStorage.markAccountDisabledInStatus("partial"),
+      ).resolves.toBe(true)
+      get.mockResolvedValueOnce(set.mock.calls[0]![1])
+      const written = (await autoCheckinStorage.getStatus())!
+      expect(written.perAccount?.partial).toMatchObject({
+        status: "skipped",
+        awards,
+      })
+      expect(written.perAccount?.partial?.retryable).toBeUndefined()
+      expect(written.accountsSnapshot?.[0]?.lastResult?.awards).toEqual(awards)
+    },
+  )
+
+  it.each(["", 42])(
+    "refuses malformed local execution receipt identity %s",
+    async (executionReceiptId) => {
+      const { get, set } = storageMocks
+      get.mockResolvedValueOnce({
+        schemaVersion: 2,
+        perAccount: { a: { executionReceiptId } },
+      })
+      const outcome = await autoCheckinStorage.updateStatus(() => ({
+        patch: { lastRunResult: "success" },
+      }))
+      expect(outcome.ok).toBe(false)
+      expect(set).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    { perAccount: { a: { awardExecutionReceiptIds: "receipt" } } },
+    { accountsSnapshot: [{ lastResult: { awardExecutionReceiptIds: [42] } }] },
+    { perAccount: { a: { awardExecutionReceiptIds: ["receipt", " "] } } },
+  ])(
+    "protects stored awards when a receipt list is invalid: %j",
+    async (stored) => {
+      const { get, set } = storageMocks
+      get.mockResolvedValueOnce(stored).mockResolvedValueOnce(stored)
+
+      await expect(autoCheckinStorage.getStatus()).rejects.toThrow(
+        "invalid_checkin_award_receipts",
+      )
+      await expect(
+        autoCheckinStorage.updateStatus(() => ({
+          patch: { lastRunResult: "success" },
+        })),
+      ).resolves.toMatchObject({ ok: false })
+      expect(set).not.toHaveBeenCalled()
+    },
+  )
+
+  it("returns null only when the caller opts out of status read errors", async () => {
+    storageMocks.get.mockRejectedValueOnce(new Error("storage unavailable"))
+    await expect(
+      autoCheckinStorage.getStatus({ throwOnError: false }),
+    ).resolves.toBeNull()
+
+    storageMocks.get.mockResolvedValueOnce("invalid stored status")
+    await expect(
+      autoCheckinStorage.getStatus({ throwOnError: false }),
+    ).rejects.toThrow("invalid_checkin_status")
+  })
+
+  it("retains a legacy award's original observation time when disabling the account", async () => {
+    const { get, set } = storageMocks
+    get.mockResolvedValueOnce({
+      perAccount: {
+        a: {
+          accountId: "a",
+          accountName: "A",
+          status: "success",
+          timestamp: 1234,
+          reward: { quota: 500000 },
+        },
+      },
+    })
+    await autoCheckinStorage.markAccountDisabledInStatus("a")
+    const written = set.mock.calls[0]![1].perAccount.a
+    expect(readCheckinAwards(written)[0]?.amount).toMatchObject({
+      status: "known",
+      observedAt: 1234,
+      source: { kind: "legacy" },
+    })
+  })
+
+  it("keeps the attributed day and calendar when disabling a dated award", async () => {
+    const { get, set } = storageMocks
+    const timestamp = Date.parse("2026-11-29T16:01:00Z")
+    get.mockResolvedValueOnce({
+      perAccount: {
+        a: {
+          accountId: "a",
+          accountName: "A",
+          status: "success",
+          methodId: "linxi:daily-checkin",
+          timestamp,
+          siteDay: "2026-11-29",
+          resetTimeZone: "Etc/UTC",
+          reward: { quota: 500000 },
+        },
+      },
+    })
+    await autoCheckinStorage.markAccountDisabledInStatus("a")
+    const disabled = set.mock.calls[0]![1].perAccount.a
+    expect(disabled).toMatchObject({
+      status: "skipped",
+      siteDay: "2026-11-29",
+      resetTimeZone: "Etc/UTC",
+      timestamp,
+    })
+    const result = preserveCheckinAwards(disabled, {
+      accountId: "a",
+      accountName: "A",
+      status: CHECKIN_RESULT_STATUS.SKIPPED,
+      timestamp: timestamp + 1000,
+    })
+    expect(result.awards).toEqual(disabled.awards)
+    expect(result.siteDay).toBe("2026-11-29")
+  })
+
+  it("preserves an unknown grant day on disable without inferring it from the receipt time", async () => {
+    const { get, set } = storageMocks
+    const timestamp = Date.parse("2026-12-23T00:00:00+08:00")
+    const next = {
+      accountId: "a",
+      accountName: "A",
+      status: CHECKIN_RESULT_STATUS.SUCCESS,
+      methodId: "openminds:daily-checkin",
+      timestamp,
+      siteDay: "2026-12-23",
+    }
+    const awards = readCheckinAwards({
+      accountId: "a",
+      timestamp,
+      reward: { quota: 500000 },
+    })
+    get.mockResolvedValueOnce({
+      perAccount: {
+        a: { ...next, siteDay: null, awards, executionReceiptId: "late" },
+      },
+    })
+    await autoCheckinStorage.markAccountDisabledInStatus("a")
+    const disabled = set.mock.calls[0]![1].perAccount.a
+    expect(disabled.siteDay).toBeNull()
+    expect(readCheckinAwards(disabled)).toHaveLength(1)
+    const newer = { ...next, timestamp: timestamp + 1000 }
+    const expected = {
+      ...newer,
+      siteDay: null,
+      awards,
+      awardExecutionReceiptIds: ["late"],
+    }
+    expect(preserveCheckinAwards(disabled, newer)).toMatchObject(expected)
+    expect(
+      preserveCheckinAwards(newer, disabled, { preferPreviousResult: true }),
+    ).toMatchObject(expected)
+    const datedGrant = { ...newer, awards, executionReceiptId: "dated" }
+    expect(preserveCheckinAwards(disabled, datedGrant)).toEqual(datedGrant)
+    expect(preserveCheckinAwards(datedGrant, disabled)).toEqual(disabled)
+    const tomorrow = {
+      ...next,
+      timestamp: timestamp + 86400000,
+      siteDay: "2026-12-24",
+    }
+    expect(preserveCheckinAwards(disabled, tomorrow)).toEqual(tomorrow)
+  })
+
+  it("does not carry yesterday's grants into today's execution after disabling", async () => {
+    const { get, set } = storageMocks
+    const today = new Date(2026, 10, 11, 12).getTime()
+    const yesterday = today - 86400000
+    get.mockResolvedValueOnce({
+      perAccount: {
+        a: {
+          accountId: "a",
+          accountName: "A",
+          status: "success",
+          timestamp: yesterday,
+          reward: { quota: 500000 },
+        },
+      },
+    })
+    const clock = vi.spyOn(Date, "now").mockReturnValue(today)
+    try {
+      await autoCheckinStorage.markAccountDisabledInStatus("a")
+      const disabled = set.mock.calls[0]![1].perAccount.a
+      const next = {
+        accountId: "a",
+        accountName: "A",
+        status: CHECKIN_RESULT_STATUS.SUCCESS,
+        timestamp: today,
+      }
+      expect(readCheckinAwards(preserveCheckinAwards(disabled, next))).toEqual(
+        [],
+      )
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it("refuses an unknown award status version without overwriting saved results", async () => {
+    const { get, set } = storageMocks
+    const future = {
+      schemaVersion: 999,
+      perAccount: { future: { awards: "future format" } },
+    }
+    get.mockResolvedValueOnce(future).mockResolvedValueOnce(future)
+    const outcome = await autoCheckinStorage.updateStatus(() => ({
+      patch: { lastRunResult: "success" },
+    }))
+    expect(outcome.ok).toBe(false)
+    expect(set).not.toHaveBeenCalled()
+    await expect(autoCheckinStorage.getStatus()).rejects.toThrow(
+      "unsupported_checkin_status_version",
+    )
+  })
+
+  it("does not overwrite the last result when a new confirmed award is malformed", async () => {
+    const { get, set } = storageMocks
+    get.mockResolvedValueOnce({
+      perAccount: { account: { status: "success", timestamp: 1 } },
+    })
+    const outcome = await autoCheckinStorage.updateStatus(() => ({
+      patch: {
+        perAccount: {
+          account: {
+            accountId: "account",
+            accountName: "Account",
+            timestamp: 2,
+            status: CHECKIN_RESULT_STATUS.SUCCESS,
+            awards: [
+              {
+                id: "broken",
+                amount: { status: OBSERVATION_STATUSES.Known, value: "NaN" },
+              } as never,
+            ],
+          },
+        },
+      },
+    }))
+    expect(outcome.ok).toBe(false)
+    expect(set).not.toHaveBeenCalled()
+  })
+
   it("getStatus should return stored status when present", async () => {
     const status = { lastRunResult: "success" }
-    const { get } = (Storage as any).__mocks as {
-      set: ReturnType<typeof vi.fn>
-      get: ReturnType<typeof vi.fn>
-      remove: ReturnType<typeof vi.fn>
-    }
+    const { get } = storageMocks
     get.mockResolvedValueOnce(status)
 
     const result = await autoCheckinStorage.getStatus()
@@ -63,17 +456,27 @@ describe("autoCheckinStorage", () => {
     expect(result).toEqual(status)
   })
 
-  it("getStatus should return null and log error on failure", async () => {
-    const { get } = (Storage as any).__mocks as any
+  it("getStatus reports a failed read without presenting stored awards as absent", async () => {
+    const { get } = storageMocks as any
     get.mockRejectedValueOnce(new Error("read error"))
 
-    const result = await autoCheckinStorage.getStatus()
+    await expect(autoCheckinStorage.getStatus()).rejects.toThrow("read error")
+  })
 
-    expect(result).toBeNull()
+  it("lets diagnostic readers distinguish a read failure from empty storage", async () => {
+    const { get } = storageMocks
+    get.mockResolvedValueOnce(undefined)
+    await expect(
+      autoCheckinStorage.getStatus({ throwOnError: true }),
+    ).resolves.toBeNull()
+    get.mockRejectedValueOnce(new Error("read error"))
+    await expect(
+      autoCheckinStorage.getStatus({ throwOnError: true }),
+    ).rejects.toThrow("read error")
   })
 
   it("updateStatus should merge the patch into the stored status", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({
       lastRunResult: "success",
       perAccount: { a: 1 },
@@ -85,6 +488,7 @@ describe("autoCheckinStorage", () => {
     }))
 
     expect(set).toHaveBeenCalledWith("autoCheckin_status", {
+      schemaVersion: 2,
       lastRunResult: "failed",
       perAccount: { a: 1 },
     })
@@ -92,7 +496,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("updateStatus should skip the write when the patch is null", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({ lastRunResult: "success" })
 
     const result = await autoCheckinStorage.updateStatus(() => ({
@@ -104,7 +508,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("updateStatus should hand the derived value back to the caller", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({ lastRunResult: "success" })
     set.mockResolvedValueOnce(undefined)
 
@@ -117,7 +521,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("updateStatus should read the stored status, not a caller snapshot", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({ perAccount: { a: 1 } })
     set.mockResolvedValueOnce(undefined)
 
@@ -131,7 +535,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("updateStatus should not write when the read fails", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockRejectedValueOnce(new Error("read error"))
 
     const result = await autoCheckinStorage.updateStatus(() => ({
@@ -150,7 +554,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("updateStatus should report failure on write error", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({ lastRunResult: "success" })
     set.mockRejectedValueOnce(new Error("write error"))
 
@@ -169,7 +573,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("updateStatus should not write when deriving the patch throws", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({ lastRunResult: "success" })
 
     const result = await autoCheckinStorage.updateStatus(() => {
@@ -188,7 +592,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("clearStatus should remove key and return true", async () => {
-    const { remove } = (Storage as any).__mocks as any
+    const { remove } = storageMocks
     remove.mockResolvedValueOnce(undefined)
 
     const ok = await autoCheckinStorage.clearStatus()
@@ -198,7 +602,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("clearStatus should return false on error", async () => {
-    const { remove } = (Storage as any).__mocks as any
+    const { remove } = storageMocks
     remove.mockRejectedValueOnce(new Error("remove error"))
 
     const ok = await autoCheckinStorage.clearStatus()
@@ -207,7 +611,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("prunes deleted account ids from per-account, snapshots, and retry state", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({
       perAccount: {
         keep: {
@@ -246,6 +650,7 @@ describe("autoCheckinStorage", () => {
     expect(ok).toBe(true)
     expect(mockWithExtensionStorageWriteLock).toHaveBeenCalled()
     expect(set).toHaveBeenCalledWith("autoCheckin_status", {
+      schemaVersion: 2,
       perAccount: {
         keep: {
           accountId: "keep",
@@ -278,7 +683,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("clears invalid shapes and resets retry scheduling when nothing valid remains", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({
       perAccount: "broken",
       accountsSnapshot: "broken",
@@ -296,6 +701,7 @@ describe("autoCheckinStorage", () => {
 
     expect(ok).toBe(true)
     expect(set).toHaveBeenCalledWith("autoCheckin_status", {
+      schemaVersion: 2,
       perAccount: undefined,
       accountsSnapshot: undefined,
       summary: undefined,
@@ -308,7 +714,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("returns true without persisting when there is nothing to prune", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({
       perAccount: {
         keep: { status: "success" },
@@ -334,7 +740,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("returns true without persisting when there is no stored status to prune", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce(null)
 
     await expect(
@@ -345,7 +751,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("marks a disabled account as skipped and removes it from retry state", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({
       perAccount: {
         keep: {
@@ -439,7 +845,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("does not synthesize disabled rows for accounts missing from status history and snapshots", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({
       perAccount: {
         keep: {
@@ -480,7 +886,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("preserves snapshot-derived totalEligible when current summary is missing", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({
       accountsSnapshot: [
         {
@@ -521,7 +927,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("preserves the remaining retry schedule and resolves disabled account names", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({
       perAccount: {
         drop: {
@@ -584,7 +990,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("preserves retry state attempts ledger when pruning leaves pending accounts empty", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({
       perAccount: {
         keep: {
@@ -627,7 +1033,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("clears malformed retry queue fields when disabling a queued account", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({
       perAccount: {
         drop: {
@@ -658,7 +1064,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("returns true without persisting when disabled-account marking receives no usable ids or status", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
 
     await expect(
       autoCheckinStorage.markAccountsDisabledInStatus([
@@ -680,7 +1086,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("returns false when disabled-account marking cannot persist the updated status", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({
       perAccount: {
         failed: {
@@ -710,7 +1116,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("clears malformed retry state when pruning the last stored account", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockResolvedValueOnce({
       perAccount: {
         drop: {
@@ -744,7 +1150,7 @@ describe("autoCheckinStorage", () => {
   })
 
   it("reports pruning failure without writing when status cannot be read", async () => {
-    const { get, set } = (Storage as any).__mocks as any
+    const { get, set } = storageMocks
     get.mockRejectedValueOnce(new Error("read failed"))
 
     await expect(

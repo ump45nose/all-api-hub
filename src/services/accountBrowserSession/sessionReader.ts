@@ -9,6 +9,7 @@ import { normalizeContentSessionTransientAuth } from "~/services/accountSiteOnbo
 import { normalizeSub2ApiAuth } from "~/services/apiAdapters/sub2api/auth/authSession"
 import { API_SERVICE_FETCH_CONTEXT_KINDS } from "~/services/apiTransport/type"
 import { normalizeKimiOpenPlatformAuth } from "~/services/kimiOpenPlatform/auth"
+import { isFirefox } from "~/utils/browser"
 import { getBrowserApiCapabilities } from "~/utils/browser/runtime"
 import { sendTabMessageWithRetry } from "~/utils/browser/runtimeMessages"
 import { getAllTabs } from "~/utils/browser/tabs"
@@ -108,6 +109,7 @@ const normalizeSessionData = (
     siteType?: unknown
     transientAuth?: unknown
     sub2apiAuth?: unknown
+    sub2apiWebsiteSessionBound?: unknown
     kimiOpenPlatformAuth?: unknown
     fetchContext?: unknown
   }
@@ -169,6 +171,9 @@ const normalizeSessionData = (
     ...(accessToken ? { accessToken } : {}),
     ...(transientAuth ? { transientAuth } : {}),
     ...(sub2apiAuth ? { sub2apiAuth } : {}),
+    ...(payload.sub2apiWebsiteSessionBound === true
+      ? { sub2apiWebsiteSessionBound: true }
+      : {}),
     ...(kimiOpenPlatformAuth ? { kimiOpenPlatformAuth } : {}),
     ...(fetchContext ? { fetchContext } : {}),
   }
@@ -230,7 +235,7 @@ export async function readAccountBrowserSessionFromTab(
     const allowSessionProbe =
       options.source === ACCOUNT_BROWSER_SESSION_SOURCES.CURRENT_TAB &&
       options.allowSessionProbe === true
-    const response = await sendTabMessageWithRetry(options.tabId, {
+    const message = {
       action: RuntimeActionIds.ContentGetUserFromLocalStorage,
       url: options.baseUrl,
       siteType: options.siteType,
@@ -243,7 +248,15 @@ export async function readAccountBrowserSessionFromTab(
           }
         : {}),
       ...(allowSessionProbe ? { allowSessionProbe: true } : {}),
-    })
+    }
+    const { isCurrent } = options
+    const response = isCurrent
+      ? await sendTabMessageWithRetry(options.tabId, message, {
+          beforeSend: async () => {
+            if (!isCurrent()) throw new DOMException("Superseded", "AbortError")
+          },
+        })
+      : await sendTabMessageWithRetry(options.tabId, message)
 
     if (!response?.success || !response.data) {
       diagnostics.record("session_read_failed", {
@@ -275,6 +288,7 @@ export async function readAccountBrowserSessionFromTab(
       diagnostics,
     })
   } catch (error) {
+    if (options.isCurrent?.() === false) return null
     diagnostics.record("session_read_failed", {
       source: options.source,
       reason: "message_error",
@@ -308,6 +322,15 @@ const doesTabMatchBrowserContext = (
     tab.cookieStoreId !== browserContext.cookieStoreId
   ) {
     return false
+  }
+
+  if (!browserContext.cookieStoreId && browserContext.defaultCookieStoreOnly) {
+    // Firefox may omit store IDs when it cannot expose container metadata.
+    if (!tab.cookieStoreId) return !isFirefox()
+    const defaultStores = browserContext.incognito
+      ? ["1", "firefox-private"]
+      : ["0", "firefox-default"]
+    return defaultStores.includes(tab.cookieStoreId)
   }
 
   return true
@@ -401,11 +424,13 @@ export async function readAccountBrowserSessionFromExistingTabs(
   })
 
   for (const tab of tabs) {
+    if (options.isCurrent?.() === false) return null
     const tabId = tab.id
     if (typeof tabId !== "number") continue
 
     const session = await readAccountBrowserSessionFromTab({
       tabId,
+      isCurrent: options.isCurrent,
       baseUrl: options.baseUrl,
       siteType: options.siteType,
       source: ACCOUNT_BROWSER_SESSION_SOURCES.EXISTING_TAB,
@@ -533,6 +558,12 @@ export async function resolveAccountBrowserSession(
 ): Promise<AccountBrowserSession | null> {
   const diagnostics = options.diagnostics ?? createAccountDetectionDiagnostics()
   const isUsable = options.isUsableSession ?? (() => true)
+  const browserContext = options.currentTab
+    ? {
+        incognito: options.currentTab.incognito === true,
+        cookieStoreId: options.currentTab.cookieStoreId,
+      }
+    : options.browserContext
   const succeed = (session: AccountBrowserSession) => {
     diagnostics.finish("success", { source: session.source })
     return session
@@ -566,14 +597,7 @@ export async function resolveAccountBrowserSession(
     const session = await readAccountBrowserSessionFromExistingTabs({
       baseUrl: options.baseUrl,
       siteType: options.siteType,
-      browserContext: options.currentTab
-        ? {
-            incognito: options.currentTab.incognito === true,
-            ...(options.currentTab.cookieStoreId
-              ? { cookieStoreId: options.currentTab.cookieStoreId }
-              : {}),
-          }
-        : undefined,
+      browserContext,
       isUsableSession: isUsable,
       protectionBypassExecution: options.protectionBypassExecution,
       onError: options.onError,
@@ -591,7 +615,16 @@ export async function resolveAccountBrowserSession(
     const session = await readAccountBrowserSessionFromTempWindow({
       baseUrl: options.baseUrl,
       siteType: options.siteType,
-      browserContext: options.currentTab,
+      browserContext,
+      fetchContext:
+        options.browserContext ||
+        browserContext?.incognito ||
+        browserContext?.cookieStoreId
+          ? normalizeFetchContext({
+              kind: API_SERVICE_FETCH_CONTEXT_KINDS.BROWSER_CONTEXT,
+              ...browserContext,
+            })
+          : undefined,
       protectionBypassExecution: options.protectionBypassExecution,
       suppressMinimize: options.suppressMinimize,
       requestIdPrefix: options.requestIdPrefix,

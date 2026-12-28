@@ -1,5 +1,7 @@
+import { buildAccountKeyResourceOpenInput } from "~/services/accounts/keys/accountKeyResourceOpenInput"
+import { accountRuntimeKeySecretCache } from "~/services/accounts/keys/accountRuntimeKeySecretCache"
 import {
-  createDisplayAccountApiContext,
+  createDisplayAccountKeyReadContext,
   type DisplayAccountApiSnapshot,
 } from "~/services/accounts/utils/apiServiceRequest"
 import type {
@@ -24,8 +26,10 @@ export async function fetchDisplayAccountKeyResourceInventory(
   account: DisplayAccountApiSnapshot & { name?: string },
   options: { signal?: AbortSignal } = {},
 ): Promise<DisplayAccountKeyResourceInventory> {
-  const { accountKeyResources, request } =
-    createDisplayAccountApiContext(account)
+  const { accountKeyResources, request } = createDisplayAccountKeyReadContext(
+    account,
+    options,
+  )
 
   if (!accountKeyResources) {
     throw new Error("Account key resource inventory is not supported")
@@ -35,14 +39,7 @@ export async function fetchDisplayAccountKeyResourceInventory(
   const session = await awaitAbortableAccountKeyResourceOperation(
     () =>
       accountKeyResources.open(
-        {
-          account: {
-            id: account.id,
-            name: account.name,
-            siteType: account.siteType,
-          },
-          request,
-        },
+        buildAccountKeyResourceOpenInput(account, request),
         operationOptions,
       ),
     options.signal,
@@ -56,6 +53,7 @@ export async function fetchDisplayAccountKeyResourceInventory(
     options.signal,
   )
   const items = await collectAccountKeyResourceInventory(collection, options)
+  accountRuntimeKeySecretCache.syncInventory(account, scope.scopeKey, items)
 
   return { scope, items }
 }

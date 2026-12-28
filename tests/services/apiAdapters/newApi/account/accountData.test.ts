@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
 import { createNewApiAccountData } from "~/services/apiAdapters/newApi/account/accountData"
-import { LAOZHANG_TODAY_LOG_QUERY_CONFIG } from "~/services/apiService/newApiFamily/variants/laozhang"
+import { SHELL_LOG_QUERY_CONFIG } from "~/services/apiService/shellApiFamily/usageLogs"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 import { createCheckInConfig } from "~~/tests/services/apiAdapters/checkInFixtures"
 
@@ -94,6 +95,7 @@ vi.mock(
 )
 
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://data.example.invalid",
   accountId: "account-1",
   auth: {
@@ -148,7 +150,7 @@ describe("createNewApiAccountData", () => {
 
       await expect(capability.fetchData(request)).resolves.toBe(accountData)
 
-      expect(loader).toHaveBeenCalledWith(request)
+      expect(loader).toHaveBeenCalledWith({ ...request, siteType })
       expect(mockFetchAccountData).not.toHaveBeenCalled()
     },
   )
@@ -160,8 +162,8 @@ describe("createNewApiAccountData", () => {
       createNewApiAccountData(SITE_TYPES.LAOZHANG).fetchData(request),
     ).resolves.toBe(accountData)
     expect(mockFetchAccountData).toHaveBeenCalledWith(
-      request,
-      LAOZHANG_TODAY_LOG_QUERY_CONFIG,
+      { ...request, siteType: SITE_TYPES.LAOZHANG },
+      SHELL_LOG_QUERY_CONFIG,
     )
   })
 })

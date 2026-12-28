@@ -16,6 +16,7 @@ import {
   updateKey,
 } from "~/services/apiService/foxcode/keys"
 import { API_ERROR_CODES } from "~/services/apiTransport/errors"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 import { server } from "~~/tests/msw/server"
 import { installCookieTransport } from "~~/tests/test-utils/cookieTransport"
@@ -24,6 +25,7 @@ import { buildDisplaySiteData } from "~~/tests/test-utils/factories"
 const origin = "https://foxcode.rjj.cc"
 const userId = "sample-account"
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: origin,
   auth: { authType: AuthTypeEnum.Cookie, userId },
 }
@@ -272,6 +274,7 @@ it.each([
     const capabilities = getSiteTypeCapabilities("foxcode").account!
     const catalog = capabilities.modelCatalog!
     const modelRequest = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://code1.newcli.com",
       auth: { authType: AuthTypeEnum.None, apiKey: key.key },
     }
@@ -324,6 +327,7 @@ it.each([false, true])(
     )
     const catalog = getSiteTypeCapabilities("foxcode").account!.modelCatalog!
     const modelRequest = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://code1.newcli.com",
       auth: {
         authType: AuthTypeEnum.None,
@@ -846,7 +850,15 @@ it("opens the native key editor with every ordinary field and saves USD quota wi
   )
   const saved = await editor.submit({ ...editor.initialValues, quotaUsd: 0.05 })
   expect(saved.facts?.displayFacts).toContainEqual(
-    expect.objectContaining({ kind: "money", role: "total", amountUsd: 0.05 }),
+    expect.objectContaining({
+      kind: "budget-constraint",
+      budget: expect.objectContaining({
+        limit: expect.objectContaining({ status: "known", value: "0.05" }),
+        scope: expect.objectContaining({
+          models: { kind: "restricted", ids: ["claude-sonnet"] },
+        }),
+      }),
+    }),
   )
   const reopened = await collection.openEditEditor(page.items[0]!.ref)
   expect(reopened.initialValues).toMatchObject({
@@ -1102,6 +1114,7 @@ it("resolves native channel aliases to canonical runtime pricing groups while re
           config: {
             channels: [
               { ...config.channels[0], key: "official", aliases: ["legacy"] },
+              { ...config.channels[1], models: ["claude-sonnet"] },
             ],
           },
         },
@@ -1155,6 +1168,10 @@ it("resolves native channel aliases to canonical runtime pricing groups while re
     models: [{ id: "claude-sonnet" }],
   })
   expect(pricing.data[0]?.enable_groups).toEqual(["official"])
+  expect(pricing.data[0]?.supported_endpoint_types).toEqual(["anthropic"])
+  expect(pricing.data[0]?.publishedOffers).toMatchObject([
+    { scope: { id: "official" }, supportedEndpointTypes: ["anthropic"] },
+  ])
   expect(pricing.groupAccess).toMatchObject({ usableGroups: ["official"] })
   expect(pricing.groupRatios.official).toBe(8)
 })

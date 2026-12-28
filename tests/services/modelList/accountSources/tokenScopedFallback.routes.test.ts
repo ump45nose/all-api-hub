@@ -5,6 +5,7 @@ import {
   ACCOUNT_SITE_MODEL_LIST_DISPLAY_CAPABILITY_SOURCES,
   ACCOUNT_SITE_MODEL_LIST_STATUS_SCOPES,
 } from "~/services/accounts/accountSiteProfile/contracts"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
 import {
   MODEL_LIST_SOURCE_KINDS,
   MODEL_PRICE_PRECISION_KINDS,
@@ -12,6 +13,7 @@ import {
   MODEL_UNAVAILABLE_PRICE_REASONS,
 } from "~/services/modelList/pricingModel"
 import { AuthTypeEnum } from "~/types"
+import { modelListExecution } from "~~/tests/services/protectionBypass/fixtures"
 
 import { loadAccountRuntimeKeyFallbackPricingResponseFromToken } from "./runtimeKeyFallbackTestUtils"
 
@@ -125,6 +127,7 @@ describe("loadAccountRuntimeKeyFallbackPricingResponseFromToken routing", () => 
 
     expect(fetchRuntimeModelsMock).toHaveBeenCalledWith(
       {
+        directRequestReason: "passive" as const,
         baseUrl: "https://sub2api.example.invalid",
         accountId: "account-1",
         auth: {
@@ -134,6 +137,13 @@ describe("loadAccountRuntimeKeyFallbackPricingResponseFromToken routing", () => 
       },
       {
         accountRequest: expect.objectContaining({
+          siteType: SITE_TYPES.SUB2API,
+          allowAccountCredentialRecovery: true,
+          sub2apiAuthSession: expect.objectContaining({
+            getLatestAuth: expect.any(Function),
+            persistAuthUpdate: expect.any(Function),
+          }),
+          protectionBypassExecution: modelListExecution,
           baseUrl: "https://sub2api.example.invalid",
           accountId: "account-1",
           auth: expect.objectContaining({
@@ -169,7 +179,7 @@ describe("loadAccountRuntimeKeyFallbackPricingResponseFromToken routing", () => 
       success: true,
       data: [{ model_name: "runtime-only-model", model_price: 7 }],
       groupRatios: {},
-      groupAccess: { kind: "not-applicable" },
+      groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.NOT_APPLICABLE },
     }
     const enrichPricing = vi.fn().mockResolvedValue(snapshot)
     getSiteTypeCapabilitiesMock.mockReturnValue({

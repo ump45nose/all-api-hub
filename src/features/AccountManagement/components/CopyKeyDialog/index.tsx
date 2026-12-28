@@ -1,8 +1,14 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import { Alert, Modal } from "~/components/ui"
+import { Alert, Button, Modal } from "~/components/ui"
+import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
+import { ACCOUNT_FORM_SECTIONS } from "~/features/AccountManagement/components/AccountDialog/form/accountFormSections"
 import { useCopyKeyDialog } from "~/features/AccountManagement/components/CopyKeyDialog/hooks/useCopyKeyDialog"
+import {
+  ACCOUNT_MANAGEMENT_ROUTE_ACTIONS,
+  ACCOUNT_MANAGEMENT_ROUTE_PARAMS,
+} from "~/features/AccountManagement/routeParams"
 import { ACCOUNT_MANAGEMENT_TEST_IDS } from "~/features/AccountManagement/testIds"
 import { useApiCredentialProfileLinks } from "~/features/ApiCredentialProfiles/associations/useApiCredentialProfileLinks"
 import { useApiCredentialProfiles } from "~/features/ApiCredentialProfiles/workspace/useApiCredentialProfiles"
@@ -27,11 +33,16 @@ import type { CredentialExportSource } from "~/services/integrations/credentialE
 import type { DisplaySiteData } from "~/types"
 import { createLogger } from "~/utils/core/logger"
 import { openKeysPage } from "~/utils/navigation"
+import { openTargetedOptionsPage } from "~/utils/navigation/optionsPage"
 
 import { DialogFooter } from "./DialogFooter"
 import { DialogHeader } from "./DialogHeader"
 import { ErrorDisplay } from "./ErrorDisplay"
-import { KeyInventoryList, type KeyEditorAction } from "./KeyInventoryList"
+import {
+  KEY_EDITOR_ACTIONS,
+  KeyInventoryList,
+  type KeyEditorAction,
+} from "./KeyInventoryList"
 import { LoadingIndicator } from "./LoadingIndicator"
 
 interface CopyKeyDialogProps {
@@ -48,8 +59,7 @@ export default function CopyKeyDialog({
   onClose,
   account,
 }: CopyKeyDialogProps) {
-  const keyManagementT = useTranslation("keyManagement").t
-  const { t } = useTranslation("ui")
+  const { t } = useTranslation("keyManagement")
   const { profiles, isLoading: profilesLoading } = useApiCredentialProfiles()
   const {
     links,
@@ -67,6 +77,7 @@ export default function CopyKeyDialog({
     nativeKeyRows,
     isLoading,
     error,
+    authenticationFailed,
     managementConfigurationRequired,
     postCreateError,
     oneTimeSecret,
@@ -87,7 +98,7 @@ export default function CopyKeyDialog({
     onCreated: refreshRuntimeKeysAfterCreate,
     onInputRequired: () => {
       setIsCreateEditorReady(false)
-      setCreateEditorAction("default")
+      setCreateEditorAction(KEY_EDITOR_ACTIONS.Default)
     },
   })
   const {
@@ -100,18 +111,26 @@ export default function CopyKeyDialog({
     account && oneTimeSecret
       ? buildOneTimeApiKeyProfileSaveAction({
           result: oneTimeSecret,
-          t: keyManagementT,
+          t,
           logger,
           source: "CopyKeyDialog",
         })
       : undefined
-  const getCredentialProfile = (row: NativeKeyManagementRow) => {
-    if (profilesLoading || linksLoading || linksError) return undefined
-    return getCredentialProfileForLocator(links, profiles, {
-      source: ACCOUNT_RUNTIME_KEY_SOURCES.AccountKeyResource,
-      ref: row.facts.ref,
-    })
-  }
+  const getCredentialProfile = useCallback(
+    (row: NativeKeyManagementRow) => {
+      if (profilesLoading || linksLoading || linksError) return undefined
+      return getCredentialProfileForLocator(
+        links,
+        profiles,
+        {
+          source: ACCOUNT_RUNTIME_KEY_SOURCES.AccountKeyResource,
+          ref: row.facts.ref,
+        },
+        row.facts,
+      )
+    },
+    [links, profiles, profilesLoading, linksLoading, linksError],
+  )
   const showCreateResponseOnlyWarning =
     account !== null &&
     !isLoading &&
@@ -128,7 +147,7 @@ export default function CopyKeyDialog({
   const handleOpenAddTokenDialog = () => {
     defaultTokenQuickCreate.reset()
     setIsCreateEditorReady(false)
-    setCreateEditorAction("custom")
+    setCreateEditorAction(KEY_EDITOR_ACTIONS.Custom)
   }
   const handleCloseAddTokenDialog = () => {
     setCreateEditorAction(null)
@@ -160,12 +179,38 @@ export default function CopyKeyDialog({
     void openKeysPage(account.id)
   }
 
+  const handleEditAccountCredentials = () => {
+    if (!account) return
+    const searchParams = {
+      [ACCOUNT_MANAGEMENT_ROUTE_PARAMS.Action]:
+        ACCOUNT_MANAGEMENT_ROUTE_ACTIONS.Edit,
+      [ACCOUNT_MANAGEMENT_ROUTE_PARAMS.AccountId]: account.id,
+      [ACCOUNT_MANAGEMENT_ROUTE_PARAMS.FocusSection]:
+        ACCOUNT_FORM_SECTIONS.AUTH,
+    }
+    onClose()
+    void openTargetedOptionsPage({
+      targetHash: `#${MENU_ITEM_IDS.ACCOUNT}`,
+      inPageSearchParams: searchParams,
+      newTabSearchParams: searchParams,
+    })
+  }
+
   const renderContent = () => {
     if (isLoading) {
       return <LoadingIndicator />
     }
     if (error && runtimeKeys.length === 0 && nativeKeyRows.length === 0) {
-      return <ErrorDisplay error={error} onRetry={fetchKeyInventory} />
+      return (
+        <ErrorDisplay
+          error={error}
+          onRetry={fetchKeyInventory}
+          account={account}
+          authenticationFailed={authenticationFailed}
+          onNavigate={onClose}
+          onEditCredentials={handleEditAccountCredentials}
+        />
+      )
     }
     if (!account) {
       return null
@@ -194,7 +239,7 @@ export default function CopyKeyDialog({
         createError={
           defaultTokenGroupSelection
             ? null
-            : defaultTokenQuickCreateError ?? postCreateError
+            : (defaultTokenQuickCreateError ?? postCreateError)
         }
         onCreateDefaultKey={defaultTokenQuickCreate.start}
         onOpenAddTokenDialog={handleOpenAddTokenDialog}
@@ -226,19 +271,35 @@ export default function CopyKeyDialog({
             <Alert
               compact
               variant="info"
-              description={t("dialog.copyKey.managementConfigurationRequired")}
+              description={t(
+                "keyManagement:copyKeyDialog.managementConfigurationRequired",
+              )}
+              action={
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleEditAccountCredentials}
+                >
+                  {t("accountDialog:title.edit")}
+                </Button>
+              }
             />
           ) : null}
           {error && (runtimeKeys.length > 0 || nativeKeyRows.length > 0) ? (
-            <ErrorDisplay error={error} onRetry={fetchKeyInventory} />
+            <ErrorDisplay
+              error={error}
+              onRetry={fetchKeyInventory}
+              account={account}
+              authenticationFailed={authenticationFailed}
+              onNavigate={onClose}
+              onEditCredentials={handleEditAccountCredentials}
+            />
           ) : null}
           {showCreateResponseOnlyWarning ? (
             <Alert
               compact
               variant="warning"
-              description={keyManagementT(
-                "keyDetails.createResponseOnlySecret",
-              )}
+              description={t("keyDetails.createResponseOnlySecret")}
             />
           ) : null}
           {renderContent()}

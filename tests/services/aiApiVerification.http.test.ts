@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw"
 import { describe, expect, it, vi } from "vitest"
 
-import { runApiVerificationProbe } from "~/services/verification/aiApiVerification"
+import { runApiVerificationProbe } from "~/services/verification/aiApiVerification/apiVerificationService"
 import { translateApiVerificationSummary } from "~/services/verification/aiApiVerification/i18n"
 import { server } from "~~/tests/msw/server"
 
@@ -74,6 +74,32 @@ describe("AI API verification HTTP routing", () => {
         suggestedModelId: "custom-deployment",
         modelIdsPreview: ["custom-deployment", "gpt-4o"],
       },
+    })
+  })
+
+  it("classifies an HTTP 200 model list business error with network wording as upstream", async () => {
+    const message = "Failed to fetch model list from upstream: HTTP 503"
+    const baseUrl = "https://model-list.example.invalid"
+    server.use(
+      http.get(`${baseUrl}/v1/models`, () =>
+        HttpResponse.json(
+          { success: false, message, data: null },
+          { status: 200 },
+        ),
+      ),
+    )
+
+    const result = await runApiVerificationProbe({
+      baseUrl,
+      apiKey: "test",
+      apiType: "openai-compatible",
+      probeId: "models",
+    })
+
+    expect(result).toMatchObject({
+      status: "fail",
+      summary: message,
+      output: { failureKind: "upstream" },
     })
   })
 

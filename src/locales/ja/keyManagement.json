@@ -29,8 +29,8 @@
     "saveToApiProfiles": "保存して API 認証情報に関連付け",
     "showKey": "キーを表示",
     "useInCherry": "Cherry Studio で使う",
-    "verifyApi": "API を検証",
-    "verifyCliSupport": "CLI 対応を検証"
+    "verifyApi": "API をテスト",
+    "verifyCliSupport": "CLI 互換性テスト"
   },
   "actionToolbar": {
     "apiCredential": "API 認証情報",
@@ -92,7 +92,7 @@
       "groups": "グループ",
       "models": "モデル"
     },
-    "gatewayDescription": "アカウントキーをセルフホスト AI ゲートウェイチャネルとして取り込みます。取り込み後は、複数のキーを 1 つの AI API からクライアントで利用できます。",
+    "gatewayDescription": "API キーをセルフホスト AI ゲートウェイチャネルとして取り込みます。取り込み後は、複数のキーを 1 つの AI API からクライアントで利用できます。",
     "importMode": {
       "appendTo": "既存のチャネルに追加：{{name}}",
       "chooseTarget": "キーを追加するチャネルを選択",
@@ -148,7 +148,7 @@
     "selection": {
       "accountGroup": "アカウント {{name}} の表示中のキーを選択",
       "rowLabel": "一括インポート用に {{name}} を選択",
-      "visible": "表示中の選択: {{selected}}/{{total}}"
+      "visible": "対象キーの選択数: {{selected}}/{{total}}"
     },
     "status": {
       "blocked": "ブロック",
@@ -174,6 +174,39 @@
     "eligibilityHint": "一括操作では、エクスポート可能な推論用キーのみを選択します。管理キーや完全な値を取得できないキーは対象外です。",
     "helpLabel": "一括選択について",
     "unavailableReason": "このキーは一括操作に対応していません。"
+  },
+  "clearAccountFilter": "アカウントの絞り込みを解除",
+  "clearFilters": "絞り込みをクリア",
+  "clearSearch": "検索をクリア",
+  "copyKeyDialog": {
+    "copied": "コピー済み",
+    "copy": "コピー",
+    "copyFailedManual": "コピーに失敗しました。手動でコピーしてください",
+    "createCustomKey": "カスタムキーを作成",
+    "createFailed": "キーの作成に失敗しました: {{error}}",
+    "createKey": "既定キーを作成",
+    "createNotSupported": "このアカウントでは、このダイアログからキーを作成できません。",
+    "createSuccess": "キーを作成しました",
+    "creatingKey": "既定キーを作成中...",
+    "defaultGroup": "既定グループ",
+    "details": {
+      "allowedModels": "許可されたモデル",
+      "excludedModels": "除外されたモデル",
+      "groups": "モデルグループ",
+      "notes": "メモ"
+    },
+    "getFailed": "取得に失敗しました",
+    "keyCopied": "キーをクリップボードにコピーしました",
+    "loadFailed": "キー一覧の読み込みに失敗しました: {{error}}",
+    "loading": "キー一覧を読み込み中...",
+    "managementConfigurationRequired": "サイトのキー一覧を読み込んで管理するには、管理トークンが必要です。保存済みの API キーは引き続き単独で使用できます。",
+    "noKeyFoundAfterCreate": "作成後にキーが見つかりませんでした。再試行してください。",
+    "noKeys": "まだキーデータがありません",
+    "noKeysDescription": "既定キーをすばやく作成するか、詳細設定付きのカスタムキーを作成してください。",
+    "searchPlaceholderCompact": "キーを検索",
+    "serviceCredentialGroup": "サービス認証情報",
+    "title": "キー一覧",
+    "totalKeys_other": "合計 {{count}} キー"
   },
   "createdKey": {
     "subtitle": "{{name}} を作成しました。今すぐコピーでき、後から再表示もできます。",
@@ -215,6 +248,7 @@
     "groupLabel": "グループ",
     "ipLimits": "IP 制限",
     "ipPlaceholder": "制限なしの場合は空欄。複数 IP はカンマ区切り",
+    "lifecycle": "ライフサイクル",
     "modelLimits": "モデル制限",
     "novitaConsoleRequired": "キーの作成にはコンソール認証が必要です。このアカウントを編集し、同じ Novita アカウントの認証情報を取得するか、Novita コンソールで作成してください。",
     "quotaPlaceholder": "クォータ量（USD）を入力してください",
@@ -235,25 +269,59 @@
       "gateways": "ゲートウェイとルーティングツール"
     }
   },
+  "financial": {
+    "alertOnly": "通知のみ",
+    "allocation": "割当残高",
+    "budget": "利用予算",
+    "disabled": "予算無効",
+    "excludesByok": "BYOK を除外",
+    "hardLimit": "強制上限",
+    "includesByok": "BYOK を含む",
+    "inherited": "アカウント予算を継承",
+    "lifetime": "全期間",
+    "limit": "上限",
+    "nativeQuota": "ネイティブクォータ",
+    "partial": "一部の結果",
+    "period": {
+      "5h": "5 時間",
+      "day": "日次",
+      "month": "月次",
+      "week": "週次",
+      "year": "毎年"
+    },
+    "remaining": "残り",
+    "reserved": "予約済み",
+    "reset": "リセット",
+    "rolling": "ローリング",
+    "stale": "古い値",
+    "unconfigured": "予算未設定",
+    "unknownEnforcement": "上限到達時の動作は不明です",
+    "unknownWindow": "期間不明",
+    "used": "使用済み"
+  },
   "keyDetails": {
     "channels": "チャネル",
     "createResponseOnlySecret": "このサイトで完全なキーが表示されるのは作成時だけです。保存していない場合は、キー管理を開いて新しいキーを作成してください。",
     "createTime": "作成時刻:",
     "defaultChannels": "サイトの既定チャネル",
     "expireTime": "有効期限:",
+    "fixedProvider": "固定プロバイダー",
     "followsAccountGroup": "アカウントのグループに従う",
     "group": "グループ:",
     "ipLimits": "IP 制限:",
     "key": "キー:",
     "lastUsedTime": "最終使用日時:",
+    "modelCount_other": "{{count}} モデル",
     "models": "モデル制限:",
     "neverExpires": "期限なし",
     "note": "メモ:",
-    "remainingQuota": "残りクォータ:",
+    "owner": "所有者",
+    "priceFirst": "価格優先",
+    "requestCount": "使用済みリクエスト数",
+    "secretUnavailable": "Qulink ではこのキーの全文を表示できません。",
+    "stabilityFirst": "成功率優先",
     "tools": "許可するツール",
-    "totalQuota": "合計クォータ：",
     "ungrouped": "グループなし",
-    "usedQuota": "使用済みクォータ:",
     "websiteVerificationSecret": "管理 API は完全なキーを返しません。NanoGPT の API ページで必要なログイン認証を完了すると、既存のキーを再表示またはコピーできます。"
   },
   "knownTotalKeys_other": "{{count}} 件のキーを読み込み済み",
@@ -265,9 +333,9 @@
     "retryDescription": "未完了の処理は保存されます。元のキーの削除が確認されるまで整理は続行しません。"
   },
   "loadError": {
-    "description": "このアカウントのキー一覧を取得できませんでした。ログインが失効している、権限が不足している、またはサイトが一時的に利用できない可能性があります。サイトに再ログインしてから再試行してください。\n\nエラー: {{error}}",
+    "description": "キーを一時的に読み込めません。アカウントのアクセス権を確認して、もう一度試すかサイトで状態を確認してください。",
     "openSite": "サイトを開く",
-    "title": "キー一覧を読み込めませんでした"
+    "title": "キーを一時的に読み込めません"
   },
   "managedSiteSetupRecovery": {
     "configureManagedSite": "セルフホスト AI ゲートウェイを設定",
@@ -294,6 +362,7 @@
     "descriptions": {
       "backendSearchFailed": "管理対象サイトの確認を完了できませんでした。",
       "baseUrlSearchUnsupported": "現在の管理対象サイトはチャネル検索時の Base URL 検索をサポートしていないため、この機能は利用できません。",
+      "cachedSource": "キャッシュされた元のキーと照合しました。サイトでキーを更新した場合は、このページを再読み込みして確認してください。",
       "configMissingOptional": "任意の管理対象サイトのチャネル確認はまだ有効化されていません。キーの表示、コピー、作成は引き続き利用できます。",
       "inputPreparationFailed": "検証に必要な比較用チャネル入力を準備できませんでした。",
       "newApiRetrieveKeyHint": "New API では完全なキー比較がチャネルキーに依存しますが、そのチャネルキー自体の表示に 2FA 認証が必要なため、現時点では完全なキー比較は利用できません。"
@@ -342,14 +411,14 @@
     "batchSavedToApiProfilesNeedsConfirmation": "選択したキーを保存しました。API 認証情報庫で強調表示された関連付けを確認してください。",
     "batchSaveToApiProfilesFailed": "選択したキーを API 認証情報庫に保存できませんでした",
     "batchSaveToApiProfilesPartialFailed": "選択した {{totalCount}} 件のうち {{savedCount}} 件を保存しました。{{failedCount}} 件は保存できませんでした。",
-    "copyFailed": "コピーに失敗しました",
     "keyCopied": "キー {{name}} をクリップボードにコピーしました",
     "keyDeleted": "キー {{name}} を削除しました",
     "keyDeletedSimple": "キーを削除しました",
+    "keyRevealPermission": "完全なキーを表示またはコピーするには、api_key:reveal 権限を持つアクセストークンを使用してください。",
     "keySiteTypeMismatch": "このサイトは {{suggestedType}} に該当しますが、アカウントは {{storedType}} になっています。「アカウント編集」でサイト種別を {{suggestedType}} に変更してから再試行してください。",
     "keyUpdated": "キー {{name}} を更新しました",
     "keyUpdatedSimple": "キーを更新しました",
-    "loadFailed": "キー一覧の読み込みに失敗しました",
+    "loadFailed": "キーを一時的に読み込めません。アカウントのアクセス権を確認して、もう一度お試しください。",
     "revealFailed": "キーの表示に失敗しました",
     "savedToApiProfiles": "{{name}} を API 認証情報庫に保存しました",
     "savedToApiProfilesNeedsConfirmation": "認証情報を保存しました。API 認証情報庫でキーの関連付けを確認してください。",
@@ -357,8 +426,8 @@
     "serviceCredentialCopied": "サービスキーをクリップボードにコピーしました",
     "serviceCredentialRotated": "サービスキーをリセットしました",
     "serviceCredentialRotateFailed": "サービスキーのリセットに失敗しました",
-    "verifyApiFailed": "API 検証を開けませんでした",
-    "verifyCliSupportFailed": "CLI 互換性検証を開けませんでした"
+    "verifyApiFailed": "API テストを開けませんでした",
+    "verifyCliSupportFailed": "CLI 互換性テストを開けませんでした"
   },
   "native": {
     "actions": {
@@ -399,9 +468,10 @@
     "detailsLoadFailed": "キーの詳細を読み込めませんでした。",
     "editor": {
       "actions": {
-        "cancel": "キャンセル",
         "save": "キーを保存"
       },
+      "adminPermission": "管理者権限",
+      "adminPermissionHelp": "コンソールの「Admin Permission」と同じく、このキーで管理用エンドポイントを利用できるようにします。既定ではオフです。このキーで管理操作が必要な場合のみ有効にしてください。",
       "aimlapi": {
         "allowedModels": "許可するモデル",
         "allowedModelsHelp": "モデル名や ID で検索できます。空欄の場合はすべて許可します。",
@@ -439,14 +509,32 @@
       "allowlistHelp": "カンマまたは改行で区切ります。空欄は制限なし。",
       "allowWallet": "残高の使用を許可",
       "allowWalletHelp": "プランのクォータを使い切った後も、このキーがアカウント残高から課金されて使い続けられます。",
+      "apione": {
+        "awaitingUse_other": "初回使用後、未使用のまま {{count}} 日で失効",
+        "expiryHelp": "日時を指定すると、未使用期間の設定は適用されません。",
+        "idleDays": "未使用で失効するまでの日数（0 は無期限）",
+        "lockedGroup": "このキーの料金グループは APIONE が固定しているため変更できません。",
+        "noFixedExpiry": "固定の有効期限を設定しない"
+      },
+      "bananarouter": {
+        "amountLimit": "残高上限（CNY）",
+        "amountLimitHelp": "このトークンが消費できる残高です。0 は無制限を示します。金額はサイトの人民元残高であり、USD の予算ではありません。",
+        "expiryWeek": "1週間",
+        "groupOrderHelp": "トークンはこの順序でグループを試します。ドラッグまたは矢印ボタンで並べ替えできます。少なくとも 1 つのグループが必要です。",
+        "maxRetries": "最大リトライ回数",
+        "maxRetriesHelp": "リクエストが失敗するまでにゲートウェイが再試行する回数です。",
+        "quotaMode": "クォータ方式",
+        "quotaModeAmount": "残高で制限",
+        "quotaModeCount": "成功リクエスト数で制限",
+        "quotaModeHelp": "リクエスト方式は成功した呼び出しを数え、残高方式はこのトークンが消費できる人民元残高を制限します。",
+        "requestLimit": "リクエスト上限",
+        "requestLimitHelp": "このトークンが成功できる呼び出し回数です。0 は無制限を示し、失敗したリクエストは消費しません。"
+      },
       "budget5h": "5 時間の予算（USD）",
       "budgetDay": "1 日の予算（USD）",
       "budgetMonth": "月間予算（USD）",
-      "budgetNextReset": "リセット {{time}}（UTC+8）",
       "budgetResetHelp": "0 は無制限。5 時間枠はローリング方式、日・週・月は北京時間でリセットされ、週は月曜日に始まります。",
-      "budgetRolling": "ローリング期間",
       "budgetsAndLimits": "予算とアクセス制限",
-      "budgetUsage": "使用 ${{used}} / ${{limit}} · 残り ${{remaining}} · 予約 ${{reserved}}",
       "budgetWeek": "週間予算（USD）",
       "channel": "チャネル",
       "dahl": {
@@ -495,7 +583,7 @@
       },
       "description": "説明（任意）",
       "emrank": {
-        "expiration": "有効期限",
+        "expiration": "有効期限の設定",
         "expirationOptions": {
           "custom": "日時を指定",
           "day": "1日",
@@ -515,6 +603,8 @@
         "authenticationFailed": "再度ログインするか、このアカウントの認証情報を更新してから再試行してください。",
         "error": "エラーの詳細に従って対処してから再試行してください。",
         "permissionDenied": "キーを表示・管理できる権限を持つ認証情報を使用して、再試行してください。",
+        "rateLimited": "サイトでリクエストが制限されています。しばらくしてからもう一度お試しください。",
+        "rateLimitedUncertain": "サイトでリクエストが制限されましたが、変更が適用された可能性があります。再試行する前に更新して状態を確認してください。",
         "title": "キーを保存できませんでした",
         "unavailable": "サービスは一時的に利用できません。しばらくしてからお試しください。",
         "uncertain": "サービスが変更を適用した可能性があります。キーを更新して現在の状態を確認してから、再試行するか判断してください。",
@@ -571,6 +661,18 @@
         "retryOn": "オン",
         "validDuration": "有効化後の有効日数"
       },
+      "midcode": {
+        "groupOrderHelp": "同じプロバイダー内で順に使用します。先頭を優先し、残りをフォールバックに使用します。",
+        "inactiveGroup": "このグループは無効です。既存の関連付けは解除できますが、新たに追加はできません。",
+        "inconsistentDiscount": "割引率が異なります",
+        "modelCount_other": "{{count}} モデル",
+        "noOfficialPrice": "公式価格なし",
+        "officialPriceRatio": "公式価格の {{percent}}%",
+        "todayConsumed": "本日の消費",
+        "totalConsumed": "累計消費",
+        "unassignedProvider": "プロバイダー未設定",
+        "unavailableGroup": "このグループは変更できません。既存の関連付けは保持されます。"
+      },
       "modelAllowlist": "モデル許可リスト",
       "nanogpt": {
         "anonymized": "匿名化ルーティング",
@@ -590,6 +692,10 @@
         "weeklyTokens": "週次入力トークン上限",
         "zdr": "ゼロデータ保持",
         "zdrPolicy": "プライバシールーティング"
+      },
+      "nofxone": {
+        "createUnavailable": "All API Hub では NofxOne キーを読み取れますが、ここでは作成できません。NofxOne コンソールでキーを管理してください。",
+        "pointsQuota": "ポイント上限"
       },
       "novita": {
         "allEnabled": "有効なすべてのモデル",
@@ -616,15 +722,40 @@
         "rpm": "毎分のリクエスト上限",
         "rpmHelp": "トークンの1分あたりの最大リクエスト数。0は無制限を示します。"
       },
+      "pmplan": {
+        "customExpiryHelp": "端末のローカルタイムゾーンで、将来の有効期限日時を入力してください。",
+        "modelsHelp": "空欄の場合、アカウントで現在および今後利用可能なすべてのモデルを許可します。キーはアカウントのローリング利用枠を共有します。"
+      },
+      "qulinkCap": "累計上限（ポイント）",
+      "qulinkMarketplace": "すべてのポイントプロバイダー（自動ルーティング）",
+      "qulinkRoute": "ポイントのプロバイダー",
       "quotaCredits": "残りクレジット",
       "quotaCreditsHelp": "クレジットを使い切ると、このキーは使用できなくなります。",
       "quotaUsd": "クォータ（米ドル）",
+      "refable": {
+        "allowedModels": "許可するモデル",
+        "allowedModelsHelp": "空欄にすると、選択したグループで利用できるすべてのモデルを許可します。",
+        "concurrency": "同時リクエスト数",
+        "expiry": {
+          "days30": "30 日後",
+          "days7": "7 日後",
+          "days90": "90 日後",
+          "keep": "現在の有効期限を維持",
+          "never": "無期限"
+        },
+        "ipWhitelist": "IP 許可リスト",
+        "rpm": "1 分あたりのリクエスト数"
+      },
       "remainingCount": "残り回数",
       "remainingCountPlaceholder": "このキーであと何回呼び出せるか",
       "requestyManagePermission": "管理権限",
       "requestyManagePermissionHelp": "このキーは管理エンドポイントを呼び出し、他のキーを管理できます。",
       "requestyMonthlyLimit": "月次上限（USD）",
       "requestyMonthlyLimitPlaceholder": "0 または空欄で無制限",
+      "routerpark": {
+        "quotaHelp": "キーごとに最大 $100。0 は拒否されます。上限を設けない場合は無制限クォータを有効のままにしてください。",
+        "quotaUsd": "クォータ（USD）"
+      },
       "storageLocation": "ストレージ地域",
       "storageLocationGlobal": "グローバルノード",
       "storageLocationHelp": "このキーが生成した画像や動画などの保存先。",
@@ -651,13 +782,9 @@
         "budgetAlerts": "以下の割合に達したらキー作成者にメール通知",
         "budgetEnabled": "利用予算",
         "budgetHelp": "米ドルで上限を設定します。無効にするとチームの既定予算が適用されます（設定済みの場合）。新規予算に BYOK 利用額は含まれません。",
-        "budgetInactive": "予算は無効",
         "budgetLimit": "利用上限（米ドル、最低 $1）",
         "budgetPeriod": "予算の更新周期",
-        "budgetUnavailable": "予算を読み取れませんでした。再試行してから編集してください。",
         "consoleFailed": "チームコンソールを開けませんでした。アクセストークンを確認して再試行してください。",
-        "inheritedBudget": "チームの既定予算",
-        "noBudget": "キー固有の予算なし",
         "openConsole": "Vercel コンソールを開く",
         "period": {
           "daily": "毎日",
@@ -668,6 +795,10 @@
         "spendAttribution": "利用額の帰属先",
         "spendAttributionHelp": "このキーの利用額を計上する予算を選択します。変更できるのはチーム所有者と AI Gateway 予算管理者のみです。"
       }
+    },
+    "groupFilter": {
+      "all": "すべてのグループ",
+      "label": "キーグループ"
     },
     "heading": "API キー",
     "lifecycle": {
@@ -684,6 +815,8 @@
       "manageNotGranted": "推論のみ"
     },
     "revoke": {
+      "accountCredentialWarningDescription": "このキーを失効させると、キーを使用するアカウント機能が利用できなくなる場合があります。先にアカウントの認証情報を更新してください。このキーはここでは復元できません。",
+      "accountCredentialWarningTitle": "このアカウントの認証情報を失効させる",
       "description": "「{{name}}」を失効しますか？キーは永久に無効になります。削除するまで記録は残ります。",
       "feedback": {
         "error": "キーを無効化できませんでした。更新して再試行してください。"
@@ -694,8 +827,8 @@
     },
     "scope": {
       "empty": "利用可能なスコープがありません",
-      "error": "スコープを読み込めませんでした",
-      "errorHelp": "アカウントのアクセス権を確認して再試行してください。",
+      "error": "スコープを一時的に読み込めません",
+      "errorHelp": "このアカウントでスコープを表示できることを確認して、もう一度お試しください。",
       "fallback": "指定されたスコープは利用できません。既定のスコープを表示しています。",
       "heading": "スコープ",
       "label": "スコープを選択",
@@ -703,7 +836,7 @@
       "nanoGptManagementOptional": "管理トークンは任意です。保存済みの推論 API キーは引き続きコピー、エクスポート、検証できます。リモートキーの一覧表示や管理には、アカウント編集で管理トークンを追加してください。",
       "partial": "一部のスコープを読み込めませんでした。読み込み済みのスコープは引き続き利用できます。",
       "placeholder": "スコープを選んでください",
-      "retry": "スコープを再読み込み"
+      "retry": "再試行"
     },
     "status": {
       "all": "すべて",
@@ -719,8 +852,12 @@
   "noAccountsSupportKeyCreation": "このビューのアカウントはいずれも API キーの作成に対応していません。別のアカウントを選択するか、対応するアカウントを追加してください。",
   "noKeys": "まだキーデータがありません",
   "noMatchingKeys": "一致するキーが見つかりません",
+  "noMatchingKeysAccountDescription": "選択したアカウントに一致するキーはありません。",
+  "noMatchingKeysAccountFilter": "アカウント",
+  "noMatchingKeysFilters": "絞り込み",
+  "noMatchingKeysSearchDescription": "キー名、キー全体、またはキーの一部で検索するか、絞り込み条件を確認してください。",
+  "noMatchingKeysStatusDescription": "選択したステータスに一致するキーはありません。",
   "oneTimeKey": {
-    "close": "閉じる",
     "closeConfirm": {
       "cancel": "キーの確認に戻る",
       "confirm": "そのまま閉じる",
@@ -807,7 +944,6 @@
       "sections": {
         "advanced": "詳細",
         "basic": "基本",
-        "lifecycle": "ライフサイクル",
         "spending": "使用上限"
       },
       "summary": "APIキーの設定",
@@ -855,21 +991,20 @@
       "values": {
         "missing": "利用不可",
         "no": "いいえ",
-        "unlimited": "無制限",
         "yes": "はい"
       }
     },
     "workspace": {
       "empty": "このアカウントで利用可能なワークスペースはありません。",
-      "error": "ワークスペースを読み込めませんでした",
-      "errorHelp": "アカウントのアクセス権を確認して、もう一度お試しください。",
+      "error": "ワークスペースを一時的に読み込めません",
+      "errorHelp": "このアカウントでワークスペースを表示できることを確認して、もう一度お試しください。",
       "fallback": "指定したワークスペースは利用できないため、既定のワークスペースを表示しています。",
       "heading": "ワークスペース",
       "label": "ワークスペース",
       "loading": "ワークスペースを読み込んでいます...",
       "partial": "一部のワークスペースを読み込めませんでした。",
       "placeholder": "ワークスペースを選択",
-      "retry": "ワークスペースの読み込みを再試行"
+      "retry": "再試行"
     }
   },
   "pleaseAddAccount": "先にアカウントを追加してください",
@@ -905,9 +1040,13 @@
     "action": "チェックと修復",
     "actions": {
       "cancel": "チェックをキャンセル",
-      "rerun": "再チェック",
+      "rerun": "選択分を再チェック ({{total}})",
+      "resume": "未完了と失敗を再チェック ({{total}})",
+      "retryFailed": "失敗分を再試行 ({{total}})",
       "start": "チェックして不足分を補完"
     },
+    "activeSites": "確認中のサイト数 {{total}}",
+    "activity": "経過 {{elapsed}} · スキップ {{skipped}}",
     "deleteConfirm": {
       "confirm": "選択したキーを削除",
       "description": "これらのキーは対応するサイトからも削除され、拡張機能からは復元できません。不要であることを確認してください。",
@@ -928,8 +1067,8 @@
       "upstreamRejected": "サイトがリクエストを拒否しました。応答に示された問題を修正してから再試行してください。",
       "validationFailed": "必要なキー設定を確認して修正し、再試行してください。"
     },
-    "historyNote": "前回のチェック結果を表示しています。現在実行中のタスクはありません。再チェックできます。",
     "initialNotice": "選択したアカウントのグループを順に確認し、対応しているグループの不足しているキーを作成します。有効なキーがあるグループはスキップされます。",
+    "interrupted": "バックグラウンドの確認が中断されました",
     "invalidKeys": {
       "badge": "例外",
       "deleteFailed": "例外キーの削除に失敗しました",
@@ -990,8 +1129,11 @@
       "title": "前回のチェック結果があります",
       "view": "前回の結果を表示"
     },
+    "processed": "処理済み",
     "progressChecked": "確認済み",
     "progressLabel": "進捗",
+    "rateLimited": "リクエストが制限されました。しばらく待ってから再試行してください。",
+    "readTimeout": "キーの読み取りがタイムアウトしました。サイトやプロキシの接続を確認してから再試行してください。",
     "remoteWriteNotice": "この操作により、対応するサイトで新しいキーが作成される場合があります。キーが自動的に削除されることはありません。",
     "renameOption": {
       "helper": "拡張機能が自動作成したキーだけが対象です。チェック時に、名前を現在のグループに合わせます。",
@@ -1017,6 +1159,7 @@
     "runningNote": "このジョブはバックグラウンドで実行されます。このダイアログを閉じて後で確認するか、進捗カードからキャンセルできます。",
     "scope": {
       "allSelected": "すべてのアカウントを選択済み",
+      "edit": "対象とオプション ({{total}})",
       "label": "確認するアカウント"
     },
     "searchLabel": "検索",
@@ -1030,19 +1173,30 @@
       "completed": "完了",
       "needsAttention": "対応が必要"
     },
+    "stopped": "確認を停止しました。送信済みの変更が反映される場合があります。再試行の前にキー一覧を更新してください。",
+    "stoppedEmpty": "最初の結果が出る前に確認を停止しました。",
     "summary": {
       "completedNeedsAttention": "確認が完了しましたが、対応が必要な結果があります。詳しい理由は下で確認してください。",
       "completedWithSkipped": "確認が完了しました。一部のアカウントは自動処理されませんでした。理由は下で確認してください。",
       "healthy": "確認が完了しました。対応が必要な問題は見つかりませんでした。"
     },
+    "timeoutGuidance": "書き込みがタイムアウトしました。反映された可能性があるため、再試行前にキー一覧を更新して確認してください。",
+    "timeoutTotal": "タイムアウト {{total}}",
     "title": "アカウントのキーを確認",
     "views": {
       "accountCoverage": "アカウント別の結果",
       "invalidKeys": "例外キー",
       "label": "結果ビュー"
-    }
+    },
+    "waiting": "最初の確認結果を待っています…"
   },
-  "searchPlaceholder": "キー名を検索...",
+  "resetStatusFilter": "ステータスをリセット",
+  "searchAllKeys": "すべてのキーを検索",
+  "searchAllKeysDescription": "現在の絞り込み範囲で未確認のキーをサイトから取得し、キーの一部でもローカルで照合できます。",
+  "searchChecking": "サイトから完全なキーを取得し、ローカルで照合しています…",
+  "searchIncomplete": "一部のキーを確認できませんでした。先頭や末尾だけが一致する候補が含まれる場合があります。",
+  "searchPlaceholder": "名前、キー全体、またはキーの一部を検索…",
+  "searchRetryUnchecked": "未確認のキーを再確認",
   "selectAccount": "アカウントを選択",
   "selectAccountToContinue": "上のアカウントを選択してから、キーの確認または作成を行ってください。",
   "serviceCredential": {

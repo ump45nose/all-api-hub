@@ -2,11 +2,16 @@ import { DEFAULT_CHANNEL_FIELDS } from "~/constants/managedSiteChannelDraft"
 import { ChannelType } from "~/constants/newApi"
 import type { ManagedSiteChannelDraftRequestOptions } from "~/services/apiAdapters/contracts/managedSiteCapabilities"
 import { fetchSiteUserGroups } from "~/services/apiService/newApiFamily/default/keyManagement"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { resolveDefaultChannelGroups } from "~/services/managedSites/providers/defaultChannelGroups"
 import { isManagedSiteAdminUserId } from "~/services/managedSites/utils/adminUserId"
 import { fetchManagedSiteImportModels } from "~/services/managedSites/utils/fetchManagedSiteImportModels"
 import { type UserPreferences } from "~/services/preferences/preferencesSchema"
 import { userPreferences } from "~/services/preferences/userPreferences"
+import {
+  API_TYPES,
+  type ApiVerificationApiType,
+} from "~/services/verification/aiApiVerification/types"
 import { AuthTypeEnum } from "~/types"
 import type {
   ManagedSiteChannelDraft,
@@ -28,7 +33,15 @@ import { normalizeList } from "~/utils/core/string"
  */
 const logger = createLogger("NewApiService")
 
+const batchChannelTypes = {
+  [API_TYPES.OPENAI]: ChannelType.OpenAI,
+  [API_TYPES.OPENAI_COMPATIBLE]: ChannelType.OpenAI,
+  [API_TYPES.ANTHROPIC]: ChannelType.Anthropic,
+  [API_TYPES.GOOGLE]: ChannelType.Gemini,
+} as const satisfies Record<ApiVerificationApiType, number>
+
 const toNewApiRequestConfig = (config: NewApiConfig) => ({
+  directRequestReason: API_DIRECT_REQUEST_REASONS.CredentialIsolation,
   baseUrl: config.baseUrl,
   auth: {
     authType: AuthTypeEnum.AccessToken,
@@ -56,8 +69,8 @@ export function hasValidNewApiConfig(prefs: UserPreferences | null): boolean {
 
   return Boolean(
     newApi.baseUrl &&
-      newApi.adminToken &&
-      isManagedSiteAdminUserId(newApi.userId),
+    newApi.adminToken &&
+    isManagedSiteAdminUserId(newApi.userId),
   )
 }
 
@@ -123,7 +136,10 @@ export async function prepareChannelFormData(
 
   return {
     name: source.name,
-    type: ChannelType.OpenAI,
+    type:
+      source.isBatchCredential && source.apiType
+        ? batchChannelTypes[source.apiType]
+        : ChannelType.OpenAI,
     key: source.apiKey,
     base_url: source.baseUrl,
     models: normalizeList(availableModels),

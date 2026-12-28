@@ -2,20 +2,13 @@ import { Copy, KeyRound, Terminal, Wrench } from "lucide-react"
 import React from "react"
 import { useTranslation } from "react-i18next"
 
-import { Badge, BadgeAdornment, IconButton } from "~/components/ui"
+import { IconButton } from "~/components/ui"
 import { ProductAnalyticsScope } from "~/contexts/ProductAnalyticsScopeContext"
 import { ModelVendorMark } from "~/features/ModelList/presentation/ModelVendorMark"
-import {
-  pricingMeterLabels,
-  pricingRateUnitLabels,
-} from "~/features/ModelList/pricing/pricingScenarioOptions"
 import { MODEL_LIST_TEST_IDS } from "~/features/ModelList/testIds"
 import { VerificationHistorySummary } from "~/features/Verification/api/VerificationHistorySummary"
 import type { ModelPricing } from "~/services/modelList/pricingModel"
-import { PRICING_USAGE_MODES } from "~/services/modelPricing/pricingConstants"
-import { getPriceMeterUnit } from "~/services/modelPricing/pricingPlan"
 import type { ResolvedModelVendor } from "~/services/models/modelMetadata/types"
-import { getBillingModeText } from "~/services/models/utils/modelPricing"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_ENTRYPOINTS,
@@ -24,23 +17,26 @@ import {
 } from "~/services/productAnalytics/contracts"
 import type { ApiVerificationHistorySummary } from "~/services/verification/verificationResultHistory"
 
+import { LocalModelActions } from "../ModelCardActions"
+
 interface ModelItemHeaderProps {
   model: ModelPricing
   resolvedVendor: ResolvedModelVendor
   isAvailableForUser: boolean
   handleCopyModelName: () => void
-  showPricingMetadata: boolean
   groupSummary?: {
     label: string
     overflowCount?: number
     title: string
   }
   groupControl?: React.ReactNode
+  capabilityControl?: React.ReactNode
   verificationSummary?: ApiVerificationHistorySummary | null
   onOpenKeyDialog?: () => void
   onVerifyApi?: () => void
   onVerifyCliSupport?: () => void
   trailingContent?: React.ReactNode
+  isComparisonOffer?: boolean
 }
 
 const optionsEntrypoint = PRODUCT_ANALYTICS_ENTRYPOINTS.Options
@@ -52,62 +48,43 @@ export const ModelItemHeader: React.FC<ModelItemHeaderProps> = ({
   resolvedVendor,
   isAvailableForUser,
   handleCopyModelName,
-  showPricingMetadata,
   groupSummary,
   groupControl,
+  capabilityControl,
   verificationSummary,
   onOpenKeyDialog,
   onVerifyApi,
   onVerifyCliSupport,
   trailingContent,
+  isComparisonOffer = false,
 }) => {
   const { t } = useTranslation(["modelList", "aiApiVerification"])
+  const localActions = React.useContext(LocalModelActions)
   const displayName = model.display_name?.trim() || model.model_name
   const showRequestModelId = displayName !== model.model_name
-  const plan = model.pricingPlan
-  let billingModeText = getBillingModeText(model.quota_type)
-  if (plan?.usageMode === PRICING_USAGE_MODES.TOKENS)
-    billingModeText = getBillingModeText(0)
-  else if (plan?.usageMode === PRICING_USAGE_MODES.REQUEST)
-    billingModeText = getBillingModeText(1)
-  else if (plan?.usageMode === PRICING_USAGE_MODES.VIDEO)
-    billingModeText = `${t("scenario.videoOutput")} · ${t("scenario.perMillionTokens")}`
-  else if (plan?.usageMode === PRICING_USAGE_MODES.IMAGE)
-    billingModeText = t("scenario.outputImages")
-  else if (plan?.usageMode === PRICING_USAGE_MODES.CUSTOM)
-    billingModeText = t("scenario.sitePricingDescription")
-  else if (plan?.usageMode === PRICING_USAGE_MODES.METERED) {
-    const meter = plan.comparison?.meter
-    const unitLabels: Partial<Record<string, string>> = pricingRateUnitLabels(t)
-    const unitLabel = meter ? unitLabels[getPriceMeterUnit(meter)] : undefined
-    billingModeText =
-      meter && unitLabel
-        ? `${pricingMeterLabels(t)[meter]} · ${unitLabel}`
-        : t("scenario.sitePricingDescription")
-  }
-
-  const getBillingVariant = (quotaType: number) => {
-    if (quotaType === 2) return "default"
-    return "secondary"
-  }
-
   return (
-    <div className="space-y-density-1-5 min-w-0 flex-1">
-      <div className="gap-y-density-2 sm:gap-y-density-3 flex min-w-0 flex-wrap items-center gap-x-2 sm:gap-x-3">
-        <div className="gap-y-density-2 sm:gap-y-density-3 flex min-w-0 flex-[1_1_10rem] items-center gap-x-2 sm:gap-x-3">
+    <div className="flex min-w-0 flex-1 flex-col gap-y-density-1-5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-density-1 sm:gap-x-3">
+        <div className="flex min-w-0 flex-[1_1_9rem] items-center gap-x-2 sm:gap-x-3">
           <ModelVendorMark vendor={resolvedVendor} variant="badge" />
 
           <div className="min-w-0 flex-1">
-            <h3
-              className={`min-w-0 flex-1 truncate text-sm font-semibold sm:text-base md:text-lg ${
-                isAvailableForUser ? "text-foreground" : "text-muted-foreground"
-              }`}
-            >
-              {displayName}
-            </h3>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <h3
+                className={`max-w-full min-w-0 truncate text-sm font-semibold sm:text-base md:text-lg ${isComparisonOffer ? "sr-only" : ""} ${
+                  isAvailableForUser
+                    ? "text-foreground"
+                    : "text-muted-foreground"
+                }`}
+                aria-hidden={isComparisonOffer || undefined}
+              >
+                {displayName}
+              </h3>
+              {capabilityControl}
+            </div>
             {showRequestModelId ? (
               <p
-                className="text-muted-foreground text-2xs mt-0.5 truncate font-mono sm:text-xs"
+                className="mt-0.5 truncate font-mono text-2xs text-muted-foreground sm:text-xs"
                 title={model.model_name}
               >
                 {model.model_name}
@@ -121,10 +98,11 @@ export const ModelItemHeader: React.FC<ModelItemHeaderProps> = ({
           featureId={PRODUCT_ANALYTICS_FEATURE_IDS.ModelList}
           surfaceId={rowActionsSurface}
         >
-          <div className="gap-y-density-1 ml-8 flex shrink-0 items-center gap-x-1 sm:ml-0">
+          <div className="ms-auto flex shrink-0 items-center gap-x-1">
             <IconButton
               variant="ghost"
               size="sm"
+              disabled={!!localActions}
               onClick={handleCopyModelName}
               title={t("modelList:actions.copyModelName")}
               aria-label={t("modelList:actions.copyModelName")}
@@ -147,7 +125,7 @@ export const ModelItemHeader: React.FC<ModelItemHeaderProps> = ({
                   PRODUCT_ANALYTICS_ACTION_IDS.OpenModelKeyDialog
                 }
               >
-                <KeyRound className="text-theme-600 dark:text-theme-400 h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                <KeyRound className="h-3 w-3 text-theme-600 sm:h-3.5 sm:w-3.5 dark:text-theme-400" />
               </IconButton>
             )}
 
@@ -162,7 +140,7 @@ export const ModelItemHeader: React.FC<ModelItemHeaderProps> = ({
                 className="shrink-0"
                 analyticsAction={PRODUCT_ANALYTICS_ACTION_IDS.VerifyModelApi}
               >
-                <Wrench className="text-link h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                <Wrench className="h-3 w-3 text-link sm:h-3.5 sm:w-3.5" />
               </IconButton>
             )}
 
@@ -171,63 +149,47 @@ export const ModelItemHeader: React.FC<ModelItemHeaderProps> = ({
                 variant="ghost"
                 size="sm"
                 onClick={onVerifyCliSupport}
-                title={t("modelList:actions.verifyCliSupport")}
                 aria-label={t("modelList:actions.verifyCliSupport")}
+                tooltip={t(
+                  "aiApiVerification:verifyDialog.requestProfiles.shortcutTooltip",
+                )}
                 data-testid={MODEL_LIST_TEST_IDS.verifyCliSupportButton}
                 className="shrink-0"
                 analyticsAction={
                   PRODUCT_ANALYTICS_ACTION_IDS.VerifyModelCliSupport
                 }
               >
-                <Terminal className="text-link h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                <Terminal className="h-3 w-3 text-link sm:h-3.5 sm:w-3.5" />
               </IconButton>
             )}
           </div>
         </ProductAnalyticsScope>
+      </div>
 
-        <div className="gap-y-density-1-5 sm:gap-y-density-2 flex shrink-0 flex-wrap items-center gap-x-1.5 sm:gap-x-2">
-          {showPricingMetadata &&
-            model.price_metadata?.billing_mode_known !== false && (
-              <Badge
-                variant={getBillingVariant(model.quota_type)}
-                size="sm"
-                className="text-3xs sm:text-xs"
-              >
-                {billingModeText}
-              </Badge>
-            )}
-
-          {groupControl ??
+      {(onVerifyApi || groupControl || groupSummary || trailingContent) && (
+        <div className="@container flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-density-1-5 sm:gap-x-2">
+          {onVerifyApi && (
+            <VerificationHistorySummary
+              summary={verificationSummary}
+              badgeClassName={groupControl ? "min-h-6.25 text-xs" : undefined}
+            />
+          )}
+          {groupControl ||
             (groupSummary && (
-              <Badge
-                variant="secondary"
-                size="sm"
-                className="text-3xs max-w-[9rem] min-w-0 sm:text-xs"
+              <span
+                className="inline-flex max-w-full min-w-0 items-center gap-1 text-xs whitespace-nowrap text-muted-foreground"
                 title={groupSummary.title}
                 aria-label={groupSummary.title}
               >
-                <span className="min-w-0 truncate">{groupSummary.label}</span>
+                <span className="truncate">{groupSummary.label}</span>
                 {typeof groupSummary.overflowCount === "number" && (
-                  <BadgeAdornment aria-hidden="true">
-                    +{groupSummary.overflowCount}
-                  </BadgeAdornment>
+                  <span aria-hidden="true">+{groupSummary.overflowCount}</span>
                 )}
-              </Badge>
+              </span>
             ))}
+
+          {trailingContent}
         </div>
-
-        {trailingContent ? (
-          <div className="gap-y-density-2 flex min-w-0 flex-wrap items-center gap-x-2 sm:ml-auto">
-            {trailingContent}
-          </div>
-        ) : null}
-      </div>
-
-      {onVerifyApi && (
-        <VerificationHistorySummary
-          summary={verificationSummary}
-          className="gap-y-density-1-5 sm:gap-y-density-2 ml-8 flex min-w-0 flex-wrap items-center gap-x-1.5 sm:gap-x-2"
-        />
       )}
     </div>
   )

@@ -2,16 +2,22 @@ import { describe, expect, it } from "vitest"
 
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import { SITE_TYPES } from "~/constants/siteType"
+import { STELLAISLE_ORIGIN } from "~/services/accountSiteDefinitions/identifiers"
 import { autoCheckinMethodRegistry } from "~/services/checkin/autoCheckin/providers"
 import { aiRouterProvider } from "~/services/checkin/autoCheckin/providers/aiRouter"
 import { anyrouterProvider } from "~/services/checkin/autoCheckin/providers/anyrouter"
+import { apiKeyCasaProvider } from "~/services/checkin/autoCheckin/providers/apiKeyCasa"
 import { baiApiProvider } from "~/services/checkin/autoCheckin/providers/baiApi"
 import { dayaProvider } from "~/services/checkin/autoCheckin/providers/daya"
 import { denxioProvider } from "~/services/checkin/autoCheckin/providers/denxio"
+import { freeggProvider } from "~/services/checkin/autoCheckin/providers/freegg"
+import { gptGodProvider } from "~/services/checkin/autoCheckin/providers/gptgod"
+import { loxoProvider } from "~/services/checkin/autoCheckin/providers/loxo"
 import { newApiProvider } from "~/services/checkin/autoCheckin/providers/newApi"
 import { nexavlinksProvider } from "~/services/checkin/autoCheckin/providers/nexavlinks"
 import { personalWongGongyiProvider } from "~/services/checkin/autoCheckin/providers/personalWong"
 import { pmApiProvider } from "~/services/checkin/autoCheckin/providers/pmapi"
+import { pmplanProvider } from "~/services/checkin/autoCheckin/providers/pmplan"
 import {
   AUTO_CHECKIN_METHOD_DEFINITIONS,
   AUTO_CHECKIN_METHOD_SOURCE_KINDS,
@@ -20,10 +26,13 @@ import {
   decodePersistedCheckInMethodId,
   getAutoCheckinCandidateMethodIds,
   getAutoCheckinMethodSource,
+  getCheckInAccountLoginMode,
+  getCheckInResetTimeZone,
   getLegacyAutoCheckinMethodIds,
   getNewAccountCompatibilityMethodIds,
   isCheckInMethodId,
   supportsCheckInStatusReadback,
+  supportsCheckInWebAssist,
 } from "~/services/checkin/autoCheckin/providers/registry"
 import type {
   AutoCheckinMethodDefinition,
@@ -31,15 +40,32 @@ import type {
 } from "~/services/checkin/autoCheckin/providers/registry"
 import { relayForProvider } from "~/services/checkin/autoCheckin/providers/relayfor"
 import { sub2apiProProvider } from "~/services/checkin/autoCheckin/providers/sub2apiPro"
+import { vcProvider } from "~/services/checkin/autoCheckin/providers/vc"
 import { veloeraProvider } from "~/services/checkin/autoCheckin/providers/veloera"
 import { voApiV2Provider } from "~/services/checkin/autoCheckin/providers/voapiV2"
 import { wongGongyiProvider } from "~/services/checkin/autoCheckin/providers/wong"
 import { xiaobaiCodeProvider } from "~/services/checkin/autoCheckin/providers/xiaobaiCode"
+import { xingyaProvider } from "~/services/checkin/autoCheckin/providers/xingya"
+import { xishuApiProvider } from "~/services/checkin/autoCheckin/providers/xishuApi"
 import type { CheckInMethodId } from "~/types/checkIn"
 
 const OFFICIAL_METHOD_SOURCE = {
   kind: AUTO_CHECKIN_METHOD_SOURCE_KINDS.Official,
 } as const
+
+it("does not infer a New API check-in method from the CaMeL hostname alone", () => {
+  const url = "https://camel.kr777.top"
+  expect(getAutoCheckinCandidateMethodIds(SITE_TYPES.UNKNOWN, url)).toEqual([])
+  expect(
+    autoCheckinMethodRegistry.getCandidates(SITE_TYPES.UNKNOWN, url),
+  ).toEqual([])
+})
+
+it("uses GPT-GOD's server day rather than the device day", () => {
+  expect(
+    getCheckInResetTimeZone(AUTO_CHECKIN_METHOD_IDS.GptGodDailyCheckIn),
+  ).toBe("Asia/Shanghai")
+})
 
 const registrationFor = (
   id: CheckInMethodId,
@@ -90,6 +116,67 @@ describe("autoCheckinMethodRegistry", () => {
       ),
     ).not.toContain(method)
   })
+  it("does not advertise browser login for Stellaisle's saved-credential page", () => {
+    expect(
+      getCheckInAccountLoginMode(
+        AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+        STELLAISLE_ORIGIN,
+      ),
+    ).toBeUndefined()
+    expect(
+      getCheckInAccountLoginMode(
+        AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+        "https://example.com",
+      ),
+    ).toBeDefined()
+  })
+
+  it("offers the preference for methods that honor web assistance", () => {
+    const methods = Object.values(AUTO_CHECKIN_METHOD_DEFINITIONS)
+    expect(
+      methods
+        .filter(({ id }) => supportsCheckInWebAssist(id))
+        .map(({ id }) => id),
+    ).toEqual([
+      AUTO_CHECKIN_METHOD_IDS.PmplanDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.PmApiDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.DaiguaDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.LoxoDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.NexaVlinksDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.XmiaomDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.KakouAiDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.SuixiangDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.LunaAiDailyCheckIn,
+    ])
+    expect(
+      supportsCheckInWebAssist(
+        AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+        "https://qulink.cyou",
+      ),
+    ).toBe(false)
+    expect(
+      supportsCheckInWebAssist(
+        AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+        STELLAISLE_ORIGIN,
+      ),
+    ).toBe(true)
+    expect(supportsCheckInWebAssist("unknown-method")).toBe(false)
+  })
+
+  it.each([
+    AUTO_CHECKIN_METHOD_IDS.XingyaDailyCheckIn,
+    AUTO_CHECKIN_METHOD_IDS.XmiaomDailyCheckIn,
+    AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn,
+  ])(
+    "exposes site-specific extension %s as a third-party source",
+    (methodId) => {
+      expect(getAutoCheckinMethodSource(methodId)).toMatchObject({
+        kind: AUTO_CHECKIN_METHOD_SOURCE_KINDS.ThirdParty,
+        sourceName: expect.any(String),
+      })
+    },
+  )
   it("uses Xiaoen's own daily method with authoritative status readback", () => {
     expect(getAutoCheckinCandidateMethodIds(SITE_TYPES.XIAOEN)).toEqual([
       AUTO_CHECKIN_METHOD_IDS.XiaoenDailyCheckIn,
@@ -131,7 +218,12 @@ describe("autoCheckinMethodRegistry", () => {
       }),
     )
 
-    expect(registrationContracts).toHaveLength(39)
+    expect(registrationContracts.map(({ id }) => id).sort()).toEqual(
+      Object.values(AUTO_CHECKIN_METHOD_IDS).sort(),
+    )
+    expect(registrationContracts).toHaveLength(
+      Object.values(AUTO_CHECKIN_METHOD_IDS).length,
+    )
     expect(registrationContracts).toEqual(
       expect.arrayContaining([
         {
@@ -151,8 +243,17 @@ describe("autoCheckinMethodRegistry", () => {
         },
         {
           id: "new-api:daily-checkin",
-          candidateSiteTypes: [SITE_TYPES.NEW_API, SITE_TYPES.MODELFLARE],
+          candidateSiteTypes: [
+            SITE_TYPES.NEW_API,
+            SITE_TYPES.MODELFLARE,
+            SITE_TYPES.QULINK,
+          ],
           provider: newApiProvider,
+        },
+        {
+          id: "freegg:daily-allowance",
+          candidateSiteTypes: [SITE_TYPES.NEW_API, SITE_TYPES.UNKNOWN],
+          provider: freeggProvider,
         },
         {
           id: "voapi-v2:daily-checkin",
@@ -163,6 +264,11 @@ describe("autoCheckinMethodRegistry", () => {
           id: "sub2api-pro:daily-checkin",
           candidateSiteTypes: [SITE_TYPES.SUB2API],
           provider: sub2apiProProvider,
+        },
+        {
+          id: "vc:daily-checkin",
+          candidateSiteTypes: [SITE_TYPES.SUB2API],
+          provider: vcProvider,
         },
         {
           id: "denxio:daily-checkin",
@@ -185,6 +291,21 @@ describe("autoCheckinMethodRegistry", () => {
           provider: baiApiProvider,
         },
         {
+          id: "xishuapi:daily-checkin",
+          candidateSiteTypes: [SITE_TYPES.SUB2API],
+          provider: xishuApiProvider,
+        },
+        {
+          id: "loxo:daily-checkin",
+          candidateSiteTypes: [SITE_TYPES.SUB2API],
+          provider: loxoProvider,
+        },
+        {
+          id: "apikey-casa:daily-checkin",
+          candidateSiteTypes: [SITE_TYPES.SUB2API],
+          provider: apiKeyCasaProvider,
+        },
+        {
           id: "nexavlinks:daily-checkin",
           candidateSiteTypes: [SITE_TYPES.SUB2API],
           provider: nexavlinksProvider,
@@ -200,9 +321,24 @@ describe("autoCheckinMethodRegistry", () => {
           provider: pmApiProvider,
         },
         {
+          id: "pmplan:daily-checkin",
+          candidateSiteTypes: [SITE_TYPES.PMPLAN],
+          provider: pmplanProvider,
+        },
+        {
           id: "relayfor:daily-checkin",
           candidateSiteTypes: [SITE_TYPES.RELAYFOR],
           provider: relayForProvider,
+        },
+        {
+          id: "xingya:daily-checkin",
+          candidateSiteTypes: [SITE_TYPES.NEW_API],
+          provider: xingyaProvider,
+        },
+        {
+          id: "gptgod:daily-checkin",
+          candidateSiteTypes: [SITE_TYPES.GPTGOD],
+          provider: gptGodProvider,
         },
       ]),
     )
@@ -211,6 +347,11 @@ describe("autoCheckinMethodRegistry", () => {
       AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
     ])
     expect(getLegacyAutoCheckinMethodIds(SITE_TYPES.ONE_API)).toEqual([])
+    expect(getAutoCheckinCandidateMethodIds(SITE_TYPES.PMPLAN)).toEqual([
+      AUTO_CHECKIN_METHOD_IDS.PmplanDailyCheckIn,
+    ])
+    expect(getLegacyAutoCheckinMethodIds(SITE_TYPES.PMPLAN)).toEqual([])
+    expect(getNewAccountCompatibilityMethodIds(SITE_TYPES.PMPLAN)).toEqual([])
   })
 
   it("exposes only safe read-only status operations", () => {
@@ -260,7 +401,10 @@ describe("autoCheckinMethodRegistry", () => {
       autoCheckinMethodRegistry
         .getCandidates(SITE_TYPES.NEW_API, "https://normal.example")
         .map(({ id }) => id),
-    ).toEqual([AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn])
+    ).toEqual([
+      AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.XingyaDailyCheckIn,
+    ])
     expect(
       autoCheckinMethodRegistry
         .getCandidates(SITE_TYPES.UNKNOWN, "https://agentrouter.org")
@@ -272,6 +416,69 @@ describe("autoCheckinMethodRegistry", () => {
         .map(({ id }) => id),
     ).toEqual([AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn])
     expect(getNewAccountCompatibilityMethodIds(SITE_TYPES.UNKNOWN)).toEqual([])
+  })
+
+  it("offers the dedicated Xmiaom provider only on its verified New API origin", () => {
+    const id = "xmiaom:daily-checkin"
+    const url = "https://ai.xmiaom.com/dashboard/overview"
+    const candidate = autoCheckinMethodRegistry
+      .getCandidates(SITE_TYPES.NEW_API, url)
+      .find((entry) => entry.id === id)
+    expect(candidate).toBeDefined()
+    expect(candidate?.provider).not.toBe(newApiProvider)
+    expect(getAutoCheckinCandidateMethodIds(SITE_TYPES.NEW_API, url)).toContain(
+      id,
+    )
+    for (const other of [
+      undefined,
+      "http://ai.xmiaom.com",
+      "https://ai.xmiaom.com:9443",
+      "https://ai.xmiaom.com.example.org",
+    ])
+      expect(
+        getAutoCheckinCandidateMethodIds(SITE_TYPES.NEW_API, other),
+      ).not.toContain(id)
+    expect(
+      getAutoCheckinCandidateMethodIds(SITE_TYPES.UNKNOWN, url),
+    ).not.toContain(id)
+    expect(
+      getNewAccountCompatibilityMethodIds(SITE_TYPES.NEW_API),
+    ).not.toContain(id)
+    expect(supportsCheckInStatusReadback(id)).toBe(true)
+  })
+
+  it("probes Xingya as a protocol candidate without replacing generic compatibility", () => {
+    expect(
+      autoCheckinMethodRegistry
+        .getCandidates(SITE_TYPES.NEW_API, "https://xingya.site")
+        .map(({ id }) => id),
+    ).toEqual([
+      AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.XingyaDailyCheckIn,
+    ])
+    expect(
+      autoCheckinMethodRegistry
+        .getCandidates(SITE_TYPES.NEW_API, "https://normal.example")
+        .map(({ id }) => id),
+    ).toEqual([
+      AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.XingyaDailyCheckIn,
+    ])
+    expect(
+      getAutoCheckinCandidateMethodIds(
+        SITE_TYPES.NEW_API,
+        "https://xingya.site",
+      ),
+    ).toContain(AUTO_CHECKIN_METHOD_IDS.XingyaDailyCheckIn)
+    expect(
+      getAutoCheckinCandidateMethodIds(SITE_TYPES.NEW_API, undefined),
+    ).toContain(AUTO_CHECKIN_METHOD_IDS.XingyaDailyCheckIn)
+    expect(getLegacyAutoCheckinMethodIds(SITE_TYPES.NEW_API)).toEqual([
+      AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+    ])
+    expect(getNewAccountCompatibilityMethodIds(SITE_TYPES.NEW_API)).toEqual([
+      AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+    ])
   })
 
   it("distinguishes official methods from third-party protocol methods", () => {
@@ -371,17 +578,35 @@ describe("autoCheckinMethodRegistry", () => {
         .map(({ id }) => id),
     ).toEqual([
       AUTO_CHECKIN_METHOD_IDS.Sub2ApiProDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.LinxiDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.GogogoDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.GeniusProgrammerDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.ToolcodeDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.DenxioDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.YboDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.HiyoDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.BizDecipherFreeCheckIn,
       AUTO_CHECKIN_METHOD_IDS.XiaobaiCodeDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.ClawhudDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.HuihuiDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.DaiguaDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.LoxoDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.SidruneDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.XingchiDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.VcDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.HanhegufeiDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.TokenFutureDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.FreeApiDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.NexaVlinksDailyCheckIn,
       AUTO_CHECKIN_METHOD_IDS.BaiApiDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.GugugaDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.XishuApiDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.ChatflowsDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.OmniAiDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.HqbDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.ApiKeyCasaDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.HubwayDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.LunaAiDailyCheckIn,
     ])
     expect(
       autoCheckinMethodRegistry
@@ -392,6 +617,21 @@ describe("autoCheckinMethodRegistry", () => {
     expect(getNewAccountCompatibilityMethodIds(SITE_TYPES.SUB2API)).toEqual([])
   })
 
+  it("limits the one-time seven-day campaign to the verified Sub2API console", () => {
+    const candidates = (url?: string) =>
+      getAutoCheckinCandidateMethodIds(SITE_TYPES.SUB2API, url)
+    const target = candidates("https://api.wuxiankeneng.top/daily-checkin")
+    expect(target).toContain("wuxiankeneng:daily-checkin")
+    expect(target).not.toContain("ai-router:daily-checkin")
+    for (const url of [
+      undefined,
+      "https://ai-router.dev",
+      "http://api.wuxiankeneng.top",
+      "https://api.wuxiankeneng.top.example",
+    ]) {
+      expect(candidates(url)).not.toContain("wuxiankeneng:daily-checkin")
+    }
+  })
   it("gates the AI-ROUTER method on its registered deployment origins", () => {
     const candidatesFor = (siteUrl?: string) =>
       autoCheckinMethodRegistry
@@ -416,12 +656,12 @@ describe("autoCheckinMethodRegistry", () => {
     }
   })
 
-  it("selects the exact 星驰 and 42 API check-in methods on those deployments", () => {
+  it("offers 星驰 through Sub2API discovery and selects the dedicated 42 API method", () => {
     expect(
       autoCheckinMethodRegistry
         .getCandidates(SITE_TYPES.SUB2API, "https://xingchiapi.com/dashboard")
         .map((x) => x.id),
-    ).toEqual([AUTO_CHECKIN_METHOD_IDS.XingchiDailyCheckIn])
+    ).toContain(AUTO_CHECKIN_METHOD_IDS.XingchiDailyCheckIn)
     expect(
       autoCheckinMethodRegistry
         .getCandidates(SITE_TYPES.NEW_API, "https://api.42x.shop/profile")
@@ -429,9 +669,25 @@ describe("autoCheckinMethodRegistry", () => {
     ).toEqual([AUTO_CHECKIN_METHOD_IDS.FortyTwoBrowserCheckIn])
     expect(
       autoCheckinMethodRegistry
-        .getCandidates(SITE_TYPES.SUB2API, "https://elsewhere.example")
+        .getCandidates(SITE_TYPES.NEW_API, "https://xingchiapi.com")
         .map((x) => x.id),
     ).not.toContain(AUTO_CHECKIN_METHOD_IDS.XingchiDailyCheckIn)
+  })
+
+  it("offers the Linxi method for discovery on any Sub2API origin", () => {
+    for (const siteUrl of [
+      "https://sub.100xlabs.space",
+      "https://k40.shengqainbang.cn/home",
+      "http://k40.linxigzs.top:8080",
+      "https://k40.linxigzs.top:8080",
+      "https://other-sub2api.example",
+    ]) {
+      expect(
+        autoCheckinMethodRegistry
+          .getCandidates(SITE_TYPES.SUB2API, siteUrl)
+          .map(({ id }) => id),
+      ).toContain(AUTO_CHECKIN_METHOD_IDS.LinxiDailyCheckIn)
+    }
   })
 
   it("reports the third-party source of the custom-page method", () => {
@@ -592,6 +848,9 @@ describe("autoCheckinMethodRegistry", () => {
     ).toEqual([])
     expect(
       getAutoCheckinCandidateMethodIds(SITE_TYPES.NEW_API, "not a URL"),
-    ).toEqual([AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn])
+    ).toEqual([
+      AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+      AUTO_CHECKIN_METHOD_IDS.XingyaDailyCheckIn,
+    ])
   })
 })

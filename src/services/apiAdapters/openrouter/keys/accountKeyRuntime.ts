@@ -3,6 +3,7 @@ import {
   type ResourceFailure,
   type ResourceOperationOptions,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
+import { NATIVE_RESOURCE_MUTATION_CERTAINTIES } from "~/services/apiAdapters/contracts/resourceNative"
 import type { NativeResourceMutationResult } from "~/services/apiAdapters/nativeResources/factory"
 import {
   type OpenRouterKeyResourceConfig,
@@ -68,6 +69,7 @@ const mapNativeFailure = (
 
   return {
     code,
+    ...(status === 429 ? { rateLimited: true } : {}),
     message: message || t("account:healthStatus.unknownError"),
     ...(error instanceof ApiError && error.upstreamCode
       ? { upstreamCode: error.upstreamCode }
@@ -129,6 +131,9 @@ export const mutationFailure = <T>(
 ): NativeResourceMutationResult<T, OpenRouterNativeFailure> => {
   const failure = { error, secrets: [config.managementKey, ...extraSecrets] }
   return isKnownRejection(error)
-    ? { certainty: "not-applied", failure }
-    : { certainty: "possibly-applied", failure }
+    ? { certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.NotApplied, failure }
+    : {
+        certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.PossiblyApplied,
+        failure,
+      }
 }

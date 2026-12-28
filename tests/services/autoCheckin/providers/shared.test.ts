@@ -1,9 +1,124 @@
 import { describe, expect, it } from "vitest"
 
+import {
+  BROWSER_LOGIN_FAILURE_REASONS,
+  BROWSER_LOGIN_STATUS,
+} from "~/constants/browserLogin"
+import { NEW_API_OAUTH_PROVIDERS } from "~/services/apiService/newApiFamily/oauth/contracts"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
-import { resolveProviderErrorResult } from "~/services/checkin/autoCheckin/providers/shared"
+import {
+  createUpstreamFailureResult,
+  resolveCheckinLoginFailure,
+  resolveProviderErrorResult,
+} from "~/services/checkin/autoCheckin/providers/shared"
 
 describe("auto-checkin provider error normalization", () => {
+  it("keeps OAuth verification distinct from a missing native check-in login", () => {
+    expect(
+      resolveCheckinLoginFailure(
+        {
+          status: BROWSER_LOGIN_STATUS.InteractionRequired,
+          reason:
+            BROWSER_LOGIN_FAILURE_REASONS.AuthorizationVerificationRequired,
+        },
+        "https://site.example/checkin",
+        NEW_API_OAUTH_PROVIDERS.Discord,
+      ),
+    ).toMatchObject({
+      reasonCode: "manual_verification_required",
+      messageKey: "autoCheckin:providerFallback.oauthVerification",
+      messageParams: { provider: "Discord" },
+    })
+    expect(
+      resolveCheckinLoginFailure(
+        {
+          status: BROWSER_LOGIN_STATUS.InteractionRequired,
+          reason: BROWSER_LOGIN_FAILURE_REASONS.VerificationRequired,
+        },
+        "https://site.example/checkin",
+        NEW_API_OAUTH_PROVIDERS.Discord,
+      ),
+    ).toMatchObject({
+      messageKey: "autoCheckin:skipReasons.manual_verification_required",
+    })
+  })
+  it.each([
+    "authentication service temporarily unavailable",
+    "authenticate endpoint unavailable",
+    "Check-in unavailable: service temporarily unavailable, please retry later",
+    "checkin unavailable: please retry later",
+  ])(
+    "keeps service availability failure %s distinct from terminal refusals",
+    (rawMessage) => {
+      expect(createUpstreamFailureResult({ rawMessage })).toMatchObject({
+        status: "failed",
+        reasonCode: "upstream_rejected",
+        rawMessage,
+      })
+    },
+  )
+
+  it.each([
+    "checkin disabled",
+    "check-in is disabled",
+    "checkin closed",
+    "签到功能已关闭",
+    "未开启签到",
+  ])("preserves explicit method disablement %s", (rawMessage) => {
+    expect(createUpstreamFailureResult({ rawMessage })).toMatchObject({
+      status: "failed",
+      reasonCode: "method_disabled",
+      rawMessage,
+    })
+  })
+
+  it.each([
+    "Unauthorized",
+    "Unauthenticated",
+    "Not logged in",
+    "Login required",
+    "Authentication required",
+    "Authentication is required",
+    "Authentication failed",
+    "Please authenticate",
+    "You must authenticate",
+    "Failed to authenticate",
+    "access token expired",
+    "未登录",
+  ])("preserves explicit authentication refusal %s", (rawMessage) => {
+    expect(createUpstreamFailureResult({ rawMessage })).toMatchObject({
+      status: "failed",
+      reasonCode: "authentication_required",
+      rawMessage,
+    })
+  })
+
+  it.each([
+    {
+      status: BROWSER_LOGIN_STATUS.InteractionRequired,
+      reason: "session_conflict",
+    },
+    { status: "identity_mismatch" },
+  ] as const)(
+    "keeps another webpage account ($status) distinct from another queued login",
+    (result) => {
+      expect(
+        resolveCheckinLoginFailure(
+          result,
+          "https://site.example/console/personal",
+        ),
+      ).toMatchObject({
+        reasonCode: "authentication_required",
+        messageKey: "autoCheckin:providerFallback.nativePageIdentityMismatch",
+      })
+      expect(
+        resolveCheckinLoginFailure(
+          { status: "session_busy" },
+          "https://site.example/console/personal",
+        ),
+      ).toMatchObject({ reasonCode: "session_busy" })
+    },
+  )
   it("labels fetch transport failures as network-related without exposing raw transport copy", () => {
     expect(
       resolveProviderErrorResult({
@@ -135,7 +250,7 @@ describe("auto-checkin provider error normalization", () => {
       }),
     ).toMatchObject({
       status: "failed",
-      reasonCode: "no_provider",
+      reasonCode: "endpoint_unavailable",
       messageKey: "autoCheckin:providerFallback.endpointNotSupported",
     })
 
@@ -283,7 +398,7 @@ describe("auto-checkin provider error normalization", () => {
       }),
     ).toMatchObject({
       status: "failed",
-      reasonCode: "no_provider",
+      reasonCode: "endpoint_unavailable",
     })
   })
 

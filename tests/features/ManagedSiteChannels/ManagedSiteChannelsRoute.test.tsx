@@ -1697,12 +1697,12 @@ describe("ManagedSiteChannelsRoute", () => {
     )
     expect(
       screen.getByRole("menuitem", {
-        name: "managedSiteChannels:table.rowActions.edit",
+        name: "common:actions.edit",
       }),
     ).toBeVisible()
     expect(
       screen.getByRole("menuitem", {
-        name: "managedSiteChannels:table.rowActions.delete",
+        name: "common:actions.delete",
       }),
     ).toBeVisible()
   })
@@ -1742,9 +1742,8 @@ describe("ManagedSiteChannelsRoute", () => {
     const editor = createManagedResourceEditor()
     const workspace = createManagedResourceWorkspace({
       list: vi.fn(async () => ({ items: facts })),
-      get: vi.fn(
-        async (ref) =>
-          facts.find((item) => item.ref.resourceId === ref.resourceId)!,
+      get: vi.fn(async (ref) =>
+        facts.find((item) => item.ref.resourceId === ref.resourceId)!,
       ),
       openEditEditor: vi.fn(async () => editor),
     })
@@ -1860,7 +1859,7 @@ describe("ManagedSiteChannelsRoute", () => {
     )
     await user.click(
       screen.getByRole("menuitem", {
-        name: resourceI18n.t("managedSiteChannels:table.rowActions.edit"),
+        name: resourceI18n.t("common:actions.edit"),
       }),
     )
     const editDialog = await screen.findByRole("dialog")
@@ -1971,8 +1970,8 @@ describe("ManagedSiteChannelsRoute", () => {
 
     expect(screen.getByText("Example 12")).toBeVisible()
     expect(
-      screen.getByTestId(MANAGED_SITE_CHANNELS_TEST_IDS.deleteSelectedButton),
-    ).toBeDisabled()
+      screen.queryByTestId(MANAGED_SITE_CHANNELS_TEST_IDS.deleteSelectedButton),
+    ).not.toBeInTheDocument()
   })
 
   it("paginates the complete native collection exactly once", () => {

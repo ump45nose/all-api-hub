@@ -6,6 +6,7 @@ export const API_ERROR_CODES = {
   HTTP_403: "HTTP_403",
   HTTP_429: "HTTP_429",
   HTTP_OTHER: "HTTP_OTHER",
+  HTTP_REDIRECT: "HTTP_REDIRECT",
   CONTENT_TYPE_MISMATCH: "CONTENT_TYPE_MISMATCH",
   TEMP_WINDOW_DISABLED: TEMP_WINDOW_HEALTH_STATUS_CODES.DISABLED,
   TEMP_WINDOW_PERMISSION_REQUIRED:
@@ -21,8 +22,11 @@ export const API_ERROR_CODES = {
   JSON_PARSE_ERROR: "JSON_PARSE_ERROR",
   BUSINESS_ERROR: "BUSINESS_ERROR",
   NETWORK_ERROR: "NETWORK_ERROR",
+  REQUEST_PROOF_INVALID: "REQUEST_PROOF_INVALID",
+  REQUEST_RECOVERY_POLICY_MISSING: "REQUEST_RECOVERY_POLICY_MISSING",
   TOKEN_SECRET_UNAVAILABLE: "TOKEN_SECRET_UNAVAILABLE",
   ACCOUNT_IDENTITY_MISMATCH: "ACCOUNT_IDENTITY_MISMATCH",
+  ACCOUNT_CREDENTIAL_RECOVERY_FAILED: "ACCOUNT_CREDENTIAL_RECOVERY_FAILED",
   COOKIE_PERMISSION_REQUIRED: "COOKIE_PERMISSION_REQUIRED",
   COOKIE_REQUEST_UNAVAILABLE: "COOKIE_REQUEST_UNAVAILABLE",
   /**
@@ -52,6 +56,11 @@ export function isTempWindowUnsupportedErrorCode(
   code?: ApiErrorCode | null,
 ): code is ApiErrorCode {
   return Boolean(code && TEMP_WINDOW_UNSUPPORTED_ERROR_CODES.has(code))
+}
+
+/** Stable fallback used by the compatibility transport when no error detail is available. */
+export function compatibilityHttpFallback(status: number): string {
+  return `请求失败: ${status}`
 }
 
 export class ApiError extends Error {
@@ -91,6 +100,20 @@ export class ApiError extends Error {
    * Unset means the site's own JSON answer or the raising caller supplied it.
    */
   public unattributedMessage?: boolean
+}
+
+/** Recognizes a site's explicit authentication rejection, excluding protection pages. */
+export function isAuthenticationRequiredError(
+  error: unknown,
+): error is ApiError & { statusCode: 401 } {
+  return (
+    error instanceof ApiError &&
+    error.statusCode === 401 &&
+    !error.unattributedMessage &&
+    error.code !== API_ERROR_CODES.REQUEST_PROOF_INVALID &&
+    error.code !== API_ERROR_CODES.ROBOT_CHALLENGE &&
+    error.code !== API_ERROR_CODES.CONTENT_TYPE_MISMATCH
+  )
 }
 
 /**

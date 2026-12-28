@@ -350,6 +350,45 @@ describe("RuntimeKeyHeader analytics", () => {
     ).toBeVisible()
   })
 
+  it.each([
+    {
+      action: "enable" as const,
+      visible: "keyManagement:native.actions.enable",
+      hidden: "keyManagement:native.actions.disable",
+    },
+    {
+      action: "disable" as const,
+      visible: "keyManagement:native.actions.disable",
+      hidden: "keyManagement:native.actions.enable",
+    },
+  ])(
+    "runs only the provider-declared $action action",
+    async ({ action, visible, hidden }) => {
+      const user = userEvent.setup()
+      const handleEditKey = vi.fn()
+      renderRuntimeKeyHeader({
+        actionPolicy: {
+          ...RECOVERABLE_ACTION_POLICY,
+          enable: action === "enable",
+          disable: action === "disable",
+        },
+        handleEditKey,
+      })
+
+      await user.click(screen.getByRole("button", { name: visible }))
+
+      expect(handleEditKey).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: ACCOUNT_RUNTIME_KEY_SOURCES.AccountKeyResource,
+        }),
+        action,
+      )
+      expect(
+        screen.queryByRole("button", { name: hidden }),
+      ).not.toBeInTheDocument()
+    },
+  )
+
   it("places the unified API credential menu after export actions", () => {
     renderRuntimeKeyHeader()
 
@@ -780,6 +819,45 @@ describe("RuntimeKeyHeader analytics", () => {
     })
   })
 
+  it("uses BananaRouter's inference origin when verifying a native key", async () => {
+    const resolvedSecret = "sk-bananarouter-resolved"
+    resolveDisplayAccountRuntimeKeySecretMock.mockResolvedValueOnce(
+      createResolvedKey(resolvedSecret),
+    )
+
+    const user = userEvent.setup()
+    renderRuntimeKeyHeader({
+      account: createAccount({
+        id: "bananarouter-account",
+        siteType: SITE_TYPES.BANANAROUTER,
+        baseUrl: "https://bananarouter.com",
+      }),
+      token: createToken({
+        id: 27,
+        name: "BananaRouter Key",
+        accountId: "bananarouter-account",
+        key: "masked-key",
+      }),
+      actionPolicy: RECOVERABLE_ACTION_POLICY,
+    })
+
+    await user.click(
+      screen.getByTestId(KEY_MANAGEMENT_TEST_IDS.verifyTokenApiButton),
+    )
+
+    await waitFor(() => {
+      expect(verifyDialogRenderMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isOpen: true,
+          profile: expect.objectContaining({
+            baseUrl: "https://api.bananarouter.com",
+            apiKey: resolvedSecret,
+          }),
+        }),
+      )
+    })
+  })
+
   it("closes an open API verification when the same keyed resource changes security snapshot", async () => {
     const account = createAccount({
       id: "api-generation-account",
@@ -1042,6 +1120,25 @@ describe("RuntimeKeyHeader analytics", () => {
     expect(
       JSON.stringify(completeProductAnalyticsActionMock.mock.calls),
     ).not.toContain("cli verification exposed")
+  })
+
+  it("identifies cached source evidence in managed-site details", async () => {
+    renderRuntimeKeyHeader({
+      managedSiteStatus: {
+        status: MANAGED_SITE_TOKEN_CHANNEL_STATUSES.UNKNOWN,
+        reason:
+          MANAGED_SITE_TOKEN_CHANNEL_STATUS_UNKNOWN_REASONS.EXACT_VERIFICATION_UNAVAILABLE,
+        sourceKeyFromCache: true,
+      },
+    })
+    await userEvent
+      .setup()
+      .click(screen.getByTestId("managed-site-status-details"))
+    expect(
+      await screen.findByText(
+        "keyManagement:managedSiteStatus.descriptions.cachedSource",
+      ),
+    ).toBeVisible()
   })
 
   it("tracks managed-site token verification retry as sanitized success after callback completion", async () => {

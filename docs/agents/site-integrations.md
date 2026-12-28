@@ -4,11 +4,27 @@ Use the [type relationships and sources](#site-types-and-upstream-relationships)
 
 ## Source ownership
 
+Console/API-key pairs are an existing account credential model. Reuse
+[`consoleApiKeyCredentials.ts`](../../src/services/apiService/consoleApiKeyCredentials.ts)
+for their shared representation,
+[`consoleApiKeyCredentialRequest.ts`](../../src/services/apiService/consoleApiKeyCredentialRequest.ts)
+for bounded read recovery, and
+[`ConsoleApiKeyCredentialGuide.tsx`](../../src/features/AccountManagement/components/AccountDialog/form/ConsoleApiKeyCredentialGuide.tsx)
+for independent credential fields and acquisition guidance. The adapter's
+[`persistence.getKeyAuthenticationSecret`](../../src/services/apiAdapters/contracts/accountPersistence.ts)
+selects the native API-key value from the stored pair. Provider adapters retain
+endpoint routing, permissions, credential preference and identity validation;
+sharing the pair model does not make its credentials interchangeable. Follow
+[dual-credential investigation and acceptance](../../.agents/skills/add-site-integration/references/account-sites.md#consider-console-and-api-key-pairs)
+when either credential is being selected or extended.
+
 Account-key credential correlation is owned by
 [`accountCredentialIdentity.ts`](../../src/services/accounts/keys/accountCredentialIdentity.ts).
 Adapters provide native self/key identity or eligible masked credentials; the
-same resolver reconciles confirmed local profile links for UI and deletion
-warnings. Results retain status and evidence source without secret bytes.
+shared [key factory](../../src/services/apiAdapters/accountKeyResources/factory.ts)
+projects declared credential masks, and the same resolver reconciles confirmed
+local profile links for UI and deletion warnings. Results retain status and
+evidence source without secret bytes.
 Provider identity outranks local plaintext, which outranks masks. Stored-account
 secret recovery requires provider confirmation; a local link keeps its existing
 profile-secret resolution. Shared
@@ -41,7 +57,7 @@ The linked repositories, vendor documentation and consoles are starting points f
 
 ### One API lineage and New API-compatible account types
 
-These types currently use the `NewApiFamily` account adapter. The [variant registration](../../src/services/apiAdapters/newApi/variantRegistration.ts) selects local behavior; [protocol variants](../../src/services/apiService/newApiFamily/variants/) own wire differences. New API, Veloera and DoneHub also have managed-site integrations, whose contracts must be assessed separately.
+These types use either the `NewApiFamily` or `ShellApiFamily` account adapter. Shell API, APIYI and LaoZhang use the [Shell variant registration](../../src/services/apiAdapters/shellApi/variantRegistration.ts) and [Shell protocols](../../src/services/apiService/shellApiFamily/). The remaining types use the [New API variant registration](../../src/services/apiAdapters/newApi/variantRegistration.ts) and [New API protocol variants](../../src/services/apiService/newApiFamily/variants/). Both families reuse [compatible account capabilities](../../src/services/apiAdapters/compatibleCapabilities.ts), with family identity and login policy selected separately. New API, Veloera and DoneHub also have managed-site integrations, whose contracts must be assessed separately.
 
 The established lineage is One API → New API → Veloera, and One API → OneHub → DoneHub. Other rows distinguish documented derivation from compatibility classifications.
 
@@ -49,10 +65,12 @@ The established lineage is One API → New API → Veloera, and One API → OneH
 | --- | --- | --- | --- |
 | `one-api` | Account | Original One API upstream; sharing the account adapter with descendants does not add their managed-site features. | [Repository](https://github.com/songquanpeng/one-api) |
 | `new-api` | Account + managed | Downstream of One API. Credential generations differ by deployment; retain one type and select the verified protocol. | [Repository](https://github.com/QuantumNous/new-api) · [Documentation](https://docs.newapi.ai/) |
-| `apiyi` | Account | Hosted account service with New API-compatible behavior and its own console conventions. Compatibility does not establish a shared account service with other providers. | [Console](https://api.apiyi.com/) |
-| `laozhang` | Account | Independent hosted account service. Its four console aliases share accounts; APIyi-like pricing/group behavior does not make LaoZhang and APIyi accounts interchangeable. | [Console](https://api.laozhang.ai/) · [API manual and alternate domains](https://docs.laozhang.ai/api-manual) · [Registered aliases](../../src/services/accountSiteDefinitions/identifiers.ts) |
+| `shell-api` | Account | Shell API is a One API derivative. The generic type recognizes the public boolean Shell status marker and tries shared protocols for verified System Token or user-selected Cookie authentication, balances, usage and income, API keys, model pricing, invitations, and redemption. The extension assumes 500,000 quota per USD for compatibility. Deployments using a different quota scale can display incorrect USD amounts. Failed endpoints surface an error or unavailable state. | [Public repository](https://github.com/akl7777777/shell-api) |
+| `apiyi` | Account | Hosted Shell API-compatible relay with its own account and credential scope. Uses the Shell family with its compatible token pagination. | [Console](https://api.apiyi.com/) |
+| `laozhang` | Account | Independent hosted Shell API-compatible relay. Its four console aliases share accounts. Shell family overrides preserve its log paging, native key fields, check-in flag, referral URL and notice formats. | [Console](https://api.laozhang.ai/) · [API manual and alternate domains](https://docs.laozhang.ai/api-manual) · [Registered aliases](../../src/services/accountSiteDefinitions/identifiers.ts) |
+| `qulink` | Account | Qulink (链趣) uses New API-compatible account identity with its own browser session, points wallet, key inventory and model marketplace. Its console and inference endpoint share an origin. | [Console](https://qulink.cyou/points/account) · [Integration](../../src/services/apiAdapters/newApi/variants/qulink.ts) |
 | `ModelFlare` | Account | Deployment compatibility type with its own cookie authentication and account-header requirements; ordinary New API token behavior is not assumed. | [Console](https://modelflare.dev/) |
-| `anyrouter` | Account | New API-compatible account integration with provider-specific authentication/check-in behavior; exact upstream lineage is not asserted. | [Documentation](https://docs.anyrouter.top/) |
+| `anyrouter` | Account | Legacy variant with provider-specific auth and check-in. The hosted `https://anyrouter.top` console now uses `new-api`. Edit and auto-detect the saved account to upgrade it in place. | [Documentation](https://docs.anyrouter.top/) |
 | `Veloera` | Account + managed | Downstream of New API, with account and managed-site overrides. | [Repository](https://github.com/Veloera/Veloera) |
 | `one-hub` | Account | Downstream of One API with a substantially different surface; local account-adapter reuse is broader than upstream lineage. | [Repository](https://github.com/MartialBE/one-hub) |
 | `done-hub` | Account + managed | Downstream of OneHub. Reuses account-family capabilities while maintaining a dedicated management contract. | [Repository](https://github.com/deanxv/done-hub) |
@@ -63,7 +81,20 @@ The established lineage is One API → New API → Veloera, and One API → OneH
 | `neo-Api` | Account | New API-family compatibility classification; exact derivation and degree of modification are unverified. | No verified public upstream reference recorded; obtain the target deployment |
 | `wong-gongyi` | Account | New API-family compatibility type with provider-specific check-in handling; exact lineage is not asserted. | No stable verified public upstream reference recorded; obtain the target deployment |
 
-`unknown` is an account fallback classification using the same family, not a named upstream backend or evidence of compatibility.
+### Personal check-in accounts
+
+| Site type | Scope | Integration |
+| --- | --- | --- |
+| `wisart` | Account | Browser check-in |
+| `pipi` | Account | Browser check-in |
+| `xiaobai-browser` | Account | Browser check-in |
+| `fengwind-welfare` | Account | Browser check-in |
+| `ddcat` | Account | Browser check-in |
+| `songbey` | Account | Image rewards with browser cookies |
+| `flowrealm` | Account | Image rewards with a saved browser token |
+| `lupi` | Account | Image rewards with browser cookies |
+
+`unknown` is an account fallback classification using `NewApiFamily`, not a named upstream backend or evidence of compatibility.
 
 ### Types with dedicated account adapters
 
@@ -72,12 +103,14 @@ These backends have distinct account contracts. Compatible inference APIs do not
 | Site type | Registered scope / account adapter | Relationship and identity boundary | Upstream / documentation |
 | --- | --- | --- | --- |
 | `sub2api` | Account + managed / [sub2api](../../src/services/apiAdapters/sub2api/) | Independent backend family with dedicated account and management contracts. Self-hosted installations and deployment-specific check-in methods retain this type. | [Repository](https://github.com/Wei-Shaw/sub2api) |
-| `xiaoen` | Account / [xiaoen](../../src/services/apiAdapters/xiaoen/) | 肖恩 AI CharityAPI console with Cookie identities, expiring daily credits and a singleton inference key. Its inference API compatibility does not establish a New API account contract. Saved sessions remain bound to `free.supxh.xin`; the official migration console and inference domains are separate roles. | [Console](https://free.supxh.xin/) · [Publication page](https://xiaoenai.pages.dev/) |
+| `weiwan` | Account / [weiwan](../../src/services/apiAdapters/weiwan/) | Weiwan, Mujian and Manliao share one storefront protocol. Each deployment has its own customer cookie, balance unit and pricing. Keep accounts and sessions scoped to the saved origin. Only key management reuses the New API key adapter. | [Weiwan](https://weiwan.me/) · [Mujian](https://mujian.online/) · [Manliao](https://manliao.cyou/) |
+| `xiaoen` | Account / [xiaoen](../../src/services/apiAdapters/xiaoen/) | 肖恩 AI CharityAPI console with Cookie identities, expiring daily credits and a singleton inference key. Its inference API compatibility does not establish a New API account contract. Known hosts guide detection. Manually selected deployments use the same Cookie workflow. Save and compare accounts by the selected origin, even for matching user IDs. Never use the configured registration or inference URL as a session fallback. | [Console](https://go.toter.me/) · [Original console](https://free.supxh.xin/) · [Publication page](https://xiaoenai.pages.dev/) |
 | `voapi-v2` | Account / [voapiV2](../../src/services/apiAdapters/voapiV2/) | Current VoAPI generation has a dedicated contract; the older `VoAPI` compatibility type remains separate. | [Repository](https://github.com/VoAPI/VoAPI) |
 | `AIHubMix` | Account / [aihubmix](../../src/services/apiAdapters/aihubmix/) | Hosted provider with separate web-console and canonical API origins. Saved-account access and one-time key handling use its dedicated contract. | [Account API docs](https://docs.aihubmix.com/en/api/Cli) · [Model API docs](https://docs.aihubmix.com/en/api/Models-API) |
 | `sharedchat` | Account / [sharedchat](../../src/services/apiAdapters/sharedchat/) | Hosted cookie-authenticated account/service integration. No verified public backend repository is recorded. | [Canonical console](https://new.sharedchat.cc/) |
 | `freemodel` | Account / [freemodel](../../src/services/apiAdapters/freemodel/) | Hosted cookie-authenticated account service. Stored balance, subscription allowances and inference-key access are separate concepts; the model list is key-scoped. | [Console](https://freemodel.dev/) |
 | `dahl` | Account / [dahl](../../src/services/apiAdapters/dahl/) | Independent hosted console with UUID identities and HttpOnly Cookie authentication. Token pool and per-key allocations are separate from inference credentials; dollar values represent token credit at the published rate, including free tokens. No verified New API lineage or public backend source. | [Console](https://inference.dahl.global/account) · [Docs](https://inference.dahl.global/docs/) |
+| `foxcode` | Account / [foxcode](../../src/services/apiAdapters/foxcode/) | Independent Nuxt console with Cookie authentication and CUID account identities. Console and inference origins serve different purposes. | [Console](https://foxcode.rjj.cc/) · [Account contract](#foxcode-account-contract) |
 | `RightCode` | Account / [rightcode](../../src/services/apiAdapters/rightcode/) | Provider-owned REST backend, not a One API/New API derivative. `www.right.codes`, `right.codes` and `rightapi.ai` are aliases of one account service. | [Console](https://www.right.codes/) · [Documentation](https://docs.rightapi.ai/) |
 | `openrouter` | Account / [openrouter](../../src/services/apiAdapters/openrouter/) | Hosted platform with Management Keys and its own account/key/model contracts; not a managed/self-hosted gateway integration. | [Platform](https://openrouter.ai/) · [Documentation](https://openrouter.ai/docs) · [OpenAPI source](https://github.com/OpenRouterTeam/docs/blob/main/openapi/openapi.yaml) |
 | `kimi` | Account / [kimiOpenPlatform](../../src/services/apiAdapters/kimiOpenPlatform/) | Kimi China: separate accounts, credentials and CNY balances from Global. Shares implementation with Global, not account identity; neither type is Kimi Code. | [China console](https://platform.kimi.com/) · [Regional boundaries](../../src/services/kimiOpenPlatform/deployments.ts) |
@@ -88,12 +121,22 @@ These backends have distinct account contracts. Compatible inference APIs do not
 | `emrank` | Account / [emrank](../../src/services/apiAdapters/emrank/) | Provider-owned embedding/reranker gateway, not a New API derivative. One origin `emrank.tech` serves the console, its `/api/*` account routes and the `/v1` inference mount; `docs.emrank.tech` and `status.emrank.tech` are documentation and status pages, not console aliases. | [Console](https://emrank.tech/) · [Documentation](https://docs.emrank.tech/) |
 | `relayfor` | Account / [relayfor](../../src/services/apiAdapters/relayfor/) | Independent AI public welfare service platform with Bearer token authentication, daily check-in campaigns, masked token listings, and ratio pricing; not a New API/One API derivative. | [Website](https://relayfor.xyz/) |
 | `requesty` | Account / [requesty](../../src/services/apiAdapters/requesty/) | Closed-source hosted LLM gateway with manage-key authentication, prepaid USD credits, full key CRUD and a public priced model catalog; not a New API/One API derivative. The console (`app.requesty.ai`), management API (`api-v2.requesty.ai`) and inference gateway (`router.requesty.ai`) are separate origins; the EU router is a data-residency inference variant, not an account alias. | [Console](https://app.requesty.ai/) · [Documentation](https://docs.requesty.ai/) · [Protocol owner](../../src/services/apiService/requesty/) |
+| `apione` | Account / [apione](../../src/services/apiAdapters/apione/) | [Console](https://apione.ai/zh/app/billing) personal USD balance and identity via the rendered personal workspace. Personal keys, referral links and announcements use the same signed-in workspace. The public model square publishes reference rates. The [model API](https://apione.ai/docs/) is separate. No comparable popularity figure, appended after WorkBuddy. |
 | `daya` | Account / [daya](../../src/services/apiAdapters/daya/) | Provider-owned account backend with Cookie-session authentication, ordered key routing and a public model catalog; not a New API/One API derivative. Console and inference origins are registered separately. | [Console](https://api.dayaai.com/) |
 | `pmapi` | Account / [pmapi](../../src/services/apiAdapters/pmapi/) | Provider-owned account backend with a Bearer console token (localStorage `pm_token`) and a New API-style quota unit; not a New API/One API derivative. Two deployments of one program keep independent account stores. | [Console](https://pmcat.top/) / [Pro deployment](https://pap.pmcat.top/) |
+| `pmplan` | Account / [pmplan](../../src/services/apiAdapters/pmplan/) | Independent open-source backend with console Cookie authentication and rolling USD allowances. Hosted and self-hosted deployments share this type/family; each saved origin identifies a separate account service. | [Upstream](https://github.com/gh7mk2l2/pm-plan) · [Hosted site](https://plan.pmcat.top/) |
 | `vercel-ai-gateway` | Account / [vercelAiGateway](../../src/services/apiAdapters/vercelAiGateway/) | Vercel's AI Gateway console: one team-scoped Vercel access token manages AI Gateway keys, and the same token reads credits when the request names the team. Not a New API/One API derivative. The console/session origin (`vercel.com`), account API (`api.vercel.com`) and inference/gateway origin (`ai-gateway.vercel.sh`) are separate roles; spend reports are Pro/Enterprise only. | [AI Gateway](https://vercel.com/ai-gateway) · [Docs](https://vercel.com/docs/ai-gateway) |
 | `novita` | Account / [novita](../../src/services/apiAdapters/novita/) | Provider-owned model API platform, not a New API derivative. The console session (`novita.ai`) and its account API (`api-server.novita.ai`) are separate roles from the key-authenticated OpenAPI and OpenAI/Anthropic-compatible inference mounts on `api.novita.ai`; the `sk_` API key serves account reads/policies and inference, while an optional same-account console bearer enables key creation, renaming and deletion. Both credentials may be saved together. | [Console](https://novita.ai/) · [Documentation](https://docs.novita.ai/) |
 | `aimlapi` | Account / [aimlapi](../../src/services/apiAdapters/aimlapi/) | Hosted multi-model gateway whose console splits capabilities across two credential classes: a management key manages keys while a regular API key reads balance and billing, so one saved account stores both. The console session JWT is short-lived and rotates single-use, so it is not a saved credential. Not a One API/New API derivative. | [Console](https://aimlapi.com/app) · [Documentation](https://docs.aimlapi.com/) |
 | `nanogpt` | Account / [nanogpt](../../src/services/apiAdapters/nanogpt/) | Hosted multi-provider platform with its own REST contract and Auth.js console sessions; not a New API/One API derivative and has no verified public backend repository. The console/session origin is the saved account address, while inference-key account routes and the public model catalog are read from the documented direct API host. | [Console](https://nano-gpt.com/) · [Documentation](https://docs.nano-gpt.com/) |
+| `bananarouter` | Account / [bananarouter](../../src/services/apiAdapters/bananarouter/) | Closed-source Next.js console with its own REST backend, not a One API/New API derivative (`/api/status`, `/api/user/self` and `/api/user/token` answer 404). `bananarouter.com` serves the console, every `/api/*` account route and the docs; the console rewrites `/v1` and `/v1beta` calls to the inference-only `api.bananarouter.com`. The console keeps a 30-day JWT in a JS-readable cookie but every account route requires it as a Bearer header, so the extension stores the token; there is no refresh route and no check-in. | [Console](https://bananarouter.com/) |
+| `teamorouter` | Account / [teamorouter](../../src/services/apiAdapters/teamorouter/) | Provider-owned hosted gateway, not a New API/One API derivative: a prepaid USD wallet scoped to an organisation, with the console and gateway on one origin. The console session token and an `sk-teamo-*` API key both authenticate the same account routes, and the API key also serves inference. `teamorouter.com` and `teamorouter.cn` share one account service; `api.teamorouter.com` is that same gateway origin and the documented inference mount. | [Console](https://teamorouter.com/) · [Documentation](https://teamorouter.com/docs/api-integration) |
+| `refable` | Account / [refable](../../src/services/apiAdapters/refable/) | Hosted closed-source gateway with its own console API, not a New API/Sub2API derivative. `refable.ai` serves the console and every `/api/*` account route; `api.refable.ai/v1` is inference-only (`sk-` keys are rejected by console auth). The console credential is an HttpOnly single-use refresh cookie the website also consumes, so the saved account is a browser Cookie session and the extension mints its own short-lived access token per operation. | [Console](https://refable.ai/) |
+| `midcode` | Account / [midcode](../../src/services/apiAdapters/midcode/) | Independent hosted gateway running the FanAPI backend (`Fansky123/FanAPI`); not a New API/One API derivative (`/api/status`, `/api/user/self`, `/api/user/token` do not exist). `midcode.cc`, `www.midcode.cc` and `ai.midcode.cc` are one account service sharing console JWT and API-key credentials; the notice's `ai.midaccs.com`/`www.midaccs.com` backups were unreachable and stay unregistered, and `midaccs.com` is an external card shop. The durable stored credential is an inference API key, which the deployment accepts for the whole `/api/user/*` account surface; the console JWT (localStorage `token`, no refresh route) is kept alongside for session-scoped reads. Card redemption (`/api/user/cards/redeem`) grants native credits, and the account-scoped channel catalog publishes formatted prices whose verified units map to native CNY pricing, with separate group/VIP rates and explicit unknown-price states. | [Console](https://midcode.cc/) · [Upstream](https://github.com/Fansky123/FanAPI) |
+| `nofxone` | Account / [nofxone](../../src/services/apiAdapters/nofxone/) | Independent Better Auth console. The English dashboard reports native points and site-day usage. The task center directs daily check-in to Discord. The paginated inventory provides key details, while writes remain in the native console. Inference keys belong to separate gateways and no verified per-key catalog or pricing is available. | [Console](https://nofxone.com/) |
+| `workbuddy` | Account / [workbuddy](../../src/services/apiAdapters/workbuddy/) | Tencent WorkBuddy domestic personal console only. Cookie identity and native credits with optional package expiry. Daily check-in uses the same personal Cookie and a POST-only activity query. No inference keys or known web claim page. | [Plans and usage](https://www.workbuddy.cn/profile/plans-usage) |
+| `routerpark` | Account / [routerpark](../../src/services/apiAdapters/routerpark/) | Independent hosted forum and gateway. The console and inference API share the `routerpark.com` origin. Account operations use a NextAuth Cookie session bound to the console user UUID. Inference keys serve model requests and can read the limited balance endpoint. | [Console](https://routerpark.com/) |
+| `gptgod` | Account / [gptgod](../../src/services/apiAdapters/gptgod/) | Independent UmiJS console and Go backend. The console uses the HttpOnly `EGG_SESS` pair for account and key operations. Key inventory returns a hint, and key creation discloses the secret once. CDKeys redeem through `/api/user/cdkey/use` with the console's `cdkey` field. The public console catalog publishes model and group rates. The `api.gptgod.online` gateway accepts inference keys, and a key with management permission can read account identity and native credits via `/v1/mine`. | [Console](https://gptgod.online/) · [Gateway docs](https://gptgod.apifox.cn/) · [Protocol owner](../../src/services/apiService/gptgod/) |
 
 ### Managed-only backend types
 
@@ -105,22 +148,28 @@ All rows below have managed scope and `Unsupported` **account** adapter family. 
 | `cli-proxy-api` | Provider-management backend with dedicated management-key authentication. Compatible inference APIs do not make it an account site or an OmniRoute alias. | [Repository](https://github.com/router-for-me/CLIProxyAPI) · [Documentation](https://help.router-for.me/) | [cliProxyApi](../../src/services/apiService/cliProxyApi/) |
 | `axonhub` | Dedicated GraphQL administration and native resources, not One API/New API management compatibility. | [Repository](https://github.com/looplj/axonhub) | [axonhub](../../src/services/apiService/axonHub/) |
 | `claude-code-hub` | Dedicated admin/provider integration; its contract is not One API/New API management. | [Repository](https://github.com/ding113/claude-code-hub) | [claudeCodeHub](../../src/services/apiService/claudeCodeHub/) |
-| `omniroute` | Fork of 9router with materially different remote authentication and provider resources, so it has its own type. It is also separate from CLIProxyAPI. | [Repository](https://github.com/diegosouzapw/OmniRoute) · [Management-auth guide](https://github.com/diegosouzapw/OmniRoute/blob/release/v3.8.51/docs/guides/MANAGEMENT-AUTH.md) | [omniroute](../../src/services/apiService/omniroute/) |
+| `omniroute` | Fork of 9router with materially different remote authentication and provider resources, so it has its own type. It is also separate from CLIProxyAPI. | [Repository](https://github.com/cheaper-inference/OmniRoute) · [Management-auth guide](https://github.com/diegosouzapw/OmniRoute/blob/release/v3.8.51/docs/guides/MANAGEMENT-AUTH.md) | [omniroute](../../src/services/apiService/omniroute/) |
 | `gpt-load` | Independent Go gateway. A managed channel maps to a native group with a driver and credential pool; its root management credential is separate from downstream keys. | [Repository](https://github.com/tbphp/gpt-load) | [gptLoad](../../src/services/apiService/gptLoad/) |
 | `magpie` | Independent native provider-management contract. Management Web-key sessions and inference access have different roles; the official docs host is not an account origin. | [Repository](https://github.com/yetone/magpie) · [Setup documentation](https://usemagpie.ai/docs/start) | [magpie](../../src/services/apiService/magpie/) |
 
 ### Deployments and check-in methods within a type
 
-A deployment-specific protocol or method name does not by itself justify another site type. The [check-in registry](../../src/services/checkin/autoCheckin/providers/registry.ts) distinguishes candidate eligibility from a confirmed usable method.
+The examples below describe deployments that share a registered site type. For the full set of check-in methods and their eligible site types, see the [check-in registry](../../src/services/checkin/autoCheckin/providers/registry.ts). A candidate method still needs confirmation on the actual deployment.
 
 | Deployment / method | Relationship | Reference |
 | --- | --- | --- |
 | AI-ROUTER | Sub2API deployment with separate browser and API origins; retain the browser origin as the saved account URL and resolve the request origin at the transport boundary. | [Deployment](https://ai-router.dev/) · [Origin policy](../../src/constants/deploymentApiOrigins.ts) |
+| Luna AI | A `sub2api` deployment. Chromium defaults to a browser session only at `https://luna-ai.shop`. Keep the session bound to the connected document and verify the same user again after the points page rotates credentials. Luna Cookie accounts probe only the Luna daily check-in method. Back up accounts before rolling back to a build without Luna. Saving accounts in that build can discard Luna detection and status. Run Detect method again after upgrading. | [Deployment](https://luna-ai.shop/) · [Session policy](../../src/services/accountSiteDefinitions/sub2apiBrowserSessions.ts) · [Check-in](../../src/services/checkin/autoCheckin/providers/lunaAi.ts) |
+| 寒鹤的小破站 daily check-in | A `sub2api` deployment with a dedicated daily check-in status contract. Other installations can share the endpoint path without supporting this method. | [Console](https://panel.hanhegufei.online/) · [Protocol](../../src/services/apiService/sub2api/checkin/hanhegufeiCheckIn.ts) |
+| Kakou AI daily check-in | Both HTTPS consoles use the same Sub2API welfare page and same-origin status API. Use the post-login origin for the account, status and native click. Session interchangeability is unverified. | [Console](https://kakouai.com/) · [OAuth landing site](https://kakouai.top/) · [Check-in](../../src/services/checkin/autoCheckin/providers/kakouAi.ts) |
 | ToolCode growth-center check-in | A method under `sub2api`, with structural discovery across eligible installations; its name is not a separate site type or a hostname allowlist. | [Deployment](https://toolcode.top/) · [Protocol](../../src/services/apiService/sub2api/checkin/toolcodeCheckIn.ts) |
 | Hiyo Free daily check-in | A method under `sub2api`, with structural discovery across eligible installations. Daily rewards and extra bonuses remain different actions; sharing Sub2API does not guarantee this method exists. | [Deployment](https://free.hiyo.top/) · [Protocol](../../src/services/apiService/sub2api/checkin/hiyoCheckIn.ts) |
 | 詞元公益站 daily check-in | A method under `sub2api`, with structural discovery across eligible installations. It shares the status path with the Genius Programmer method but serves a different response contract; a sibling DTO resolves as unsupported instead of unknown, so one deployment's method cannot block the other's discovery. | [Deployment](https://api.clawhud.com/) · [Protocol](../../src/services/apiService/sub2api/checkin/clawhudCheckIn.ts) |
+| 慧慧云 daily check-in | A method under `sub2api`, structurally identified by its unlock and invitation/redemption contract. Account eligibility is separate from support. The server's timezone owns the day; native yuan credits remain provider-scoped quota because no USD conversion is verified. | [Deployment](https://api.huihuiyun.top/affiliate) · [Protocol](../../src/services/apiService/sub2api/checkin/huihuiCheckIn.ts) |
+| 轻享AI daily check-in | A method under `sub2api`. Its streak and makeup fields distinguish the ordinary bodyless claim from Linxi's Turnstile protocol on the same paths. Makeup remains a separate site action. | [Deployment](https://gogogo.aiqingxiang.xyz/) · [Protocol](../../src/services/apiService/sub2api/checkin/gogogoCheckIn.ts) |
 | AgentRouter login check-in | Deployment-specific browser-login/check-in policy for New API-family accounts; its candidates cover `new-api`, `one-api` and `unknown`, with no separate `agentrouter` type. | [Deployment](https://agentrouter.org/) · [Login origins](../../src/services/accountLogin/providers/agentrouter/config.ts) |
 | 柏API daily check-in | A method under `sub2api`: the operator's daily-rewards module lives in the host's `/api/v1` namespace while upstream Sub2API ships no such route, so other installations answer the Go default 404 and resolve as unsupported. Blind-box and attendance rewards remain site-only actions. | [Deployment](https://byeapi.top/) · [Protocol](../../src/services/apiService/sub2api/checkin/baiApiCheckIn.ts) |
+| 星芽 daily check-in | A third-party method under `new-api` for the closed-source 星芽 fork's own `xingya-*` protocol. Read-only protocol discovery also covers mirrors; known console domains are tie-break hints. Confirmed specific methods outrank generic New API, and unresolved specific candidates preserve manual selection. | [Deployment](https://xingya.site/) · [Protocol](../../src/services/apiService/newApiFamily/variants/xingyaCheckInProtocol.ts) |
 
 ## Documentation ownership
 
@@ -268,7 +317,7 @@ FoxCode (`foxcode`) is an account-only Cookie adapter at `https://foxcode.rjj.cc
 - **Models and prices:** `model_square_config` binds model lists to channels; `/api/model-pricing` publishes token USD/M and per-call prices. Channel quota multipliers apply to the price estimate. Missing prices, unknown pricing fields or complex group overrides explicitly produce unavailable prices. Personal discounts and unverified billing tiers are not reconstructed. Runtime key catalog discovery uses the native binding rather than probing a paid inference request.
 - **Other features:** dashboard announcements retain upstream ID and publication time with local read state. `/api/user/referral` yields `/auth/register?aff=<encoded-code>`. Redemption navigates to `/redeem` without automated grants. No verified check-in method or admin gateway capability is advertised.
 
-Run `pnpm e2e:cdp:foxcode -- --isolate` against the current-worktree build. `--mutate` creates, edits and deletes one owned key, without inference or monetary writes. An optional `FOXCODE_SESSION_FILE` accepts a verified identity and only origin-scoped authorized cookies. Raw local screenshots and protocol evidence live outside Git under `.scratch/foxcode-adaptation/evidence/`.
+Run `pnpm e2e:cdp:foxcode -- --isolate` against the current-worktree build. `--mutate` creates, edits and deletes one owned key, without inference or monetary writes. An optional `FOXCODE_SESSION_FILE` accepts a verified identity and only origin-scoped authorized cookies. Raw local screenshots and protocol evidence live outside Git under `.scratch/foxcode-adaptation/artifacts/`.
 
 ## Vercel AI Gateway account contract
 
@@ -291,6 +340,32 @@ Public support catalogs and README compatibility lists use popularity order with
 - Use traffic or adoption evidence where stars are unavailable or insufficient to distinguish candidates. Record the source, measurement period, and rationale; compare the same metric and period. Do not combine stars and visits into an invented score or substitute a guessed traffic ranking. Self-hosting alone does not mean a public repository has no star count.
 - Keep equal-ranked entries in their existing relative order. Place entries without comparable evidence after the ranked group, preserve the existing relative order of that unranked remainder, and append new unranked entries to it. Record the reason and revisit when comparable evidence becomes available. If evidence cannot be retrieved, disclose the provisional placement in the task report.
 - Update the public-order assertions in `tests/services/accountSiteDefinitions/registry.test.ts` and `publicCatalogOrder.test.ts`; check affected selectors/navigation for hard-coded lists that bypass the registry. Preserve saved-account/user-customized ordering. `ACCOUNT_SITE_TYPE_ORDER` remains the runtime compatibility order, independently of the categorized public catalogs; this policy does not reorder saved accounts or change detection precedence.
+
+### Gateway and export-tool snapshot (2026-12-23)
+
+The GitHub repository API returned these `stargazers_count` values in one batch. Rank gateways and export tools separately. README highlights show the first four gateways and the first three export tools across categories. The full lists remain in the compatibility section.
+
+| Upstream repository | GitHub stars |
+| --- | ---: |
+| [farion1231/cc-switch](https://github.com/farion1231/cc-switch) | 163,455 |
+| [cheaper-inference/OmniRoute](https://github.com/cheaper-inference/OmniRoute) | 95,812 |
+| [router-for-me/CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) | 61,182 |
+| [CherryHQ/cherry-studio](https://github.com/CherryHQ/cherry-studio) | 54,730 |
+| [QuantumNous/new-api](https://github.com/QuantumNous/new-api) | 54,076 |
+| [yetone/magpie](https://github.com/yetone/magpie) | 51,551 |
+| [Wei-Shaw/sub2api](https://github.com/Wei-Shaw/sub2api) | 48,000 |
+| [musistudio/claude-code-router](https://github.com/musistudio/claude-code-router) | 38,689 |
+| [Kilo-Org/kilocode](https://github.com/Kilo-Org/kilocode) | 28,383 |
+| [RooCodeInc/Roo-Code](https://github.com/RooCodeInc/Roo-Code) | 24,218 |
+| [tbphp/gpt-load](https://github.com/tbphp/gpt-load) | 7,273 |
+| [looplj/axonhub](https://github.com/looplj/axonhub) | 5,568 |
+| [Chevey339/kelivo](https://github.com/Chevey339/kelivo) | 5,153 |
+| [ding113/claude-code-hub](https://github.com/ding113/claude-code-hub) | 3,395 |
+| [bestruirui/octopus](https://github.com/bestruirui/octopus) | 2,766 |
+| [coulsontl/ai-toolbox](https://github.com/coulsontl/ai-toolbox) | 1,802 |
+| [deanxv/done-hub](https://github.com/deanxv/done-hub) | 818 |
+
+OmniRoute now resolves to `cheaper-inference/OmniRoute`. The [Veloera repository](https://github.com/Veloera/Veloera) returned HTTP 404. Its placement between Octopus and DoneHub remains provisional based on the October snapshot (1,630 stars). Cursor++ still has no verified comparable repository and follows the ranked tools.
 
 ### Popularity snapshot (2026-10-15)
 
@@ -321,29 +396,18 @@ Source: upstream GitHub repository API `stargazers_count`, retrieved together on
 | [deanxv/done-hub](https://github.com/deanxv/done-hub) | 809 |
 | [SuperAI-Api/Super-API](https://github.com/SuperAI-Api/Super-API) | 116 |
 
-APIyi, ModelFlare and v-api have no comparable repository identified in the curated catalog. Cursor++ likewise has a curated website but no comparable repository identified there; it follows the ranked editor tools. These entries retain their existing relative order after ranked entries.
+### Shell API placement snapshot (2026-11-24)
 
-Independent platforms and commercial relays have no complete, same-period traffic/adoption comparison in this snapshot. Their existing relative order is retained provisionally; the new unranked Krill AI entry follows that remainder. A single provider's traffic estimate or its parent chatbot's traffic is insufficient to rank the whole category. Refresh the cohort together when comparable evidence becomes available.
+GitHub's repository API returned the following counts in the same retrieval batch. These are the adjacent entries compared for Shell API's catalog position.
 
-## Local image reward account types (2026-10-10)
+| Upstream repository | GitHub stars |
+| --- | ---: |
+| [deanxv/done-hub](https://github.com/deanxv/done-hub) | 816 |
+| [akl7777777/shell-api](https://github.com/akl7777777/shell-api) | 152 |
+| [SuperAI-Api/Super-API](https://github.com/SuperAI-Api/Super-API) | 117 |
 
-`songbey`, `flowrealm`, and `lupi` are independent account-only integrations
-for `draw.songbey.com`, `images.aihappy.indevs.in`, and `image.mlgb7.com`.
-Their ordinary account completion/data adapters verify identity and provide
-check-in configuration; points and daily expiring quota are not USD balances.
-No managed-site, key, inference, payment or redemption adapters are provided.
+Account-site ranking refresh (2026-12-17, GitHub stargazer counts collected together): [New API](https://github.com/QuantumNous/new-api) 53,637, [Sub2API](https://github.com/Wei-Shaw/sub2api) 47,611, [One API](https://github.com/songquanpeng/one-api) 37,580, [one-hub](https://github.com/MartialBE/one-hub) 2,897, [VoAPI](https://github.com/VoAPI/VoAPI) 1,095, [DoneHub](https://github.com/deanxv/done-hub) 817, [Shell API](https://github.com/akl7777777/shell-api) 151, [Super-API](https://github.com/SuperAI-Api/Super-API) 118 and [PM-Plan](https://github.com/gh7mk2l2/pm-plan) 5. GitHub could not resolve [Veloera](https://github.com/Veloera/Veloera), so its previous position remains provisional.
 
-Songbey/Lupi use the existing browser cookie; FlowRealm uses its existing
-`flowrealm-go.authToken` bearer and `X-FlowRealm-Console: 1`. Cookie alone is
-insufficient for FlowRealm. Save its verified existing token locally; expiry is
-unknown. Re-login on expiry, then recover only a matching origin/user during
-execution, with an atomic account-store update. Do not create or rotate tokens.
+APIyi, ModelFlare, v-api, Qulink, Weiwan and Luna AI have no comparable repository identified in the curated catalog. A GitHub repository search for the three Weiwan storefront domains on 2026-12-19 found no matching upstream. A GitHub repository search for `luna-ai.shop` on 2026-12-20 found no Luna AI upstream. Sub2API stars measure the parent project. Without comparable traffic data, Weiwan follows Qulink and Luna AI follows Weiwan in the unranked group. Cursor++ likewise has a curated website but no comparable repository identified there; it follows the ranked editor tools. These entries retain their existing relative order after ranked entries.
 
-GET-only status sources: Songbey `/auth/status`; FlowRealm `/auth/status` plus
-`/api/me/checkin`; Lupi `/api/me`. Claim once through `/api/checkin` (Songbey)
-or `/api/me/checkin` (others), then independently confirm via GET. Unknown or
-identity mismatch blocks mutation; uncertain POST never replays automatically.
-The existing scheduler prepares normal-profile pages and releases only unchanged
-owned pages. User tabs remain open. Initial import is read-only and preserves
-existing accounts. All three were already checked on 2026-10-10; real fresh
-grant and closed-tab cookie continuity remain unverified until a later daily run.
+NofxOne follows GPT-GOD in the unranked group. WorkBuddy follows NofxOne provisionally because comparable personal console adoption figures for the cohort are unavailable. Independent platforms and commercial relays have no complete, same-period traffic/adoption comparison in this snapshot. Their existing relative order is retained provisionally; the new unranked Krill AI entry follows that remainder, and Krill AI, Daya API, PM-API, Requesty, Vercel AI Gateway, Novita AI, AI/ML API and Refable AI keep that provisional order. A single provider's traffic estimate or its parent chatbot's traffic is insufficient to rank the whole category. Refresh the cohort together when comparable evidence becomes available.

@@ -3,6 +3,13 @@
     "shareAccountSnapshot": "Chia sẻ ảnh chụp tài khoản",
     "shareOverviewSnapshot": "Chia sẻ ảnh chụp tổng quan"
   },
+  "financial": {
+    "complete": "Phạm vi đầy đủ",
+    "detailsInCaption": "Xem thêm chi tiết trong chú thích đầy đủ",
+    "partial": "Phạm vi một phần",
+    "unavailable": "Không khả dụng",
+    "unknown": "Chưa rõ phạm vi"
+  },
   "labels": {
     "accounts": "Số tài khoản",
     "asOf": "Tính đến",

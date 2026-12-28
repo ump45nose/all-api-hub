@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import {
   formatSummaryValue,
@@ -11,6 +11,7 @@ import {
 } from "~/features/OptionsOverview/automation/automationPanelText"
 import {
   OPTIONS_OVERVIEW_AUTOMATION_ITEM_IDS as ITEM_IDS,
+  OPTIONS_OVERVIEW_SEVERITIES,
   OPTIONS_OVERVIEW_AUTOMATION_SUMMARY_ROW_IDS as ROW_IDS,
   OPTIONS_OVERVIEW_AUTOMATION_STATUS_LABELS as STATUS_LABELS,
   OPTIONS_OVERVIEW_AUTOMATION_SUMMARY_VALUE_TYPES as SUMMARY_VALUE_TYPES,
@@ -18,6 +19,38 @@ import {
 import type { OptionsOverviewAutomationItem } from "~/features/OptionsOverview/types"
 
 const t = ((key: string) => key) as TFunction
+
+it("uses age for automation freshness while retaining scheduled dates", () => {
+  const now = new Date(2026, 10, 28, 14, 30)
+  vi.useFakeTimers({ toFake: ["Date"] })
+  vi.setSystemTime(now)
+  try {
+    expect(
+      formatSummaryValue(
+        "autoCheckin",
+        {
+          id: ROW_IDS.lastRun,
+          value: new Date(now.getTime() - 300_000).toISOString(),
+          valueType: SUMMARY_VALUE_TYPES.datetime,
+        },
+        t,
+      ),
+    ).toBe("5 minutes ago")
+    expect(
+      formatSummaryValue(
+        "autoCheckin",
+        {
+          id: ROW_IDS.nextRun,
+          value: new Date(2026, 10, 29, 9).toISOString(),
+          valueType: SUMMARY_VALUE_TYPES.datetime,
+        },
+        t,
+      ),
+    ).toBe("2026/11/29 09:00:00")
+  } finally {
+    vi.useRealTimers()
+  }
+})
 
 const baseAutomationItem: OptionsOverviewAutomationItem = {
   id: "siteAnnouncements",
@@ -155,7 +188,7 @@ describe("automation panel text helpers", () => {
           statusLabel: STATUS_LABELS.partial,
           autoCheckinPanel: {
             status: "partial",
-            severity: "warning",
+            severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
             totalEligible: 3,
             executed: 3,
             successCount: 2,
@@ -185,12 +218,23 @@ describe("automation panel text helpers", () => {
         "autoCheckin",
         {
           id: "lastRun",
-          value: "2026-06-04T00:00:00.000Z",
+          value: "invalid",
           valueType: SUMMARY_VALUE_TYPES.datetime,
         },
         t,
       ),
-    ).toBe(new Date("2026-06-04T00:00:00.000Z").toLocaleString())
+    ).toBe("optionsOverview:autoCheckin.notRunYet")
+    expect(
+      formatSummaryValue(
+        "autoCheckin",
+        {
+          id: "lastRun",
+          value: new Date(Date.now() - 300_000).toISOString(),
+          valueType: SUMMARY_VALUE_TYPES.datetime,
+        },
+        t,
+      ),
+    ).toBe("5 minutes ago")
     expect(
       formatSummaryValue(
         "siteAnnouncements",

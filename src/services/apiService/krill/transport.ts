@@ -1,3 +1,4 @@
+import { CONSOLE_COOKIE_SESSIONS } from "~/services/accountSiteDefinitions/cookieSessions"
 import { KRILL_WEB_ORIGIN } from "~/services/accountSiteDefinitions/identifiers"
 import { createCookieOperationSession } from "~/services/apiTransport/cookieOperationSession"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
@@ -5,7 +6,6 @@ import { isSafeHttpMethod } from "~/services/apiTransport/httpMethods"
 import { fetchApi } from "~/services/apiTransport/request"
 import { notifyApiTransportObserver } from "~/services/apiTransport/requestExecution"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
-import { hasCookieInterceptorPermissions } from "~/services/permissions/permissionManager"
 import { AuthTypeEnum } from "~/types"
 import { parseCookieHeader } from "~/utils/browser/cookieString"
 import { isRecord } from "~/utils/core/object"
@@ -17,10 +17,9 @@ import { KRILL_ENDPOINTS } from "./constants"
  * localStorage (sent as `Authorization: Bearer`) and a 7-day `Path=/` Cookie,
  * and a cookie-only authenticated request succeeds. Verified 2026-10-14.
  */
-const session = createCookieOperationSession({
-  origin: KRILL_WEB_ORIGIN,
-  loginCookieName: "krill_jwt",
-})
+export const krillSession = createCookieOperationSession(
+  CONSOLE_COOKIE_SESSIONS.krill,
+)
 const operationReads = new WeakMap<
   ApiServiceRequest,
   Map<string, Promise<Record<string, unknown>>>
@@ -41,29 +40,12 @@ export function invalidKrillResponse(endpoint: string): never {
   )
 }
 
-/** Console amounts arrive as fixed-precision USD strings; coercion hides bad data. */
-export function krillNumber(value: unknown, endpoint: string): number {
-  if (typeof value !== "number" || !Number.isFinite(value))
-    return invalidKrillResponse(endpoint)
-  return value
-}
-
-/** Parse a fixed-precision USD string without silently reading missing values as zero. */
-export function usdAmount(value: unknown, endpoint: string): number {
-  if (typeof value !== "string" || !/^-?\d+(\.\d+)?$/.test(value.trim()))
-    return invalidKrillResponse(endpoint)
-  const amount = Number(value)
-  if (!Number.isFinite(amount) || amount < 0)
-    return invalidKrillResponse(endpoint)
-  return amount
-}
-
 /** Nested reads share facts only while the same captured Cookie operation is active. */
 export async function withKrillSession<TRequest extends ApiServiceRequest, T>(
   request: TRequest,
   run: (request: TRequest) => Promise<T>,
 ): Promise<T> {
-  return session.withSession(request, async (scoped) => {
+  return krillSession.withSession(request, async (scoped) => {
     if (operationReads.has(scoped)) return run(scoped)
     operationReads.set(scoped, new Map())
     try {
@@ -72,6 +54,27 @@ export async function withKrillSession<TRequest extends ApiServiceRequest, T>(
       operationReads.delete(scoped)
     }
   })
+}
+
+/** Only derive the Bearer from the operation's bound Cookie. */
+function krillBearer(header: string, endpoint: string) {
+  // Native account routes use the same JWT as both Cookie and Bearer. The
+  // identity route alone can accept Cookie, so it cannot prove other reads.
+  const encodedJwt = parseCookieHeader(header).get(
+    CONSOLE_COOKIE_SESSIONS.krill.loginCookieName,
+  )
+  if (!encodedJwt)
+    throw new ApiError(
+      "Krill AI session unavailable",
+      401,
+      endpoint,
+      API_ERROR_CODES.HTTP_401,
+    )
+  try {
+    return decodeURIComponent(encodedJwt)
+  } catch {
+    return invalidKrillResponse(endpoint)
+  }
 }
 
 /** Bind the HttpOnly console login across identity checks, native writes and readback. */
@@ -92,60 +95,36 @@ async function fetchKrillRaw(
         endpoint,
         API_ERROR_CODES.FEATURE_UNSUPPORTED,
       )
-    const cookieSession = session.getSession(
+    const prepared = await krillSession.prepareRequest(
       request,
       new URL(endpoint, KRILL_WEB_ORIGIN),
+      (header) => krillBearer(header, endpoint),
     )
-    // Native account routes use the same JWT as both Cookie and Bearer. The
-    // identity route alone can accept Cookie, so it cannot prove other reads.
-    const encodedJwt = parseCookieHeader(cookieSession.cookieHeader).get(
-      "krill_jwt",
-    )
-    if (!encodedJwt)
-      throw new ApiError(
-        "Krill AI session unavailable",
-        401,
-        endpoint,
-        API_ERROR_CODES.HTTP_401,
-      )
-    let jwt: string
-    try {
-      jwt = decodeURIComponent(encodedJwt)
-    } catch {
-      return invalidKrillResponse(endpoint)
-    }
-    const firefox = import.meta.env.BROWSER === "firefox"
-    if (firefox && !(await hasCookieInterceptorPermissions()))
-      throw new ApiError(
-        "Krill AI requires Cookie interceptor permissions",
-        undefined,
-        endpoint,
-        API_ERROR_CODES.COOKIE_PERMISSION_REQUIRED,
-      )
     const method = (options.method ?? "GET").toUpperCase()
     const body = await fetchApi<unknown>(
       {
-        ...request,
-        auth: {
-          ...request.auth,
-          accessToken: jwt,
-          ...(firefox ? { cookie: cookieSession.cookieHeader } : {}),
-        },
-        ...(firefox
-          ? {
-              cookieSession: undefined,
-              fetchContext: undefined,
-              forceTempWindow: false,
-            }
-          : { cookieSession }),
+        ...prepared.request,
         // Identity/inventory reads do not establish that a mutation was sent.
         observer: isSafeHttpMethod(method) ? undefined : request.observer,
       },
       {
         endpoint,
+        errorResponseDecoder: (response) =>
+          response.status === 401 &&
+          isRecord(response.body) &&
+          response.body.success === false &&
+          response.body.code === 401
+            ? {
+                kind: "http",
+                message:
+                  typeof response.body.message === "string"
+                    ? response.body.message
+                    : "Krill AI session unavailable",
+                upstreamCode: "krill_signed_out",
+              }
+            : null,
         options: { cache: "no-store", ...options },
-        currentTabTransport: "disabled",
-        ...(firefox ? { tempWindowFallback: {} } : {}),
+        ...prepared.transport,
       },
       false,
     )
@@ -181,6 +160,12 @@ export async function readKrillEnvelope(
       unauthorized ? 401 : undefined,
       endpoint,
       unauthorized ? API_ERROR_CODES.HTTP_401 : API_ERROR_CODES.BUSINESS_ERROR,
+      body.code === 401 ||
+        /^(未登录|登录已过期|请重新登录|unauthorized)$/i.test(
+          message?.trim() ?? "",
+        )
+        ? "krill_signed_out"
+        : undefined,
     )
   }
   if (!isSafeHttpMethod((options.method ?? "GET").toUpperCase()))

@@ -8,7 +8,6 @@ import type { PersonalCheckInMethodId } from "./identifiers"
 
 export const PERSONAL_AUTO_CHECKIN_METHOD_CATEGORIES = {
   [AUTO_CHECKIN_METHOD_IDS.HuanBrowserCheckIn]: "compatibility",
-  [AUTO_CHECKIN_METHOD_IDS.LoxoDailyCheckIn]: "strict_readback",
   [AUTO_CHECKIN_METHOD_IDS.CcwuBrowserCheckIn]:
     PRODUCT_ANALYTICS_AUTO_CHECKIN_METHOD_CATEGORIES.Compatibility,
   [AUTO_CHECKIN_METHOD_IDS.KeungliangBrowserCheckIn]:

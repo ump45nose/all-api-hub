@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { QUOTA_PER_USD } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
+import { ACCOUNT_SAVE_FEEDBACK_LEVELS } from "~/services/accounts/accountPersistence/constants"
 import { AccountUpdateUserTimestampMode } from "~/services/accounts/editing/accountDefaults"
 import {
   isValidAccount,
@@ -14,6 +15,7 @@ import {
   getSiteName,
 } from "~/services/accounts/identity/siteName"
 import { openRouterAccountPersistence } from "~/services/apiAdapters/openrouter/account/accountPersistence"
+import { AccountWriteRejectedError } from "~/services/core/accountWriteGuard"
 import { AuthTypeEnum } from "~/types"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
 
@@ -25,6 +27,7 @@ const {
   mockUpdateAccountWithCheckInDraft,
   mockUpdateAccountCheckInDraft,
   mockGetAllAccountsOrThrow,
+  mockBeginBalanceRefresh,
   mockValidateManagementKey,
 } = vi.hoisted(() => ({
   mockFetchAccountData: vi.fn(),
@@ -34,6 +37,7 @@ const {
   mockUpdateAccountWithCheckInDraft: vi.fn(),
   mockUpdateAccountCheckInDraft: vi.fn(),
   mockGetAllAccountsOrThrow: vi.fn(),
+  mockBeginBalanceRefresh: vi.fn(),
   mockValidateManagementKey: vi.fn(),
 }))
 
@@ -50,6 +54,7 @@ vi.mock("~/services/accounts/accountStorage/accountQueries", () => ({
 }))
 vi.mock("~/services/accounts/accountStorage/accountMutations", () => ({
   accountMutations: {
+    beginBalanceRefresh: mockBeginBalanceRefresh,
     updateAccount: mockUpdateAccount,
     updateAccountWithCheckInDraft: mockUpdateAccountWithCheckInDraft,
     updateAccountCheckInDraft: mockUpdateAccountCheckInDraft,
@@ -67,6 +72,19 @@ describe("account persistence and form validation", () => {
     mockUpdateAccountCheckInDraft.mockReset()
     mockUpdateAccountCheckInDraft.mockResolvedValue(true)
     mockGetAllAccountsOrThrow.mockReset()
+    mockGetAllAccountsOrThrow.mockResolvedValue([
+      {
+        id: "account-1",
+        site_url: "https://api.example.com",
+        site_type: SITE_TYPES.NEW_API,
+        authType: AuthTypeEnum.AccessToken,
+        tagIds: ["old-tag"],
+        account_info: { id: "1", username: "user", access_token: "token" },
+        checkIn: buildCheckInConfig(),
+      },
+    ])
+    mockBeginBalanceRefresh.mockReset()
+    mockBeginBalanceRefresh.mockResolvedValue(1)
     mockValidateManagementKey.mockReset()
     mockValidateManagementKey.mockResolvedValue({})
     mockgetSiteTypeCapabilities.mockImplementation((siteType) => ({
@@ -89,6 +107,43 @@ describe("account persistence and form validation", () => {
   const checkInDisabled = buildCheckInConfig()
 
   describe("validateAndUpdateAccount", () => {
+    it.each([
+      {
+        error: new AccountWriteRejectedError("account identity changed"),
+        expectedMessage: "account identity changed",
+      },
+      {
+        error: new Error("private persistence detail"),
+        expectedMessage: "messages:errors.validation.updateAccountFailed",
+      },
+    ])(
+      "reports the appropriate message when a deferred save rejects ($expectedMessage)",
+      async ({ error, expectedMessage }) => {
+        mockUpdateAccountWithCheckInDraft.mockRejectedValueOnce(error)
+
+        const result = await validateAndUpdateAccount({
+          accountId: "account-1",
+          url: "https://api.example.com",
+          siteName: "Test Site",
+          username: "user",
+          accessToken: "token",
+          userId: "1",
+          exchangeRate: "7.0",
+          notes: "notes",
+          tagIds: [],
+          checkInConfig: checkInDisabled,
+          siteType: "openai",
+          authType: AuthTypeEnum.AccessToken,
+          cookieAuthSessionCookie: "",
+          options: { deferDataRefresh: true },
+        })
+
+        expect(result).toEqual({ success: false, message: expectedMessage })
+        expect(mockUpdateAccountWithCheckInDraft).toHaveBeenCalledOnce()
+        expect(mockFetchAccountData).not.toHaveBeenCalled()
+      },
+    )
+
     it("fails closed for an OpenRouter edit when the strict account read fails", async () => {
       mockGetAllAccountsOrThrow.mockRejectedValue(
         new Error("storage unavailable"),
@@ -124,6 +179,46 @@ describe("account persistence and form validation", () => {
       expect(mockUpdateAccountWithCheckInDraft).not.toHaveBeenCalled()
     })
 
+    it("uses the resolved Requesty organization when fetching balances after a credential edit", async () => {
+      mockgetSiteTypeCapabilities.mockReturnValue({
+        account: {
+          persistence: {
+            usePreparedIdentityForRequests: true,
+            prepareIdentity: async () => "new-organization",
+            getOperationLogDetails: (details: unknown) => details,
+            getCredentialKey: (value: string) => value,
+          },
+          data: { fetchData: mockFetchAccountData },
+        },
+      })
+      mockFetchAccountData.mockResolvedValueOnce({
+        quota: 1,
+        checkIn: checkInDisabled,
+      })
+      const result = await validateAndUpdateAccount({
+        accountId: "account-1",
+        url: "https://app.requesty.ai",
+        siteName: "Requesty",
+        username: "user",
+        accessToken: "new-key",
+        userId: "old-organization",
+        exchangeRate: "7.0",
+        notes: "",
+        tagIds: [],
+        checkInConfig: checkInDisabled,
+        siteType: SITE_TYPES.REQUESTY,
+        authType: AuthTypeEnum.AccessToken,
+        cookieAuthSessionCookie: "",
+      })
+
+      expect(result.success).toBe(true)
+      expect(mockFetchAccountData).toHaveBeenCalledWith(
+        expect.objectContaining({
+          auth: expect.objectContaining({ userId: "new-organization" }),
+        }),
+      )
+    })
+
     it("persists empty tagIds to clear account tags", async () => {
       mockFetchAccountData.mockResolvedValueOnce({
         quota: 1,
@@ -151,17 +246,19 @@ describe("account persistence and form validation", () => {
       })
 
       expect(result.success).toBe(true)
-      expect(result.feedbackLevel).toBe("success")
+      expect(result.feedbackLevel).toBe(ACCOUNT_SAVE_FEEDBACK_LEVELS.Success)
+      expect(mockFetchAccountData).toHaveBeenCalledTimes(1)
       expect(mockUpdateAccountWithCheckInDraft).toHaveBeenCalledWith(
         "account-1",
         expect.objectContaining({
           tagIds: [],
         }),
         checkInDisabled,
-        {
+        expect.objectContaining({
           refreshed: checkInDisabled,
           userTimestampMode: AccountUpdateUserTimestampMode.Touch,
-        },
+          balanceRefresh: expect.objectContaining({ generation: 1 }),
+        }),
       )
       expect(mockUpdateAccount).not.toHaveBeenCalled()
       expect(mockUpdateAccountCheckInDraft).not.toHaveBeenCalled()
@@ -196,8 +293,12 @@ describe("account persistence and form validation", () => {
           tagIds: [],
         }),
         checkInDisabled,
-        { userTimestampMode: AccountUpdateUserTimestampMode.Touch },
+        expect.objectContaining({
+          userTimestampMode: AccountUpdateUserTimestampMode.Touch,
+          balanceRefresh: expect.objectContaining({ generation: 1 }),
+        }),
       )
+      expect(mockFetchAccountData).toHaveBeenCalledTimes(1)
     })
 
     it("returns a stable failure when the refreshed update cannot be persisted", async () => {
@@ -232,6 +333,8 @@ describe("account persistence and form validation", () => {
         success: false,
         message: "messages:errors.validation.updateAccountFailed",
       })
+      expect(mockFetchAccountData).toHaveBeenCalledTimes(1)
+      expect(mockUpdateAccountWithCheckInDraft).toHaveBeenCalledTimes(1)
     })
 
     it("returns the same stable failure when the config-only fallback update cannot be persisted", async () => {
@@ -287,9 +390,9 @@ describe("account persistence and form validation", () => {
       })
 
       expect(result.success).toBe(true)
-      const { getSiteTypeCapabilities } = await import(
-        "~/services/apiAdapters/registry"
-      )
+      expect(result.feedbackLevel).toBe(ACCOUNT_SAVE_FEEDBACK_LEVELS.Success)
+      const { getSiteTypeCapabilities } =
+        await import("~/services/apiAdapters/registry")
       expect(vi.mocked(getSiteTypeCapabilities)).toHaveBeenCalledWith(
         SITE_TYPES.UNKNOWN,
       )
@@ -299,10 +402,11 @@ describe("account persistence and form validation", () => {
           site_type: SITE_TYPES.UNKNOWN,
         }),
         checkInDisabled,
-        {
+        expect.objectContaining({
           refreshed: checkInDisabled,
           userTimestampMode: AccountUpdateUserTimestampMode.Touch,
-        },
+          balanceRefresh: expect.objectContaining({ generation: 1 }),
+        }),
       )
     })
   })
@@ -318,6 +422,10 @@ describe("account persistence and form validation", () => {
         siteName: "Example Site",
         username: "example-user",
         userId: "example-user-id",
+        url:
+          auth.siteType === SITE_TYPES.SHAREDCHAT
+            ? "https://new.sharedchat.cc"
+            : undefined,
         exchangeRate: "7.0",
         ...auth,
       })
@@ -653,6 +761,20 @@ describe("account persistence and form validation", () => {
   })
 
   describe("getSiteName", () => {
+    it.each([
+      ["My API portal", "My API portal"],
+      ["New API", ""],
+      [undefined, ""],
+    ])(
+      "handles a browser tab without a URL and title %s",
+      async (title, expected) => {
+        await expect(getSiteName({ title } as browser.tabs.Tab)).resolves.toBe(
+          expected,
+        )
+        expect(mockLoadBootstrapFacts).not.toHaveBeenCalled()
+      },
+    )
+
     it("preserves a deployment title on registered adapter-family hosts", async () => {
       expect(
         await getSiteName({
@@ -754,13 +876,13 @@ describe("account persistence and form validation", () => {
       )
 
       expect(result).toBe("Sub2 Portal")
-      const { getSiteTypeCapabilities } = await import(
-        "~/services/apiAdapters/registry"
-      )
+      const { getSiteTypeCapabilities } =
+        await import("~/services/apiAdapters/registry")
       expect(vi.mocked(getSiteTypeCapabilities)).toHaveBeenCalledWith(
         SITE_TYPES.SUB2API,
       )
       expect(mockLoadBootstrapFacts).toHaveBeenCalledWith({
+        directRequestReason: "passive" as const,
         baseUrl: "https://example.com",
         auth: { authType: AuthTypeEnum.None },
       })
@@ -796,6 +918,7 @@ describe("account persistence and form validation", () => {
 
       expect(result).toBe("Billing Center")
       expect(mockLoadBootstrapFacts).toHaveBeenCalledWith({
+        directRequestReason: "passive" as const,
         baseUrl: "https://example.com",
         auth: { authType: AuthTypeEnum.None },
       })

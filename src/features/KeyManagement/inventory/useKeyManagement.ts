@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next"
 
 import { useAccountData } from "~/features/AccountManagement/data/useAccountData"
 import { KEY_MANAGEMENT_ALL_ACCOUNTS_VALUE } from "~/features/KeyManagement/constants"
+import { matchesKeyInventorySearch } from "~/features/KeyManagement/inventory/keyInventorySearch"
 import { useServiceCredentialLifecycle } from "~/features/KeyManagement/inventory/serviceCredentials/useServiceCredentialLifecycle"
 import {
   KEY_MANAGEMENT_LOAD_STATUSES,
@@ -10,12 +11,20 @@ import {
   type KeyManagementEntry,
 } from "~/features/KeyManagement/types"
 import { buildServiceCredentialKeyManagementEntry } from "~/features/KeyManagement/utils"
+import { isBalanceOnlyAccountSite } from "~/services/accountSiteDefinitions/registry"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 
 /** Composes account selection and credential inventory presentation. */
 export function useKeyManagement(routeParams?: Record<string, string>) {
   const { t } = useTranslation(["keyManagement", "messages"])
-  const { enabledDisplayData } = useAccountData()
+  const { enabledDisplayData: enabledAccounts } = useAccountData()
+  const enabledDisplayData = useMemo(
+    () =>
+      enabledAccounts.filter(
+        (account) => !isBalanceOnlyAccountSite(account.siteType),
+      ),
+    [enabledAccounts],
+  )
   const [selectedAccount, setSelectedAccount] = useState("")
   const [searchTerm, setSearchTerm] = useState("")
   const [allAccountsFilterAccountIds, setAllAccountsFilterAccountIds] =
@@ -119,9 +128,7 @@ export function useKeyManagement(routeParams?: Record<string, string>) {
           (!isAllAccountsMode ||
             !allAccountsFilterAccountIds.length ||
             allAccountsFilterAccountIds.includes(entry.runtimeKey.accountId)) &&
-          entry.runtimeKey.label
-            .toLowerCase()
-            .includes(searchTerm.trim().toLowerCase()),
+          matchesKeyInventorySearch(searchTerm, entry.runtimeKey),
       ),
     [entries, searchTerm, isAllAccountsMode, allAccountsFilterAccountIds],
   )
@@ -152,9 +159,9 @@ export function useKeyManagement(routeParams?: Record<string, string>) {
     : undefined
   const currentAccountUnsupportedKeyManagement = Boolean(
     selectedAccount &&
-      !isAllAccountsMode &&
-      !selectedCapabilities?.serviceCredential &&
-      !selectedCapabilities?.keyResourceManagement,
+    !isAllAccountsMode &&
+    !selectedCapabilities?.serviceCredential &&
+    !selectedCapabilities?.keyResourceManagement,
   )
   const currentAccountLoadError =
     !isAllAccountsMode &&
@@ -209,15 +216,7 @@ export function useKeyManagement(routeParams?: Record<string, string>) {
             isLoading:
               supported &&
               (!state || state.status === KEY_MANAGEMENT_LOAD_STATUSES.Loading),
-            count: hasEntry
-              ? Number(
-                  state!
-                    .credential!.label.toLowerCase()
-                    .includes(searchTerm.trim().toLowerCase()),
-                )
-              : supported
-                ? null
-                : 0,
+            count: hasEntry ? 1 : supported ? null : 0,
             ...(!supported
               ? { errorType: "unsupported" as const }
               : state?.status === KEY_MANAGEMENT_LOAD_STATUSES.Error
@@ -225,7 +224,7 @@ export function useKeyManagement(routeParams?: Record<string, string>) {
                 : {}),
           }
         }),
-    [enabledDisplayData, searchTerm, serviceCredentials],
+    [enabledDisplayData, serviceCredentials],
   )
 
   return {

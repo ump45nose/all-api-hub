@@ -42,6 +42,8 @@ for (const language of ["zh-CN", "en"] as const) {
       result: AutoCheckinAccountResultFixture
       primary?: string
       external?: boolean
+      expectedMessage?: string
+      expectedStatus?: string
     }[] = [
       {
         name: "Failed Account",
@@ -53,6 +55,18 @@ for (const language of ["zh-CN", "en"] as const) {
         result: { status: "uncertain", reconciliation: "unknown" },
         primary: copy.execution.actions.verifyStatus,
         external: true,
+      },
+      {
+        name: "Unresolved Replay Account",
+        result: {
+          status: "uncertain",
+          reasonCode: "upstream_error",
+          messageKey: "autoCheckin:skipReasons.upstream_error",
+          reconciliation: "unavailable",
+        },
+        primary: copy.execution.actions.checkOnSite,
+        expectedMessage: copy.execution.uncertainUnavailable,
+        expectedStatus: copy.execution.status.uncertain,
       },
       {
         name: "Unsupported Account",
@@ -71,11 +85,67 @@ for (const language of ["zh-CN", "en"] as const) {
       },
       {
         name: "External Account",
-        result: { status: "success" },
+        result: {
+          status: "success",
+          messageKey: "autoCheckin:providerFallback.checkinSuccessful",
+        },
         primary: copy.execution.actions.openExternal,
         external: true,
+        expectedMessage: copy.providerFallback.checkinSuccessful,
       },
-      { name: "Success Account", result: { status: "success" } },
+      {
+        name: "Success Account",
+        result: {
+          status: "success",
+          messageKey: "autoCheckin:providerFallback.checkinSuccessful",
+        },
+        expectedMessage: copy.providerFallback.checkinSuccessful,
+      },
+      {
+        name: "Confirmed After Verification Account",
+        result: {
+          status: "already_checked",
+          messageKey: "autoCheckin:providerFallback.alreadyCheckedToday",
+        },
+        expectedMessage: copy.providerFallback.alreadyCheckedToday,
+        expectedStatus: copy.execution.status.alreadyChecked,
+      },
+      {
+        name: "Permission Denied Account",
+        result: {
+          status: "failed",
+          reasonCode: "permission_denied",
+          messageKey: "autoCheckin:skipReasons.permission_denied",
+          rawMessage: "permission denied",
+          retryable: false,
+        },
+        expectedMessage: copy.skipReasons.permission_denied,
+        expectedStatus: copy.execution.status.failed,
+      },
+      {
+        name: "Endpoint Failure Account",
+        result: {
+          status: "failed",
+          reasonCode: "endpoint_unavailable",
+          messageKey: "autoCheckin:providerFallback.endpointNotSupported",
+          retryable: false,
+        },
+        primary: copy.execution.actions.openSite,
+        expectedMessage: copy.providerFallback.endpointNotSupported,
+        expectedStatus: copy.execution.status.failed,
+      },
+      {
+        name: "Legacy Endpoint Failure Account",
+        result: {
+          status: "failed",
+          reasonCode: "no_provider",
+          messageKey: "autoCheckin:providerFallback.endpointNotSupported",
+          retryable: false,
+        },
+        primary: feedback.request,
+        expectedMessage: copy.providerFallback.endpointNotSupported,
+        expectedStatus: copy.execution.status.failed,
+      },
     ]
     const serviceWorker = await getServiceWorker(context)
     await stubLlmMetadataIndex(context)
@@ -178,8 +248,36 @@ for (const language of ["zh-CN", "en"] as const) {
 
     for (const width of [1600, 1200, 640]) {
       await page.setViewportSize({ width, height: 1100 })
-      for (const { name, primary } of cases) {
-        const row = page.getByRole("row").filter({ hasText: name })
+      for (const { name, primary, expectedMessage, expectedStatus } of cases) {
+        const row = page
+          .getByRole("row")
+          .filter({ has: page.getByText(name, { exact: true }) })
+        if (expectedMessage) {
+          await expect(row).toContainText(expectedMessage)
+          await expect(row).not.toContainText("Turnstile 校验失败")
+        }
+        if (expectedStatus)
+          await expect(
+            row.getByText(expectedStatus, { exact: true }),
+          ).toBeVisible()
+        if (name.includes("Endpoint Failure")) {
+          await expect(row).not.toContainText(
+            copy.execution.hints.siteTypeCheckinUnsupported,
+          )
+          await expect(
+            row.getByRole("button", {
+              name: copy.execution.actions.retryAccount,
+              exact: true,
+            }),
+          ).toHaveCount(0)
+          if (process.env.AAH_VISUAL_CAPTURE_DIR)
+            await row.screenshot({
+              path: testInfo.outputPath(
+                `endpoint-${name.startsWith("Legacy") ? "legacy" : "new"}-${language}-${width}.png`,
+              ),
+              animations: "disabled",
+            })
+        }
         const actions = row.getByRole("cell").last()
         await actions
           .getByRole("button", { name: common.actions.more, exact: true })
@@ -204,6 +302,25 @@ for (const language of ["zh-CN", "en"] as const) {
             exact: true,
           }),
         ).toBeInViewport()
+      }
+      await expect(
+        page.getByRole("columnheader", {
+          name: copy.execution.table.message,
+          exact: true,
+        }),
+      ).toHaveCount(1)
+      for (const header of await page.getByRole("columnheader").all()) {
+        if (await header.isVisible()) {
+          const dimensions = await header.evaluate((element) => ({
+            label: element.textContent,
+            content: element.scrollWidth,
+            available: element.clientWidth,
+          }))
+          expect(
+            dimensions.content,
+            `${dimensions.label} header at ${width}px`,
+          ).toBeLessThanOrEqual(dimensions.available)
+        }
       }
       const uncertain = page
         .getByRole("row")
@@ -238,10 +355,29 @@ for (const language of ["zh-CN", "en"] as const) {
         .filter({ hasText: common.actions.close })
         .click()
       await expect(page.getByRole("dialog")).toBeHidden()
+      const unresolved = page
+        .getByRole("row")
+        .filter({ hasText: "Unresolved Replay Account" })
+        .getByRole("cell")
+        .last()
+      await unresolved
+        .getByRole("button", { name: common.actions.more, exact: true })
+        .click()
+      await expect(
+        page.getByRole("menuitem", {
+          name: copy.execution.actions.checkOnSite,
+          exact: true,
+        }),
+      ).toHaveCount(1)
+      await page.keyboard.press("Escape")
       await page.screenshot({
         path: testInfo.outputPath(`result-actions-${language}-${width}.png`),
         animations: "disabled",
         fullPage: true,
+      })
+      await page.getByRole("table").screenshot({
+        path: testInfo.outputPath(`confirmed-results-${language}-${width}.png`),
+        animations: "disabled",
       })
     }
   })

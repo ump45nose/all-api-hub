@@ -15,6 +15,7 @@ import {
   type AccountKeyResourceEditor,
   type EditableResourceProjection,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
+import { RESOURCE_FIELD_TYPES } from "~/services/apiAdapters/contracts/resourceNative"
 
 type WorkflowInputs = {
   runtime: {
@@ -74,8 +75,12 @@ export function useAccountKeyResourceEditorOptionsWorkflow({
       )
       const dependencies =
         requestedField && "optionLoader" in requestedField
-          ? requestedField.optionLoader?.dependsOn ?? []
+          ? (requestedField.optionLoader?.dependsOn ?? [])
           : []
+      const preserveSelection =
+        requestedField && "optionLoader" in requestedField
+          ? requestedField.optionLoader?.preserveSelection === true
+          : false
       const dependencySignature = (projection: EditableResourceProjection) =>
         JSON.stringify(dependencies.map((dependency) => projection[dependency]))
       const signature = dependencySignature(requestedValues)
@@ -84,10 +89,10 @@ export function useAccountKeyResourceEditorOptionsWorkflow({
         (editorFieldDependencySignatures.current.get(fieldId) ??
           dependencySignature(currentEditorState.initialValues))
       editorFieldDependencySignatures.current.set(fieldId, signature)
-      // Loading options does not invalidate an existing selection. Only a
-      // dependency change clears it before the returned choices are known.
+      // Restriction editors can retain selections for explicit validation;
+      // other editors clear dependent values before their choices are known.
       const nextValues =
-        dependenciesChanged && requestedField
+        dependenciesChanged && requestedField && !preserveSelection
           ? resetInvalidOptionValue(
               requestedValues,
               currentEditorState.initialValues,
@@ -105,7 +110,7 @@ export function useAccountKeyResourceEditorOptionsWorkflow({
         return {
           ...current,
           values:
-            dependenciesChanged && field
+            dependenciesChanged && field && !preserveSelection
               ? resetInvalidOptionValue(
                   current.values,
                   current.initialValues,
@@ -144,7 +149,7 @@ export function useAccountKeyResourceEditorOptionsWorkflow({
                   )
                 : false
           const valuesWithInvalidOptionCleared =
-            field && hasInvalidOption
+            field && hasInvalidOption && !preserveSelection
               ? resetInvalidOptionValue(
                   current.values,
                   current.initialValues,
@@ -152,9 +157,18 @@ export function useAccountKeyResourceEditorOptionsWorkflow({
                   options,
                 )
               : current.values
+          const selectAll =
+            dependenciesChanged &&
+            field?.type === RESOURCE_FIELD_TYPES.MultiSelect &&
+            field.optionLoader?.selectAllOnDependencyChange
           return {
             ...current,
-            values: valuesWithInvalidOptionCleared,
+            values: selectAll
+              ? {
+                  ...current.values,
+                  [fieldId]: options.map((option) => option.value),
+                }
+              : valuesWithInvalidOptionCleared,
             optionsByField: {
               ...current.optionsByField,
               [fieldId]: options,

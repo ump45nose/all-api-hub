@@ -6,6 +6,11 @@ import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { SETTINGS_ANCHORS } from "~/constants/settingsAnchors"
 import { isUnknownAccountSiteType } from "~/constants/siteType"
 import {
+  buildCredentialRecoveryNavigationTarget,
+  hasCredentialRecoveryAuthenticationFailure,
+} from "~/features/AccountManagement/credentialRecovery/guidance"
+import { ACCOUNT_MANAGEMENT_ROUTE_PARAMS } from "~/features/AccountManagement/routeParams"
+import {
   getTempWindowFallbackSettingsAnchor,
   getTempWindowFallbackSettingsTab,
   isTempWindowFallbackReminderCode,
@@ -14,10 +19,12 @@ import { isAutoCheckinSkipReasonActionable } from "~/features/AutoCheckin/result
 import {
   OPTIONS_OVERVIEW_ATTENTION_CATEGORIES,
   OPTIONS_OVERVIEW_ATTENTION_KINDS,
+  OPTIONS_OVERVIEW_SEVERITIES,
 } from "~/features/OptionsOverview/ids"
 import {
   buildAccountNavigationTarget,
   buildBasicSettingsAnchorTarget,
+  buildSiteTypeEditTarget,
   buildTempWindowSettingsTarget,
 } from "~/features/OptionsOverview/navigationTargets"
 import type {
@@ -66,12 +73,12 @@ const CHECKIN_SKIP_TODO_GROUPS = [
 }[]
 
 const SEVERITY_ORDER: Record<
-  Exclude<OptionsOverviewSeverity, "success">,
+  Exclude<OptionsOverviewSeverity, typeof OPTIONS_OVERVIEW_SEVERITIES.Success>,
   number
 > = {
-  error: 0,
-  warning: 1,
-  info: 2,
+  [OPTIONS_OVERVIEW_SEVERITIES.Error]: 0,
+  [OPTIONS_OVERVIEW_SEVERITIES.Warning]: 1,
+  [OPTIONS_OVERVIEW_SEVERITIES.Info]: 2,
 }
 
 /**
@@ -103,7 +110,7 @@ export function buildAttentionItems(input: {
           id: `account:${account.id}:temp-window`,
           kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.accountTempWindowIssue,
           category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
-          severity: "warning",
+          severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
           titleOptions: { name: account.name },
           descriptionOptions: { reason: account.health.reason },
           target: buildTempWindowSettingsTarget({
@@ -123,7 +130,9 @@ export function buildAttentionItems(input: {
             : "warning",
         titleOptions: { name: account.name },
         descriptionOptions: { reason: account.health.reason },
-        target: buildAccountNavigationTarget(account.id),
+        target: hasCredentialRecoveryAuthenticationFailure(account)
+          ? buildCredentialRecoveryNavigationTarget(account.id)
+          : buildAccountNavigationTarget(account.id),
       }
     },
   )
@@ -143,7 +152,7 @@ export function buildAttentionItems(input: {
       id: `checkin:${account.id}:site-type-mismatch`,
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.siteTypeMismatch,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
-      severity: "warning",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
       titleOptions: { name: account.name },
       descriptionOptions: {
         storedType: mismatch.storedSiteType,
@@ -153,6 +162,7 @@ export function buildAttentionItems(input: {
     })
   }
 
+  const blockedUnknownIds = new Set<string>()
   if (automaticExecutionEnabled) {
     for (const account of accounts) {
       if (
@@ -166,6 +176,7 @@ export function buildAttentionItems(input: {
         config: account.checkIn,
         siteType: account.siteType,
         siteUrl: account.baseUrl,
+        authType: account.authType,
         accountDisabled: account.disabled,
         globalAutomaticExecutionEnabled: automaticExecutionEnabled,
       })
@@ -177,13 +188,14 @@ export function buildAttentionItems(input: {
       }
 
       if (isUnknownAccountSiteType(account.siteType)) {
+        blockedUnknownIds.add(account.id)
         items.push({
           id: `checkin:${account.id}:site-type-unknown`,
           kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.siteTypeUnknown,
           category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
-          severity: "warning",
+          severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
           titleOptions: { name: account.name },
-          target: buildAccountNavigationTarget(account.id),
+          target: buildSiteTypeEditTarget(account.id),
         })
         continue
       }
@@ -202,7 +214,7 @@ export function buildAttentionItems(input: {
         id: `checkin:${account.id}:method-unresolved`,
         kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.checkInMethodUnresolved,
         category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.automation,
-        severity: "warning",
+        severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
         titleOptions: { name: account.name },
         target: buildAccountNavigationTarget(account.id),
       })
@@ -227,7 +239,7 @@ export function buildAttentionItems(input: {
         id: group.id,
         kind: group.kind,
         category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.automation,
-        severity: "warning",
+        severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
         titleOptions: { total },
         target: { menuItemId: MENU_ITEM_IDS.AUTO_CHECKIN },
       })
@@ -243,11 +255,43 @@ export function buildAttentionItems(input: {
         id: "auto-checkin:globally-disabled",
         kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.autoCheckinGloballyDisabled,
         category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.automation,
-        severity: "warning",
+        severity: OPTIONS_OVERVIEW_SEVERITIES.Warning,
         descriptionOptions: { total: pausedAccountCount },
         target: buildBasicSettingsAnchorTarget(SETTINGS_ANCHORS.AUTO_CHECKIN),
       })
     }
+  }
+
+  const unresolved = accounts.filter(
+    (account) =>
+      !account.disabled &&
+      isUnknownAccountSiteType(account.siteType) &&
+      !blockedUnknownIds.has(account.id),
+  )
+  const [first] = unresolved
+  if (first) {
+    const grouped = unresolved.length > 1
+    items.push({
+      id: grouped
+        ? "accounts:site-type-unknown"
+        : `account:${first.id}:site-type-unknown`,
+      category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
+      kind: grouped
+        ? OPTIONS_OVERVIEW_ATTENTION_KINDS.siteTypeUnknownGroup
+        : OPTIONS_OVERVIEW_ATTENTION_KINDS.siteTypeUnknown,
+      titleOptions: grouped
+        ? { total: unresolved.length }
+        : { name: first.name },
+      target: grouped
+        ? {
+            menuItemId: MENU_ITEM_IDS.ACCOUNT,
+            params: {
+              [ACCOUNT_MANAGEMENT_ROUTE_PARAMS.SiteTypeFilter]: first.siteType,
+            },
+          }
+        : buildSiteTypeEditTarget(first.id),
+    })
   }
 
   if (
@@ -258,7 +302,7 @@ export function buildAttentionItems(input: {
       id: "usage:pending-refresh",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.usageRefreshPending,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.data,
-      severity: "info",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
       titleOptions: { total: input.usageRefreshPendingCount },
       target: buildAccountNavigationTarget(),
     })
@@ -270,7 +314,7 @@ export function buildAttentionItems(input: {
       id: "announcements:unread",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.unreadSiteAnnouncements,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.automation,
-      severity: "info",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
       titleOptions: { total: unreadAnnouncementCount },
       target: { menuItemId: MENU_ITEM_IDS.SITE_ANNOUNCEMENTS },
     })
@@ -284,7 +328,7 @@ export function buildAttentionItems(input: {
         id: "setup:add-account",
         kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.addAccount,
         category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
-        severity: "info",
+        severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
         target: buildAccountNavigationTarget(),
       })
     } else if (input.enabledAccountCount === 0) {
@@ -292,7 +336,7 @@ export function buildAttentionItems(input: {
         id: "accounts:all-disabled",
         kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.accountsAllDisabled,
         category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.accounts,
-        severity: "info",
+        severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
         titleOptions: { total: totalAccountCount },
         target: buildAccountNavigationTarget(),
       })
@@ -304,7 +348,7 @@ export function buildAttentionItems(input: {
       id: "setup:add-profile",
       kind: OPTIONS_OVERVIEW_ATTENTION_KINDS.addProfile,
       category: OPTIONS_OVERVIEW_ATTENTION_CATEGORIES.credentials,
-      severity: "info",
+      severity: OPTIONS_OVERVIEW_SEVERITIES.Info,
       target: { menuItemId: MENU_ITEM_IDS.API_CREDENTIAL_PROFILES },
     })
   }

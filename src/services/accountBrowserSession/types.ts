@@ -20,6 +20,11 @@ export type AccountBrowserSessionSource =
 
 export type AccountBrowserSessionFetchContext = ApiServiceFetchContext
 
+export type AccountBrowserSessionScope = ApiTransportBrowserFetchContext & {
+  /** With no explicit cookie store, accept only the browser's default partition. */
+  defaultCookieStoreOnly?: boolean
+}
+
 export type AccountBrowserSession = {
   source: AccountBrowserSessionSource
   siteType: AccountSiteType
@@ -29,6 +34,7 @@ export type AccountBrowserSession = {
   accessToken?: string
   transientAuth?: ContentSessionTransientAuth
   sub2apiAuth?: Sub2ApiAuthConfig
+  sub2apiWebsiteSessionBound?: true
   kimiOpenPlatformAuth?: KimiOpenPlatformAuthConfig
   fetchContext?: AccountBrowserSessionFetchContext
 }
@@ -47,6 +53,8 @@ export type AccountBrowserSessionErrorHandler = (
 ) => void
 
 export type ReadAccountBrowserSessionFromTabOptions = {
+  /** Rechecked locally before each tab message, including receiver retries. */
+  isCurrent?: () => boolean
   diagnostics?: AccountDetectionDiagnostics
   tabId: number
   baseUrl: string
@@ -59,7 +67,7 @@ export type ReadAccountBrowserSessionFromTabOptions = {
   fetchContext?: AccountBrowserSessionFetchContext
   /** Enables registered unknown-site session probes for explicit current-tab onboarding. */
   allowSessionProbe?: boolean
-  /** Bind a recovered tab read to the origin selected before script injection. */
+  /** Bind the session read to the selected origin before any extractor runs. */
   expectedOrigin?: string
   /** Carries caller intent for downstream temp-context workflows; tab reads do not consume it. */
   protectionBypassExecution?: ProtectionBypassExecution
@@ -70,9 +78,11 @@ export type ReadAccountBrowserSessionFromExistingTabsOptions = {
   diagnostics?: AccountDetectionDiagnostics
   baseUrl: string
   siteType: AccountSiteType
-  browserContext?: ApiTransportBrowserFetchContext
+  browserContext?: AccountBrowserSessionScope
   /** Reuse a tab query snapshot; origin and browser context are still checked. */
   candidateTabs?: readonly browser.tabs.Tab[]
+  /** Stops the local candidate scan when its caller abandons the request. */
+  isCurrent?: () => boolean
   isUsableSession?: AccountBrowserSessionPredicate
   protectionBypassExecution?: ProtectionBypassExecution
   onError?: AccountBrowserSessionErrorHandler
@@ -98,6 +108,7 @@ export type ResolveAccountBrowserSessionOptions = {
   baseUrl: string
   siteType: AccountSiteType
   currentTab?: ApiTransportBrowserFetchContext & { tabId: number }
+  browserContext?: AccountBrowserSessionScope
   useExistingTabs?: boolean
   useTempWindow?: boolean
   tempWindowRequestSource?: TempWindowRequestSource

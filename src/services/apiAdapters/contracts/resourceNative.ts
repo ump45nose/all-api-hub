@@ -1,4 +1,5 @@
 import type { ApiOperationContext } from "~/services/apiTransport/operationContext"
+import type { RequestOutcome } from "~/types/requestHistory"
 
 export const RESOURCE_FIELD_TYPES = {
   Text: "text",
@@ -55,6 +56,7 @@ export const RESOURCE_FAILURE_CODES = {
 
 export const RESOURCE_FAILURE_RECOVERY_HINTS = {
   InteractiveVerification: "interactive_verification",
+  KeyRevealPermission: "key_reveal_permission",
 } as const
 
 export const RESOURCE_FIELD_ISSUE_CODES = {
@@ -74,6 +76,8 @@ export type ResourceSecretReplacementBlockReason =
 
 export type ResourceOperationOptions = {
   signal?: AbortSignal
+  /** Only guards admission to a write. Never cancel a dispatched request or its readback. */
+  beforeDispatchSignal?: AbortSignal
   operationContext?: ApiOperationContext
 }
 
@@ -172,8 +176,7 @@ export type ResourceFieldIssue = {
 }
 
 export type ResourceValidationResult =
-  | { valid: true }
-  | { valid: false; issues: readonly ResourceFieldIssue[] }
+  { valid: true } | { valid: false; issues: readonly ResourceFieldIssue[] }
 
 export type ResourceFieldOption = {
   value: string
@@ -181,6 +184,16 @@ export type ResourceFieldOption = {
   secondaryLabel?: string
   badgeLabel?: string
   description?: string
+  /** Reported samples, oldest first. An empty array explicitly means no history. */
+  requestHistory?: readonly RequestOutcome[]
+  /** Keep actionable availability guidance visible even when details collapse. */
+  disabledReason?: string
+  /** Provider-neutral grouping and read-only choice facts for rich selection. */
+  category?: { id: string; label: string; order?: number }
+  facts?: Readonly<Record<string, string | number | boolean>>
+  disabled?: boolean
+  /** Prevent adding this option while allowing an existing selection to be removed. */
+  selectionDisabled?: boolean
 }
 
 type ResourceFieldOptionLoadTrigger =
@@ -202,6 +215,10 @@ type ResourceSelectFieldDescriptor = ResourceFieldDescriptorBase & {
   allowCustom?: boolean
   optionLoader?: {
     dependsOn: readonly string[]
+    /** Keep selections for adapter validation; clearing can broaden an access restriction. */
+    preserveSelection?: boolean
+    /** Select the new scope only after its options have loaded. */
+    selectAllOnDependencyChange?: boolean
     /** Manual loading is useful when dependencies include credentials or remote probes. */
     trigger?: ResourceFieldOptionLoadTrigger
   }
@@ -244,11 +261,29 @@ export type ResourceFailure = {
   message?: string
   /** Adapter-sanitized upstream identifier safe for the affected user's private UI. */
   upstreamCode?: string
+  /** The transport reported HTTP 429, independently of the provider's own code. */
+  rateLimited?: boolean
   fieldIssues?: readonly ResourceFieldIssue[]
 }
 
+export const NATIVE_RESOURCE_MUTATION_CERTAINTIES = {
+  Applied: "applied",
+  NotApplied: "not-applied",
+  PossiblyApplied: "possibly-applied",
+  PartiallyApplied: "partially-applied",
+} as const
+
 export type NativeResourceMutationResult<T, TFailure> =
-  | { certainty: "applied"; value: T }
-  | { certainty: "not-applied"; failure: TFailure }
-  | { certainty: "possibly-applied"; failure: TFailure }
-  | { certainty: "partially-applied"; failure: TFailure }
+  | { certainty: typeof NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied; value: T }
+  | {
+      certainty: typeof NATIVE_RESOURCE_MUTATION_CERTAINTIES.NotApplied
+      failure: TFailure
+    }
+  | {
+      certainty: typeof NATIVE_RESOURCE_MUTATION_CERTAINTIES.PossiblyApplied
+      failure: TFailure
+    }
+  | {
+      certainty: typeof NATIVE_RESOURCE_MUTATION_CERTAINTIES.PartiallyApplied
+      failure: TFailure
+    }

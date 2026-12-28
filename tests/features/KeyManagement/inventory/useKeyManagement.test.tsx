@@ -101,6 +101,18 @@ describe("useKeyManagement singleton credentials and selection", () => {
     })
   })
 
+  it("excludes balance-only accounts from inventory and direct selection", () => {
+    const reader = createAccount({
+      id: "reader",
+      siteType: SITE_TYPES.WORKBUDDY,
+    })
+    setAccounts([reader, native, account])
+    const { result } = renderSelected(reader.id)
+    expect(result.current.displayData).toEqual([native, account])
+    expect(result.current.selectedAccount).toBe("")
+    expect(fetchCredential).not.toHaveBeenCalled()
+  })
+
   it("leaves native inventory and progress to its controller", async () => {
     const { result } = renderSelected(native.id)
     await waitFor(() => expect(result.current.selectedAccount).toBe(native.id))
@@ -128,13 +140,25 @@ describe("useKeyManagement singleton credentials and selection", () => {
     )
   })
 
-  it("filters by public label and never by the plaintext secret", async () => {
+  it("searches the service credential secret and keeps account-summary counts aligned", async () => {
     const { result } = renderSelected()
     await waitFor(() => expect(result.current.entries).toHaveLength(1))
     act(() => result.current.setSearchTerm("private-service"))
-    expect(result.current.filteredEntries).toEqual([])
+    expect(result.current.filteredEntries).toHaveLength(1)
+    expect(
+      result.current.accountSummaryItems.find(
+        (item) => item.accountId === account.id,
+      )?.count,
+    ).toBe(1)
     act(() => result.current.setSearchTerm(" cOdEx "))
     expect(result.current.filteredEntries).toHaveLength(1)
+    act(() => result.current.setSearchTerm("no matching credential"))
+    expect(result.current.filteredEntries).toHaveLength(0)
+    expect(
+      result.current.accountSummaryItems.find(
+        (item) => item.accountId === account.id,
+      )?.count,
+    ).toBe(1)
   })
 
   it("marks unsupported accounts explicitly", async () => {
@@ -423,9 +447,7 @@ describe("useKeyManagement singleton credentials and selection", () => {
       await waitFor(() => expect(result.current.isLoading).toBe(false))
       await act(async () => result.current.copyServiceCredential(account))
       expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
-      expect(toast.error).toHaveBeenCalledWith(
-        "keyManagement:messages.copyFailed",
-      )
+      expect(toast.error).toHaveBeenCalledWith("common:feedback.copyFailed")
     },
   )
 
@@ -527,32 +549,38 @@ describe("useKeyManagement singleton credentials and selection", () => {
     )
   })
 
-  it("keeps clipboard failures generic and ignores stale completion feedback", async () => {
-    const { result } = renderHook(() => useKeyManagement(), { wrapper })
-    act(() => result.current.setSelectedAccount(account.id))
-    await waitFor(() => expect(result.current.entries).toHaveLength(1))
-    vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(
-      new Error("private-service-secret"),
-    )
-    await act(async () => {
-      await result.current.copyServiceCredential(account)
-    })
-    expect(toast.error).toHaveBeenCalledWith(
-      "keyManagement:messages.copyFailed",
-    )
-    const pending = deferred<void>()
-    vi.mocked(navigator.clipboard.writeText).mockReturnValueOnce(
-      pending.promise,
-    )
-    let copying!: Promise<void>
-    act(() => {
-      copying = result.current.copyServiceCredential(account)
-    })
-    act(() => result.current.setSelectedAccount(native.id))
-    await act(async () => {
-      pending.resolve()
-      await copying
-    })
-    expect(toast.success).not.toHaveBeenCalled()
-  })
+  it.each(["resolves", "rejects"])(
+    "keeps clipboard failures generic and ignores stale feedback when a copy %s",
+    async (outcome) => {
+      const { result } = renderHook(() => useKeyManagement(), { wrapper })
+      act(() => result.current.setSelectedAccount(account.id))
+      await waitFor(() => expect(result.current.entries).toHaveLength(1))
+      vi.mocked(navigator.clipboard.writeText).mockRejectedValueOnce(
+        new Error("private-service-secret"),
+      )
+      await act(async () => {
+        await result.current.copyServiceCredential(account)
+      })
+      expect(toast.error).toHaveBeenCalledWith("common:feedback.copyFailed")
+      const pending = deferred<void>()
+      vi.mocked(navigator.clipboard.writeText).mockReturnValueOnce(
+        pending.promise,
+      )
+      let copying!: Promise<void>
+      act(() => {
+        copying = result.current.copyServiceCredential(account)
+      })
+      act(() => result.current.setSelectedAccount(native.id))
+      await act(async () => {
+        if (outcome === "rejects") {
+          pending.reject(new Error("clipboard unavailable"))
+        } else {
+          pending.resolve()
+        }
+        await copying
+      })
+      expect(toast.error).toHaveBeenCalledTimes(1)
+      expect(toast.success).not.toHaveBeenCalled()
+    },
+  )
 })

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { Tabs } from "~/components/ui"
 import ModelList from "~/entrypoints/options/pages/ModelList"
+import { MODEL_LIST_FALLBACK_STATUS_SCOPES } from "~/features/ModelList/catalog/modelDataTypes"
 import {
   createAccountSource,
   createAllAccountsSource,
@@ -16,6 +17,7 @@ import { MODEL_GROUP_ACCESS_STATES } from "~/features/ModelList/groups/groupCont
 import type { CalculatedModelItem } from "~/features/ModelList/presentation/modelListItems"
 import { MODEL_LIST_BILLING_MODES } from "~/features/ModelList/pricing/billingModes"
 import { DEFAULT_MODEL_LIST_VERIFICATION_RESULT_FILTERS } from "~/features/ModelList/verification/verificationResultFilters"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
 import { CALCULATED_PRICE_KINDS } from "~/services/modelPricing/pricingConstants"
 import { MODEL_VENDOR_FILTER_VALUES } from "~/services/models/modelVendor"
 import {
@@ -26,7 +28,9 @@ import {
 } from "~/services/productAnalytics/contracts"
 import { API_TYPES } from "~/services/verification/aiApiVerification"
 import { AuthTypeEnum } from "~/types"
+import { buildNewApiRuntimeKey } from "~~/tests/test-utils/accountKeyFixtures"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
+import { buildNewApiToken } from "~~/tests/test-utils/factories"
 import { buildAIHubMixModelListSource } from "~~/tests/test-utils/modelListSource"
 import { render, screen } from "~~/tests/test-utils/render"
 
@@ -98,7 +102,7 @@ const ACCOUNT_PRICING_CONTEXT = {
     success: true,
     data: [],
     groupRatios: {},
-    groupAccess: { kind: "not-applicable" as const },
+    groupAccess: { kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.NOT_APPLICABLE },
   },
 }
 const ACCOUNT_SOURCE = createAccountSource(ACCOUNT)
@@ -176,7 +180,7 @@ vi.mock("~/features/ModelList/catalog/AccountSummaryBar", () => ({
           data-has-data={String(item.hasData)}
         >
           Summary Status {item.name}:
-          {item.isLoading ? "loading" : item.errorType ?? item.count}
+          {item.isLoading ? "loading" : (item.errorType ?? item.count)}
         </div>
       ))}
       {items.map((item: any) => (
@@ -204,8 +208,14 @@ vi.mock("~/features/ModelList/verification/BatchVerifyModelsDialog", () => ({
 }))
 
 vi.mock("~/features/ModelList/filtering/ControlPanel", () => ({
-  ControlPanel: ({ totalModels, filteredModels, onBatchVerifyModels }: any) => (
+  ControlPanel: ({
+    accountFilters,
+    totalModels,
+    filteredModels,
+    onBatchVerifyModels,
+  }: any) => (
     <div>
+      {accountFilters}
       Control Panel total:{totalModels} filtered:{filteredModels.length}
       {onBatchVerifyModels ? (
         <button type="button" onClick={onBatchVerifyModels}>
@@ -223,8 +233,11 @@ vi.mock("~/features/ModelList/presentation/Footer", () => ({
 }))
 
 vi.mock("~/features/ModelList/catalog/ProviderTabs", () => ({
-  ProviderTabs: ({ children, effectiveSelectedVendor }: any) => (
-    <Tabs value={effectiveSelectedVendor}>{children}</Tabs>
+  ProviderTabs: ({ children, effectiveSelectedVendor, renderToolbar }: any) => (
+    <Tabs value={effectiveSelectedVendor}>
+      {renderToolbar(null)}
+      {children}
+    </Tabs>
   ),
 }))
 
@@ -255,7 +268,7 @@ vi.mock("~/features/ModelList/presentation/ModelDisplay", () => ({
       </button>
       <button
         type="button"
-        onClick={() => onVerifyCliSupport(ACCOUNT_SOURCE, "gpt-4")}
+        onClick={() => onVerifyCliSupport(ACCOUNT_SOURCE, "gpt-4", ["vip"])}
       >
         Verify CLI account
       </button>
@@ -298,10 +311,11 @@ vi.mock("~/features/Verification/cli", () => ({
     account,
     profile,
     initialModelId,
+    modelEnableGroups,
     onClose,
   }: any) => (
     <div>
-      <div>
+      <div data-model-groups={JSON.stringify(modelEnableGroups ?? [])}>
         Verify CLI Dialog{" "}
         {account ? `account:${account.id}` : `profile:${profile.id}`}:
         {initialModelId}
@@ -354,6 +368,7 @@ function buildState(overrides: Record<string, any> = {}) {
     currentAccount: ACCOUNT,
     sourceCapabilities: ACCOUNT_SOURCE.capabilities,
 
+    allAccountsExcludedGroupsByAccountId: {},
     selectedSourceValue: ACCOUNT_SOURCE.value,
     setSelectedSourceValue: vi.fn(),
     searchTerm: "",
@@ -372,8 +387,8 @@ function buildState(overrides: Record<string, any> = {}) {
     selectedVerificationResults: DEFAULT_MODEL_LIST_VERIFICATION_RESULT_FILTERS,
     setSelectedVerificationResults: vi.fn(),
 
-    showRealPrice: false,
-    setShowRealPrice: vi.fn(),
+    currencyDisplay: "original",
+    setCurrencyDisplay: vi.fn(),
     showEndpointTypes: false,
     setShowEndpointTypes: vi.fn(),
 
@@ -411,6 +426,12 @@ function buildState(overrides: Record<string, any> = {}) {
     setAllAccountsFilterAccountIds: mockSetAllAccountsFilterAccountIds,
     ...overrides,
   }
+  state.totalModels ??=
+    state.pricingData?.data.length ??
+    state.pricingContexts.flatMap(
+      ({ pricing }: { pricing: { data: unknown[] } }) => pricing.data,
+    ).length
+  state.missingPriceCount ??= 0
   state.filteredModels = state.filteredModels.map(withGroupContexts)
   state.baseFilteredModels = state.baseFilteredModels.map(withGroupContexts)
   state.getFilteredModels ??= vi.fn(() => state.filteredModels)
@@ -517,7 +538,7 @@ describe("ModelList page flows", () => {
     expect(loadPricingData).toHaveBeenCalledTimes(1)
   })
 
-  it("shows the fallback notice and toggles the all-accounts summary filter", async () => {
+  it("keeps account-key controls out of aggregate views and toggles the all-accounts summary filter", async () => {
     const user = userEvent.setup()
 
     mockUseModelListData.mockReturnValue(
@@ -563,8 +584,8 @@ describe("ModelList page flows", () => {
     })
 
     expect(
-      await screen.findByText("modelList:fallbackSourceNotice.title"),
-    ).toBeInTheDocument()
+      screen.queryByText("modelList:status.fallback.title"),
+    ).not.toBeInTheDocument()
     expect(
       screen.getByText("Account Summary Bar active:none"),
     ).toBeInTheDocument()
@@ -636,7 +657,10 @@ describe("ModelList page flows", () => {
           success: true,
           data: [{ model_name: "gpt-aihubmix" }],
           groupRatios: {},
-          groupAccess: { kind: "authoritative", usableGroups: [] },
+          groupAccess: {
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+            usableGroups: [],
+          },
         },
         baseFilteredModels: [
           {
@@ -659,8 +683,105 @@ describe("ModelList page flows", () => {
       screen.getByText("modelList:providerCatalogFallbackNotice.description"),
     ).toBeInTheDocument()
     expect(
-      screen.queryByText("modelList:fallbackSourceNotice.title"),
+      screen.queryByText("modelList:status.fallback.title"),
     ).not.toBeInTheDocument()
+  })
+
+  it("retries the primary source when a refresh fails with retained rows", async () => {
+    const user = userEvent.setup()
+    const retryPrimary = vi.fn()
+    const loadPricingData = vi.fn()
+    mockUseModelListData.mockReturnValue(
+      buildState({
+        loadErrorMessage: "Refresh failed",
+        loadPricingData,
+        accountFallback: { retryPrimary },
+      }),
+    )
+    render(<ModelList />, {
+      withUserPreferencesProvider: false,
+      withThemeProvider: false,
+    })
+    await user.click(await screen.findByRole("button", { name: "Retry load" }))
+    expect(retryPrimary).toHaveBeenCalledOnce()
+    expect(loadPricingData).not.toHaveBeenCalled()
+  })
+
+  it("keeps the active key and switch control when retrying the plaza fails browser proof", async () => {
+    const account = { ...ACCOUNT, siteType: "sub2api" }
+    mockUseModelListData.mockReturnValue(
+      buildState({
+        currentAccount: account,
+        selectedSource: createAccountSource(account),
+        isFallbackCatalogActive: true,
+        isBrowserProofError: true,
+        loadErrorMessage: "Proof rejected",
+        accountFallback: {
+          isActive: true,
+          statusScope: MODEL_LIST_FALLBACK_STATUS_SCOPES.Account,
+          runtimeKeys: [],
+          activeRuntimeKeyName: "Active key",
+        },
+      }),
+    )
+    render(<ModelList />, {
+      withUserPreferencesProvider: false,
+      withThemeProvider: false,
+    })
+    expect(
+      await screen.findByRole("button", { name: "Retry load" }),
+    ).toBeVisible()
+    expect(screen.getByTitle("Active key")).toBeVisible()
+    expect(
+      screen.getByRole("combobox", {
+        name: "modelList:status.fallback.switchKey",
+      }),
+    ).toBeVisible()
+  })
+
+  it("keeps the active key visible and retries only the failed switch", async () => {
+    const user = userEvent.setup()
+    const loadCatalog = vi.fn()
+    const active = buildNewApiRuntimeKey(
+      ACCOUNT,
+      buildNewApiToken({ id: 1, name: "Active key" }),
+    )
+    const failed = buildNewApiRuntimeKey(
+      ACCOUNT,
+      buildNewApiToken({ id: 2, name: "Backup key" }),
+    )
+    mockUseModelListData.mockReturnValue(
+      buildState({
+        isFallbackCatalogActive: true,
+        accountFallback: {
+          isActive: true,
+          statusScope: MODEL_LIST_FALLBACK_STATUS_SCOPES.Account,
+          runtimeKeys: [active, failed],
+          activeRuntimeKeyName: active.label,
+          selectedRuntimeKeyId: active.id,
+          failedRuntimeKeyId: failed.id,
+          catalogLoadErrorMessage: "Switch failed",
+          loadCatalog,
+        },
+      }),
+    )
+    render(<ModelList />, {
+      withUserPreferencesProvider: false,
+      withThemeProvider: false,
+    })
+    expect(await screen.findByRole("alert")).toHaveTextContent(failed.label)
+    expect(screen.getByTitle(active.label)).toBeVisible()
+    await user.click(
+      screen.getByRole("button", { name: "common:actions.retry" }),
+    )
+    expect(loadCatalog).toHaveBeenCalledExactlyOnceWith(failed.id)
+    await user.click(
+      screen.getByRole("combobox", {
+        name: "modelList:status.fallback.switchKey",
+      }),
+    )
+    await user.click(await screen.findByRole("option", { name: /Backup key/ }))
+    expect(loadCatalog).toHaveBeenNthCalledWith(2, failed.id)
   })
 
   it("labels runtime-key fallback catalogs separately from token-management fallback catalogs", async () => {
@@ -678,12 +799,20 @@ describe("ModelList page flows", () => {
           supportsPricing: false,
         },
         isFallbackCatalogActive: true,
-        fallbackRuntimeKeyName: "SharedChat service credential",
+        accountFallback: {
+          isActive: true,
+          statusScope: MODEL_LIST_FALLBACK_STATUS_SCOPES.RuntimeKey,
+          runtimeKeys: [],
+          activeRuntimeKeyName: "SharedChat service credential",
+        },
         pricingData: {
           success: true,
           data: [{ model_name: "gpt-runtime" }],
           groupRatios: {},
-          groupAccess: { kind: "authoritative", usableGroups: [] },
+          groupAccess: {
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+            usableGroups: [],
+          },
         },
         baseFilteredModels: [
           {
@@ -700,15 +829,16 @@ describe("ModelList page flows", () => {
     })
 
     expect(
-      await screen.findByText("modelList:runtimeKeyFallbackSourceNotice.title"),
+      await screen.findByText(/SharedChat service credential/),
     ).toBeInTheDocument()
     expect(
-      screen.getByText("modelList:runtimeKeyFallbackSourceNotice.description", {
-        exact: false,
-      }),
-    ).toBeInTheDocument()
+      screen.getByText("modelList:status.fallback.discovery"),
+    ).toBeVisible()
     expect(
-      screen.queryByText("modelList:fallbackSourceNotice.title"),
+      screen.queryByRole("button", { name: /status.fallback.account/ }),
+    ).toBeNull()
+    expect(
+      screen.queryByText("modelList:status.fallback.title"),
     ).not.toBeInTheDocument()
   })
 
@@ -1012,7 +1142,7 @@ describe("ModelList page flows", () => {
     ).toEqual(["Summary Primary Account:1", "Summary Backup Account:3"])
   })
 
-  it("aggregates total model count from all account pricing contexts", async () => {
+  it("shows aggregate and filtered counts in the control panel", async () => {
     mockUseModelListData.mockReturnValue(
       buildState({
         selectedSource: ALL_ACCOUNTS_SOURCE,
@@ -1091,7 +1221,7 @@ describe("ModelList page flows", () => {
     const setSortMode = vi.fn()
     const setSelectedBillingMode = vi.fn()
     const setSelectedGroups = vi.fn()
-    const setShowRealPrice = vi.fn()
+    const setCurrencyDisplay = vi.fn()
 
     mockUseModelListData.mockReturnValue(
       buildState({
@@ -1099,7 +1229,7 @@ describe("ModelList page flows", () => {
         setSortMode,
         setSelectedBillingMode,
         setSelectedGroups,
-        setShowRealPrice,
+        setCurrencyDisplay,
       }),
     )
 
@@ -1125,7 +1255,7 @@ describe("ModelList page flows", () => {
       MODEL_LIST_BILLING_MODES.ALL,
     )
     expect(setSelectedGroups).toHaveBeenCalledWith([])
-    expect(setShowRealPrice).toHaveBeenCalledWith(true)
+    expect(setCurrencyDisplay).not.toHaveBeenCalled()
     expect(mockTrackProductAnalyticsActionCompleted).toHaveBeenCalledWith(
       expect.objectContaining({
         featureId: PRODUCT_ANALYTICS_FEATURE_IDS.ModelList,
@@ -1143,7 +1273,7 @@ describe("ModelList page flows", () => {
     const setSortMode = vi.fn()
     const setSelectedBillingMode = vi.fn()
     const setSelectedGroups = vi.fn()
-    const setShowRealPrice = vi.fn()
+    const setCurrencyDisplay = vi.fn()
 
     mockUseModelListData.mockReturnValue(
       buildState({
@@ -1155,7 +1285,7 @@ describe("ModelList page flows", () => {
         setSortMode,
         setSelectedBillingMode,
         setSelectedGroups,
-        setShowRealPrice,
+        setCurrencyDisplay,
         pricingData: null,
         filteredModels: [],
         baseFilteredModels: [],
@@ -1187,7 +1317,7 @@ describe("ModelList page flows", () => {
       MODEL_LIST_BILLING_MODES.ALL,
     )
     expect(setSelectedGroups).toHaveBeenCalledWith([])
-    expect(setShowRealPrice).toHaveBeenCalledWith(true)
+    expect(setCurrencyDisplay).not.toHaveBeenCalled()
   })
 
   it("hides the page comparison shortcut when comparison is already active", async () => {
@@ -1200,9 +1330,11 @@ describe("ModelList page flows", () => {
         sortMode: MODEL_LIST_SORT_MODES.MODEL_CHEAPEST_FIRST,
         selectedBillingMode: MODEL_LIST_BILLING_MODES.ALL,
         selectedGroups: [],
-        showRealPrice: true,
+        currencyDisplay: "USD",
         pricingData: null,
-        pricingContexts: [{ account: ACCOUNT, pricing: { data: [] } }],
+        pricingContexts: [
+          { account: ACCOUNT, pricing: { data: [{ model_name: "gpt-4" }] } },
+        ],
       }),
     )
 
@@ -1450,6 +1582,24 @@ describe("ModelList page flows", () => {
         sourceCapabilities: ALL_ACCOUNTS_SOURCE.capabilities,
         pricingData: null,
         pricingContexts: [ACCOUNT_PRICING_CONTEXT],
+        accountSummaryCountsByAccountId: new Map([
+          [ACCOUNT.id, 1],
+          [SECOND_ACCOUNT.id, 2],
+        ]),
+        accountQueryStates: [
+          {
+            account: ACCOUNT,
+            isLoading: false,
+            hasError: false,
+            errorType: undefined,
+          },
+          {
+            account: SECOND_ACCOUNT,
+            isLoading: false,
+            hasError: false,
+            errorType: undefined,
+          },
+        ],
       }),
     )
 
@@ -1468,6 +1618,36 @@ describe("ModelList page flows", () => {
     expect(
       mockSetAllAccountsFilterAccountIds.mock.calls.at(-1)?.[0]([]),
     ).toEqual([ACCOUNT.id])
+  })
+
+  it("does not expose row account filtering in all-accounts view when only one account is present", () => {
+    mockUseModelListData.mockReturnValue(
+      buildState({
+        accounts: [ACCOUNT],
+        selectedSource: ALL_ACCOUNTS_SOURCE,
+        selectedSourceValue: ALL_ACCOUNTS_SOURCE.value,
+        currentAccount: null,
+        sourceCapabilities: ALL_ACCOUNTS_SOURCE.capabilities,
+        pricingData: null,
+        pricingContexts: [ACCOUNT_PRICING_CONTEXT],
+        accountSummaryCountsByAccountId: new Map([[ACCOUNT.id, 1]]),
+        accountQueryStates: [
+          {
+            account: ACCOUNT,
+            isLoading: false,
+            hasError: false,
+            errorType: undefined,
+          },
+        ],
+      }),
+    )
+
+    render(<ModelList />, {
+      withUserPreferencesProvider: false,
+      withThemeProvider: false,
+    })
+
+    expect(screen.queryByRole("button", { name: "Filter account" })).toBeNull()
   })
 
   it("does not expose row account filtering outside the all-accounts view", () => {
@@ -1505,7 +1685,7 @@ describe("ModelList page flows", () => {
     await user.click(screen.getByRole("button", { name: "Verify CLI account" }))
     expect(
       await screen.findByText("Verify CLI Dialog account:acc-1:gpt-4"),
-    ).toBeInTheDocument()
+    ).toHaveAttribute("data-model-groups", '["vip"]')
     await user.click(screen.getByRole("button", { name: "Close verify CLI" }))
 
     await user.click(screen.getByRole("button", { name: "Verify CLI profile" }))
@@ -1513,6 +1693,6 @@ describe("ModelList page flows", () => {
       await screen.findByText(
         "Verify CLI Dialog profile:profile-1:claude-3-5-sonnet",
       ),
-    ).toBeInTheDocument()
+    ).toHaveAttribute("data-model-groups", "[]")
   })
 })

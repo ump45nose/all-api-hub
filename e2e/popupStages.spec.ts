@@ -30,7 +30,13 @@ test("shows the account workspace for a zero balance and keeps search misses dis
   ])
   await page.goto(`chrome-extension://${extensionId}/popup.html`)
   await waitForExtensionRoot(page)
-  await expect(page.getByText("Total Balance", { exact: true })).toBeVisible()
+  const totals = page.getByRole("region", {
+    name: "Financial totals",
+    exact: true,
+  })
+  await expect(totals.getByText("Balance", { exact: true })).toBeVisible()
+  await expect(totals).toContainText("Last known value")
+  await expect(totals).toContainText("$0.00")
   await expect(
     page.getByRole("button", { name: "Refresh", exact: true }),
   ).toBeVisible()
@@ -64,6 +70,7 @@ test("offers bookmark creation in the empty state without a duplicate toolbar", 
   await waitForExtensionRoot(page)
   await page.getByTestId(POPUP_TEST_IDS.bookmarksTab).click()
   await expect(page.getByText("No bookmarks yet")).toBeVisible()
+  await waitForExtensionRoot(page)
   await expect(
     page.getByTestId(POPUP_TEST_IDS.bookmarksPrimaryAction),
   ).toHaveCount(0)
@@ -100,7 +107,9 @@ test("guides the first account without empty statistics or account shortcuts", a
   await expect(
     page.getByRole("button", { name: "Quick check-in" }),
   ).toHaveCount(0)
-  await expect(page.getByText("Total Balance", { exact: true })).toHaveCount(0)
+  await expect(
+    page.getByRole("region", { name: "Financial totals", exact: true }),
+  ).toHaveCount(0)
   await expect(
     page.getByRole("button", { name: "Share overview snapshot", exact: true }),
   ).toHaveCount(0)
@@ -132,14 +141,11 @@ test("keeps an empty credential library focused on adding a credential", async (
   await waitForExtensionRoot(page)
   await page.getByTestId(POPUP_TEST_IDS.apiCredentialProfilesTab).click()
   await expect(page.getByText("No API credentials saved yet")).toBeVisible()
+  await waitForExtensionRoot(page)
   await expect(
     page.getByTestId(POPUP_TEST_IDS.apiCredentialProfilesPrimaryAction),
   ).toHaveCount(0)
-  await expect(
-    page.getByPlaceholder(
-      "Search by name, base URL, tag, source page, or notes",
-    ),
-  ).toHaveCount(0)
+  await expect(page.getByPlaceholder(/name, base URL/)).toHaveCount(0)
   await expect(page.getByRole("combobox")).toHaveCount(0)
   await expect(
     page.getByText("Total credentials", { exact: true }),

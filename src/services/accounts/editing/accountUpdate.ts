@@ -1,3 +1,4 @@
+import { getAccountLoginMethods } from "~/services/accountLogin/capabilities"
 import {
   createLoginProviderClaimGuard,
   LoginProviderClaimConflictError,
@@ -19,14 +20,28 @@ import {
   prepareAccountPersistenceIdentity,
   requireAccountDataCapability,
 } from "~/services/accounts/accountPersistence/shared"
+import {
+  ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS,
+  getAccountSiteProductProfile,
+} from "~/services/accounts/accountSiteProfile"
 import { accountMutations } from "~/services/accounts/accountStorage/accountMutations"
 import { accountQueries } from "~/services/accounts/accountStorage/accountQueries"
-import { AccountUpdateUserTimestampMode } from "~/services/accounts/editing/accountDefaults"
+import {
+  AccountUpdateUserTimestampMode,
+  applySiteAccountUpdates,
+} from "~/services/accounts/editing/accountDefaults"
 import { isValidAccount } from "~/services/accounts/editing/accountFormValidation"
+import { prepareAccountSiteMigration } from "~/services/accounts/editing/accountSiteMigration"
 import { fetchAccountDataWithCheckInStatus } from "~/services/accounts/refresh/fetchAccountData"
+import { isAnyRouterAccountMigration } from "~/services/accountSiteDefinitions/deployments"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
+import {
+  AccountWriteRejectedError,
+  type AccountWriteGuard,
+} from "~/services/core/accountWriteGuard"
 import { userPreferences } from "~/services/preferences/userPreferences"
-import { SiteHealthStatus, type SiteAccount } from "~/types"
+import { AuthTypeEnum, SiteHealthStatus, type SiteAccount } from "~/types"
 import type { AccountSaveResponse } from "~/types/serviceResponse"
 import type { DeepPartial } from "~/types/utils"
 import { t } from "~/utils/i18n/core"
@@ -53,7 +68,7 @@ async function saveCheckInDraft(
     )
     return saved ? { ok: true } : { ok: false, message: genericMessage }
   } catch (error) {
-    if (error instanceof LoginProviderClaimConflictError) {
+    if (error instanceof AccountWriteRejectedError) {
       return { ok: false, message: error.message }
     }
     return { ok: false, message: genericMessage }
@@ -73,7 +88,7 @@ export async function validateAndUpdateAccount(
     exchangeRate,
     notes,
     tagIds,
-    checkInConfig,
+    checkInConfig: requestedCheckInConfig,
     siteType,
     authType,
     cookieAuthSessionCookie,
@@ -83,6 +98,7 @@ export async function validateAndUpdateAccount(
     sub2apiAuth,
     aimlApiAuth,
     normalizedSiteType,
+    browserOwnedCookieSession,
     sessionCookieHeader,
   } = normalizeAccountSaveInput(request)
   const { accountId, options = {} } = request
@@ -90,7 +106,15 @@ export async function validateAndUpdateAccount(
   // 表单验证
   if (
     !isValidAccount({
+      url,
       loginChange: request.loginChange,
+      loginMethods: request.loginChange
+        ? getAccountLoginMethods({
+            site_type: normalizedSiteType,
+            site_url: url,
+            account_info: { id: userId, username },
+          })
+        : undefined,
       siteName,
       username,
       userId,
@@ -99,6 +123,9 @@ export async function validateAndUpdateAccount(
       accessToken,
       cookieAuthSessionCookie: sessionCookieHeader,
       exchangeRate,
+      manualBalanceUsd: options.migrationConfirmation
+        ? manualBalanceUsd
+        : undefined,
     })
   ) {
     return {
@@ -107,7 +134,7 @@ export async function validateAndUpdateAccount(
     }
   }
 
-  // Two enabled AgentRouter accounts cannot share one browser login context. The
+  // Automatic browser logins claim an identity within their account service. The
   // guard runs inside the account storage transaction below, so two concurrent
   // saves cannot both pass it.
   const loginProviderGuard = await createLoginProviderClaimGuard({
@@ -116,8 +143,12 @@ export async function validateAndUpdateAccount(
 
   const persistence =
     getSiteTypeCapabilities(normalizedSiteType).account?.persistence
+  const backupKey =
+    persistence?.validateBackupManagementKey && authType === AuthTypeEnum.Cookie
+      ? request.gptGodBackupKey?.trim()
+      : undefined
   let existingAccount: SiteAccount | undefined
-  if (persistence) {
+  if (persistence || accountId) {
     try {
       existingAccount = (await accountQueries.getAllAccountsOrThrow()).find(
         (account) => account.id === accountId,
@@ -147,12 +178,68 @@ export async function validateAndUpdateAccount(
       }
     }
   }
-  let accountIdentity: string
+  const migration =
+    existingAccount &&
+    isAnyRouterAccountMigration(
+      existingAccount.site_type,
+      normalizedSiteType,
+      url,
+    )
+      ? await prepareAccountSiteMigration({
+          account: existingAccount,
+          targetSiteType: normalizedSiteType,
+          url,
+          userId,
+          authType,
+          accessToken,
+          checkIn: requestedCheckInConfig,
+          selectionChanged: options.selectionChanged,
+          migrationConfirmation: options.migrationConfirmation,
+          protectionBypassExecution: options.protectionBypassExecution,
+        })
+      : undefined
+  // Another editor may have migrated the account since the confirmation was shown.
+  // Consent to retry verification must never authorize a regular credential update.
+  if (options.migrationConfirmation && !migration)
+    return {
+      success: false,
+      message: t("shieldBypass:history.denials.resource_stale"),
+    }
+  if (migration && !migration.ok)
+    return {
+      success: false,
+      message: migration.message,
+      ...(migration.confirmationRequired
+        ? { confirmationRequired: migration.confirmationRequired }
+        : {}),
+    }
+
+  const checkInConfig = migration?.checkIn ?? requestedCheckInConfig
+  const discoveryBaseSelection = migration
+    ? migration.discoveryBaseSelection
+    : options.discoveryBaseSelection
+  const guard: AccountWriteGuard | undefined = migration
+    ? (config, nextAccount) => {
+        migration.guard(config, nextAccount)
+        loginProviderGuard?.(config, nextAccount)
+      }
+    : loginProviderGuard
+  let preparedIdentity: Awaited<
+    ReturnType<typeof prepareAccountPersistenceIdentity>
+  >
   try {
-    accountIdentity = await prepareAccountPersistenceIdentity({
+    if (backupKey)
+      await persistence?.validateBackupManagementKey?.({
+        baseUrl: url.trim(),
+        userId,
+        key: backupKey,
+      })
+    preparedIdentity = await prepareAccountPersistenceIdentity({
+      baseUrl: url.trim(),
       siteType: normalizedSiteType,
       accessToken,
       userId,
+      browserOwnedCookieSession,
       ...(aimlApiAuth ? { aimlApiKey: aimlApiAuth.apiKey } : {}),
       existingAccount,
     })
@@ -169,7 +256,7 @@ export async function validateAndUpdateAccount(
   const persistenceContext = buildAccountPersistenceContext({
     url,
     siteName,
-    username,
+    username: preparedIdentity.username ?? username,
     accessToken,
     userId,
     exchangeRate,
@@ -181,35 +268,47 @@ export async function validateAndUpdateAccount(
     authType,
     cookieAuthSessionCookie,
     sessionCookieHeader,
+    clearCookieAuth: migration !== undefined,
     manualBalanceUsd,
     excludeFromTotalBalance,
     excludeFromTodayIncome,
     sub2apiAuth,
     aimlApiAuth,
     kimiOpenPlatformAuth: options.kimiOpenPlatformAuth,
-    accountIdentity,
+    accountIdentity: preparedIdentity.id,
   })
-  const { fields, manualQuota, requestAccountIdentity, requestBaseUrl } =
-    persistenceContext
+  const { requestAccountIdentity, requestBaseUrl } = persistenceContext
+  const fields = {
+    ...persistenceContext.fields,
+    ...(backupKey !== undefined
+      ? { gptGodBackupKey: backupKey || undefined }
+      : {}),
+  }
+
+  const draftOptions = {
+    userTimestampMode: AccountUpdateUserTimestampMode.Touch,
+    selectionChanged: options.selectionChanged,
+    discoveryBaseSelection,
+    guard,
+    loadedKimiAuth: options.loadedKimiAuth,
+    loadedSub2ApiAuth: options.loadedSub2ApiAuth,
+    clearSub2ApiRefreshCredentials: options.clearSub2ApiRefreshCredentials,
+  }
 
   if (options.deferDataRefresh === true) {
     const updateData = {
       ...fields,
       account_info: {
         ...fields.account_info,
-        ...(manualQuota === undefined
-          ? {}
-          : { quota: manualQuota, balanceUnavailable: false }),
       },
     }
 
-    const save = await saveCheckInDraft(accountId, updateData, checkInConfig, {
-      userTimestampMode: AccountUpdateUserTimestampMode.Touch,
-      selectionChanged: options.selectionChanged,
-      discoveryBaseSelection: options.discoveryBaseSelection,
-      guard: loginProviderGuard,
-      loadedKimiAuth: options.loadedKimiAuth,
-    })
+    const save = await saveCheckInDraft(
+      accountId,
+      updateData,
+      checkInConfig,
+      draftOptions,
+    )
     if (!save.ok) {
       return { success: false, message: save.message }
     }
@@ -238,6 +337,9 @@ export async function validateAndUpdateAccount(
     }
   }
 
+  let balanceRefresh: Parameters<
+    typeof accountMutations.updateAccountWithCheckInDraft
+  >[3]["balanceRefresh"]
   try {
     // 获取账号余额和今日使用情况
     logger.debug(
@@ -264,9 +366,37 @@ export async function validateAndUpdateAccount(
       normalizedSiteType,
       getSiteTypeCapabilities(normalizedSiteType).account?.data,
     )
+    const beforeRefresh = (await accountQueries.getAllAccountsOrThrow()).find(
+      (account) => account.id === accountId,
+    )
+    if (!beforeRefresh) throw new Error("account_not_found")
+    const generation = await accountMutations.beginBalanceRefresh(
+      accountId,
+      beforeRefresh,
+    )
+    if (generation === null) throw new Error("account_identity_changed")
+    balanceRefresh = {
+      generation,
+      requestSnapshot: applySiteAccountUpdates({
+        account: beforeRefresh,
+        updates: fields,
+        now: Date.now(),
+        userTimestampMode: AccountUpdateUserTimestampMode.Preserve,
+      }),
+    }
+    // The console transport resolves organization from the saved session until
+    // this draft commits. Do not attribute that observation to an edited org.
+    if (
+      getAccountSiteProductProfile(normalizedSiteType).authSession.kind ===
+      ACCOUNT_SITE_SUPPLEMENTAL_AUTH_KINDS.KimiRefreshToken
+    ) {
+      balanceRefresh.requestSnapshot.kimiOpenPlatformAuth =
+        beforeRefresh.kimiOpenPlatformAuth
+    }
     const freshAccountData = await fetchAccountDataWithCheckInStatus(
       accountData,
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: requestBaseUrl,
         siteType: normalizedSiteType,
         checkIn: checkInConfig,
@@ -281,14 +411,13 @@ export async function validateAndUpdateAccount(
         },
       },
     )
-    const updateData: Partial<
+    const updateData: DeepPartial<
       Omit<SiteAccount, "id" | "created_at" | "updated_at" | "user_updated_at">
     > = {
       ...fields,
       health: { status: SiteHealthStatus.Healthy }, // 成功获取数据说明状态正常
       account_info: {
         ...fields.account_info,
-        quota: manualQuota ?? freshAccountData.quota,
         today_prompt_tokens: freshAccountData.today_prompt_tokens,
         today_completion_tokens: freshAccountData.today_completion_tokens,
         today_quota_consumption: freshAccountData.today_quota_consumption,
@@ -296,23 +425,17 @@ export async function validateAndUpdateAccount(
         today_income: freshAccountData.today_income,
         todayStatsAvailability: freshAccountData.todayStatsAvailability,
         usage: freshAccountData.usage,
+        usageObservations: freshAccountData.usageObservations,
         subscription: freshAccountData.subscription,
-        nativeBalance: freshAccountData.nativeBalance,
-        balanceUnavailable:
-          manualQuota === undefined &&
-          freshAccountData.balanceUnavailable === true,
         recentUsageRecords: freshAccountData.recentUsageRecords,
       },
       last_sync_time: Date.now(),
     }
 
     const save = await saveCheckInDraft(accountId, updateData, checkInConfig, {
-      userTimestampMode: AccountUpdateUserTimestampMode.Touch,
-      selectionChanged: options.selectionChanged,
-      discoveryBaseSelection: options.discoveryBaseSelection,
+      ...draftOptions,
       refreshed: freshAccountData.checkIn,
-      guard: loginProviderGuard,
-      loadedKimiAuth: options.loadedKimiAuth,
+      balanceRefresh: { ...balanceRefresh, data: freshAccountData },
     })
     if (!save.ok) {
       return { success: false, message: save.message }
@@ -363,9 +486,6 @@ export async function validateAndUpdateAccount(
       },
       account_info: {
         ...fields.account_info,
-        ...(manualQuota === undefined
-          ? {}
-          : { quota: manualQuota, balanceUnavailable: false }),
       },
       last_sync_time: Date.now(),
     }
@@ -376,11 +496,8 @@ export async function validateAndUpdateAccount(
       partialUpdateData,
       checkInConfig,
       {
-        userTimestampMode: AccountUpdateUserTimestampMode.Touch,
-        selectionChanged: options.selectionChanged,
-        discoveryBaseSelection: options.discoveryBaseSelection,
-        guard: loginProviderGuard,
-        loadedKimiAuth: options.loadedKimiAuth,
+        ...draftOptions,
+        balanceRefresh,
       },
     )
     if (!save.ok) {

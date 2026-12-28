@@ -13,4 +13,10 @@ export const AUTO_REFRESH_UPDATE_TYPES = {
 export const ACCOUNT_REFRESH_SKIP_REASONS = {
   AccountDisabled: "account_disabled",
   CheckinOnly: "checkin_only",
+  IntervalNotElapsed: "interval_not_elapsed",
+  AccountIdentityChanged: "account_identity_changed",
+} as const
+
+export const ACCOUNT_REFRESH_FAILURE_MODES = {
+  UnverifiedAccount: "unverifiedAccount",
 } as const

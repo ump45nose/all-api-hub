@@ -13,7 +13,6 @@ import {
 import {
   createAllAccountsModelLoadTargetQueryKey,
   invalidateProviderModelCatalogCaches,
-  shouldRetryModelPricingQuery,
 } from "~/features/ModelList/catalog/modelDataQueryPolicy"
 import {
   MODEL_LIST_ACCOUNT_ERROR_TYPES,
@@ -25,6 +24,12 @@ import type {
   PersonalizedCatalogFallbackControls,
   UseModelDataReturn,
 } from "~/features/ModelList/catalog/modelDataTypes"
+import {
+  accountCatalogQueryOptions,
+  useObservedPricingTargets,
+} from "~/features/ModelList/catalog/useModelQueryLifecycle"
+import { useStableSequence } from "~/features/ModelList/catalog/useStableSequence"
+import { isAccountVisiblePlazaModelList } from "~/services/accounts/accountSiteProfile/modelList"
 import { MODEL_LIST_DATA_ERROR_CODES } from "~/services/modelCatalog/errors"
 import type { AccountPricingContext } from "~/services/modelCatalog/loader"
 import {
@@ -35,10 +40,7 @@ import {
 } from "~/services/modelCatalog/loader"
 import { MODEL_LIST_SOURCE_IDENTITY_KINDS } from "~/services/modelCatalog/sourceIdentity"
 import { MODEL_LIST_ACCOUNT_SOURCE_ROUTES } from "~/services/modelList/accountSources"
-import {
-  MODEL_PRICING_CACHE_TTL_MS,
-  modelPricingCache,
-} from "~/services/models/modelPricingCache"
+import { modelPricingCache } from "~/services/models/modelPricingCache"
 import {
   PRODUCT_ANALYTICS_RESULTS,
   PRODUCT_ANALYTICS_SOURCE_KINDS,
@@ -48,12 +50,14 @@ import type { DisplaySiteData } from "~/types"
 /**
  * Fetches pricing data for all accounts concurrently and aggregates results.
  * @param accounts List of accounts to query.
- * @param enabled When true, triggers fetches; when false, keeps queries idle.
+ * @param enabled Fetch only while the aggregate view is visible.
+ * @param selectedAccountId Keep the selected direct request across view switches.
  * @returns Pricing contexts, loading/error flags, and reload helper.
  */
 export function useAllAccountsModelData(
   accounts: DisplaySiteData[],
   enabled: boolean,
+  selectedAccountId?: string,
 ): UseModelDataReturn {
   const { t } = useTranslation("modelList")
   const queryClient = useQueryClient()
@@ -70,33 +74,42 @@ export function useAllAccountsModelData(
     return indexes
   }, [loadTargets])
 
-  const queries = useQueries({
-    queries: loadTargets.map((target) => ({
-      queryKey: createAllAccountsModelLoadTargetQueryKey(target),
-      /**
-       * Only load pricing when the UI is explicitly in "all accounts" mode.
-       * This avoids triggering expensive background fetches while the user is
-       * still selecting a single account.
-       */
-      enabled: enabled && safeDisplayData.length > 0,
-      staleTime:
-        target.readiness.route ===
-        MODEL_LIST_ACCOUNT_SOURCE_ROUTES.ProviderCatalog
-          ? target.readiness.providerModelCatalog.personalized?.cacheTtlMs ??
-            target.readiness.providerModelCatalog.source.cacheTtlMs
-          : MODEL_PRICING_CACHE_TTL_MS,
-      refetchOnWindowFocus: false,
-      retry: shouldRetryModelPricingQuery,
-      queryFn: async ({ signal }) => {
-        return loadAccountCatalogSource({
-          account: target.account,
-          loadScope: queryClient,
-          abortSignal: signal,
-          includeRuntimeKeyCatalogs: true,
-        })
-      },
+  const selectedIndex =
+    selectedAccountId === undefined
+      ? undefined
+      : targetIndexByAccountId.get(selectedAccountId)
+  const selected =
+    selectedIndex === undefined ? undefined : loadTargets[selectedIndex]
+  const observedTargets = useObservedPricingTargets(
+    queryClient,
+    loadTargets,
+    enabled,
+    selected,
+  )
+  const observedQueries = useQueries({
+    queries: observedTargets.map((target) => ({
+      ...accountCatalogQueryOptions(
+        queryClient,
+        createAllAccountsModelLoadTargetQueryKey(target),
+        target.readiness,
+        (request) =>
+          loadAccountCatalogSource({
+            ...request,
+            account: target.account,
+            includeRuntimeKeyCatalogs: !isAccountVisiblePlazaModelList(
+              target.account.siteType,
+            ),
+          }),
+      ),
+      enabled,
+      notifyOnChangeProps: enabled ? undefined : (["fetchStatus"] as const),
     })),
   })
+  // Only the full set can be indexed by aggregate target position.
+  const queries = useMemo(
+    () => (enabled ? observedQueries : []),
+    [enabled, observedQueries],
+  )
   const trackedAggregateLoadKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -193,14 +206,19 @@ export function useAllAccountsModelData(
     })
   }, [enabled, loadTargets, queries, safeDisplayData])
 
+  // Observer wrappers change on render. Only ordered snapshots and current
+  // targets affect the projection. Status and retry paths still use live queries.
+  const snapshots = useStableSequence(
+    queries.map((query) => query.data?.contexts),
+  )
   const pricingContexts: AccountPricingContext[] = useMemo(() => {
     const contexts: AccountPricingContext[] = []
     const representedProviderCatalogs = new Set<string>()
 
-    for (const [index, query] of queries.entries()) {
+    for (const [index, snapshot] of snapshots.entries()) {
       const account = loadTargets[index]?.account
       if (!account) continue
-      for (const context of query.data?.contexts ?? []) {
+      for (const context of snapshot ?? []) {
         if (
           context.sourceIdentity?.kind ===
           MODEL_LIST_SOURCE_IDENTITY_KINDS.PROVIDER_CATALOG
@@ -214,7 +232,7 @@ export function useAllAccountsModelData(
     }
 
     return contexts
-  }, [loadTargets, queries])
+  }, [loadTargets, snapshots])
 
   const isLoading = queries.some((query) => query.isFetching)
 
@@ -223,44 +241,59 @@ export function useAllAccountsModelData(
     return error?.code === MODEL_LIST_DATA_ERROR_CODES.INVALID_FORMAT
   })
 
-  const loadPricingData = useCallback(async () => {
-    // Invalidate shared provider snapshots once, before any account starts a
-    // replacement fetch, so one refresh preserves cross-account coalescing.
-    const invalidated = new Set<() => void>()
-    for (const target of loadTargets) {
-      if (
-        target.readiness.route ===
-        MODEL_LIST_ACCOUNT_SOURCE_ROUTES.DirectPricing
-      ) {
-        const invalidate = target.readiness.modelPricing.invalidateCache
-        if (invalidate && !invalidated.has(invalidate)) {
-          invalidated.add(invalidate)
-          invalidate.call(target.readiness.modelPricing)
+  const refreshTargets = useCallback(
+    async (
+      targets: typeof loadTargets,
+      { fullRefresh }: { fullRefresh: boolean },
+    ) => {
+      // Only full refreshes replace shared snapshots. Invalidate each once
+      // before fetching so accounts can still share the replacement request.
+      const invalidated = new Set<() => void>()
+      for (const target of targets) {
+        if (
+          fullRefresh &&
+          target.readiness.route ===
+            MODEL_LIST_ACCOUNT_SOURCE_ROUTES.DirectPricing
+        ) {
+          const invalidate = target.readiness.modelPricing.invalidateCache
+          if (invalidate && !invalidated.has(invalidate)) {
+            invalidated.add(invalidate)
+            invalidate.call(target.readiness.modelPricing)
+          }
         }
       }
-    }
-    await Promise.all(
-      loadTargets.map(async (target, index) => {
-        if (
-          target.readiness.route ===
-          MODEL_LIST_ACCOUNT_SOURCE_ROUTES.ProviderCatalog
-        ) {
-          await invalidateProviderModelCatalogCaches({
-            queryClient,
-            sourceId: target.readiness.providerModelCatalog.source.id,
+      await Promise.all(
+        targets.map(async (target) => {
+          if (
+            target.readiness.route ===
+            MODEL_LIST_ACCOUNT_SOURCE_ROUTES.ProviderCatalog
+          ) {
+            const { providerModelCatalog } = target.readiness
+            // Account retries can reuse the shared public fallback if personalization still fails.
+            if (fullRefresh || !providerModelCatalog.personalized)
+              await invalidateProviderModelCatalogCaches({
+                queryClient,
+                sourceId: providerModelCatalog.source.id,
+              })
+          } else {
+            await modelPricingCache.invalidate(
+              createModelPricingCacheKey(target.account),
+            )
+          }
+          await queryClient.invalidateQueries({
+            queryKey: createAllAccountsModelLoadTargetQueryKey(target),
+            exact: true,
+            refetchType: "active",
           })
-        } else {
-          await modelPricingCache.invalidate(
-            createModelPricingCacheKey(target.account),
-          )
-        }
-        const query = queries[index]
-        if (query) {
-          await query.refetch()
-        }
-      }),
-    )
-  }, [loadTargets, queries, queryClient])
+        }),
+      )
+    },
+    [queryClient],
+  )
+  const loadPricingData = useCallback(
+    () => refreshTargets(loadTargets, { fullRefresh: true }),
+    [refreshTargets, loadTargets],
+  )
 
   const accountQueryStates: AccountQueryState[] = useMemo(
     () =>
@@ -373,7 +406,15 @@ export function useAllAccountsModelData(
       t,
     ])
 
+  const dataUpdatedAt = queries.reduce((oldestLoadTime, query) => {
+    if (!query.data || query.dataUpdatedAt <= 0) return oldestLoadTime
+    return oldestLoadTime === 0
+      ? query.dataUpdatedAt
+      : Math.min(oldestLoadTime, query.dataUpdatedAt)
+  }, 0)
+
   return {
+    dataUpdatedAt,
     pricingData: null,
     pricingContexts,
     isLoading,
@@ -382,6 +423,22 @@ export function useAllAccountsModelData(
     unsupportedSource: false,
     accountQueryStates,
     loadPricingData,
+    retryFailedAccounts: () =>
+      refreshTargets(
+        loadTargets.filter((_, index) => {
+          const query = queries[index]
+          return (
+            query &&
+            !query.isFetching &&
+            (query.isError ||
+              (query.data?.partialFailureCount ?? 0) > 0 ||
+              query.data?.contexts.some(
+                ({ pricing }) => pricing.model_list_source?.catalogFallback,
+              ))
+          )
+        }),
+        { fullRefresh: false },
+      ),
     loadErrorMessage,
     accountFallback: null,
     personalizedCatalogFallback,

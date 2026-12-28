@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest"
 
 import {
+  AUTO_CHECKIN_METHOD_IDS,
+  CHECK_IN_AVAILABILITY_MESSAGE_KEYS,
+} from "~/constants/checkIn"
+import {
   countAutoCheckinResultReasonCategories,
   countAutoCheckinResultReasons,
   countAutoCheckinResults,
@@ -18,13 +22,17 @@ import {
   type AutoCheckinReasonFilterableStatus,
   type AutoCheckinResultFilter,
 } from "~/features/AutoCheckin/utils/autoCheckin"
-import enAutoCheckin from "~/locales/en/autoCheckin.json"
+import accountDialog from "~/locales/en/accountDialog.json"
+import autoCheckin from "~/locales/en/autoCheckin.json"
+import zhAutoCheckin from "~/locales/zh-CN/autoCheckin.json"
+import { AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS } from "~/services/checkin/autoCheckin/providers/shared"
 import {
   AUTO_CHECKIN_SKIP_CATEGORY,
   type AutoCheckinSkipCategory,
 } from "~/services/checkin/autoCheckin/reasonCatalog"
 import {
   AUTO_CHECKIN_SKIP_REASON,
+  CHECK_IN_RESULT_MESSAGE_KEYS,
   CHECKIN_RESULT_STATUS,
   type AutoCheckinSkipReason,
   type CheckinAccountResult,
@@ -110,17 +118,90 @@ describe("autoCheckin utils", () => {
     ).toEqual([])
   })
 
+  it("does not describe an undated duplicate as today's check-in", async () => {
+    const { t } = await createResourceTestI18n({ en: { autoCheckin } })
+    expect(
+      getAutoCheckinResultMessage(t, {
+        status: "already_checked",
+        messageKey: "autoCheckin:execution.status.alreadyChecked",
+      }),
+    ).toBe("Already checked in")
+  })
+
+  it("shows the site verification limit and retry interval in the result", async () => {
+    const { t } = await createResourceTestI18n({ en: { autoCheckin } })
+    expect(
+      getAutoCheckinResultMessage(t, {
+        status: "failed",
+        reasonCode: "manual_verification_required",
+        messageKey: "autoCheckin:providerFallback.checkinVerificationLimited",
+        messageParams: {
+          checkInUrl: "https://a6api.cc/#/free-token",
+          cooldown: "10",
+          cooldownUnit: "minute",
+        },
+      }),
+    ).toBe(
+      "The site temporarily limited verification attempts (10 min). Try again later on the check-in page. https://a6api.cc/#/free-token",
+    )
+  })
+
+  it.each([
+    ["minute", "10", "（10 分钟）"],
+    ["second", "30", "（30 秒）"],
+    [undefined, "", ""],
+  ])(
+    "localizes verification cooldowns in Chinese (%s)",
+    async (cooldownUnit, cooldown, expected) => {
+      const { t } = await createResourceTestI18n(
+        { "zh-CN": { autoCheckin: zhAutoCheckin } },
+        "zh-CN",
+      )
+      expect(
+        getAutoCheckinResultMessage(t, {
+          status: "failed",
+          reasonCode: "manual_verification_required",
+          messageKey: "autoCheckin:providerFallback.checkinVerificationLimited",
+          messageParams: {
+            checkInUrl: "https://a6api.cc/#/free-token",
+            cooldown,
+            cooldownUnit,
+          },
+        }),
+      ).toBe(
+        `站点暂时限制了验证次数${expected}。请稍后在签到页重试。https://a6api.cc/#/free-token`,
+      )
+    },
+  )
+
   describe("translateAutoCheckinMessageKey", () => {
+    it.each(Object.values(AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS))(
+      "renders provider feedback instead of exposing %s",
+      async (key) => {
+        const i18n = await createResourceTestI18n({ en: { autoCheckin } })
+        const params = { checkInUrl: "https://gateway.example/dashboard" }
+        expect(i18n.exists(key)).toBe(true)
+        expect(translateAutoCheckinMessageKey(i18n.t, key, params)).toBe(
+          i18n.t(key, params),
+        )
+      },
+    )
+
     it.each([
       "autoCheckin:providerFallback.alreadyCheckedToday",
       "autoCheckin:providerFallback.checkinSuccessful",
+      "autoCheckin:providerFallback.checkinVerificationRequired",
+      "autoCheckin:providerFallback.checkinVerificationLimited",
       "autoCheckin:providerFallback.checkinFailed",
       "autoCheckin:providerFallback.endpointNotSupported",
       "autoCheckin:providerFallback.loginProviderRequired",
       "autoCheckin:providerFallback.nativePageIdentityMismatch",
       "autoCheckin:providerFallback.nativePageIdentityMissing",
+      "autoCheckin:providerFallback.nativePageClickUnconfirmed",
       "autoCheckin:providerFallback.nativePageStatusUnconfirmed",
       "autoCheckin:providerFallback.nativePageVerificationRequired",
+      "autoCheckin:methods.kakouAi.assistanceOff",
+      "autoCheckin:providerFallback.verificationAssistanceDisabled",
       "autoCheckin:providerFallback.nativePageTargetNotFound",
       "autoCheckin:providerFallback.nativePageTriggerFailed",
       "autoCheckin:providerFallback.sessionBusy",
@@ -139,7 +220,9 @@ describe("autoCheckin utils", () => {
       "autoCheckin:skipReasons.checkin_page_unavailable",
       "autoCheckin:skipReasons.checkin_unconfirmed",
       "autoCheckin:skipReasons.detection_disabled",
+      "autoCheckin:skipReasons.device_claimed_today",
       "autoCheckin:skipReasons.execution_context_invalid",
+      "autoCheckin:skipReasons.manual_checkin_required",
       "autoCheckin:skipReasons.manual_verification_required",
       "autoCheckin:skipReasons.method_disabled",
       "autoCheckin:skipReasons.method_not_matched",
@@ -149,12 +232,15 @@ describe("autoCheckin utils", () => {
       "autoCheckin:skipReasons.no_selected_method",
       "autoCheckin:skipReasons.no_available_method",
       "autoCheckin:skipReasons.permission_denied",
+      "autoCheckin:skipReasons.origin_rejected",
       "autoCheckin:skipReasons.session_busy",
       "autoCheckin:skipReasons.source_unavailable",
       "autoCheckin:skipReasons.timeout",
       "autoCheckin:skipReasons.upstream_error",
       "autoCheckin:skipReasons.upstream_rejected",
       "autoCheckin:skipReasons.auto_checkin_disabled",
+      "autoCheckin:skipReasons.balance_threshold",
+      "autoCheckin:skipReasons.site_ineligible",
       "autoCheckin:skipReasons.center_archived",
       "autoCheckin:skipReasons.already_checked_today",
       "autoCheckin:skipReasons.status_unavailable",
@@ -162,6 +248,7 @@ describe("autoCheckin utils", () => {
       "autoCheckin:skipReasons.account_unavailable",
       "autoCheckin:skipReasons.login_provider_in_use",
       "messages:errors.validation.loginProviderInUse",
+      "messages:cookieTransport.sessionUnavailable",
     ])("translates the known key %s", (messageKey) => {
       const t = vi.fn(
         (key: string, params?: Record<string, unknown>) =>
@@ -204,27 +291,147 @@ describe("autoCheckin utils", () => {
     ).toBe("deployment-controlled copy")
   })
 
-  it("keeps provider copy when a reason-coded failure has its own message key", () => {
-    const t = vi.fn((key: string) => `translated:${key}`)
+  it.each([
+    [
+      AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+      "autoCheckin:providerFallback.nativePageVerificationRequired",
+    ],
+    [
+      AUTO_CHECKIN_SKIP_REASON.UPSTREAM_ERROR,
+      "autoCheckin:providerFallback.oauthPreparationFailed",
+    ],
+  ] as const)(
+    "shows provider copy for a %s failure",
+    (reasonCode, messageKey) => {
+      const t = vi.fn((key: string) => `translated:${key}`)
 
+      expect(
+        getAutoCheckinResultMessage(t as any, {
+          accountId: "account-1",
+          accountName: "Account",
+          status: CHECKIN_RESULT_STATUS.FAILED,
+          reasonCode,
+          messageKey,
+          timestamp: 1,
+        }),
+      ).toBe(`translated:${messageKey}`)
+    },
+  )
+
+  it.each([
+    [
+      CHECKIN_RESULT_STATUS.FAILED,
+      "autoCheckin:providerFallback.checkinAppRequired",
+      "The site declined check-in. Check your eligibility in the official app.",
+    ],
+    [
+      CHECKIN_RESULT_STATUS.SUCCESS,
+      "autoCheckin:providerFallback.creditDelayed",
+      "Check-in succeeded. Credits will arrive later.",
+    ],
+  ] as const)(
+    "explains the WorkBuddy %s outcome",
+    async (status, messageKey, message) => {
+      const { t } = await createResourceTestI18n({ en: { autoCheckin } })
+      expect(
+        getAutoCheckinResultMessage(t, {
+          accountId: "account-1",
+          accountName: "WorkBuddy",
+          status,
+          messageKey,
+          timestamp: 1,
+        }),
+      ).toBe(message)
+    },
+  )
+
+  it("localizes new unconfirmed skips without reinterpreting previous reward messages", async () => {
+    const { t } = await createResourceTestI18n({ en: { autoCheckin } })
+    const skipped = {
+      status: CHECKIN_RESULT_STATUS.SKIPPED,
+      methodId: AUTO_CHECKIN_METHOD_IDS.InfistarDailyCheckIn,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED,
+    } as const
     expect(
-      getAutoCheckinResultMessage(t as any, {
-        accountId: "account-1",
-        accountName: "Account",
+      getAutoCheckinResultMessage(t, {
+        ...skipped,
+        messageKey: CHECK_IN_AVAILABILITY_MESSAGE_KEYS.InfistarManual,
+      }),
+    ).toBe(autoCheckin.methods.infistar.manual)
+    expect(
+      getAutoCheckinResultMessage(t, {
+        ...skipped,
+        messageKey: CHECK_IN_RESULT_MESSAGE_KEYS.ManualRewardUnconfirmed,
+      }),
+    ).toBe(autoCheckin.snapshot.manualRewardUnconfirmed)
+  })
+
+  it("explains the daily login requirement even when the session still works", async () => {
+    const { t } = await createResourceTestI18n({ en: { autoCheckin } })
+    expect(
+      getAutoCheckinResultMessage(t, {
         status: CHECKIN_RESULT_STATUS.FAILED,
-        reasonCode: "manual_verification_required",
-        messageKey:
-          "autoCheckin:providerFallback.nativePageVerificationRequired",
-        timestamp: 1,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
+        messageKey: CHECK_IN_RESULT_MESSAGE_KEYS.DailyLoginRequired,
       }),
     ).toBe(
-      "translated:autoCheckin:providerFallback.nativePageVerificationRequired",
+      "Sign in to the site again today with this account. In Edit account, import the current session for Cookie authentication or set up login for token authentication. Save and retry check-in.",
     )
+  })
+
+  it("explains how to use a dashboard session when a site rejects token check-in", async () => {
+    const { t } = await createResourceTestI18n({ en: { autoCheckin } })
+    expect(
+      getAutoCheckinResultMessage(t, {
+        status: CHECKIN_RESULT_STATUS.SKIPPED,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.PERMISSION_DENIED,
+        messageKey: CHECK_IN_RESULT_MESSAGE_KEYS.DashboardSessionRequired,
+      }),
+    ).toBe(
+      "Check-in requires a website session for this account. Edit the account to use Cookie Authentication or set up login.",
+    )
+  })
+
+  it("describes a full balance at the time of the skipped run without current advice", async () => {
+    const { t } = await createResourceTestI18n({ en: { autoCheckin } })
+    const result = {
+      status: CHECKIN_RESULT_STATUS.SKIPPED,
+      reasonCode: AUTO_CHECKIN_SKIP_REASON.DAILY_BALANCE_FULL,
+    } as const
+    for (const messageKey of [
+      undefined,
+      "autoCheckin:providerFallback.openMindsFull",
+    ]) {
+      expect(getAutoCheckinResultMessage(t, { ...result, messageKey })).toBe(
+        "The daily balance was full at check-in.",
+      )
+    }
+  })
+
+  it("shows the reconnect action alongside the original failure only for a lost browser session", async () => {
+    const { t } = await createResourceTestI18n({
+      en: { autoCheckin, accountDialog },
+    })
+    const checkInUrl = "https://luna-ai.shop/points"
+    const failure = {
+      status: CHECKIN_RESULT_STATUS.FAILED,
+      messageKey: "autoCheckin:providerFallback.nativePageVerificationRequired",
+      messageParams: { checkInUrl },
+    } as const
+    const original = getAutoCheckinResultMessage(t, failure)
+    expect(original).toContain(checkInUrl)
+    expect(original).not.toContain(accountDialog.mode.refreshBrowserSession)
+    const message = getAutoCheckinResultMessage(t, {
+      ...failure,
+      messageParams: { checkInUrl, browserSessionReconnect: true },
+    })
+    expect(message).toContain(accountDialog.mode.refreshBrowserSession)
+    expect(message).toContain(original)
   })
 
   it("renders a persisted legacy Turnstile result with its localized Turnstile copy", async () => {
     const i18n = await createResourceTestI18n({
-      en: { autoCheckin: enAutoCheckin },
+      en: { autoCheckin },
     })
     const checkInUrl = "https://example.com/check-in"
 
@@ -239,7 +446,7 @@ describe("autoCheckin utils", () => {
         timestamp: 1,
       }),
     ).toBe(
-      enAutoCheckin.providerFallback.turnstileManualRequired.replace(
+      autoCheckin.providerFallback.turnstileManualRequired.replace(
         "{{checkInUrl}}",
         checkInUrl,
       ),
@@ -256,7 +463,38 @@ describe("autoCheckin utils", () => {
         status: CHECKIN_RESULT_STATUS.FAILED,
         timestamp: 1,
       }),
-    ).toBe("translated:autoCheckin:providerFallback.unknownError")
+    ).toBe("translated:autoCheckin:providerFallback.checkinFailed")
+  })
+
+  it("distinguishes a duplicate from an uncertain campaign end on the attempt day", async () => {
+    const { t } = await createResourceTestI18n({ en: { autoCheckin } })
+    const day = "2026-12-17"
+    expect(
+      getAutoCheckinResultMessage(t, {
+        status: "already_checked",
+        messageKey: "autoCheckin:methods.wuxiankeneng.alreadyCheckedOn",
+        messageParams: { day },
+      }),
+    ).toBe("Attempted on 2026-12-17. The site reported an existing check-in.")
+    expect(
+      getAutoCheckinResultMessage(t, {
+        status: "uncertain",
+        messageKey: "autoCheckin:methods.wuxiankeneng.missed",
+        messageParams: { day },
+        reconciliation: "unavailable",
+      }),
+    ).toBe(
+      "A missed day ended this check-in campaign. The check-in for 2026-12-17 could not be confirmed.",
+    )
+    expect(
+      getAutoCheckinResultMessage(t, {
+        status: "uncertain",
+        messageKey: "autoCheckin:methods.wuxiankeneng.completed",
+        reconciliation: "unknown",
+      }),
+    ).toBe(
+      "All 7 daily rewards have been claimed. Today's check-in could not be confirmed.",
+    )
   })
 
   it("shows the reconciliation detail when an uncertain result has no site text", () => {
@@ -270,7 +508,7 @@ describe("autoCheckin utils", () => {
         reconciliation: "unknown",
         timestamp: 1,
       }),
-    ).toBe("translated:autoCheckin:skipReasons.status_unavailable")
+    ).toBe("translated:autoCheckin:execution.uncertainUnknown")
   })
 
   describe("isInvalidAccessTokenMessage", () => {
@@ -767,6 +1005,13 @@ describe("autoCheckin utils", () => {
     it("narrows skipped results by their precise skip reason", () => {
       const results: CheckinAccountResult[] = [
         {
+          accountId: "skipped-device",
+          accountName: "Device",
+          status: CHECKIN_RESULT_STATUS.SKIPPED,
+          reasonCode: AUTO_CHECKIN_SKIP_REASON.DEVICE_CLAIMED_TODAY,
+          timestamp: 5,
+        },
+        {
           accountId: "skipped-credentials-a",
           accountName: "Credentials A",
           status: CHECKIN_RESULT_STATUS.SKIPPED,
@@ -813,21 +1058,28 @@ describe("autoCheckin utils", () => {
       expect(countAutoCheckinResultReasons(results)).toEqual({
         [AUTO_CHECKIN_SKIP_REASON.ACCOUNT_DISABLED]: 0,
         [AUTO_CHECKIN_SKIP_REASON.DETECTION_DISABLED]: 0,
+        [AUTO_CHECKIN_SKIP_REASON.DAILY_BALANCE_FULL]: 0,
+        [AUTO_CHECKIN_SKIP_REASON.DEVICE_CLAIMED_TODAY]: 1,
         [AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED]: 0,
         [AUTO_CHECKIN_SKIP_REASON.AUTO_CHECKIN_DISABLED]: 0,
+        [AUTO_CHECKIN_SKIP_REASON.BALANCE_THRESHOLD]: 0,
+        [AUTO_CHECKIN_SKIP_REASON.SITE_INELIGIBLE]: 0,
         [AUTO_CHECKIN_SKIP_REASON.CENTER_ARCHIVED]: 0,
         [AUTO_CHECKIN_SKIP_REASON.ALREADY_CHECKED_TODAY]: 0,
         [AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE]: 0,
         [AUTO_CHECKIN_SKIP_REASON.NO_PROVIDER]: 0,
+        [AUTO_CHECKIN_SKIP_REASON.ENDPOINT_UNAVAILABLE]: 0,
         [AUTO_CHECKIN_SKIP_REASON.NO_SELECTED_METHOD]: 0,
         [AUTO_CHECKIN_SKIP_REASON.NO_AVAILABLE_METHOD]: 0,
         [AUTO_CHECKIN_SKIP_REASON.METHOD_UNAVAILABLE]: 0,
         [AUTO_CHECKIN_SKIP_REASON.METHOD_NOT_MATCHED]: 1,
+        [AUTO_CHECKIN_SKIP_REASON.MUTATION_OUTCOME_UNKNOWN]: 0,
         [AUTO_CHECKIN_SKIP_REASON.METHOD_UNSUPPORTED]: 0,
         [AUTO_CHECKIN_SKIP_REASON.ACCOUNT_DATA_MISSING]: 0,
         [AUTO_CHECKIN_SKIP_REASON.ACCOUNT_STATE_WRITE_FAILED]: 0,
         [AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED]: 0,
         [AUTO_CHECKIN_SKIP_REASON.CREDENTIALS_MISSING]: 2,
+        [AUTO_CHECKIN_SKIP_REASON.MANUAL_CHECKIN_REQUIRED]: 0,
         [AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED]: 0,
         [AUTO_CHECKIN_SKIP_REASON.EXECUTION_CONTEXT_INVALID]: 0,
         [AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED]: 0,
@@ -835,6 +1087,7 @@ describe("autoCheckin utils", () => {
         [AUTO_CHECKIN_SKIP_REASON.SESSION_BUSY]: 0,
         [AUTO_CHECKIN_SKIP_REASON.UPSTREAM_ERROR]: 0,
         [AUTO_CHECKIN_SKIP_REASON.UPSTREAM_REJECTED]: 0,
+        [AUTO_CHECKIN_SKIP_REASON.ORIGIN_REJECTED]: 0,
         [AUTO_CHECKIN_SKIP_REASON.NETWORK_ERROR]: 0,
         [AUTO_CHECKIN_SKIP_REASON.SOURCE_UNAVAILABLE]: 0,
         [AUTO_CHECKIN_SKIP_REASON.PERMISSION_DENIED]: 0,
@@ -973,6 +1226,39 @@ describe("autoCheckin utils", () => {
   })
 
   describe("resolveAutoCheckinTroubleshootingHintKey", () => {
+    it("does not blame the site type when a status read is unavailable", () => {
+      expect(
+        resolveAutoCheckinTroubleshootingHintKey({
+          status: CHECKIN_RESULT_STATUS.SKIPPED,
+          reasonCode: AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE,
+          messageKey: "autoCheckin:skipReasons.status_unavailable",
+          message: "Could not verify the check-in status",
+        }),
+      ).toBeNull()
+    })
+
+    it("names a recorded site-type mismatch when status readback is unavailable", () => {
+      expect(
+        resolveAutoCheckinTroubleshootingHintKey({
+          status: CHECKIN_RESULT_STATUS.SKIPPED,
+          reasonCode: AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE,
+          messageKey: "autoCheckin:skipReasons.status_unavailable",
+          message: "Could not verify the check-in status",
+          hasSiteTypeMismatch: true,
+        }),
+      ).toBe("execution.hints.siteTypeCheckinUnsupported")
+    })
+
+    it("offers on-site verification guidance when an uncertain result cannot be read back", () => {
+      expect(
+        resolveAutoCheckinTroubleshootingHintKey({
+          status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+          reconciliation: "unavailable",
+          message: "The provider status could not be checked",
+        }),
+      ).toBe("execution.hints.uncertainReconciliationUnavailable")
+    })
+
     it("returns the site-type hint for skipped no-provider results", () => {
       expect(
         resolveAutoCheckinTroubleshootingHintKey({
@@ -983,18 +1269,25 @@ describe("autoCheckin utils", () => {
       ).toBe("execution.hints.siteTypeCheckinUnsupported")
     })
 
-    it("returns the site-type hint for unsupported endpoint failures", () => {
-      expect(
-        resolveAutoCheckinTroubleshootingHintKey({
-          status: CHECKIN_RESULT_STATUS.FAILED,
-          messageKey: "autoCheckin:providerFallback.endpointNotSupported",
-          message: "不支持该签到接口",
-        }),
-      ).toBe("execution.hints.siteTypeCheckinUnsupported")
-    })
+    it.each([
+      undefined,
+      AUTO_CHECKIN_SKIP_REASON.NO_PROVIDER,
+      AUTO_CHECKIN_SKIP_REASON.ENDPOINT_UNAVAILABLE,
+    ])(
+      "does not blame site type for endpoint failures with reason %s",
+      (reasonCode) => {
+        expect(
+          resolveAutoCheckinTroubleshootingHintKey({
+            status: CHECKIN_RESULT_STATUS.FAILED,
+            reasonCode,
+            messageKey: "autoCheckin:providerFallback.endpointNotSupported",
+            message: "不支持该签到接口",
+          }),
+        ).toBeNull()
+      },
+    )
 
     it.each([
-      AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE,
       AUTO_CHECKIN_SKIP_REASON.NO_SELECTED_METHOD,
       AUTO_CHECKIN_SKIP_REASON.METHOD_NOT_MATCHED,
       AUTO_CHECKIN_SKIP_REASON.METHOD_UNSUPPORTED,

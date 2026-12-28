@@ -13,16 +13,21 @@
 | 站点 / 系统   | 站点介绍                                                                                                                                                                                                                                                                                                                                                                                                  | 官方链接                                                                                                                                                         |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | New API       | 统一的 AI 模型聚合与分发中心。                                                                                                                                                                                                                                                                                                                                                                            | [官网](https://www.newapi.ai/) / [GitHub](https://github.com/QuantumNous/new-api)                                                                                |
-| Sub2API       | Sub2API-CRS2 一站式开源中转服务，让 Claude、OpenAI、Gemini、Antigravity 订阅统一接入，支持拼车共享，更高效分摊成本，原生工具无缝使用。 | [GitHub](https://github.com/Wei-Shaw/sub2api)                                                                                                                    |
+| Sub2API       | Sub2API-CRS2 一站式开源中转服务，让 Claude、OpenAI、Gemini、Antigravity 订阅统一接入，支持拼车共享，更高效分摊成本，原生工具无缝使用。AI-ROUTER 也基于 Sub2API。 | [GitHub](https://github.com/Wei-Shaw/sub2api)                                                                                                                    |
 | One API       | LLM API 管理与分发系统，支持 OpenAI、Azure、Anthropic Claude、Google Gemini、DeepSeek 等主流模型，统一 API 适配，可用于 Key 管理与二次分发。                                                                                                                                                                                                                                                              | [GitHub](https://github.com/songquanpeng/one-api)                                                                                                                |
 | one-hub       | OpenAI 接口管理与分发系统，改自 songquanpeng/one-api，支持更多模型，加入统计页面，并完善非 OpenAI 模型的函数调用。                                                                                                                                                                                                                                                                                        | [官网](https://one-hub.xiao5.info/) / [GitHub](https://github.com/MartialBE/one-hub)                                                                             |
 | Veloera       | 本项目已停止维护。                                                                                                                                                                                                                                                                                                                                                                                        | [GitHub](https://github.com/Veloera/Veloera)                                                                                                                     |
 | VoAPI / VoAPI v2 | 新版 VoAPI 公益站是基于原 VoAPI 二次开发的新一代 AI 模型管理与分发系统，兼顾旧版本部署兼容性。 | [GitHub](https://github.com/VoAPI/VoAPI) |
 | DoneHub       | 本项目是基于 one-hub 二次开发而来的。                                                                                                                                                                                                                                                                                                                                                                     | [GitHub](https://github.com/deanxv/done-hub)                                                                                                                     |
+| Shell API | 基于 One API 开发的 AI 模型 API 管理与分发系统。 | [公开仓库](https://github.com/akl7777777/shell-api) |
 | Super-API     | Super-Api 全新 AI 模型接口管理与分发系统，基于 NewAPI 开发。 | [GitHub](https://github.com/SuperAI-Api/Super-API) |
-| API易         | 基于 New API 架构二次开发的商业 AI 模型中转服务平台。 | — |
+| PM-Plan | 从零实现的开源 Token Plan 分发平台，按套餐档位与渠道授权分配模型访问权限。 | [仓库](https://github.com/gh7mk2l2/pm-plan) · [主站](https://plan.pmcat.top/) |
+| API易 | 采用 Shell API 兼容协议的商业 AI 模型中转服务。 | — |
 | ModelFlare    | 基于 New API 衍生的高性能 AI 模型中转平台。 | — |
 | v-api         | 基于 one-api 二开的功能强大的中转平台。                                                                                                                                                                                                                                                                                                                                                                   | 暂无                                                                                                                                                             |
+| Qulink | 采用 New API 兼容账号体系的积分制模型中转平台。 | — |
+| Weiwan | 按模型调用次数收取点数的 AI 中转平台，Mujian 和 Manliao 也采用这一架构。 | — |
+| Luna AI | 基于 Sub2API 的 AI 模型中转平台，提供模型广场和积分系统。 | — |
 
 ### 独立平台与商业中转服务
 
@@ -55,6 +60,15 @@
 | Novita AI | 面向开发者与 Agent 的 AI 模型 API 云平台，提供 OpenAI/Anthropic 兼容接口与密钥管理。 | [官网](https://novita.ai/) / [文档](https://docs.novita.ai/) |
 | AI/ML API | 独立 AI 模型聚合网关，提供统一模型接口、账号控制台与密钥管理。 | [官网](https://aimlapi.com/) / [文档](https://docs.aimlapi.com/) |
 | NanoGPT | 独立的 AI 模型聚合平台，聚合多家供应商的模型，提供统一 API 与账户控制台。 | — |
+| BananaRouter | 以 Gemini 图像模型为重点的统一 API 网关，提供余额、用量、令牌与分组计价管理。 | [官网](https://bananarouter.com/) |
+| TeamoRouter | 面向编程客户端与 Agent 的独立 AI 模型路由网关，提供预付余额、用量统计与密钥管理。 | [官网](https://teamorouter.com/) / [文档](https://teamorouter.com/docs/api-integration) |
+| Refable AI | 托管式 AI 模型中转平台，提供多协议兼容接口、账号余额与原生密钥管理。 | — |
+| MidCode | 独立 AI API 聚合网关，提供多协议模型接口、积分计费、分组路由与密钥管理。 | [主站](https://midcode.cc/) |
+| Router Park | 提供 AI 模型接口和开发者论坛的独立中转平台。 | [官网](https://routerpark.com/) |
+| GPT-GOD | 提供多模型对话和 OpenAI、Anthropic 兼容 API 的独立平台。 | [官网](https://gptgod.online/) |
+| NofxOne | 提供按积分计费的 AI 模型 API 和开发者接入工具。 | [官网](https://nofxone.com/) |
+| WorkBuddy | 腾讯推出的 AI 办公助手，可协助处理文档、分析数据和执行日常任务。 | [官网](https://www.workbuddy.cn/) |
+| APIONE | 统一接入对话、图像和视频模型。在同一浏览器登录个人工作区后即可识别和刷新。扩展通过临时标签页读取个人美元余额，不合并套餐额度和团队余额。支持管理个人 API 密钥、浏览模型广场参考价、复制邀请链接和查看公告。请在创建时保存完整密钥。 | [官网](https://apione.ai/) |
 
 ## ❤️ 推荐赞助站点
 
@@ -62,22 +76,11 @@
 
 <div class="sponsor-list">
   <section class="sponsor-item">
-    <a class="sponsor-logo" href="https://s.qiniu.com/qE3eai">
-      <img src="../../resources/partners/qiniu.png" alt="七牛云AI">
+    <a class="sponsor-logo" href="https://apinebula.cc/ref/97b659cbbcbd035f">
+      <img src="../../resources/partners/apinebula.png" alt="APINEBULA">
     </a>
     <p>
-      <strong>七牛云AI</strong> 七牛云（02567.HK）旗下企业级大模型 MaaS 平台，一站式调用全球 150+ 主流模型，兼容全球主流模型厂商协议，覆盖文本、图像、音频、视频、文件处理等全模态处理能力。企业用户可通过<a href="https://s.qiniu.com/qE3eai">此链接</a>免费领取 <strong>1200 万 Token</strong>，邀请好友最高可得百亿 Token。
-    </p>
-  </section>
-
-  <hr>
-
-  <section class="sponsor-item">
-    <a class="sponsor-logo" href="https://api.fenno.ai/s/DCGC">
-      <img src="../../resources/partners/fennoai.jpg" alt="FennoAI">
-    </a>
-    <p>
-      <strong>FennoAI</strong> 是一家稳定、高效的 API 中转服务商，主要提供 Codex 中转服务，兼容 OpenAI 及 Anthropic 协议，可接入 Codex、Claude Code、OpenCode 等主流编程工具，稳定支撑千亿 Token/日的企业级调用需求，并支持国内及海外主体公对公结算、开票。通过<a href="https://api.fenno.ai/s/DCGC">专属链接</a>购买订阅，仅需 <strong>1.99 美元</strong>即可获得价值 50 美元的 Coding Plan 额度；邀请好友购买最高可获得 20% 返佣，邀请越多，奖励越高（<a href="./service-guides/fenno.md">使用教程</a>）。
+      <strong>APINEBULA</strong> 是银河录像局旗下的企业级 AI 聚合平台，通过一个接口提供 Claude、GPT、Gemini 等模型，支持高并发、签订正式合同、对公打款和开票。模型价格低至 0.6 折，6.3 Astra 限时 0.47 折。通过<a href="https://apinebula.cc/ref/97b659cbbcbd035f">此链接</a>注册，充值时填写优惠码 <code>AIHUB</code> 可享九折优惠。
     </p>
   </section>
 
@@ -95,11 +98,11 @@
   <hr>
 
   <section class="sponsor-item">
-    <a class="sponsor-logo sponsor-logo-small" href="https://ai.centos.hk">
-      <img src="../../resources/partners/xingchen.png" alt="星辰AI">
+    <a class="sponsor-logo" href="https://apione.ai/?source=all-api-hub">
+      <img src="../../resources/partners/apione.png" alt="APIONE">
     </a>
     <p>
-      <strong>星辰AI</strong> 稳定、高效的 API 中转服务商，提供 Claude Code、Codex、Gemini 等多种中转服务。充值比例 1:1，可开发票；Claude 低至 4 折。欢迎通过<a href="https://ai.centos.hk">此链接</a>了解和使用（<a href="./sponsor-guides/xingchen.md">使用教程</a>）。
+      感谢 <strong><a href="https://apione.ai/?source=all-api-hub">APIONE</a></strong> 对本项目的赞助！还在为模型掺水、提示词注入、上游不稳定而烦恼？APIONE 坚持 0 掺水、0 注入，支持 Claude、GPT、Gemini 等主流模型，兼容 Claude Code、Codex 等 AI 编程工具。欢迎各大中转站个人用户接入，提供专属代理价格，量大更优惠！
     </p>
   </section>
 
@@ -117,22 +120,33 @@
   <hr>
 
   <section class="sponsor-item">
-    <a class="sponsor-logo" href="https://88api.ai/register?aff=XcTj">
+    <a class="sponsor-logo" href="https://88api.net/sign-up?aff=XcTj">
       <img src="../../resources/partners/88api.jpg" alt="88API Token聚合平台">
     </a>
     <p>
-      <strong>88API Token聚合平台</strong> 由香港企业运营的一站式多模型 API 平台，面向开发者、创作者与 AI 应用用户，通过统一接口接入文本、图片、语音和视频模型，覆盖 AI 编程、智能翻译、内容创作、配音、图像生成、视频生成等常见工作流。可直接在 CC Switch 中添加并切换 Provider，支持国际主流付款方式、发票与企业级稳定服务。 <a href="https://88api.ai/register?aff=XcTj">通过专属链接注册可获取赠送额度！</a>
+      <strong>88API Token聚合平台</strong> 由香港企业运营的一站式多模型 API 平台，面向开发者、创作者与 AI 应用用户，通过统一接口接入文本、图片、语音和视频模型，覆盖 AI 编程、智能翻译、内容创作、配音、图像生成、视频生成等常见工作流。可直接在 CC Switch 中添加并切换 Provider，支持国际主流付款方式、发票与企业级稳定服务。 <a href="https://88api.net/sign-up?aff=XcTj">通过专属链接注册可获取赠送额度！</a>
     </p>
   </section>
 
   <hr>
 
   <section class="sponsor-item">
-    <a class="sponsor-logo sponsor-logo-small" href="https://dzhsmartai.com/">
-      <img src="../../resources/partners/ccccccapi.jpg" alt="ccccccapi">
+    <a class="sponsor-logo" href="https://noonoo.ai/login?aff=Y3u6">
+      <img src="../../resources/partners/noonoo-ai.jpg" alt="noonoo.ai">
     </a>
     <p>
-      <strong>ccccccapi</strong> 支持 ChatGPT、Claude、Gemini、Deepseek 等，全网最低价，用的不烧心，<a href="https://dzhsmartai.com/">是兄弟就来砍我！</a>
+      noonoo.ai 是面向开发者与企业的一站式 AI API 服务平台，提供 Claude、GPT、Gemini 等主流模型接入，兼容 OpenAI 与 Anthropic API 协议。平台以低价、稳定、易接入为核心，多款 Claude 模型价格低至官方标价约 0.75 折，部分 GPT 模型输入或输出单价低至官方标价约 0.7 折，帮助用户降低调用成本，为智能编程、AI 应用与自动化工作流提供稳定可靠的模型服务。欢迎访问 <a href="https://noonoo.ai/login?aff=Y3u6">noonoo.ai</a> 了解和使用。
+    </p>
+  </section>
+
+  <hr>
+
+  <section class="sponsor-item">
+    <a class="sponsor-logo" href="https://kejicode.com/register?aff=ALLAPIHUB26">
+      <img class="sponsor-logo-small" src="../../resources/partners/kejicode.png" alt="KejiCode">
+    </a>
+    <p>
+      <a href="https://kejicode.com/register?aff=ALLAPIHUB26">KejiCode</a> — 高质不降智，倍率明码标价，充值 1:1。GPT 特价 0.12x、主力 0.22x、旗舰高速 0.32x，独家 GPT 破甲专线 0.35x、Ultrafst 破甲 0.50x。Claude 特惠 0.12x 起，kiro 企业 0.60x，ccmax 满血 1.50x。国模专属倍率低至 0.15x，Kimi 0.28x 起、K3.2 Flash 官转 0.60x、DeepSeek 0.28x 起、GLM 特惠 0.15x。Gemini Ultra 0.80x，真 4K 生图 ¥0.03/张。支持支付宝、微信支付，可开发票。
     </p>
   </section>
 
@@ -167,11 +181,11 @@
 
 | 后台系统                                          | 站点介绍                                                                                                                           | 官方链接                                                                                     |
 | ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| [OmniRoute](./omniroute-integration.md)           | 自建 AI 网关，内置大量 provider，支持作用域访问令牌与连接级上游地址覆盖。                                                          | [GitHub](https://github.com/diegosouzapw/OmniRoute)                                          |
+| [OmniRoute](./omniroute-integration.md)           | 自建 AI 网关，内置大量 provider，支持作用域访问令牌与连接级上游地址覆盖。                                                          | [GitHub](https://github.com/cheaper-inference/OmniRoute)                                          |
 | [CLIProxyAPI](./cliproxyapi-integration.md)       | 将 Gemini CLI、Antigravity、ChatGPT Codex、Claude Code、Qwen Code、iFlow 封装为兼容 OpenAI / Gemini / Claude / Codex 的 API 服务。 | [文档](https://help.router-for.me/) / [GitHub](https://github.com/router-for-me/CLIProxyAPI) |
 | New API                                           | 统一的 AI 模型聚合与分发中心。                                                                                                     | [官网](https://www.newapi.ai/) / [GitHub](https://github.com/QuantumNous/new-api)            |
-| Sub2API                                           | Sub2API-CRS2 一站式开源中转服务，让 Claude、OpenAI、Gemini、Antigravity 订阅统一接入，支持拼车共享与原生工具使用。                 | [GitHub](https://github.com/Wei-Shaw/sub2api)                                                |
 | Magpie | 面向 AI 编程工具的模型网关，可从菜单栏为 Codex、Claude Code 等工具切换模型服务。 | [GitHub](https://github.com/yetone/magpie)                                                   |
+| Sub2API                                           | Sub2API-CRS2 一站式开源中转服务，让 Claude、OpenAI、Gemini、Antigravity 订阅统一接入，支持拼车共享与原生工具使用。                 | [GitHub](https://github.com/Wei-Shaw/sub2api)                                                |
 | [gpt-load](./gpt-load-integration.md)             | 自建 AI 网关（Go 编写），分组即渠道驱动＋密钥池，架构轻量、内置驱动丰富。                                                          | [GitHub](https://github.com/tbphp/gpt-load)                                                  |
 | AxonHub                                           | 开源 AI Gateway，可通过任意 SDK 调用 100+ LLM，内置故障切换、负载均衡、成本控制与全链路追踪。                                      | [官网](https://axonhub.onrender.com/) / [GitHub](https://github.com/looplj/axonhub)          |
 | Claude Code Hub                                   | 面向团队的多供应商 AI API 代理与运营平台，统一接入 Claude、OpenAI Compatible、Codex 与 Gemini，并支持弹性调度、监控与价格管理。    | [GitHub](https://github.com/ding113/claude-code-hub)                                         |

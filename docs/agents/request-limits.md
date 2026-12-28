@@ -22,8 +22,9 @@ The One API/New API/Hub values refer to ordinary `/api` traffic, not the separat
 | `new-api` | 108 | 8 | Verified defaults above |
 | `apiyi` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `laozhang` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
+| `shell-api` | 30 | 4 | Conservative client fallback; generic deployments vary |
 | `ModelFlare` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
-| `anyrouter` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
+| `anyrouter`, `https://anyrouter.top` | 30 | 4 | Conservative client fallback; the hosted origin keeps this budget when its account type changes to `new-api` |
 | `Veloera` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `one-hub` | 90 | 8 | Verified defaults above |
 | `done-hub` | 90 | 8 | Verified defaults above |
@@ -45,6 +46,7 @@ The One API/New API/Hub values refer to ordinary `/api` traffic, not the separat
 | `dahl` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `foxcode` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `xiaoen` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
+| `gptgod` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `emrank` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `krill` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `cubence` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
@@ -57,13 +59,20 @@ The One API/New API/Hub values refer to ordinary `/api` traffic, not the separat
 | `magpie` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `kimi` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `kimi-global` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
+| `apione` | 30 | 4 | Conservative client fallback. Personal operations reserve a separate token for the identity check on the same origin as the public model square. |
 | `daya` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `pmapi` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
+| `pmplan` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `aimlapi` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `grsai` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `vercel-ai-gateway` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
+| `bananarouter` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `nanogpt` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
+| `refable` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
+| `midcode` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
+| `nofxone` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `novita` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
+| `routerpark` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 | `unknown` | 30 | 4 | Conservative client fallback; applicable account/management threshold not verified |
 
 The unknown-quota fallback is 30/min, burst 4 and concurrency 2. This replaces the previous 18/min client budget: after spending the burst, one request is replenished every 2 seconds instead of roughly 3.33 seconds. It is a conservative client latency/load choice rather than a discovered server quota or a universal best-practice rate. Sharing an adapter never establishes a server budget. All policies keep concurrency 2; ordinary and native HTTP consumers use the same policy owner.

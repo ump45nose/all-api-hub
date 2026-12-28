@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { fetchWorkBuddyAccountData } from "~/services/apiService/workbuddy"
+import { WORKBUDDY_ENDPOINTS } from "~/services/apiService/workbuddy/constants"
 import { fetchWithHeaderOverrides } from "~/services/apiTransport/headerOverrides"
 import { fetchApiResponse } from "~/services/apiTransport/request"
 import { fetchSafariNativeCookie } from "~/services/apiTransport/safariNativeCookie"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
+import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
 
 const api = vi.hoisted(() => ({
   contains: vi.fn(),
@@ -77,9 +81,74 @@ describe("Safari native Cookie transport boundaries", () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
+  it.each(Object.values(WORKBUDDY_ENDPOINTS))(
+    "requires sign-in for a blocked WorkBuddy redirect at %s without retrying in the browser",
+    async (endpoint) => {
+      const handshake = api.send.getMockImplementation()!
+      const requests: string[] = []
+      api.send.mockImplementation(async (app, message) => {
+        if (message.command !== "request") return handshake(app, message)
+        const path = new URL(message.url).pathname
+        requests.push(path)
+        const envelope = { version: 3, id: message.id }
+        if (path === endpoint)
+          return { ...envelope, ok: false, code: "redirect-rejected" }
+        const data =
+          path === WORKBUDDY_ENDPOINTS.Identity
+            ? { uid: "009" }
+            : path === WORKBUDDY_ENDPOINTS.Summary
+              ? { TotalCredits: 2, Packages: [{ PackageCode: "demo" }] }
+              : { Accounts: [] }
+        return {
+          ...envelope,
+          ok: true,
+          status: 200,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ code: 0, data }),
+        }
+      })
+      await expect(
+        fetchWorkBuddyAccountData({
+          baseUrl: "https://www.workbuddy.cn",
+          accountId: "fixture",
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
+          auth: {
+            authType: AuthTypeEnum.Cookie,
+            cookie: session.cookieHeader,
+            userId: "009",
+          },
+          checkIn: buildCheckInConfig(),
+        }),
+      ).rejects.toMatchObject({ code: "HTTP_401", statusCode: 401, endpoint })
+      expect(requests.at(-1)).toBe(endpoint)
+      expect(fetch).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    [undefined, "redirect-rejected", true],
+    ["manual", "redirect-rejected", false],
+    ["manual", "network-error", true],
+  ] as const)(
+    "preserves generic failures for redirect mode %s, code %s and matching ID %s",
+    async (redirect, code, matching) => {
+      const handshake = api.send.getMockImplementation()!
+      api.send.mockImplementation(async (app, message) =>
+        message.command === "request"
+          ? { version: 3, id: matching ? message.id : "wrong", ok: false, code }
+          : handshake(app, message),
+      )
+      await expect(dispatch({ redirect })).rejects.toMatchObject({
+        code: "COOKIE_REQUEST_UNAVAILABLE",
+      })
+      expect(fetch).not.toHaveBeenCalled()
+    },
+  )
+
   it("keeps refresh-style Cookie DTOs on private Safari transport without a stored-account factory", async () => {
     const result = await fetchApiResponse(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: session.origin,
         accountId: "owned-refresh-fixture",
         auth: {
@@ -115,6 +184,43 @@ describe("Safari native Cookie transport boundaries", () => {
     )
     expect(api.send).toHaveBeenCalledTimes(1)
     expect(api.send.mock.calls[0]![1].command).toBe("capabilities")
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it("stops before dispatch when the deadline expires during the final URL grant check", async () => {
+    vi.useFakeTimers()
+    const dispatchDeadlineAt = Date.now() + 100
+    api.removeCookie
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(async () => {
+        vi.setSystemTime(dispatchDeadlineAt)
+        return null
+      })
+    const beforeDispatch = vi.fn().mockResolvedValue(undefined)
+    const onDispatch = vi.fn()
+    await expect(
+      fetchApiResponse(
+        {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
+          baseUrl: session.origin,
+          auth: { authType: AuthTypeEnum.Cookie, cookie: session.cookieHeader },
+          observer: { onDispatch, onResponse: vi.fn() },
+        },
+        {
+          endpoint: new URL(url).pathname,
+          options: { method: "POST", dispatchDeadlineAt },
+          beforeDispatch,
+        },
+      ),
+    ).rejects.toMatchObject({ name: "TimeoutError" })
+
+    expect(beforeDispatch).toHaveBeenCalledOnce()
+    expect(onDispatch).not.toHaveBeenCalled()
+    expect(api.send.mock.calls.map((call) => call[1].command)).toEqual([
+      "capabilities",
+    ])
+    expect(api.remove).toHaveBeenCalledWith(api.add.mock.calls[0]![0])
+    expect(vi.getTimerCount()).toBe(0)
     expect(fetch).not.toHaveBeenCalled()
   })
 

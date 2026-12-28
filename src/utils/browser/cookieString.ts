@@ -6,6 +6,8 @@
  */
 
 type CookieMap = Map<string, string>
+export type CookiePair = [name: string, value: string]
+export const GENERIC_SESSION_COOKIE_NAME = "session"
 
 /**
  * Normalizes a user-provided Cookie header value by stripping a leading
@@ -18,15 +20,11 @@ export function normalizeCookieHeaderValue(value: string): string {
   return trimmed.replace(/^cookie\s*:\s*/i, "").trim()
 }
 
-/**
- * Parses a Cookie header string into a map.
- * @param header Raw Cookie header value (e.g. "a=1; b=2").
- * @returns Map of cookie name -> value.
- */
-export function parseCookieHeader(header: string): CookieMap {
-  const map: CookieMap = new Map()
+/** Preserve duplicate names until the caller has resolved credential ambiguity. */
+export function parseCookiePairs(header: string): CookiePair[] {
+  const pairs: CookiePair[] = []
   const normalized = normalizeCookieHeaderValue(header)
-  if (!normalized) return map
+  if (!normalized) return pairs
 
   const parts = normalized.split(";")
   for (const rawPart of parts) {
@@ -40,48 +38,25 @@ export function parseCookieHeader(header: string): CookieMap {
     const value = part.slice(eqIndex + 1)
     if (!name) continue
 
-    map.set(name, value)
+    pairs.push([name, value])
   }
 
-  return map
+  return pairs
 }
 
-/**
- * Extracts only the "session" cookie from a Cookie header string.
- *
- * This is used for cookie-auth accounts: the persisted per-account cookie bundle
- * should only contain the session cookie, while WAF/other cookies are fetched
- * dynamically at request time.
- *
- * If no "session" cookie is present, this returns the normalized input string
- * unchanged (to avoid breaking sites that use a different session cookie name).
- */
-export function extractSessionCookieHeader(header: string): string {
-  const normalized = normalizeCookieHeaderValue(header)
-  if (!normalized) return ""
-
-  const parsed = parseCookieHeader(normalized)
-  if (parsed.size === 0) return normalized
-
-  for (const [name, value] of parsed.entries()) {
-    if (name.trim().toLowerCase() === "session") {
-      return `${name}=${value}`
-    }
-  }
-
-  return normalized
+/** Ordinary header merges keep the last value of each exact name. */
+export function parseCookieHeader(header: string): CookieMap {
+  return new Map(parseCookiePairs(header))
 }
 
-/**
- * Serializes a cookie map to a Cookie header string.
- * @param cookies Map of cookie name -> value.
- * @returns Cookie header string.
- */
-function stringifyCookieHeader(cookies: CookieMap): string {
-  if (!cookies || cookies.size === 0) return ""
-  return Array.from(cookies.entries())
-    .map(([name, value]) => `${name}=${value}`)
-    .join("; ")
+/** A browser's numbered session chunks must never supplement a saved login. */
+export function isSessionCookieName(name: string): boolean {
+  return /^session(?:_(?:[2-9]|[1-9]\d+))?$/i.test(name)
+}
+
+/** Serialize either a merged map or ordered pairs that may contain duplicate names. */
+export function stringifyCookieHeader(cookies: Iterable<CookiePair>): string {
+  return Array.from(cookies, ([name, value]) => `${name}=${value}`).join("; ")
 }
 
 /**

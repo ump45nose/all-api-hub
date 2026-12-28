@@ -22,11 +22,6 @@
     "retry": "Reintentar",
     "save": "Guardar"
   },
-  "currency": {
-    "clickToSwitch": "Haz clic para cambiar a {{currency}}",
-    "cny": "CNY",
-    "usd": "USD"
-  },
   "datePicker": {
     "in1Year": "+1 año",
     "in30Days": "+30 días",
@@ -40,7 +35,16 @@
       "preview": "Se establecerá en: {{date}}"
     },
     "noExpiration": "Sin vencimiento",
-    "placeholder": "Seleccionar fecha"
+    "outsideRange": "Elige una fecha entre {{min}} y {{max}}.",
+    "placeholder": "Seleccionar fecha",
+    "time": "Hora"
+  },
+  "dialogErrorBoundary": {
+    "description": "No se pudo mostrar este diálogo. Puedes cerrarlo y seguir usando la página. Guarda los demás cambios antes de recargar la página para volver a intentarlo."
+  },
+  "feedback": {
+    "copyFailed": "Error al copiar",
+    "operationFailed": "Operación fallida: {{error}}"
   },
   "labels": {
     "apiKey": "Clave API",
@@ -59,6 +63,21 @@
     "requestLanguage": "Solicitar un idioma",
     "title": "Falló la visualización de la página",
     "translationDescription": "Si estás usando traducción automática, desactívala para esta página o cambia al idioma que necesitas en la configuración de la extensión."
+  },
+  "secret": {
+    "copied": "Se copió.",
+    "copy": "Copiar contraseña",
+    "copyError": "No se pudo copiar. Copia manualmente o vuelve a intentarlo.",
+    "generate": "Generar",
+    "grouped": "Fácil de escribir · 5 × 4",
+    "groupedHelp": "Para escribir a mano",
+    "guide": "Guía",
+    "medium": "Media",
+    "random": "Aleatoria · 32 caracteres",
+    "randomHelp": "Para un gestor de contraseñas",
+    "strong": "Segura",
+    "weak": "Débil · genera una contraseña",
+    "weakShort": "Débil"
   },
   "status": {
     "applying": "Aplicando...",

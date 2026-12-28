@@ -8,9 +8,11 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "~/components/ui/popover"
-import { formatGroupLabel } from "~/features/ModelList/groups/groupLabels"
+import {
+  distinctModelOptions,
+  formatGroupLabel,
+} from "~/features/ModelList/groups/groupLabels"
 import type { AccountGroupOption } from "~/features/ModelList/presentation/modelListItems"
-import { cn } from "~/lib/utils"
 import type { DisplaySiteData } from "~/types"
 
 interface AllAccountsGroupFilterMenuProps {
@@ -160,16 +162,14 @@ export function AllAccountsGroupFilterMenu({
         <Button
           type="button"
           variant={totalExcludedGroups > 0 ? "secondary" : "outline"}
-          aria-label={t("accountGroupFilterTrigger")}
-          className={cn("w-full justify-between px-3 sm:w-56")}
+          aria-label={t("modelList:accountGroupFilter.trigger")}
+          className="shrink-0 px-2"
+          title={t("modelList:accountGroupFilter.trigger")}
         >
-          <span className="gap-y-density-2 flex items-center gap-x-2">
-            <Funnel className="h-4 w-4" />
-            <span>{t("accountGroupFilterTrigger")}</span>
-          </span>
+          <Funnel className="size-4" />
           {activeFilteredAccountCount > 0 ? (
             <Badge variant="secondary" size="sm">
-              {t("accountGroupFilterTriggerCount", {
+              {t("modelList:accountGroupFilter.triggerCount", {
                 count: activeFilteredAccountCount,
               })}
             </Badge>
@@ -181,113 +181,156 @@ export function AllAccountsGroupFilterMenu({
         align="end"
         className="w-[min(42rem,calc(100vw-2rem))] p-0"
       >
-        <div className="dark:border-border py-density-3 border-b px-4">
-          <div className="gap-y-density-3 flex flex-col gap-x-3 sm:flex-row sm:items-start sm:justify-between">
-            <div className="space-y-density-1">
-              <div className="text-foreground text-sm font-semibold">
-                {t("accountGroupFilterTitle")}
-              </div>
-              <p className="text-muted-foreground text-xs">
-                {t("accountGroupFilterDescription")}
-              </p>
+        <AccountGroupFilterContent
+          accountSections={accountSections}
+          excludedGroupsByAccountId={excludedGroupsByAccountId}
+          totalExcludedGroups={totalExcludedGroups}
+          handleResetAll={handleResetAll}
+          handleSelectAllForAccount={handleSelectAllForAccount}
+          handleClearAllForAccount={handleClearAllForAccount}
+          handleAccountSelectionChange={handleAccountSelectionChange}
+        />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** Renders account sections only while the popover mounts its content. */
+function AccountGroupFilterContent({
+  accountSections,
+  excludedGroupsByAccountId,
+  totalExcludedGroups,
+  handleResetAll,
+  handleSelectAllForAccount,
+  handleClearAllForAccount,
+  handleAccountSelectionChange,
+}: {
+  accountSections: {
+    accountId: string
+    accountName: string
+    groups: string[]
+    groupOptions: AccountGroupOption[]
+  }[]
+  excludedGroupsByAccountId: Record<string, string[]>
+  totalExcludedGroups: number
+  handleResetAll: () => void
+  handleSelectAllForAccount: (accountId: string) => void
+  handleClearAllForAccount: (accountId: string) => void
+  handleAccountSelectionChange: (accountId: string, groups: string[]) => void
+}) {
+  const { t } = useTranslation("modelList")
+  return (
+    <>
+      <div className="border-b px-4 py-density-3 dark:border-border">
+        <div className="flex flex-col gap-x-3 gap-y-density-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="space-y-density-1">
+            <div className="text-sm font-semibold text-foreground">
+              {t("modelList:accountGroupFilter.title")}
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={handleResetAll}
-              disabled={totalExcludedGroups === 0}
-            >
-              {t("accountGroupFilterResetAll")}
-            </Button>
+            <p className="text-xs text-muted-foreground">
+              {t("modelList:accountGroupFilter.description")}
+            </p>
           </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleResetAll}
+            disabled={totalExcludedGroups === 0}
+          >
+            {t("modelList:accountGroupFilter.resetAll")}
+          </Button>
         </div>
+      </div>
 
-        <div className="space-y-density-3 py-density-4 max-h-[70vh] overflow-y-auto px-4">
-          {accountSections.length === 0 ? (
-            <div className="border-border text-muted-foreground py-density-6 rounded-lg border border-dashed px-4 text-sm">
-              {t("accountGroupFilterNoGroups")}
-            </div>
-          ) : (
-            accountSections.map(
-              ({ accountId, accountName, groups, groupOptions }) => {
-                const excluded = new Set(
-                  toUniqueGroups(excludedGroupsByAccountId[accountId] ?? []),
-                )
-                const selectedGroups = groups.filter(
-                  (group) => !excluded.has(group),
-                )
+      <div className="max-h-[70vh] space-y-density-3 overflow-y-auto px-4 py-density-4">
+        {accountSections.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-border px-4 py-density-6 text-sm text-muted-foreground">
+            {t("modelList:accountGroupFilter.noGroups")}
+          </div>
+        ) : (
+          accountSections.map(
+            ({ accountId, accountName, groups, groupOptions }) => {
+              const excluded = new Set(
+                toUniqueGroups(excludedGroupsByAccountId[accountId] ?? []),
+              )
+              const selectedGroups = groups.filter(
+                (group) => !excluded.has(group),
+              )
 
-                return (
-                  <section
-                    key={accountId}
-                    className="border-border space-y-density-3 py-density-3 rounded-lg border px-3"
-                  >
-                    <div className="gap-y-density-3 flex flex-col gap-x-3 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="space-y-density-1">
-                        <div className="text-foreground text-sm font-medium">
-                          {accountName}
-                        </div>
-                        <div className="text-muted-foreground text-xs">
-                          {t("accountGroupFilterSelectedSummary", {
-                            selected: selectedGroups.length,
-                            total: groups.length,
-                          })}
-                        </div>
+              return (
+                <section
+                  key={accountId}
+                  className="space-y-density-3 rounded-lg border border-border px-3 py-density-3"
+                >
+                  <div className="flex flex-col gap-x-3 gap-y-density-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="space-y-density-1">
+                      <div className="text-sm font-medium text-foreground">
+                        {accountName}
                       </div>
-
-                      <div className="gap-y-density-2 flex items-center gap-x-2">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleSelectAllForAccount(accountId)}
-                          disabled={selectedGroups.length === groups.length}
-                        >
-                          {t("accountGroupFilterSelectAll")}
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleClearAllForAccount(accountId)}
-                          disabled={selectedGroups.length === 0}
-                        >
-                          {t("accountGroupFilterClearAll")}
-                        </Button>
+                      <div className="text-xs text-muted-foreground">
+                        {t("modelList:accountGroupFilter.selectedSummary", {
+                          selected: selectedGroups.length,
+                          total: groups.length,
+                        })}
                       </div>
                     </div>
 
-                    <CompactMultiSelect
-                      options={groupOptions.map((group) => ({
+                    <div className="flex items-center gap-x-2 gap-y-density-2">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleSelectAllForAccount(accountId)}
+                        disabled={selectedGroups.length === groups.length}
+                      >
+                        {t("modelList:accountGroupFilter.selectAll")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => handleClearAllForAccount(accountId)}
+                        disabled={selectedGroups.length === 0}
+                      >
+                        {t("modelList:accountGroupFilter.clearAll")}
+                      </Button>
+                    </div>
+                  </div>
+
+                  <CompactMultiSelect
+                    options={distinctModelOptions(
+                      groupOptions.map((group) => ({
                         value: group.name,
+                        alias: group.displayName,
                         label:
                           group.ratio === undefined
-                            ? group.displayName ?? group.name
+                            ? (group.displayName ?? group.name)
                             : formatGroupLabel(
                                 group.displayName ?? group.name,
                                 group.ratio,
                               ),
-                      }))}
-                      selected={selectedGroups}
-                      onChange={(values) =>
-                        handleAccountSelectionChange(accountId, values)
-                      }
-                      size="sm"
-                      displayMode="summary"
-                      placeholder={t(
-                        selectedGroups.length === 0
-                          ? "accountGroupFilterNoGroupsIncluded"
-                          : "accountGroupFilterAllIncluded",
-                      )}
-                    />
-                  </section>
-                )
-              },
-            )
-          )}
-        </div>
-      </PopoverContent>
-    </Popover>
+                      })),
+                    )}
+                    selected={selectedGroups}
+                    onChange={(values) =>
+                      handleAccountSelectionChange(accountId, values)
+                    }
+                    size="sm"
+                    displayMode="summary"
+                    wrapOptionLabels
+                    placeholder={t(
+                      selectedGroups.length === 0
+                        ? "modelList:accountGroupFilter.noGroupsIncluded"
+                        : "modelList:accountGroupFilter.allIncluded",
+                    )}
+                  />
+                </section>
+              )
+            },
+          )
+        )}
+      </div>
+    </>
   )
 }

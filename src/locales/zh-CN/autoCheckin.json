@@ -2,7 +2,10 @@
   "description": "按计划为符合条件的账号签到，查看已执行记录并重试失败任务。",
   "execution": {
     "actions": {
+      "checkOnSite": "前往站点核对",
+      "continueOnPage": "打开网页继续签到",
       "devModeHint": "开发模式：为便于测试，操作按钮将始终显示。",
+      "openAccountCheckInPage": "打开账号签到页",
       "openExternal": "外部签到",
       "openFailedManual": "打开全部失败账号的签到页",
       "openManual": "手动签到",
@@ -10,6 +13,29 @@
       "retryAccount": "重新尝试",
       "verifyStatus": "验证状态"
     },
+    "awards": {
+      "amountUnknown": "金额未知 · {{asset}}",
+      "credited": "已入账",
+      "details": "奖励详情",
+      "entitlement": "权益奖励",
+      "exchangedFrom": "兑换来源：{{event}}",
+      "fulfillmentUnknown": "兑现状态未知",
+      "giftCredit": "赠金",
+      "noExpiry": "无到期时间",
+      "observedAt": "观测于 {{date}}",
+      "pendingRedemption": "待兑换",
+      "redeemed": "已兑换",
+      "restrictions": {
+        "eligibleGroupsOnly": "仅限符合条件的分组使用",
+        "nonTransferable": "不可转赠",
+        "nonWithdrawable": "不可提现"
+      },
+      "targetUnknown": "奖励去向未知",
+      "title": "已确认奖励",
+      "unknownAsset": "未知资产",
+      "wallet": "钱包奖励"
+    },
+    "browserSessionReconnect": "无法确认浏览器会话是否有效。如需重新连接，请编辑账号并选择“{{action}}”。{{message}}",
     "debug": {
       "evaluateUiOpenPretrigger": "开发：解释“打开界面时提前触发今日签到”是否满足条件",
       "resetLastDailyRunDay": "开发：清除“今天已执行过每日签到”标记",
@@ -60,13 +86,16 @@
       "uncertain": "待确认"
     },
     "hints": {
+      "authorizationVerification": "请点击“重新尝试”，在 {{provider}} 授权窗口完成人机验证，扩展会继续签到。",
       "invalidAccessToken": "解决方案：Access Token 可能已失效。请重新登录该站点，然后在「账号管理 → 编辑账号」中重新自动识别/刷新 Access Token；如自动识别后仍出现此问题，请手动获取并修改 Access Token。",
-      "manualVerificationRequired": "建议先点击“打开网站”，在站点页面完成登录、Turnstile/PoW 等基础验证，让浏览器建立有效会话后再重试自动签到。如果完成验证后仍多次失败，可能是当前自动签到流程尚未适配该站点，请暂时改用手动签到。",
+      "manualVerificationRequired": "打开站点等待自动验证。如需手动验证，请本人操作。已签到请勿重复提交。",
       "noTabWithId": "提示：请不要关闭扩展自动创建的标签页/窗口，扩展会在一段时间后自动关闭。如需手动关闭，请至少等待 1 分钟后再关闭。",
+      "oauthVerification": "下次签到时，请在 {{provider}} 授权窗口中完成人机验证。",
       "openExternalCheckIn": "默认仅打开今日未打开过的外部签到；Ctrl/Cmd 打开全部；Shift 在新窗口打开。",
       "openFailedManualNewWindow": "打开最近一次自动签到失败的全部账号对应的站点签到页。按住 Shift 点击可在新窗口中打开。",
       "siteTypeCheckinUnsupported": "解决方案：先在「账号管理 → 编辑账号」中确认「站点类型」与实际站点一致。站点页面的标题可能只是通用的外壳（例如都写着 New API），而站点自身声明的名称和协议并不相同，因此自动识别有可能选错类型。若此前是自动识别的结果，可在目标站点重新登录后重新识别，或直接选正确类型，再运行一次。若确认站点类型无误但仍失败，说明该站点当前可能未适配自动签到，请改用“打开网站”或“手动签到”处理。",
-      "siteTypeMismatch": "该站点本身对应「{{suggestedType}}」，而账号当前是「{{storedType}}」。请在「编辑账号」把站点类型改为「{{suggestedType}}」后重试。"
+      "siteTypeMismatch": "该站点本身对应「{{suggestedType}}」，而账号当前是「{{storedType}}」。请在「编辑账号」把站点类型改为「{{suggestedType}}」后重试。",
+      "uncertainReconciliationUnavailable": "请求已发出，但确认不可用，未再次重试。请先到站点核对。"
     },
     "manualTitle": "批量签到",
     "pagination": {
@@ -75,10 +104,7 @@
       "rowsPerPage": "每页显示",
       "summary": "显示第 {{start}}–{{end}} 条，共 {{total}} 条"
     },
-    "refresh": "刷新",
-    "reward": {
-      "title": "本次签到奖励"
-    },
+    "retryStatusLoad": "重新读取结果",
     "runNow": "立即执行",
     "statistics": {
       "result": "执行结果"
@@ -90,6 +116,7 @@
       "success": "本次签到成功",
       "uncertain": "待确认"
     },
+    "statusLoadError": "无法读取签到结果。请重试刷新；仍显示的结果来自上次成功读取。",
     "table": {
       "accountName": "账号名称",
       "actions": "操作",
@@ -97,7 +124,9 @@
       "status": "状态",
       "time": "时间"
     },
-    "title": "自动签到"
+    "title": "自动签到",
+    "uncertainUnavailable": "签到请求已发出，但无法确认结果。为避免重复签到，没有再次提交。",
+    "uncertainUnknown": "签到请求已发出，但结果仍无法确认。请验证状态或打开站点核对后再决定是否操作。"
   },
   "manualDescription": "手动为符合条件的账号批量签到，查看已执行记录并重试失败任务。",
   "messages": {
@@ -119,6 +148,7 @@
       "retryFailed": "重新尝试失败：{{error}}",
       "runFailed": "执行自动签到失败：{{error}}",
       "statusVerificationFailed": "无法验证所选签到状态。请重试或打开账号站点。",
+      "statusVerificationMethodChanged": "签到方式已变更，这条记录仅适用于原来的方式。",
       "statusVerificationNotSaved": "签到状态已读取，但没有保存",
       "statusVerificationUnsupported": "这个签到方式不能读取当天状态",
       "uiOpenPretriggerDidNotStart": "界面打开预触发未启动：{{reason}}",
@@ -148,6 +178,119 @@
       "settingsSaved": "自动签到设置已保存。",
       "statusVerified": "已验证所选签到状态。",
       "uiOpenPretriggerEligible": "界面打开预触发条件满足。"
+    },
+    "warning": {
+      "quickWebsiteCheckIn": "请在官网签到。完成后进入「{{page}} → {{results}}」，在该账号行选择「{{more}} → {{verify}}」。",
+      "runCompletedPendingConfirmation": "本轮有账号的签到结果待确认，请查看执行结果。",
+      "runCompletedWithFailures": "本轮自动签到有失败账号，请查看执行结果。",
+      "websiteCheckInPending": "尚未查到今天的签到记录。"
+    }
+  },
+  "methods": {
+    "a6ApiFreeToken": {
+      "description": "领取 Free Tokens 每日签到，解锁今日免费模型。扩展会自动完成站点滑块验证，并通过读取站点状态确认签到结果。",
+      "name": "{{source}} Free Tokens 每日签到"
+    },
+    "bizDecipherFreeGift": {
+      "description": "仅领取每日免费礼物。消耗积分或余额的抽奖需在站内手动参与。",
+      "name": "{{source}} 每日免费礼物"
+    },
+    "daily": {
+      "description": "此方式使用 {{source}} 的第三方签到协议，仅适用于支持该协议的部署。",
+      "name": "{{source}} 签到"
+    },
+    "freeGgAllowance": {
+      "description": "领取每日额度，每天 UTC+8 零点重置。访问站点或刷新账号也可能触发领取；执行前会先检查额度日志，已领取则跳过。",
+      "name": "{{source}} 每日额度"
+    },
+    "generic": {
+      "name": "每日签到"
+    },
+    "hanhegufei": {
+      "hold": "原签到记录待核对，请在站点确认后重试。",
+      "ineligible": "当前账号暂不符合签到条件，详情请联系站点管理员。",
+      "migration": "站点正在迁移原签到记录，迁移完成后才能签到。"
+    },
+    "infistar": {
+      "blocked": "当前账号暂时无法领取这项奖励。",
+      "checked": "上次查询时，当天已签到。",
+      "description": "扩展会读取奖励中心状态，并在符合条件时自动领取每日奖励。保存后，账号列表的签到图标默认打开奖励中心。已设置签到页路径时优先使用该路径。",
+      "exhausted": "本月奖池已耗尽，下月 1 日恢复。",
+      "manual": "可以领取每日签到奖励。",
+      "paymentRequired": "奖励中心要求在官网有过有效付费，兑换码和活动赠送不计入。"
+    },
+    "kakouAi": {
+      "assistanceOff": "请在福利页手动签到，或在此账号中选择“等待我完成验证”。",
+      "description": "请在同一浏览器登录卡扣 AI。开启网页辅助后，扩展会点击福利页的签到按钮。网页签到会用掉当天的领取机会，客户端奖励可能更高。"
+    },
+    "login": {
+      "description": "登录 {{source}} 并确认本次签到结果。",
+      "name": "{{source}} 登录签到"
+    },
+    "sources": {
+      "a6Api": "A6API",
+      "agentRouter": "Agent Router",
+      "aiRouter": "AI-ROUTER",
+      "apiKeyCasa": "ApiKey Casa",
+      "baiApi": "柏API",
+      "bizDecipher": "BizDecipher",
+      "chatflows": "ChatflowsAI",
+      "clawhud": "詞元公益站",
+      "daigua": "DaiGua",
+      "denxio": "登仙公益站",
+      "freeApi": "露娜",
+      "freeGg": "FreeGG",
+      "geniusProgrammer": "天才程序员中转站",
+      "gogogo": "轻享AI",
+      "guguga": "咕咕嘎 API",
+      "hanhegufei": "寒鹤的小破站",
+      "hiyo": "Hiyo Free",
+      "hqb": "华强北AI",
+      "hubway": "HUBWAY",
+      "huihui": "慧慧云",
+      "infistar": "Infistar",
+      "jarvisAi": "贾维斯公益站",
+      "kakouAi": "卡扣 AI",
+      "linxi": "100xLabs",
+      "loxo": "Loxo",
+      "nbapi": "NBAPI",
+      "nexavlinks": "NexaVlinks",
+      "omniAi": "OmniAi",
+      "openMinds": "OpenMinds",
+      "sidrune": "Sidrune",
+      "sub2apiPro": "Sub2API Pro",
+      "suixiang": "随想",
+      "tokenFuture": "TokenFuture",
+      "toolcode": "ToolCode",
+      "vc": "VC",
+      "wuxiankeneng": "无限可能",
+      "xiaobaiCode": "小白Code",
+      "xingchi": "星驰",
+      "xingya": "星芽",
+      "xishuApi": "熙数API",
+      "xmiaom": "小喵",
+      "ybo": "YBO",
+      "zdxjl": "绿萝中转站"
+    },
+    "stellaisle": {
+      "monthlyRecharge": "该站点要求本月充值任意金额后才能每日签到。"
+    },
+    "vcGift": {
+      "description": "奖励进入赠金账户，仅可用于允许赠金的分组，不可提现或转赠。需要安全验证时，请前往站点仪表盘签到。"
+    },
+    "websiteCheckIn": {
+      "description": "扩展只查询签到状态，请在 {{source}} 官网自行签到。"
+    },
+    "wuxiankeneng": {
+      "alreadyCheckedOn": "{{day}} 尝试签到，站点回复已签到。",
+      "completed": "已领完 7 天的签到奖励。",
+      "creditLabel": "{{source}}额度（元）",
+      "creditUnit": "元额度",
+      "description": "首次签到即开始，每个账号仅限一次，需连签 7 天。北京时间零点换日，漏签即结束。请将自动签到时段设在北京时间的同一天内，避免跨零点漏签。",
+      "ended": "活动已结束，此账号不会再自动签到。",
+      "missed": "已断签，本次活动已结束。",
+      "unconfirmed": "{{reason}}无法确认今天是否签到成功。",
+      "unconfirmedOn": "{{reason}}无法确认 {{day}} 是否签到成功。"
     }
   },
   "personalGroup": {
@@ -166,16 +309,36 @@
   },
   "providerFallback": {
     "alreadyCheckedToday": "今日已签到",
+    "authorizationVerification": "登录 AgentRouter 时，{{provider}} 的人机验证未完成。",
+    "checkinAppRequired": "站点拒绝了签到请求，请在官方客户端查看领取资格。",
     "checkinFailed": "签到失败，站点没有返回具体原因。可稍后重试，或手动签到。",
+    "checkinRulesConfirmation": "请打开签到页阅读规则。如果同意，请在站点确认并签到，然后回到扩展刷新账号。{{checkInUrl}}",
+    "checkinSessionUnconfirmed": "无法确认签到结果。请用此账号登录站点，核对本次签到日期的记录后再决定是否重试。",
     "checkinSuccessful": "签到成功",
-    "endpointNotSupported": "该站点没有扩展可用的签到方式，通常是账号的「站点类型」与实际站点不符。",
+    "checkinVerificationLimited": "站点暂时限制了验证次数{{cooldown}}。请稍后在签到页重试。{{checkInUrl}}",
+    "checkinVerificationMinutes": "（{{cooldown}} 分钟）",
+    "checkinVerificationRequired": "请在签到页完成验证，核对今日签到记录，再回到扩展刷新账号。{{checkInUrl}}",
+    "checkinVerificationSeconds": "（{{cooldown}} 秒）",
+    "creditDelayed": "签到成功，积分将延迟到账。",
+    "dailyLoginCookie": "请今天用同一账号重新登录网站，在「编辑账号」中选择「从当前登录导入」。保存后重试签到。",
+    "dailyLoginRequired": "请今天用同一账号重新登录网站。编辑账号时，Cookie 认证请选择「从当前登录导入」，令牌认证请设置登录方式。保存后重试签到。",
+    "dailyLoginToken": "请今天用同一账号重新登录网站，在「编辑账号」中设置登录方式。保存后重试签到。",
+    "dashboardSessionRequired": "签到需要与此账号一致的官网登录会话。请编辑账号，改用 Cookie 认证或配置登录。",
+    "endpointNotSupported": "签到过程中请求的接口不可用或不受支持。请打开网站确认登录和签到流程；如仍失败，请提供新的执行反馈。",
+    "linuxDoLogin": "登录 AgentRouter 时停在了 Linux DO 登录页。请先在此浏览器登录 Linux DO，再重试签到。",
+    "linuxDoTimeout": "通过 Linux DO 登录 AgentRouter 超时，无法确认登录状态。请检查 Linux DO 登录状态和今日签到结果，再决定是否重试。",
     "loginProviderRequired": "尚未配置账号登录。请编辑账号并完善「账号登录」设置。",
+    "nativePageClickUnconfirmed": "无法确认是否点击了签到按钮。请先打开签到页面核对今日记录，避免重复签到。 {{checkInUrl}}",
     "nativePageIdentityMismatch": "扩展打开该站点的签到页面时，页面上登录的是另一个账号，不是你要签到的这个账号。请先用这个账号登录该站点，再重试：{{checkInUrl}}",
     "nativePageIdentityMissing": "扩展打开该站点的签到页面后，没能确认页面上登录的是哪个账号。请先用这个账号登录该站点再重试；如果反复出现，请在「编辑账号」中重新识别该账号：{{checkInUrl}}",
     "nativePageStatusUnconfirmed": "签到尚未确认成功。扩展已点击签到，但没有查到今日签到记录。请打开签到页面查看；若仍未签到，请在页面上完成签到：{{checkInUrl}}",
     "nativePageTargetNotFound": "该站点的签到页面上没有找到签到按钮（可能页面还没加载完，或站点改版了）。请打开该页面手动签到：{{checkInUrl}}",
     "nativePageTriggerFailed": "扩展没能点到该站点签到页面上的签到按钮（可能页面响应慢，或操作被暂时限制）。请打开该页面手动签到：{{checkInUrl}}",
-    "nativePageVerificationRequired": "签到被人机验证阻止，等待时间内未检测到验证完成。请打开签到页面完成验证码，并确认今日已签到；若扩展状态未更新，再点击“重新尝试”：{{checkInUrl}}",
+    "nativePageVerificationRequired": "未在等待时间内检测到人机验证完成。请打开网页继续签到，并在站点确认今日签到结果。{{checkInUrl}}",
+    "oauthPreparationFailed": "签到在第三方授权开始前失败。可稍后重试，或打开站点手动签到。",
+    "oauthVerification": "登录时未完成 {{provider}} 授权窗口中的人机验证。",
+    "openMindsFull": "签到时每日额度已满。",
+    "openMindsFullHint": "每日额度已满。用掉一些后，今天还可以领取。",
     "relayForBenefits": "已领取权益：{{details}}",
     "relayForMakeup": "今日没有可领取奖励。补签请前往官网日历主动选择日期：{{url}}",
     "relayForPartial": "已领取 {{completed}} / {{total}} 个活动，剩余结果：{{error}}",
@@ -185,7 +348,14 @@
     "turnstileBrowserRelayUnavailable": "自动验证需要本机 Browser Relay，当前无法连接，未完成 Turnstile 验证：{{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "该站点有其他账号已登录，扩展需要用无痕窗口单独打开这个账号的签到页面，但当前未获准在无痕模式运行。请在浏览器扩展管理页开启“允许在无痕模式运行”后重试，或自行打开签到页面完成验证：{{checkInUrl}}",
     "turnstileManualRequired": "扩展已在登录页面尝试 Cloudflare Turnstile 自动验证，但站点未返回有效验证结果，本次签到未确认：{{checkInUrl}}",
-    "unknownError": "发生未知错误。可稍后重试。"
+    "unknownError": "发生未知错误。可稍后重试。",
+    "verificationAssistanceDisabled": "需要进行人机验证。请打开签到页面完成验证：{{checkInUrl}}"
+  },
+  "providerJarvisAi": {
+    "capped": "签到成功，签到额度已达上限，连签天数照常累计。",
+    "disabled": "贾维斯公益站已停用此账号。",
+    "noCredit": "本次未增加额度",
+    "partial": "签到成功，因额度达到上限，仅部分奖励到账，连签天数照常累计。"
   },
   "providerWong": {
     "checkinDisabled": "该站点未开启签到功能"
@@ -195,8 +365,8 @@
     "label": "自动签到风险提示"
   },
   "settings": {
-    "continueWhenVerificationRequired": "被人机验证拦住后，打开网页尝试签到",
-    "continueWhenVerificationRequiredDesc": "默认关闭。开启后，仅尝试打开网页并点击签到，通常仍需你手动完成验证码，不能保证成功。建议在「网站验证辅助 → 需要手动验证时」开启提醒。关闭时直接结束本次签到，不再打开网页。各账号可单独设置。",
+    "continueWhenVerificationRequired": "需要手动验证时继续签到",
+    "continueWhenVerificationRequiredDesc": "默认关闭，可为单个账号设置。开启后，扩展会打开或保留签到页，等你完成验证。关闭后，仍会尝试可自动通过的验证。",
     "deterministicTimeDesc": "启用固定模式时，选择开始签到的具体时间（HH:mm）。",
     "deterministicTimeTitle": "固定时间",
     "enable": "启用自动签到",
@@ -238,18 +408,23 @@
     "checkin_unconfirmed": "签到结果尚未确认，请先到站点核对。",
     "credentials_missing": "登录凭据缺失，请在「编辑账号」中更新或重新识别。",
     "detection_disabled": "该账号的签到检测已关闭。",
+    "device_claimed_today": "这台设备今天已领取奖励，当前账号尚未签到。",
+    "endpoint_unavailable": "签到请求接口不可用",
     "execution_context_invalid": "这次没能取得可用的登录会话，请重新发起签到。",
     "login_provider_in_use": "该登录方式已被另一个 AgentRouter 账号占用，请改选或调整。",
     "login_provider_required": "尚未配置账号登录。请编辑账号并完善「账号登录」设置。",
+    "manual_checkin_required": "请在官网签到，完成后选择「更多 → 验证状态」。",
     "manual_verification_required": "人机验证未完成，需要你到站点处理。",
     "method_disabled": "该站点当前未开启签到功能。",
     "method_not_matched": "签到方式与站点已不匹配，请重新检测。",
     "method_unavailable": "已选签到方式不可用，请重新检测。",
     "method_unsupported": "站点不支持已选的签到方式，请重新检测或改选。",
+    "mutation_outcome_unknown": "签到结果未确认。重试前请核对本次签到日期的记录。",
     "network_error": "网络连接失败，签到未完成，请检查网络后重试。",
     "no_available_method": "未检测到可用的内置签到方式，可设置外部签到地址或申请适配。",
     "no_provider": "该账号的站点类型暂不支持自动签到。",
     "no_selected_method": "尚未选择签到方式，请在「编辑账号」中重新检测或选择。",
+    "origin_rejected": "站点拒绝了本次签到请求的来源。请打开站点签到页查看今日状态，如未签到再手动签到。",
     "permission_denied": "站点拒绝了签到请求，请重新登录该站点后重试。",
     "session_busy": "另一个登录流程正在进行中，请稍后重试。",
     "site_ineligible": "未达到站点签到条件",
@@ -267,7 +442,8 @@
       "methodSelected": "已选择",
       "pending": "待执行",
       "providerAvailable": "可用",
-      "providerUnavailable": "不可用"
+      "providerUnavailable": "不可用",
+      "statusOnly": "仅可查询状态"
     },
     "description": "展示最近一次运行记录的账号准备状态。处于待执行状态的账号会在点击“立即执行”或到达计划时间后参与签到。",
     "filters": {
@@ -288,6 +464,7 @@
       "statusAll": "全部最近状态",
       "statusLabel": "按最近状态筛选"
     },
+    "manualRewardUnconfirmed": "领取资格尚未确认，请重新检测签到方式。",
     "table": {
       "autoCheckin": "自动签到",
       "lastResult": "更新时间",
@@ -322,7 +499,6 @@
     }
   },
   "uiOpenPretrigger": {
-    "close": "关闭",
     "completedToast": "自动签到完成：本次签到 {{success}} · 已签到 {{alreadyChecked}} · 未执行 {{skipped}}。",
     "dialogDescription": "打开扩展界面时触发了今日计划的自动签到。",
     "dialogTitle": "自动签到已完成",

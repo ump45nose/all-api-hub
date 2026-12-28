@@ -34,6 +34,7 @@ import {
 import { API_TYPES } from "~/services/verification/aiApiVerification/types"
 import {
   AuthTypeEnum,
+  type CurrencyDisplay,
   type CurrencyType,
   type DashboardTabType,
   type SortField,
@@ -60,6 +61,7 @@ type SettingsSnapshotAutomaticFeatureBypassPayload = Partial<
 export const PRODUCT_ANALYTICS_EVENTS = {
   AppOpened: "app_opened",
   PageViewed: "page_viewed",
+  AccountDialogClosed: "account_dialog_closed",
   FeatureActionStarted: "feature_action_started",
   FeatureActionCompleted: "feature_action_completed",
   ShieldBypassSummaryCaptured: "shield_bypass_summary_captured",
@@ -73,6 +75,11 @@ export const PRODUCT_ANALYTICS_EVENTS = {
   SiteEcosystemSnapshot: "site_ecosystem_snapshot",
   SiteTypePresent: "site_type_present",
   StorageWriteFailed: "storage_write_failed",
+} as const
+
+export const PRODUCT_ANALYTICS_ACCOUNT_DIALOG_PHASES = {
+  SiteInput: "site_input",
+  AccountForm: "account_form",
 } as const
 
 export const PRODUCT_ANALYTICS_STORAGE_AREAS = {
@@ -116,6 +123,8 @@ export type ProductAnalyticsEntrypoint =
 export const PRODUCT_ANALYTICS_RESULTS = {
   Success: "success",
   Failure: "failure",
+  /** Expected continuation that requires user input before the task can finish. */
+  ActionRequired: "action_required",
   Cancelled: "cancelled",
   Skipped: "skipped",
 } as const
@@ -213,10 +222,12 @@ export const PRODUCT_ANALYTICS_PROTECTION_BYPASS_DIMENSIONS = {
 export const PRODUCT_ANALYTICS_PROTECTION_BYPASS_COUNT_PROPERTIES = [
   "protection_bypass_feature_account_refresh_count",
   "protection_bypass_feature_balance_history_count",
+  "protection_bypass_feature_usage_history_count",
   "protection_bypass_feature_checkin_count",
   "protection_bypass_feature_redemption_assist_count",
   "protection_bypass_feature_ldoh_site_lookup_count",
   "protection_bypass_feature_key_management_count",
+  "protection_bypass_feature_model_list_count",
   "protection_bypass_feature_managed_site_channels_count",
   "protection_bypass_feature_managed_site_model_sync_count",
   "protection_bypass_feature_account_onboarding_count",
@@ -417,6 +428,7 @@ export const PRODUCT_ANALYTICS_MODE_IDS = {
   TelemetryKimiQuota: "telemetry_kimi_quota",
   TelemetryKimiOpenPlatformBalance: "telemetry_kimi_open_platform_balance",
   TelemetryOpenCodeGoUsage: "telemetry_open_code_go_usage",
+  TelemetryTeamorouterUsage: "telemetry_teamorouter_usage",
   TelemetryNewApiTokenUsage: "telemetry_new_api_token_usage",
   TelemetrySub2ApiUsage: "telemetry_sub2api_usage",
   TelemetryOpenAiBilling: "telemetry_openai_billing",
@@ -497,6 +509,7 @@ export const PRODUCT_ANALYTICS_TELEMETRY_SOURCES = {
   KimiQuota: "kimiQuota",
   KimiOpenPlatformBalance: "kimiOpenPlatformBalance",
   OpenCodeGoUsage: "openCodeGoUsage",
+  TeamorouterUsage: "teamorouterUsage",
   OpenAiBilling: "openaiBilling",
   NewApiTokenUsage: "newApiTokenUsage",
   Sub2ApiUsage: "sub2apiUsage",
@@ -571,9 +584,14 @@ export const PRODUCT_ANALYTICS_FEATURE_IDS = {
   StarPromotion: "star_promotion",
 } as const
 
+export const PRODUCT_ANALYTICS_CHECK_IN_DISCOVERY_TRIGGER_IDS = {
+  InitialDetection: "initial_detection",
+  Redetect: "redetect",
+} as const
+
 export const PRODUCT_ANALYTICS_CHECK_IN_DISCOVERY_TRIGGERS = [
-  "initial_detection",
-  "redetect",
+  PRODUCT_ANALYTICS_CHECK_IN_DISCOVERY_TRIGGER_IDS.InitialDetection,
+  PRODUCT_ANALYTICS_CHECK_IN_DISCOVERY_TRIGGER_IDS.Redetect,
 ] as const
 export type ProductAnalyticsCheckInDiscoveryTrigger =
   (typeof PRODUCT_ANALYTICS_CHECK_IN_DISCOVERY_TRIGGERS)[number]
@@ -587,10 +605,16 @@ export const PRODUCT_ANALYTICS_CHECK_IN_DISCOVERY_DECISIONS = [
 export type ProductAnalyticsCheckInDiscoveryDecision =
   (typeof PRODUCT_ANALYTICS_CHECK_IN_DISCOVERY_DECISIONS)[number]
 
+export const PRODUCT_ANALYTICS_CHECK_IN_SELECTION_SOURCE_IDS = {
+  Automatic: "automatic",
+  Manual: "manual",
+  None: "none",
+} as const
+
 export const PRODUCT_ANALYTICS_CHECK_IN_SELECTION_SOURCES = [
-  "automatic",
-  "manual",
-  "none",
+  PRODUCT_ANALYTICS_CHECK_IN_SELECTION_SOURCE_IDS.Automatic,
+  PRODUCT_ANALYTICS_CHECK_IN_SELECTION_SOURCE_IDS.Manual,
+  PRODUCT_ANALYTICS_CHECK_IN_SELECTION_SOURCE_IDS.None,
 ] as const
 export type ProductAnalyticsCheckInSelectionSource =
   (typeof PRODUCT_ANALYTICS_CHECK_IN_SELECTION_SOURCES)[number]
@@ -915,6 +939,7 @@ export type ProductAnalyticsActionId =
 export const PRODUCT_ANALYTICS_SURFACE_IDS = {
   AccountTokenThirdPartyExportDialog: "account_token_third_party_export_dialog",
   BackgroundAutoCheckinScheduler: "background_auto_checkin_scheduler",
+  AutoCheckinUiOpenPretrigger: "auto_checkin_ui_open_pretrigger",
   BackgroundShieldBypassTempContext: "background_shield_bypass_temp_context",
   OptionsAutoCheckinActionBar: "options_auto_checkin_action_bar",
   OptionsAutoCheckinEmptyState: "options_auto_checkin_empty_state",
@@ -1086,11 +1111,14 @@ export const PRODUCT_ANALYTICS_AUTO_CHECKIN_SKIP_REASONS = {
   AccountDisabled: "account_disabled",
   AccountUnavailable: "account_unavailable",
   DetectionDisabled: "detection_disabled",
+  DailyBalanceFull: "daily_balance_full",
   MethodDisabled: "method_disabled",
+  DeviceClaimedToday: "device_claimed_today",
   AutoCheckinDisabled: "auto_checkin_disabled",
   CenterArchived: "center_archived",
   AlreadyCheckedToday: "already_checked_today",
   NoProvider: "no_provider",
+  EndpointUnavailable: "endpoint_unavailable",
   NoSelectedMethod: "no_selected_method",
   NoAvailableMethod: "no_available_method",
   MethodUnavailable: "method_unavailable",
@@ -1100,7 +1128,9 @@ export const PRODUCT_ANALYTICS_AUTO_CHECKIN_SKIP_REASONS = {
   AccountStateWriteFailed: "account_state_write_failed",
   AuthenticationRequired: "authentication_required",
   CredentialsMissing: "credentials_missing",
+  ManualCheckInRequired: "manual_checkin_required",
   ManualVerificationRequired: "manual_verification_required",
+  OriginRejected: "origin_rejected",
   NetworkError: "network_error",
   SourceUnavailable: "source_unavailable",
   PermissionDenied: "permission_denied",
@@ -1108,6 +1138,7 @@ export const PRODUCT_ANALYTICS_AUTO_CHECKIN_SKIP_REASONS = {
   StatusUnavailable: "status_unavailable",
   ExecutionContextInvalid: "execution_context_invalid",
   CheckinUnconfirmed: "checkin_unconfirmed",
+  MutationOutcomeUnknown: "mutation_outcome_unknown",
   CheckinPageUnavailable: "checkin_page_unavailable",
   SessionBusy: "session_busy",
   UpstreamError: "upstream_error",
@@ -1330,6 +1361,16 @@ export type ProductAnalyticsFailureStage =
   (typeof PRODUCT_ANALYTICS_FAILURE_STAGES)[keyof typeof PRODUCT_ANALYTICS_FAILURE_STAGES]
 
 export type ProductAnalyticsEventPayloadMap = {
+  [PRODUCT_ANALYTICS_EVENTS.AccountDialogClosed]: {
+    entrypoint: ProductAnalyticsEntrypoint
+    dialog_phase: (typeof PRODUCT_ANALYTICS_ACCOUNT_DIALOG_PHASES)[keyof typeof PRODUCT_ANALYTICS_ACCOUNT_DIALOG_PHASES]
+    form_valid: boolean
+    submission_blocked: boolean
+    verification_required: boolean
+    validation_issue_count: number
+    detection_pending: boolean
+    save_pending: boolean
+  }
   [PRODUCT_ANALYTICS_EVENTS.AppOpened]: {
     entrypoint: ProductAnalyticsEntrypoint
   }
@@ -1365,6 +1406,7 @@ export type ProductAnalyticsEventPayloadMap = {
     managed_site_batch_import_source?: ProductAnalyticsManagedSiteBatchImportSource
     failure_stage?: ProductAnalyticsFailureStage
     failure_reason?: ProductAnalyticsFailureReason
+    /** Also carries the verification reason for action_required; kept for historical continuity. */
     account_auto_detect_failure_reason?: ProductAnalyticsAccountAutoDetectFailureReason
     account_auto_detect_attempt_outcome?: OpenRouterBootstrapAttemptOutcome
     account_auto_detect_identity_detected?: boolean
@@ -1501,6 +1543,7 @@ export type ProductAnalyticsEventPayloadMap = {
     open_changelog_on_update_enabled?: boolean
     active_tab?: DashboardTabType
     currency_type?: CurrencyType
+    currency_display?: CurrencyDisplay
     sort_field?: ProductAnalyticsSortField
     sort_order?: SortOrder
     sorting_priority_configured?: boolean
@@ -1574,6 +1617,7 @@ export type ProductAnalyticsEventPayloadMap = {
     usage_history_sync_task_enabled?: boolean
     balance_history_capture_task_enabled?: boolean
     site_announcements_task_enabled?: boolean
+    credential_allowance_task_enabled?: boolean
     third_party_channel_count?: number
     task_enabled_count?: number
     notification_enabled?: boolean
@@ -1599,6 +1643,7 @@ export type ProductAnalyticsEventPayloadMap = {
     open_changelog_on_update_enabled?: boolean
     active_tab?: DashboardTabType
     currency_type?: CurrencyType
+    currency_display?: CurrencyDisplay
     sort_field?: ProductAnalyticsSortField
     sort_order?: SortOrder
     sorting_priority_configured?: boolean
@@ -1677,6 +1722,7 @@ export type ProductAnalyticsEventPayloadMap = {
     task_notifications_usage_history_sync_task_enabled?: boolean
     task_notifications_balance_history_capture_task_enabled?: boolean
     task_notifications_site_announcements_task_enabled?: boolean
+    task_notifications_credential_allowance_task_enabled?: boolean
     task_notifications_third_party_channel_count?: number
     task_notifications_task_enabled_count?: number
     site_announcements_enabled?: boolean

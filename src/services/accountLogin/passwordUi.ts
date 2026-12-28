@@ -1,17 +1,21 @@
 import {
+  BROWSER_LOGIN_FAILURE_REASONS,
   BROWSER_LOGIN_SESSION_MODES,
   BROWSER_LOGIN_STATUS,
 } from "~/constants/browserLogin"
+import { BROWSER_OAUTH_REQUEST_FAILURE_REASONS } from "~/constants/browserOAuth"
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import {
   validatePasswordLoginContext,
   validatePasswordLoginRequest,
 } from "~/services/accountLogin/passwordContent"
+import { BrowserLoginResponseError } from "~/services/browserLogin/contentResponse"
 import { BrowserOAuthRequestError } from "~/services/browserOAuth/contentRequest"
 import {
   hasPageVerification,
   waitForPageVerification,
 } from "~/services/checkin/pageVerification"
+import { PAGE_VERIFICATION_STATUSES } from "~/types/turnstile"
 import { sendRuntimeMessage } from "~/utils/browser/runtimeMessages"
 
 import {
@@ -34,9 +38,15 @@ export type { PasswordUiReply, PasswordUiRequest } from "./passwordUiProtocol"
 
 export type PasswordUiSession = { identity: string; checkedIn?: boolean }
 export interface PasswordUiProvider {
-  readSession(): Promise<PasswordUiSession | null>
+  readSession(options?: {
+    canResetSession: boolean
+  }): Promise<PasswordUiSession | null>
   logout(): Promise<void>
-  settings(): Promise<{ enabled: boolean; verification: boolean }>
+  settings(): Promise<{
+    enabled: boolean
+    verification: boolean
+    interactionRequired?: boolean
+  }>
   enterPasswordLogin?(): boolean
 }
 type PasswordUiFlow = {
@@ -55,6 +65,7 @@ export function handlePasswordUi(
   reply: (result: PasswordUiReply) => void,
   provider: PasswordUiProvider,
 ): true {
+  let mutationStarted = request.phase !== PASSWORD_UI_PHASES.Prepare
   void (async (): Promise<PasswordUiReply> => {
     const requestId = validatePasswordLoginContext(request)
     const expectedIdentity =
@@ -63,7 +74,9 @@ export function handlePasswordUi(
         : ""
     if (!expectedIdentity) throw new Error("Invalid identity")
     if (request.phase === PASSWORD_UI_PHASES.Prepare) {
-      const current = await provider.readSession()
+      const current = await provider.readSession({
+        canResetSession: request.canResetSession === true,
+      })
       if (current) {
         if (
           current.identity === expectedIdentity &&
@@ -78,6 +91,7 @@ export function handlePasswordUi(
             kind: PASSWORD_UI_KINDS.Manual,
             reason: PASSWORD_UI_REASONS.Session,
           }
+        mutationStarted = true
         await provider.logout()
         if (await provider.readSession())
           return { status: BROWSER_LOGIN_STATUS.Uncertain }
@@ -85,6 +99,8 @@ export function handlePasswordUi(
       }
       const settings = await provider.settings()
       if (!settings.enabled) return { status: BROWSER_LOGIN_STATUS.Unsupported }
+      if (settings.interactionRequired)
+        return { status: BROWSER_LOGIN_STATUS.InteractionRequired }
       sessionStorage.setItem(
         FLOW_KEY,
         JSON.stringify({ requestId, expectedIdentity, submitted: false }),
@@ -142,6 +158,7 @@ export function handlePasswordUi(
         return { kind: PASSWORD_UI_KINDS.Manual }
       fields = findPasswordLoginForm()
       if (!fields) return { kind: PASSWORD_UI_KINDS.Manual }
+      const { form } = fields
       fillPasswordInput(fields.identity, credentials.username)
       fillPasswordInput(fields.password, credentials.password)
       const markSubmitted = () =>
@@ -157,6 +174,7 @@ export function handlePasswordUi(
       try {
         verification = await waitForPageVerification({
           requestId,
+          resolveScope: () => form,
           requestAssist: async () => {
             const response = await sendRuntimeMessage({
               action: RuntimeActionIds.TurnstileRequestUserAssist,
@@ -171,7 +189,7 @@ export function handlePasswordUi(
       if (JSON.parse(sessionStorage.getItem(FLOW_KEY) || "null")?.submitted)
         return { kind: PASSWORD_UI_KINDS.Submitted }
       if (
-        verification.status === "required" ||
+        verification.status === PAGE_VERIFICATION_STATUSES.Required ||
         !fields.form.isConnected ||
         fields.identity.disabled ||
         fields.password.disabled ||
@@ -188,10 +206,14 @@ export function handlePasswordUi(
       try {
         current = await provider.readSession()
       } catch (error) {
-        if (
-          !(error instanceof BrowserOAuthRequestError) ||
-          error.reason !== "request_failed"
-        )
+        if (!(
+          (error instanceof BrowserOAuthRequestError &&
+            error.reason ===
+              BROWSER_OAUTH_REQUEST_FAILURE_REASONS.RequestFailed) ||
+          (error instanceof BrowserLoginResponseError &&
+            !error.mutationRisk &&
+            error.reason === BROWSER_LOGIN_FAILURE_REASONS.InvalidResponse)
+        ))
           throw error
         // Navigation or a transient request failure can interrupt this read.
         // Keep the bounded browser observation loop running without replaying
@@ -210,6 +232,28 @@ export function handlePasswordUi(
       }
     }
     return { status: BROWSER_LOGIN_STATUS.Failed }
-  })().then(reply, () => reply({ status: BROWSER_LOGIN_STATUS.Uncertain }))
+  })().then(reply, (error) => {
+    if (error instanceof BrowserLoginResponseError) {
+      reply({
+        status:
+          mutationStarted || error.mutationRisk
+            ? BROWSER_LOGIN_STATUS.Uncertain
+            : error.reason ===
+                BROWSER_LOGIN_FAILURE_REASONS.VerificationRequired
+              ? BROWSER_LOGIN_STATUS.InteractionRequired
+              : BROWSER_LOGIN_STATUS.Failed,
+        reason: error.reason,
+      })
+    } else if (
+      !mutationStarted &&
+      error instanceof BrowserOAuthRequestError &&
+      error.reason === BROWSER_OAUTH_REQUEST_FAILURE_REASONS.RequestFailed
+    ) {
+      reply({
+        status: BROWSER_LOGIN_STATUS.Failed,
+        reason: BROWSER_LOGIN_FAILURE_REASONS.NetworkError,
+      })
+    } else reply({ status: BROWSER_LOGIN_STATUS.Uncertain })
+  })
   return true
 }

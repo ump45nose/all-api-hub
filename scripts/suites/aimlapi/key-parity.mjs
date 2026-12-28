@@ -4,8 +4,10 @@ import fs from "node:fs/promises"
 import path from "node:path"
 import { expect } from "@playwright/test"
 
+import { createCdpRunDirectory } from "../../cdp/run-directory.mjs"
 import { withTemporaryAccount } from "../../cdp/sandbox.mjs"
 import { configureExtensionPage, dismissModals } from "../../cdp/ui-driver.mjs"
+import { setNativeKeyEditorDateTime } from "../../flows/native-key-editor.mjs"
 
 /** Exercises key tasks only; the temporary account deliberately bypasses onboarding. */
 export async function runAimlapiKeyParity({
@@ -13,11 +15,16 @@ export async function runAimlapiKeyParity({
   extensionId,
   serviceWorker,
   managementKey,
-  evidenceDir = ".scratch/aimlapi-integration/artifacts",
+  evidenceDir: outputParent,
 }) {
   if (!managementKey) throw new Error("AIMLAPI_MANAGEMENT_KEY is required")
-  await fs.mkdir(evidenceDir, { recursive: true })
-  evidenceDir = await fs.mkdtemp(path.join(evidenceDir, "keys-"))
+  const evidenceDir = await createCdpRunDirectory(
+    "aimlapi-integration",
+    "cdp-keys",
+    {
+      parent: outputParent,
+    },
+  )
   console.log(`Key parity evidence: ${evidenceDir}`)
   const api = async (endpoint, options = {}) => {
     const response = await fetch(`https://api.aimlapi.com${endpoint}`, {
@@ -95,9 +102,11 @@ export async function runAimlapiKeyParity({
         const nameInput = page.locator("#resource-editor-name")
         await nameInput.waitFor({ state: "visible", timeout: 60000 })
         await nameInput.fill(name)
-        await page
-          .locator("#resource-editor-expiresAt")
-          .fill(new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 16))
+        await setNativeKeyEditorDateTime(
+          page,
+          page.locator("#resource-editor-expiresAt"),
+          new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 16),
+        )
         const models = page.getByRole("combobox", {
           name: /Allowed models|允许的模型/,
         })
@@ -168,9 +177,9 @@ export async function runAimlapiKeyParity({
         })
         await expect(models).toBeEnabled({ timeout: 60000 })
         await expect(tools).toBeEnabled({ timeout: 60000 })
-        await expect(page.locator('input[type="datetime-local"]')).toHaveCount(
-          0,
-        )
+        await expect(
+          page.locator("button#resource-editor-expiresAt"),
+        ).toHaveCount(0)
         await expect(
           page.locator("output#resource-editor-expiresAt"),
         ).not.toBeEmpty()

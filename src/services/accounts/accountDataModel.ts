@@ -1,3 +1,14 @@
+import type {
+  AccountAllowanceRefreshPart,
+  AccountAllowanceSnapshot,
+} from "~/services/accounts/allowances"
+import type { ACCOUNT_REFRESH_FAILURE_MODES } from "~/services/accounts/refresh/constants"
+import type {
+  BalanceRefreshPart,
+  BalanceSnapshot,
+} from "~/services/amounts/balance"
+import type { FinancialIncomeFact } from "~/services/amounts/income"
+import type { FinancialConsumptionFact } from "~/services/amounts/usage"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
 import {
   type AccountIdentity,
@@ -7,11 +18,11 @@ import {
   type AccountUsageRecord,
   type AccountUsageSummary,
   type CheckInConfig,
+  type HealthStatusCode,
   type KimiOpenPlatformAuthConfig,
   type SiteAccount,
   type SiteHealthStatus,
   type Sub2ApiAuthConfig,
-  type TempWindowHealthStatusCode,
 } from "~/types"
 
 export interface TodayUsageData {
@@ -38,12 +49,25 @@ export type TodayIncomeDataWithAvailability = TodayIncomeData & {
   todayStatsAvailability: Pick<AccountTodayStatsAvailability, "income">
 }
 
-export interface AccountData extends TodayStatsData {
-  quota: number
+export interface AccountData extends Omit<
+  TodayStatsData,
+  "today_quota_consumption"
+> {
+  /** A precise native amount may have no equivalent legacy quota counter. */
+  today_quota_consumption?: number
+  reportedIncome?: FinancialIncomeFact[]
+  allowances?: AccountAllowanceSnapshot
+  allowanceRefreshParts?: AccountAllowanceRefreshPart[]
+  settledConsumption?: FinancialConsumptionFact[]
+  balance?: BalanceSnapshot
+  balanceRefreshParts?: BalanceRefreshPart[]
+  /** Accepted only from legacy fixtures/imports; current adapters emit balance. */
+  quota?: number
   balanceUnavailable?: boolean
   nativeBalance?: AccountNativeBalance
   todayStatsAvailability?: AccountTodayStatsAvailability
   usage?: AccountUsageSummary
+  usageObservations?: AccountUsageSummary[]
   subscription?: AccountSubscriptionSummary
   recentUsageRecords?: AccountUsageRecord[]
   checkIn: CheckInConfig
@@ -102,10 +126,16 @@ export type RefreshAccountResult =
   | (RefreshAccountResultBase & {
       success: true
       data: AccountData
+      /** Operation-local credentials for the selected status read, never persisted. */
+      checkInRequest?: ApiServiceRequest
+      /** A partial observation can be saved without restoring a disabled account. */
+      canReEnable?: boolean
     })
   | (RefreshAccountResultBase & {
       success: false
       data?: never
+      /** Mark saved observations stale only for the same credentials, without recording history. */
+      failureMode?: typeof ACCOUNT_REFRESH_FAILURE_MODES.UnverifiedAccount
     })
 
 export interface HealthCheckResult {
@@ -114,5 +144,5 @@ export interface HealthCheckResult {
   /**
    * Optional machine-readable reason code for actionable UI.
    */
-  code?: TempWindowHealthStatusCode
+  code?: HealthStatusCode
 }

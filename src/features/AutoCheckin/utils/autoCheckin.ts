@@ -1,16 +1,35 @@
 import type { TFunction } from "i18next"
 
+import { ACCOUNT_LOGIN_PROVIDER_LABELS } from "~/constants/accountLogin"
+import {
+  AGENT_ROUTER_AUTHORIZATION_MESSAGES,
+  AUTO_CHECKIN_METHOD_IDS,
+  CHECK_IN_CAMPAIGN_END_MESSAGES,
+  CHECK_IN_VERIFICATION_COOLDOWN_UNITS,
+  JARVIS_AI_CHECK_IN_MESSAGE_KEYS,
+  OAUTH_VERIFICATION_MESSAGE_KEY,
+} from "~/constants/checkIn"
 import {
   AUTO_CHECKIN_SKIP_CATEGORIES,
   isAutoCheckinSkipReasonActionable,
 } from "~/features/AutoCheckin/results/skipCategories"
 import {
+  getDisabledMethodMessage,
+  translateCheckInAvailabilityKey,
+} from "~/features/CheckIn/disabledMethodMessage"
+import { resolveSelectedCheckInMethod } from "~/services/checkin/autoCheckin/discovery/inspection"
+import { isWebsiteCheckInRequired } from "~/services/checkin/autoCheckin/execution/resultPolicy"
+import {
   AUTO_CHECKIN_SKIP_CATEGORY,
   getCheckinSkipReasonCategory,
   type AutoCheckinSkipCategory,
 } from "~/services/checkin/autoCheckin/reasonCatalog"
+import { AuthTypeEnum, type DisplaySiteData } from "~/types"
 import {
+  AUTO_CHECKIN_SKIP_REASON,
   AUTO_CHECKIN_SKIP_REASONS,
+  CHECK_IN_RESULT_MESSAGE_KEYS,
+  CHECKIN_RECONCILIATION_OUTCOME,
   CHECKIN_RESULT_STATUS,
   isSiteTypeRelatedSkipReason,
   translateAutoCheckinSkipReason,
@@ -18,6 +37,28 @@ import {
   type CheckinAccountResult,
   type CheckinResultStatus,
 } from "~/types/autoCheckin"
+
+/** Resolve the saved selection independently of the method recorded in history. */
+export function selectedMethodForAccount(account: DisplaySiteData) {
+  return resolveSelectedCheckInMethod({
+    config: account.checkIn,
+    siteType: account.siteType,
+    siteUrl: account.baseUrl,
+    authType: account.authType,
+  })
+}
+
+/** Keep the website action tied to the recorded method, including at click time. */
+export function hasWebsiteCheckInMethodChanged(
+  result: CheckinAccountResult,
+  account: DisplaySiteData,
+) {
+  return Boolean(
+    isWebsiteCheckInRequired(result) &&
+    result.methodId &&
+    result.methodId !== selectedMethodForAccount(account),
+  )
+}
 
 /**
  * Statuses whose results can carry a persisted reason code and therefore take
@@ -297,6 +338,30 @@ export function countAutoCheckinResultReasonCategories(
   return counts
 }
 
+/** Older verification receipts identify Linux DO in the key itself. */
+export function authorizationVerificationParams(
+  messageKey?: string,
+  messageParams?: Record<string, unknown>,
+) {
+  return messageKey ===
+    AGENT_ROUTER_AUTHORIZATION_MESSAGES.LegacyLinuxDoVerification
+    ? { provider: ACCOUNT_LOGIN_PROVIDER_LABELS.linuxdo }
+    : messageParams
+}
+
+/** Bind display and keyword search to the current editor target without rewriting history. */
+export function withDailyLoginAuth(
+  result: CheckinAccountResult,
+  authType?: AuthTypeEnum,
+): CheckinAccountResult {
+  if (
+    result.messageKey !== CHECK_IN_RESULT_MESSAGE_KEYS.DailyLoginRequired ||
+    !authType
+  )
+    return result
+  return { ...result, messageParams: { ...result.messageParams, authType } }
+}
+
 /**
  * Translate a known auto-checkin i18n key while preserving non-i18n backend
  * messages as-is.
@@ -307,15 +372,87 @@ export function translateAutoCheckinMessageKey(
   messageParams?: Record<string, unknown>,
 ): string {
   switch (messageKey) {
+    case CHECK_IN_RESULT_MESSAGE_KEYS.ManualRewardUnconfirmed:
+      return t("autoCheckin:snapshot.manualRewardUnconfirmed")
+    case "messages:cookieTransport.sessionUnavailable":
+      return t("messages:cookieTransport.sessionUnavailable", messageParams)
+    case "autoCheckin:methods.wuxiankeneng.alreadyCheckedOn":
+      return t(
+        "autoCheckin:methods.wuxiankeneng.alreadyCheckedOn",
+        messageParams,
+      )
+    case CHECK_IN_CAMPAIGN_END_MESSAGES.completed:
+      return t("autoCheckin:methods.wuxiankeneng.completed")
+    case CHECK_IN_CAMPAIGN_END_MESSAGES.missed:
+      return t("autoCheckin:methods.wuxiankeneng.missed")
+    case "autoCheckin:execution.status.alreadyChecked":
+      return t("autoCheckin:execution.status.alreadyChecked")
     case "autoCheckin:providerFallback.alreadyCheckedToday":
       return t(
         "autoCheckin:providerFallback.alreadyCheckedToday",
         messageParams,
       )
+    case "autoCheckin:providerFallback.checkinAppRequired":
+      return t("autoCheckin:providerFallback.checkinAppRequired")
+    case "autoCheckin:providerFallback.creditDelayed":
+      return t("autoCheckin:providerFallback.creditDelayed")
     case "autoCheckin:providerFallback.checkinSuccessful":
       return t("autoCheckin:providerFallback.checkinSuccessful", messageParams)
+    case CHECK_IN_RESULT_MESSAGE_KEYS.RulesConfirmation:
+      return t(
+        "autoCheckin:providerFallback.checkinRulesConfirmation",
+        messageParams,
+      )
+    case "autoCheckin:providerFallback.checkinVerificationLimited": {
+      const unit = messageParams?.cooldownUnit
+      const cooldown =
+        unit === CHECK_IN_VERIFICATION_COOLDOWN_UNITS.Minute
+          ? t(
+              "autoCheckin:providerFallback.checkinVerificationMinutes",
+              messageParams,
+            )
+          : unit === CHECK_IN_VERIFICATION_COOLDOWN_UNITS.Second
+            ? t(
+                "autoCheckin:providerFallback.checkinVerificationSeconds",
+                messageParams,
+              )
+            : undefined
+      return t(
+        "autoCheckin:providerFallback.checkinVerificationLimited",
+        cooldown ? { ...messageParams, cooldown } : messageParams,
+      )
+    }
+    case "autoCheckin:providerFallback.checkinVerificationRequired":
+      return t(
+        "autoCheckin:providerFallback.checkinVerificationRequired",
+        messageParams,
+      )
     case "autoCheckin:providerFallback.checkinFailed":
       return t("autoCheckin:providerFallback.checkinFailed", messageParams)
+    case OAUTH_VERIFICATION_MESSAGE_KEY:
+      return t("autoCheckin:providerFallback.oauthVerification", messageParams)
+    case AGENT_ROUTER_AUTHORIZATION_MESSAGES.LegacyLinuxDoVerification:
+    case AGENT_ROUTER_AUTHORIZATION_MESSAGES.Verification:
+      return t(
+        "autoCheckin:providerFallback.authorizationVerification",
+        authorizationVerificationParams(messageKey, messageParams),
+      )
+    case AGENT_ROUTER_AUTHORIZATION_MESSAGES.Login:
+      return t("autoCheckin:providerFallback.linuxDoLogin")
+    case AGENT_ROUTER_AUTHORIZATION_MESSAGES.Timeout:
+      return t("autoCheckin:providerFallback.linuxDoTimeout")
+    case "autoCheckin:providerFallback.oauthPreparationFailed":
+      return t("autoCheckin:providerFallback.oauthPreparationFailed")
+    case CHECK_IN_RESULT_MESSAGE_KEYS.SessionUnconfirmed:
+      return t("autoCheckin:providerFallback.checkinSessionUnconfirmed")
+    case CHECK_IN_RESULT_MESSAGE_KEYS.DailyLoginRequired:
+      if (messageParams?.authType === AuthTypeEnum.Cookie)
+        return t("autoCheckin:providerFallback.dailyLoginCookie")
+      if (messageParams?.authType === AuthTypeEnum.AccessToken)
+        return t("autoCheckin:providerFallback.dailyLoginToken")
+      return t("autoCheckin:providerFallback.dailyLoginRequired")
+    case CHECK_IN_RESULT_MESSAGE_KEYS.DashboardSessionRequired:
+      return t("autoCheckin:providerFallback.dashboardSessionRequired")
     case "autoCheckin:providerFallback.endpointNotSupported":
       return t(
         "autoCheckin:providerFallback.endpointNotSupported",
@@ -338,6 +475,11 @@ export function translateAutoCheckinMessageKey(
         "autoCheckin:providerFallback.nativePageIdentityMissing",
         messageParams,
       )
+    case "autoCheckin:providerFallback.nativePageClickUnconfirmed":
+      return t(
+        "autoCheckin:providerFallback.nativePageClickUnconfirmed",
+        messageParams,
+      )
     case "autoCheckin:providerFallback.nativePageStatusUnconfirmed":
       return t(
         "autoCheckin:providerFallback.nativePageStatusUnconfirmed",
@@ -346,6 +488,13 @@ export function translateAutoCheckinMessageKey(
     case "autoCheckin:providerFallback.nativePageVerificationRequired":
       return t(
         "autoCheckin:providerFallback.nativePageVerificationRequired",
+        messageParams,
+      )
+    case CHECK_IN_RESULT_MESSAGE_KEYS.KakouAiAssistanceOff:
+      return t("autoCheckin:methods.kakouAi.assistanceOff", messageParams)
+    case "autoCheckin:providerFallback.verificationAssistanceDisabled":
+      return t(
+        "autoCheckin:providerFallback.verificationAssistanceDisabled",
         messageParams,
       )
     case "autoCheckin:providerFallback.nativePageTargetNotFound":
@@ -387,6 +536,10 @@ export function translateAutoCheckinMessageKey(
         "autoCheckin:providerFallback.turnstileIncognitoAccessRequired",
         messageParams,
       )
+    case JARVIS_AI_CHECK_IN_MESSAGE_KEYS.Capped:
+      return t("autoCheckin:providerJarvisAi.capped", messageParams)
+    case JARVIS_AI_CHECK_IN_MESSAGE_KEYS.Partial:
+      return t("autoCheckin:providerJarvisAi.partial", messageParams)
     case "autoCheckin:providerWong.checkinDisabled":
       return t("autoCheckin:providerWong.checkinDisabled", messageParams)
     case "autoCheckin:skipReasons.account_disabled":
@@ -411,16 +564,27 @@ export function translateAutoCheckinMessageKey(
       )
     case "autoCheckin:skipReasons.checkin_unconfirmed":
       return t("autoCheckin:skipReasons.checkin_unconfirmed", messageParams)
+    case CHECK_IN_RESULT_MESSAGE_KEYS.MutationOutcomeUnknown:
+      return t(
+        "autoCheckin:skipReasons.mutation_outcome_unknown",
+        messageParams,
+      )
     case "autoCheckin:skipReasons.execution_context_invalid":
       return t(
         "autoCheckin:skipReasons.execution_context_invalid",
         messageParams,
       )
+    case "autoCheckin:skipReasons.manual_checkin_required":
+      return t("autoCheckin:skipReasons.manual_checkin_required", messageParams)
     case "autoCheckin:skipReasons.manual_verification_required":
       return t(
         "autoCheckin:skipReasons.manual_verification_required",
         messageParams,
       )
+    case "autoCheckin:providerFallback.openMindsFull":
+      return t("autoCheckin:providerFallback.openMindsFull", messageParams)
+    case CHECK_IN_RESULT_MESSAGE_KEYS.DeviceClaimedToday:
+      return t("autoCheckin:skipReasons.device_claimed_today", messageParams)
     case "autoCheckin:skipReasons.method_disabled":
       return t("autoCheckin:skipReasons.method_disabled", messageParams)
     case "autoCheckin:skipReasons.method_not_matched":
@@ -437,12 +601,18 @@ export function translateAutoCheckinMessageKey(
       return t("autoCheckin:skipReasons.no_selected_method", messageParams)
     case "autoCheckin:skipReasons.permission_denied":
       return t("autoCheckin:skipReasons.permission_denied", messageParams)
+    case "autoCheckin:skipReasons.origin_rejected":
+      return t("autoCheckin:skipReasons.origin_rejected", messageParams)
     case "autoCheckin:skipReasons.source_unavailable":
       return t("autoCheckin:skipReasons.source_unavailable", messageParams)
     case "autoCheckin:skipReasons.timeout":
       return t("autoCheckin:skipReasons.timeout", messageParams)
     case "autoCheckin:skipReasons.auto_checkin_disabled":
       return t("autoCheckin:skipReasons.auto_checkin_disabled", messageParams)
+    case "autoCheckin:skipReasons.balance_threshold":
+      return t("autoCheckin:skipReasons.balance_threshold", messageParams)
+    case "autoCheckin:skipReasons.site_ineligible":
+      return t("autoCheckin:skipReasons.site_ineligible", messageParams)
     case "autoCheckin:skipReasons.center_archived":
       return t("autoCheckin:skipReasons.center_archived", messageParams)
     case "autoCheckin:skipReasons.already_checked_today":
@@ -462,14 +632,14 @@ export function translateAutoCheckinMessageKey(
     case "autoCheckin:skipReasons.login_provider_in_use":
       return t("autoCheckin:skipReasons.login_provider_in_use", messageParams)
     default:
-      return messageKey
+      return translateCheckInAvailabilityKey(t, messageKey) ?? messageKey
   }
 }
 
 const RECONCILIATION_MESSAGE_KEYS = {
   checked: "autoCheckin:providerFallback.alreadyCheckedToday",
   not_checked: "autoCheckin:skipReasons.checkin_unconfirmed",
-  unknown: "autoCheckin:skipReasons.status_unavailable",
+  unknown: "autoCheckin:execution.uncertainUnknown",
   unavailable: "autoCheckin:skipReasons.source_unavailable",
 } as const
 
@@ -480,6 +650,7 @@ export function getAutoCheckinResultMessage<
   T extends Pick<
     CheckinAccountResult,
     | "status"
+    | "methodId"
     | "reasonCode"
     | "messageKey"
     | "messageParams"
@@ -488,12 +659,42 @@ export function getAutoCheckinResultMessage<
     | "reconciliation"
   >,
 >(t: TFunction, result: T): string {
+  if (result.reasonCode === AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED) {
+    const message = getDisabledMethodMessage(t, result.methodId)
+    if (message) return message
+  }
+  if (
+    result.status === CHECKIN_RESULT_STATUS.UNCERTAIN &&
+    result.messageKey !== CHECK_IN_RESULT_MESSAGE_KEYS.SessionUnconfirmed &&
+    (result.reconciliation === CHECKIN_RECONCILIATION_OUTCOME.UNKNOWN ||
+      result.reconciliation === CHECKIN_RECONCILIATION_OUTCOME.UNAVAILABLE)
+  ) {
+    if (
+      result.messageKey === CHECK_IN_CAMPAIGN_END_MESSAGES.completed ||
+      result.messageKey === CHECK_IN_CAMPAIGN_END_MESSAGES.missed
+    ) {
+      const reason = translateAutoCheckinMessageKey(t, result.messageKey)
+      const day = result.messageParams?.day
+      return typeof day === "string"
+        ? t("autoCheckin:methods.wuxiankeneng.unconfirmedOn", { reason, day })
+        : t("autoCheckin:methods.wuxiankeneng.unconfirmed", { reason })
+    }
+    return result.reconciliation === CHECKIN_RECONCILIATION_OUTCOME.UNAVAILABLE
+      ? t("autoCheckin:execution.uncertainUnavailable")
+      : t("autoCheckin:execution.uncertainUnknown")
+  }
   if (result.messageKey) {
-    return translateAutoCheckinMessageKey(
+    const message = translateAutoCheckinMessageKey(
       t,
       result.messageKey,
       result.messageParams,
     )
+    return result.messageParams?.browserSessionReconnect === true
+      ? t("autoCheckin:execution.browserSessionReconnect", {
+          action: t("accountDialog:mode.refreshBrowserSession"),
+          message,
+        })
+      : message
   }
   if (result.rawMessage) return result.rawMessage
   if (result.reasonCode) {
@@ -503,6 +704,15 @@ export function getAutoCheckinResultMessage<
     return t(RECONCILIATION_MESSAGE_KEYS[result.reconciliation])
   }
   if (result.message) return result.message
+  if (result.status === CHECKIN_RESULT_STATUS.ALREADY_CHECKED) {
+    return t("autoCheckin:providerFallback.alreadyCheckedToday")
+  }
+  if (result.status === CHECKIN_RESULT_STATUS.SUCCESS) {
+    return t("autoCheckin:providerFallback.checkinSuccessful")
+  }
+  if (result.status === CHECKIN_RESULT_STATUS.FAILED) {
+    return t("autoCheckin:providerFallback.checkinFailed")
+  }
   return t("autoCheckin:providerFallback.unknownError")
 }
 
@@ -604,10 +814,14 @@ function isManualVerificationRequiredMessage(message: string): boolean {
  * constant alone counts as unused and is pruned from the locale files.
  */
 export const AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS = {
+  oauthVerification: "execution.hints.oauthVerification",
+  authorizationVerification: "execution.hints.authorizationVerification",
   invalidAccessToken: "execution.hints.invalidAccessToken",
   manualVerificationRequired: "execution.hints.manualVerificationRequired",
   noTabWithId: "execution.hints.noTabWithId",
   siteTypeCheckinUnsupported: "execution.hints.siteTypeCheckinUnsupported",
+  uncertainReconciliationUnavailable:
+    "execution.hints.uncertainReconciliationUnavailable",
 } as const
 
 export type AutoCheckinTroubleshootingHintKey =
@@ -618,15 +832,39 @@ export type AutoCheckinTroubleshootingHintKey =
  * structured message key first, then on known raw/backend message patterns.
  */
 export function resolveAutoCheckinTroubleshootingHintKey(params: {
+  methodId?: string
   status?: string
   reasonCode?: AutoCheckinSkipReason
   messageKey?: string
+  reconciliation?: CheckinAccountResult["reconciliation"]
+  hasSiteTypeMismatch?: boolean
   message: string
 }): AutoCheckinTroubleshootingHintKey | null {
   if (
+    params.status === CHECKIN_RESULT_STATUS.UNCERTAIN &&
+    params.reconciliation === CHECKIN_RECONCILIATION_OUTCOME.UNAVAILABLE
+  ) {
+    return AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.uncertainReconciliationUnavailable
+  }
+  // Older endpoint failures used no_provider too. Their more specific message
+  // identifies a request failure without rewriting the persisted reason.
+  if (
+    params.messageKey === "autoCheckin:providerFallback.endpointNotSupported" ||
+    params.reasonCode === AUTO_CHECKIN_SKIP_REASON.ENDPOINT_UNAVAILABLE
+  ) {
+    return null
+  }
+
+  if (
+    params.reasonCode === AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE &&
+    params.hasSiteTypeMismatch
+  ) {
+    return AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.siteTypeCheckinUnsupported
+  }
+
+  if (
     (params.reasonCode && isSiteTypeRelatedSkipReason(params.reasonCode)) ||
-    params.messageKey === "autoCheckin:skipReasons.no_provider" ||
-    params.messageKey === "autoCheckin:providerFallback.endpointNotSupported"
+    params.messageKey === "autoCheckin:skipReasons.no_provider"
   ) {
     return AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.siteTypeCheckinUnsupported
   }
@@ -637,6 +875,29 @@ export function resolveAutoCheckinTroubleshootingHintKey(params: {
   ) {
     return null
   }
+
+  // Localized recovery instructions can also say "open the site to check in".
+  if (
+    params.reasonCode === AUTO_CHECKIN_SKIP_REASON.ORIGIN_REJECTED ||
+    params.messageKey === "autoCheckin:skipReasons.origin_rejected"
+  ) {
+    return null
+  }
+
+  if (params.messageKey === OAUTH_VERIFICATION_MESSAGE_KEY)
+    return AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.oauthVerification
+  if (
+    params.messageKey === AGENT_ROUTER_AUTHORIZATION_MESSAGES.Verification ||
+    params.messageKey ===
+      AGENT_ROUTER_AUTHORIZATION_MESSAGES.LegacyLinuxDoVerification
+  )
+    return AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.authorizationVerification
+  // Historical AgentRouter results did not record which page was blocked.
+  if (
+    params.methodId === AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn &&
+    params.reasonCode === AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED
+  )
+    return AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.manualVerificationRequired
 
   // The generic manual-verification copy is stable across locales, so the key
   // decides the hint; the regexes below only cover raw backend messages.

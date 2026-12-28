@@ -17,6 +17,8 @@ const inputVariants = cva(
         default: "",
         error:
           "border-destructive-border focus:ring-destructive-text focus:border-destructive-text focus-visible:border-destructive-text focus-visible:ring-destructive-text/40",
+        warning:
+          "border-warning-text/65 focus:ring-warning-text focus:border-warning-text focus-visible:border-warning-text focus-visible:ring-warning-text/40",
         success:
           "border-success-border focus:ring-success-text focus:border-success-text focus-visible:border-success-text focus-visible:ring-success-text/40",
       },
@@ -34,7 +36,8 @@ const inputVariants = cva(
 )
 
 export interface InputProps
-  extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "size">,
+  extends
+    Omit<React.InputHTMLAttributes<HTMLInputElement>, "size">,
     Omit<VariantProps<typeof inputVariants>, "size"> {
   /**
    * Controls both the visual size variant and the native `<input size>` attribute.
@@ -167,6 +170,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           </div>
         )}
         <input
+          data-slot="input"
           className={cn(
             inputVariants({
               variant: inputVariant,
@@ -182,14 +186,14 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           type={inputType}
         />
         {showRightContent && (
-          <div className="gap-y-density-1 pointer-events-none absolute inset-y-0 right-0 flex items-center gap-x-1 pr-2">
+          <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center gap-x-1 gap-y-density-1 pr-2">
             {rightIcon && (
-              <span className="text-faint-foreground pointer-events-auto">
+              <span className="pointer-events-auto text-faint-foreground">
                 {rightIcon}
               </span>
             )}
             {showRevealButton && (
-              <span className="text-faint-foreground pointer-events-auto">
+              <span className="pointer-events-auto text-faint-foreground">
                 <IconButton
                   type="button"
                   variant="ghost"

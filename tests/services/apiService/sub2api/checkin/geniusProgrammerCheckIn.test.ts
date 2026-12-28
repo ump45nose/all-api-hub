@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import {
+  SUB2API_AUTH_PERSISTENCE_STATUSES,
+  type Sub2ApiAuthSessionRequest,
+} from "~/services/apiService/sub2api/auth/authSession"
 import { recoverSub2ApiBrowserAuth } from "~/services/apiService/sub2api/auth/browserAuth"
 import { refreshSub2ApiTokens } from "~/services/apiService/sub2api/auth/tokenRefresh"
 import { ForeignCheckInContractError } from "~/services/apiService/sub2api/checkin/foreignCheckInContract"
@@ -11,12 +15,15 @@ import {
   performGeniusProgrammerDailyCheckIn,
 } from "~/services/apiService/sub2api/checkin/geniusProgrammerCheckIn"
 import { ApiError } from "~/services/apiTransport/errors"
-import { fetchApiResponse } from "~/services/apiTransport/request"
+import { fetchApi, fetchApiResponse } from "~/services/apiTransport/request"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import type {
   ApiServiceRequest,
   ApiTransportResponse,
 } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
+
+import { expiredCheckInJwt } from "./jwtFixture"
 
 vi.mock(
   "~/services/apiService/sub2api/auth/browserAuth",
@@ -41,6 +48,7 @@ vi.mock(
 
 vi.mock("~/services/apiTransport/request", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/services/apiTransport/request")>()),
+  fetchApi: vi.fn(),
   fetchApiResponse: vi.fn(),
 }))
 
@@ -54,6 +62,7 @@ const response = (
   body: { code: 0, message: "success", data },
 })
 const request: ApiServiceRequest = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://codexcli.club",
   auth: {
     authType: AuthTypeEnum.AccessToken,
@@ -251,6 +260,86 @@ describe("Genius Programmer check-in protocol", () => {
     )
   })
 
+  it.each([
+    ["matching UUID", "c3e487b6-1ae9-4359-be15-2afdbef70e18", true],
+    ["another UUID", "d4e487b6-1ae9-4359-be15-2afdbef70e18", false],
+    ["legacy numeric ID", 42, false],
+  ])(
+    "gates authenticated status recovery on %s",
+    async (_, returnedId, matches) => {
+      const userId = "c3e487b6-1ae9-4359-be15-2afdbef70e18"
+      const tokenExpiresAt = Date.now() + 3_600_000
+      const persistAuthUpdate = vi.fn().mockResolvedValue({
+        status: SUB2API_AUTH_PERSISTENCE_STATUSES.PERSISTED,
+      })
+      const savedRequest: Sub2ApiAuthSessionRequest = {
+        ...request,
+        accountId: "genius-account",
+        auth: { ...request.auth, userId, refreshToken: "old-refresh" },
+        sub2apiAuthSession: {
+          getLatestAuth: vi.fn().mockResolvedValue(null),
+          persistAuthUpdate,
+        },
+      }
+      vi.mocked(fetchApiResponse)
+        .mockResolvedValueOnce({
+          ...response(null, 401),
+          body: expiredCheckInJwt,
+        })
+        .mockResolvedValueOnce(
+          response({ enabled: true, today_checked_in: false }),
+        )
+      vi.mocked(refreshSub2ApiTokens).mockResolvedValueOnce({
+        accessToken: "new-token",
+        refreshToken: "new-refresh",
+        tokenExpiresAt,
+      })
+      vi.mocked(fetchApi).mockResolvedValueOnce({
+        code: 0,
+        message: "success",
+        data: { id: returnedId },
+      })
+
+      const status = fetchGeniusProgrammerDailyCheckInStatus(savedRequest, {
+        allowAuthenticationRecovery: true,
+      })
+      if (matches) {
+        await expect(status).resolves.toEqual({
+          enabled: true,
+          checkedInToday: false,
+        })
+        expect(persistAuthUpdate).toHaveBeenCalledExactlyOnceWith(
+          "genius-account",
+          expect.objectContaining({
+            accessToken: "new-token",
+            refreshToken: "new-refresh",
+            expectedOrigin: "https://codexcli.club",
+            expectedUserId: userId,
+            userId,
+          }),
+        )
+        expect(fetchApiResponse).toHaveBeenCalledTimes(2)
+        expect(fetchApiResponse).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            auth: expect.objectContaining({ accessToken: "new-token" }),
+          }),
+          expect.objectContaining({
+            options: expect.objectContaining({ method: "GET" }),
+          }),
+        )
+      } else {
+        await expect(status).rejects.toMatchObject({
+          result: {
+            status: SUB2API_AUTH_PERSISTENCE_STATUSES.IDENTITY_MISMATCH,
+          },
+        })
+        expect(persistAuthUpdate).not.toHaveBeenCalled()
+        expect(fetchApiResponse).toHaveBeenCalledOnce()
+      }
+      expect(refreshSub2ApiTokens).toHaveBeenCalledOnce()
+    },
+  )
+
   it("falls back to UTC if the browser cannot resolve its timezone", async () => {
     const spy = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(() => {
       throw new Error("unavailable")
@@ -299,7 +388,7 @@ describe("Genius Programmer check-in protocol", () => {
     expect(fetchApiResponse).toHaveBeenCalledTimes(1)
     expect(fetchApiResponse).toHaveBeenCalledWith(expect.anything(), {
       endpoint: "/api/v1/user/checkin",
-      options: { method: "POST", cache: "no-store" },
+      options: { method: "POST", cache: "no-store", redirect: "error" },
     })
   })
 
@@ -307,7 +396,10 @@ describe("Genius Programmer check-in protocol", () => {
     fetchGeniusProgrammerDailyCheckInStatus,
     performGeniusProgrammerDailyCheckIn,
   ])("does not replay after an unauthorized response", async (operation) => {
-    vi.mocked(fetchApiResponse).mockResolvedValue(response(null, 401))
+    vi.mocked(fetchApiResponse).mockResolvedValue({
+      ...response(null, 401),
+      body: expiredCheckInJwt,
+    })
     await expect(operation(request)).rejects.toMatchObject({
       statusCode: 401,
     })

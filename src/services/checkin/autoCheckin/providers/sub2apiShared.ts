@@ -3,9 +3,21 @@ import {
   CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES,
   CHECK_IN_METHOD_STATUS_OUTCOMES,
   CHECK_IN_METHOD_TODAY_STATUSES,
+  CHECK_IN_METHOD_UNKNOWN_REASON_CODES,
   CHECK_IN_PROVIDER_READINESS_REASONS,
 } from "~/constants/checkIn"
-import { createAccountApiRequestFromStoredAccount } from "~/services/accounts/utils/apiServiceRequest"
+import { CURRENCIES } from "~/constants/money"
+import {
+  createAccountApiRequestFromStoredAccount,
+  hasStoredSub2ApiRefreshToken,
+} from "~/services/accounts/utils/apiServiceRequest"
+import { getSub2ApiBrowserSessionPolicy } from "~/services/accountSiteDefinitions/sub2apiBrowserSessions"
+import type { ConfirmedAward } from "~/services/amounts/awards"
+import {
+  ASSET_KINDS,
+  AWARD_FULFILLMENT,
+  AWARD_TARGETS,
+} from "~/services/amounts/financialConstants"
 import {
   getSub2ApiAuthPersistenceStatus,
   SUB2API_AUTH_PERSISTENCE_STATUSES,
@@ -13,10 +25,17 @@ import {
 import {
   SUB2API_CHECK_IN_RECOVERY_REASONS,
   Sub2ApiCheckInRecoveryBlockedError,
+  type Sub2ApiCheckInRecoveryObservation,
 } from "~/services/apiService/sub2api/checkin/unauthorizedRecovery"
-import { convertUsdBalanceToQuota } from "~/services/apiService/sub2api/parsing"
 import { ApiError } from "~/services/apiTransport/errors"
+import { bindApiTransportRequest } from "~/services/apiTransport/recovery"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
+import { accountAward } from "~/services/checkin/autoCheckin/awards"
+import {
+  CHECK_IN_CONFIRMATION_KINDS,
+  withCheckInConfirmation,
+} from "~/services/checkin/autoCheckin/confirmation"
 import {
   AUTO_CHECKIN_ERROR_CATEGORIES,
   classifyAutoCheckinError,
@@ -24,7 +43,6 @@ import {
 import {
   AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS,
   createTerminalFailureResult,
-  readPositiveDecimalAmount,
 } from "~/services/checkin/autoCheckin/providers/shared"
 import type { AutoCheckinProviderOutcome } from "~/services/checkin/autoCheckin/providers/types"
 import type { SiteAccount } from "~/types"
@@ -32,7 +50,6 @@ import {
   AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RESULT_STATUS,
   type AutoCheckinSkipReason,
-  type CheckInReward,
 } from "~/types/autoCheckin"
 import { normalizeTempWindowRequestSource } from "~/utils/browser/tempWindowRequestSource"
 
@@ -45,35 +62,52 @@ import type {
 const hasText = (value: unknown): value is string =>
   typeof value === "string" && value.trim().length > 0
 
+const createStoredCheckInRequest = (account: SiteAccount) =>
+  createAccountApiRequestFromStoredAccount(account, {
+    allowStoredSub2ApiRefreshToken: true,
+  }).request
+
 export const createSub2ApiCheckInReadRequest = (
   context: AutoCheckinProviderReadContext,
+  transportPolicy?: AutoCheckinProviderContext,
 ): ApiServiceRequest => {
   const request =
     context.request ??
-    (context.account
-      ? createAccountApiRequestFromStoredAccount(context.account).request
-      : null)
+    (context.account ? createStoredCheckInRequest(context.account) : null)
   if (!request) throw new Error("Sub2API account data is unavailable")
-  return {
+  const readRequest = {
     ...request,
     ...(context.signal ? { abortSignal: context.signal } : {}),
   }
+  const recovery = context.authenticationRecovery ?? transportPolicy
+  return recovery
+    ? bindApiTransportRequest(
+        { ...readRequest, ...recovery },
+        API_DIRECT_REQUEST_REASONS.CallerManaged,
+      )
+    : readRequest
 }
 
 export const createSub2ApiCheckInMutationRequest = (
   account: SiteAccount,
   context: AutoCheckinProviderContext,
-): ApiServiceRequest => ({
-  ...createAccountApiRequestFromStoredAccount(account).request,
-  tempWindowRequestSource: normalizeTempWindowRequestSource(
-    context.tempWindowRequestSource,
-  ),
-  protectionBypassExecution: context.protectionBypassExecution,
-  ...(context.mutationLifecycle ? { observer: context.mutationLifecycle } : {}),
-})
+): ApiServiceRequest =>
+  bindApiTransportRequest(
+    {
+      ...createStoredCheckInRequest(account),
+      tempWindowRequestSource: normalizeTempWindowRequestSource(
+        context.tempWindowRequestSource,
+      ),
+      protectionBypassExecution: context.protectionBypassExecution,
+      ...(context.mutationLifecycle
+        ? { observer: context.mutationLifecycle }
+        : {}),
+    },
+    API_DIRECT_REQUEST_REASONS.CallerManaged,
+  )
 
 export const toSub2ApiCheckInStatus = (
-  status: { enabled: boolean; checkedInToday: boolean },
+  status: { enabled: boolean; checkedInToday: boolean; periodKey?: string },
   observedAt: number,
 ) => {
   return {
@@ -87,6 +121,43 @@ export const toSub2ApiCheckInStatus = (
     evidence: {
       source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
       observedAt,
+      ...(status.periodKey ? { periodKey: status.periodKey } : {}),
+    },
+  } as const
+}
+
+/** Bind the attempt to the server day admitted by this execution's status read. */
+export function admitSub2ApiCheckInDay(context: AutoCheckinProviderContext) {
+  const status = context.statusProof
+  if (
+    status?.availability !== CHECK_IN_METHOD_AVAILABILITIES.Enabled ||
+    status.today !== CHECK_IN_METHOD_TODAY_STATUSES.NotChecked ||
+    !("periodKey" in status.evidence) ||
+    !status.evidence.periodKey
+  )
+    return undefined
+  const day = status.evidence.periodKey
+  if (context.mutationLifecycle) context.mutationLifecycle.admittedSiteDay = day
+  return { day }
+}
+
+/** Keep the last confirmed receipt, including a site day only for dated claims. */
+export function unknownStatusAfterSub2ApiReceipt(evidence: {
+  observedAt: number
+  periodKey?: string
+}) {
+  return {
+    outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Unknown,
+    reason: CHECK_IN_METHOD_UNKNOWN_REASON_CODES.SourceUnavailable,
+    attemptedAt: Date.now(),
+    lastKnown: {
+      outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+      availability: CHECK_IN_METHOD_AVAILABILITIES.Enabled,
+      today: CHECK_IN_METHOD_TODAY_STATUSES.Checked,
+      evidence: {
+        ...evidence,
+        source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Execution,
+      },
     },
   } as const
 }
@@ -99,33 +170,36 @@ export const failedSub2ApiCheckIn = (
   messageKey: AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.checkinFailed,
 })
 
-/**
- * Read an award a Sub2API-family deployment reports as a USD decimal amount.
- *
- * This family quotes balances in USD (`convertUsdBalanceToQuota`), so its
- * check-in award needs the same conversion before it can be stored or shown
- * next to the account's quota.
- */
-export function readUsdReward(value: unknown): CheckInReward | undefined {
-  const usd = readPositiveDecimalAmount(value)
-  if (usd === undefined) return undefined
-  const quota = convertUsdBalanceToQuota(usd)
-  return Number.isFinite(quota) && quota > 0 ? { quota } : undefined
+/** Preserve the verified USD grant without a product-quota round trip. */
+export function readUsdAwards(
+  account: SiteAccount,
+  value: unknown,
+  source: { operation: string; field: string; event?: ConfirmedAward["event"] },
+) {
+  return value === undefined
+    ? undefined
+    : [
+        accountAward(account, {
+          id: source.field,
+          ...source,
+          value,
+          asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+          target: AWARD_TARGETS.Wallet,
+          fulfillment: AWARD_FULFILLMENT.Credited,
+        }),
+      ]
 }
 
 /** Shared fallback for single-step methods; Denxio owns its upstream error codes. */
 export const mapSub2ApiCheckInMutationError = (
   error: unknown,
   context: AutoCheckinProviderContext,
+  account: SiteAccount,
 ): AutoCheckinProviderOutcome => {
   if (error instanceof Sub2ApiCheckInRecoveryBlockedError) {
     switch (error.reason) {
       case SUB2API_CHECK_IN_RECOVERY_REASONS.AlreadyChecked:
-        return {
-          status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
-          messageKey:
-            AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.alreadyCheckedToday,
-        }
+        return observedSub2ApiAlreadyChecked(account, error.statusObservation)
       case SUB2API_CHECK_IN_RECOVERY_REASONS.Disabled:
         return failedSub2ApiCheckIn(AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED)
       case SUB2API_CHECK_IN_RECOVERY_REASONS.StatusUnavailable:
@@ -189,6 +263,46 @@ export const mapSub2ApiCheckInMutationError = (
   }
 }
 
+/** Recovery GETs carry observation time and the identity actually read. */
+export function observedSub2ApiAlreadyChecked(
+  account: SiteAccount,
+  observation?: Sub2ApiCheckInRecoveryObservation,
+): AutoCheckinProviderOutcome {
+  if (!observation)
+    return withCheckInConfirmation(
+      account,
+      {
+        status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+        reasonCode: AUTO_CHECKIN_SKIP_REASON.STATUS_UNAVAILABLE,
+        messageKey: AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.unknownError,
+      },
+      { kind: CHECK_IN_CONFIRMATION_KINDS.Unavailable },
+    )
+  const result = withCheckInConfirmation(
+    account,
+    {
+      status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED,
+      messageKey:
+        AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.alreadyCheckedToday,
+    },
+    {
+      kind: CHECK_IN_CONFIRMATION_KINDS.Observed,
+      status: toSub2ApiCheckInStatus(
+        observation.observation,
+        observation.observedAt,
+      ),
+    },
+  )
+  return {
+    ...result,
+    confirmation: {
+      ...result.confirmation,
+      siteUrl: observation.siteUrl,
+      userId: observation.userId,
+    },
+  }
+}
+
 export const getSub2ApiCheckInReadiness = (
   account: SiteAccount,
 ): AutoCheckinProviderReadiness => {
@@ -202,7 +316,16 @@ export const getSub2ApiCheckInReadiness = (
       reason: CHECK_IN_PROVIDER_READINESS_REASONS.AccountDataMissing,
     }
   }
-  if (!hasText(account.account_info?.access_token)) {
+  const browserCookieSession = getSub2ApiBrowserSessionPolicy({
+    url: account.site_url,
+    siteType: account.site_type,
+    authType: account.authType,
+  })?.browserOwnedCookieSession
+  if (
+    !hasText(account.account_info?.access_token) &&
+    !hasStoredSub2ApiRefreshToken(account) &&
+    !browserCookieSession
+  ) {
     return {
       ready: false,
       reason: CHECK_IN_PROVIDER_READINESS_REASONS.CredentialsMissing,

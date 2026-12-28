@@ -1,4 +1,12 @@
+import { PUBLISHED_MODEL_OFFER_SCOPE_KINDS } from "~/services/modelList/pricingModel"
+
 /** Runtime values owned by the shared pricing contract; wire values stay unchanged. */
+export const MODEL_OFFER_SCOPE_KINDS = {
+  SOURCE: "source",
+  ...PUBLISHED_MODEL_OFFER_SCOPE_KINDS,
+  KEY_BOUND: "key-bound",
+} as const
+
 export const PRICING_SOURCE_NOTE_KINDS = {
   RULES_UNAVAILABLE: "rules-unavailable",
   AMBIGUOUS_VARIANT_CHARGES: "ambiguous-variant-charges",
@@ -11,6 +19,7 @@ export const PRICING_SOURCE_NOTE_KINDS = {
   ENDPOINT_SOURCE_CONFLICT: "endpoint-source-conflict",
   WHOLE_REQUEST_TIER: "whole-request-tier",
   ROUTING_CONTEXT: "routing-context",
+  CHANNEL_MINIMUM: "channel-minimum",
 } as const
 
 export const PRICING_METERS = {
@@ -22,9 +31,12 @@ export const PRICING_METERS = {
   OUTPUT: "output",
   CACHE_READ: "cacheRead",
   CACHE_WRITE: "cacheWrite",
+  CACHE_WRITE12H: "cacheWrite12h",
   CACHE_WRITE1H: "cacheWrite1h",
   IMAGE_INPUT: "imageInput",
   IMAGE_OUTPUT: "imageOutput",
+  SVG_INPUT: "svgInput",
+  SVG_OUTPUT: "svgOutput",
   AUDIO_INPUT: "audioInput",
   AUDIO_OUTPUT: "audioOutput",
   AUDIO_CACHE: "audioCache",
@@ -159,6 +171,8 @@ export const PRICING_SELECTION_AXES = {
   SERVICE_TIER: "serviceTier",
   RESPONSE_FORMAT: "responseFormat",
   IMAGE_SIZE: "imageSize",
+  IMAGE_MODE: "imageMode",
+  IMAGE_PIXEL_BUCKET: "imagePixelBucket",
   VIDEO_INPUT: "videoInput",
   VIDEO_QUALITY: "videoQuality",
   VIDEO_AUDIO: "videoAudio",
@@ -189,11 +203,24 @@ export const CALCULATED_PRICE_KINDS = {
 } as const
 
 export const PRICING_IMAGE_SIZES = {
+  /** Sub-1K bucket some gateways publish separately from their 1K rate. */
+  K0_5: "0.5k",
   K1: "1k",
   K1_5: "1.5k",
   K2: "2k",
   K3: "3k",
   K4: "4k",
+} as const
+
+export const PRICING_IMAGE_MODES = {
+  SINGLE: "single",
+  LAYER: "layer",
+} as const
+
+export const PRICING_IMAGE_PIXEL_BUCKETS = {
+  UP_TO_2_61MP: "up-to-2.61mp",
+  UP_TO_4_63MP: "up-to-4.63mp",
+  ABOVE_4_63MP: "above-4.63mp",
 } as const
 
 export const PRICING_VIDEO_INPUTS = {

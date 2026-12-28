@@ -100,6 +100,29 @@ describe("CopyKeyDialog linked native keys", () => {
     linksState.links = [link]
   })
 
+  it("does not use a linked credential for search until links have loaded", async () => {
+    const user = userEvent.setup()
+    linksState.isLoading = true
+    const view = render(
+      <CopyKeyDialog isOpen onClose={() => {}} account={account} />,
+    )
+    try {
+      await user.type(
+        await screen.findByRole("textbox", {
+          name: "keyManagement:searchPlaceholder",
+        }),
+        "complete",
+      )
+      expect(
+        await screen.findByText("keyManagement:noMatchingKeys"),
+      ).toBeVisible()
+    } finally {
+      linksState.isLoading = false
+    }
+    view.rerender(<CopyKeyDialog isOpen onClose={() => {}} account={account} />)
+    expect(await screen.findByText(facts.displayName)).toBeVisible()
+  })
+
   it("uses the provider mask and reveals/copies a linked credential without a provider reveal call", async () => {
     const { user } = await renderExpandedKey()
     expect(screen.getByText("fe_o••••••9bf5")).toBeVisible()
@@ -140,6 +163,29 @@ describe("CopyKeyDialog linked native keys", () => {
     )
     expect(screen.queryByText(replacement.apiKey)).not.toBeInTheDocument()
     expect(screen.queryByText(profile.apiKey)).not.toBeInTheDocument()
+  })
+
+  it("keeps reveal, copy and verification unavailable when the provider suffix changes", async () => {
+    listAccountKeyResourcesMock.mockResolvedValue({
+      items: [
+        {
+          ...facts,
+          maskedLabel: "fe_oa_••••••••••••8ab6",
+          keyMask: { prefix: "", suffix: "8ab6" },
+        },
+      ],
+    })
+    await renderExpandedKey()
+    expect(screen.getByText("fe_o••••••8ab6")).toBeVisible()
+    expect(screen.queryByText(profile.apiKey)).not.toBeInTheDocument()
+    for (const name of [
+      "keyManagement:actions.showKey",
+      "common:actions.copyKey",
+      "common:actions.export",
+      "keyManagement:actions.verifyApi",
+    ]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument()
+    }
   })
 
   it("hides a revealed secret after unlinking and relinking the same profile", async () => {

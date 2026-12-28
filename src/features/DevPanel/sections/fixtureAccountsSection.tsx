@@ -1,16 +1,59 @@
-import { CalendarCheck2, FlaskConical, Plus, Trash2 } from "lucide-react"
+import {
+  CalendarCheck2,
+  ListPlus,
+  Plus,
+  Trash2,
+  Users,
+  Wallet,
+} from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
+import { DEV_FINANCIAL_FIXTURE_KINDS } from "~/features/DevPanel/fixtureScenarioKinds"
 import toast from "~/lib/notify"
+import { replaceWithinOptionsPage } from "~/utils/navigation/optionsPage"
 
 import {
   addDevCheckInFixtureAccounts,
+  addDevFinancialFixtureAccounts,
   addDevFixtureAccounts,
   clearDevFixtureAccounts,
   countDevFixtureAccounts,
 } from "../fixtureAccounts"
-import type { DevPanelSection } from "../types"
+import { DEV_PANEL_EFFECTS, type DevPanelSection } from "../types"
+
+const DEV_FIXTURE_ACCOUNT_KINDS = {
+  Basic: "basic",
+  Checkin: "checkin",
+  Balance: "balance",
+  SiteBalance: "site-balance",
+  SiteStates: DEV_FINANCIAL_FIXTURE_KINDS.SiteStates,
+  AllowanceStates: DEV_FINANCIAL_FIXTURE_KINDS.AllowanceStates,
+} as const
+
+const FIXTURE_ACTIONS = { Add: "add", Clear: "clear" } as const
+
+type FixtureKind =
+  (typeof DEV_FIXTURE_ACCOUNT_KINDS)[keyof typeof DEV_FIXTURE_ACCOUNT_KINDS]
+
+/** Only basic fixtures use the requested count. Other actions add a complete scenario set. */
+function addFixtures(kind: FixtureKind, count: number) {
+  switch (kind) {
+    case DEV_FIXTURE_ACCOUNT_KINDS.SiteStates:
+    case DEV_FIXTURE_ACCOUNT_KINDS.AllowanceStates:
+      return addDevFinancialFixtureAccounts(kind)
+    case DEV_FIXTURE_ACCOUNT_KINDS.SiteBalance:
+      return addDevFinancialFixtureAccounts(
+        DEV_FINANCIAL_FIXTURE_KINDS.SiteTypes,
+      )
+    case DEV_FIXTURE_ACCOUNT_KINDS.Balance:
+      return addDevFinancialFixtureAccounts()
+    case DEV_FIXTURE_ACCOUNT_KINDS.Checkin:
+      return addDevCheckInFixtureAccounts()
+    case DEV_FIXTURE_ACCOUNT_KINDS.Basic:
+      return addDevFixtureAccounts(count)
+  }
+}
 
 /**
  * Local fixture-account management for the dev panel. The count refreshes
@@ -20,9 +63,9 @@ export function useFixtureAccountsDevSection(
   isPanelOpen: boolean,
 ): DevPanelSection {
   const [fixtureCount, setFixtureCount] = useState<number | null>(null)
-  const [pendingAction, setPendingAction] = useState<"add" | "clear" | null>(
-    null,
-  )
+  const [pendingAction, setPendingAction] = useState<
+    (typeof FIXTURE_ACTIONS)[keyof typeof FIXTURE_ACTIONS] | null
+  >(null)
 
   const refreshCount = useCallback(async () => {
     setFixtureCount(await countDevFixtureAccounts())
@@ -35,17 +78,16 @@ export function useFixtureAccountsDevSection(
   }, [isPanelOpen, refreshCount])
 
   const handleAdd = useCallback(
-    async (count?: number) => {
-      setPendingAction("add")
+    async (kind: FixtureKind, count = 1) => {
+      setPendingAction(FIXTURE_ACTIONS.Add)
       try {
-        const added =
-          count === undefined
-            ? await addDevCheckInFixtureAccounts()
-            : await addDevFixtureAccounts(count)
+        const added = await addFixtures(kind, count)
         toast.success(
-          count === undefined
-            ? `Dev: added ${added} check-in scenario account(s)`
-            : `Dev: added ${added} fixture account(s)`,
+          kind === DEV_FIXTURE_ACCOUNT_KINDS.Balance
+            ? `Dev: added ${added} balance scenario account(s)`
+            : kind === DEV_FIXTURE_ACCOUNT_KINDS.Checkin
+              ? `Dev: added ${added} check-in scenario account(s)`
+              : `Dev: added ${added} fixture account(s)`,
         )
         await refreshCount()
       } catch (error) {
@@ -54,6 +96,7 @@ export function useFixtureAccountsDevSection(
             error instanceof Error ? error.message : String(error)
           }`,
         )
+        await refreshCount()
       } finally {
         setPendingAction(null)
       }
@@ -62,7 +105,7 @@ export function useFixtureAccountsDevSection(
   )
 
   const handleClear = useCallback(async () => {
-    setPendingAction("clear")
+    setPendingAction(FIXTURE_ACTIONS.Clear)
     try {
       const deletedCount = await clearDevFixtureAccounts()
       toast.success(`Dev: removed ${deletedCount} fixture account(s)`)
@@ -81,10 +124,11 @@ export function useFixtureAccountsDevSection(
   return useMemo(
     () => ({
       id: "fixture-accounts",
+      effect: DEV_PANEL_EFFECTS.SEED,
       title: "Fixture accounts",
-      icon: FlaskConical,
+      icon: Users,
       description:
-        "Add check-in scenarios, refresh the page, then redetect from an account's More menu or Auto Check-in's Readiness tab. Multiple methods opens the real chooser; selecting a method keeps it on the next retry. Add fresh scenarios to test again. Automatic check-in stays off. Clear removes all registered fixture accounts.",
+        "Add local balance, plan and quota-state examples, then View account list to reload saved data. Includes zero, negative, multiple assets, vouchers, restricted, stale and missing amounts, plus known, zero, large, last-known, unread, unreported, failed, incomplete and unlimited allowances. For check-in scenarios, refresh then redetect from More or Readiness; method selection persists. Automatic check-in stays off. Clear removes registered fixtures only.",
       pages: [
         MENU_ITEM_IDS.ACCOUNT,
         MENU_ITEM_IDS.OVERVIEW,
@@ -93,37 +137,79 @@ export function useFixtureAccountsDevSection(
       surfaces: ["options"],
       actions: [
         {
+          id: "add-site-state-scenarios",
+          label: "Dev: Add native zero, missing and stale scenarios",
+          icon: Wallet,
+          loading: pendingAction === FIXTURE_ACTIONS.Add,
+          disabled: pendingAction !== null,
+          run: () => handleAdd(DEV_FIXTURE_ACCOUNT_KINDS.SiteStates),
+        },
+        {
+          id: "add-site-balance-scenarios",
+          label: "Dev: Add native site balance scenarios",
+          icon: Wallet,
+          loading: pendingAction === FIXTURE_ACTIONS.Add,
+          disabled: pendingAction !== null,
+          run: () => handleAdd(DEV_FIXTURE_ACCOUNT_KINDS.SiteBalance),
+        },
+        {
+          id: "add-allowance-state-scenarios",
+          label: "Dev: Add allowance display states (9)",
+          icon: Wallet,
+          loading: pendingAction === FIXTURE_ACTIONS.Add,
+          disabled: pendingAction !== null,
+          run: () => handleAdd(DEV_FIXTURE_ACCOUNT_KINDS.AllowanceStates),
+        },
+        {
+          id: "add-balance-scenarios",
+          label: "Dev: Add balance and plan scenarios",
+          icon: Wallet,
+          loading: pendingAction === FIXTURE_ACTIONS.Add,
+          disabled: pendingAction !== null,
+          run: () => handleAdd(DEV_FIXTURE_ACCOUNT_KINDS.Balance),
+        },
+        {
+          id: "view-accounts",
+          label: "Dev: View account list",
+          icon: Users,
+          disabled: pendingAction !== null,
+          run: () => {
+            replaceWithinOptionsPage(`#${MENU_ITEM_IDS.ACCOUNT}`)
+            window.location.reload()
+          },
+        },
+        {
           id: "add-checkin-scenarios",
           label: "Dev: Add check-in discovery scenarios",
           icon: CalendarCheck2,
-          loading: pendingAction === "add",
+          loading: pendingAction === FIXTURE_ACTIONS.Add,
           disabled: pendingAction !== null,
-          run: () => handleAdd(),
+          run: () => handleAdd(DEV_FIXTURE_ACCOUNT_KINDS.Checkin),
         },
         {
           id: "add-five",
           label: "Dev: Add 5 fixture accounts",
-          icon: Plus,
-          loading: pendingAction === "add",
+          icon: ListPlus,
+          loading: pendingAction === FIXTURE_ACTIONS.Add,
           disabled: pendingAction !== null,
-          run: () => handleAdd(5),
+          run: () => handleAdd(DEV_FIXTURE_ACCOUNT_KINDS.Basic, 5),
         },
         {
           id: "add-one",
           label: "Dev: Add 1 fixture account",
           icon: Plus,
-          loading: pendingAction === "add",
+          loading: pendingAction === FIXTURE_ACTIONS.Add,
           disabled: pendingAction !== null,
-          run: () => handleAdd(1),
+          run: () => handleAdd(DEV_FIXTURE_ACCOUNT_KINDS.Basic, 1),
         },
         {
-          id: "clear",
+          id: FIXTURE_ACTIONS.Clear,
           label:
             fixtureCount === null
               ? "Dev: Clear fixture accounts"
               : `Dev: Clear fixture accounts (${fixtureCount})`,
           icon: Trash2,
-          loading: pendingAction === "clear",
+          loading: pendingAction === FIXTURE_ACTIONS.Clear,
           disabled: pendingAction !== null || fixtureCount === 0,
           run: handleClear,
         },

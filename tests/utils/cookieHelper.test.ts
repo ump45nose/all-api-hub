@@ -38,6 +38,27 @@ describe("cookieHelper", () => {
     })
   })
 
+  it("only supplements a console from its own host or a matching parent domain", async () => {
+    const cookie = { value: "1", path: "/", hostOnly: false }
+    vi.mocked(browser.cookies.getAll).mockResolvedValue([
+      { ...cookie, name: "parent", domain: ".example.com" },
+      {
+        ...cookie,
+        name: "host",
+        domain: "console.example.com",
+        hostOnly: true,
+      },
+      { ...cookie, name: "restricted", domain: "example.com", hostOnly: true },
+      { ...cookie, name: "suffix", domain: ".ample.com" },
+    ] as browser.cookies.Cookie[])
+    await expect(
+      getCookieHeaderForUrl("https://console.example.com/api", {
+        consoleScope: true,
+        includeSession: false,
+      }),
+    ).resolves.toBe("parent=1; host=1")
+  })
+
   it("filters out expired cookies", async () => {
     const getAll = vi.fn().mockResolvedValue([
       {
@@ -56,6 +77,26 @@ describe("cookieHelper", () => {
     const header = await getCookieHeaderForUrl("https://example.com")
 
     expect(header).toBe("valid=2")
+  })
+
+  it("only imports session chunks from the login's own cookie scope", async () => {
+    const login = { domain: "example.com", path: "/", storeId: "0" }
+    const tail = { ...login, name: "session_2", value: "own" }
+    vi.mocked(browser.cookies.getAll).mockResolvedValue([
+      { ...login, name: "session", value: "login" },
+      tail,
+      {
+        ...tail,
+        value: "embedded",
+        partitionKey: { topLevelSite: "https://other.test" },
+      },
+      { ...tail, value: "parent", domain: ".example.com" },
+      { ...tail, value: "other-path", path: "/account" },
+    ] as browser.cookies.Cookie[])
+
+    await expect(
+      getCookieHeaderForUrl("https://example.com/account"),
+    ).resolves.toBe("session=login; session_2=own")
   })
 
   it.each(["header", "presence"])(

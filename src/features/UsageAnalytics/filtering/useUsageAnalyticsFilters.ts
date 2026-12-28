@@ -10,16 +10,50 @@ import {
   compareAccountDisplayNames,
 } from "~/services/accounts/utils/accountDisplayName"
 import { computeUsageHistoryExport } from "~/services/history/usageHistory/analytics"
-import type { SiteAccount } from "~/types"
+import { listTagsSorted } from "~/services/tags/tagStoreUtils"
+import type { SiteAccount, TagStore } from "~/types"
 import type {
-  UsageHistoryAccountStore,
   UsageHistoryExport,
   UsageHistoryExportSelection,
   UsageHistoryStore,
 } from "~/types/usageHistory"
 import { parseDayKey, subtractDaysFromDayKey } from "~/utils/core/dayKey"
 
+import { USAGE_RANGE_DAYS } from "./ranges"
+import { formatUsageTokenLabel } from "./usageSelection"
+
+type AccountFilterOption = {
+  value: string
+  label: string
+  baseName: string
+  username: string
+}
+
+/** Use the account picker’s global name order without exposing its internal sort keys. */
+function sortAccountOptions<T extends AccountFilterOption>(options: T[]) {
+  options.sort((a, b) =>
+    compareAccountDisplayNames(
+      {
+        id: a.value,
+        name: a.label,
+        baseName: a.baseName,
+        username: a.username,
+      },
+      {
+        id: b.value,
+        name: b.label,
+        baseName: b.baseName,
+        username: b.username,
+      },
+    ),
+  )
+  return options.map(
+    ({ baseName: _baseName, username: _username, ...rest }) => rest,
+  )
+}
+
 export const useUsageAnalyticsFilters = (params: {
+  tagStore?: TagStore | null
   enabledAccounts: SiteAccount[]
   store: UsageHistoryStore | null
   disabledAccountIdSet: Set<string>
@@ -28,13 +62,62 @@ export const useUsageAnalyticsFilters = (params: {
   const { enabledAccounts, store, disabledAccountIdSet, isLoading } = params
   const { t } = useTranslation("usageAnalytics")
 
-  const [selectedSiteAccountIds, setSelectedSiteAccountIds] = useState<
-    string[]
-  >([])
+  const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
   const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>([])
   const [selectedTokenIds, setSelectedTokenIds] = useState<string[]>([])
-  const [startDay, setStartDay] = useState<DayKey>("")
-  const [endDay, setEndDay] = useState<DayKey>("")
+  const [range, setRange] = useState<number | null>(USAGE_RANGE_DAYS.Week)
+  const [custom, setCustom] = useState<{ start: DayKey; end: DayKey } | null>(
+    null,
+  )
+
+  const availableDayKeys = useMemo(() => {
+    if (!store) return []
+    const keys = new Set<string>()
+    for (const accountId of Object.keys(store.accounts)) {
+      if (disabledAccountIdSet.has(accountId)) continue
+      const accountStore = store.accounts[accountId]
+      if (!accountStore) continue
+      for (const dayKey of Object.keys(accountStore.daily)) {
+        keys.add(dayKey)
+      }
+    }
+    return Array.from(keys).sort()
+  }, [disabledAccountIdSet, store])
+
+  const minDay = availableDayKeys[0] ?? ""
+  const maxDay = availableDayKeys[availableDayKeys.length - 1] ?? ""
+
+  // Reconcile both endpoints together when retention or account changes narrow the store.
+  if (custom && minDay && maxDay) {
+    const clampDay = (day: DayKey) =>
+      day < minDay ? minDay : day > maxDay ? maxDay : day
+    const start = clampDay(custom.start)
+    const end = clampDay(custom.end)
+    if (start !== custom.start || end !== custom.end) setCustom({ start, end })
+  }
+
+  const suggested =
+    range && maxDay ? subtractDaysFromDayKey(maxDay, range - 1) : minDay
+  const startDay = custom?.start ?? (suggested < minDay ? minDay : suggested)
+  const endDay = custom?.end ?? maxDay
+  const setStartDay = (start: string) => {
+    setRange(null)
+    setCustom((current) => {
+      const end = current?.end ?? endDay
+      return { start, end: start > end ? start : end }
+    })
+  }
+  const setEndDay = (end: string) => {
+    setRange(null)
+    setCustom((current) => {
+      const start = current?.start ?? startDay
+      return { start, end: end < start ? start : end }
+    })
+  }
+  const applyRange = (days: number) => {
+    setRange(days)
+    setCustom(null)
+  }
 
   const tokenCountByAccountId = useMemo(() => {
     const out = new Map<string, number>()
@@ -52,13 +135,12 @@ export const useUsageAnalyticsFilters = (params: {
     }
 
     for (const [accountId, accountStore] of Object.entries(store.accounts)) {
-      const resolved = accountStore as UsageHistoryAccountStore
       const tokenIds = new Set<string>()
 
       for (const [tokenId, perTokenDaily] of Object.entries(
-        resolved.dailyByToken ?? {},
+        accountStore.dailyByToken ?? {},
       )) {
-        if (hasUsageInRange(perTokenDaily as Record<string, unknown>)) {
+        if (hasUsageInRange(perTokenDaily)) {
           tokenIds.add(tokenId)
         }
       }
@@ -74,71 +156,30 @@ export const useUsageAnalyticsFilters = (params: {
     [enabledAccounts],
   )
 
-  // The "Sites" filter needs globally unique values, otherwise duplicate-named
-  // accounts collapse into a single option and cannot be filtered separately.
-  const siteTitleById = useMemo(() => {
-    const out = new Map<string, string>()
-
-    for (const account of enabledAccounts) {
-      const label = accountLabelById.get(account.id) ?? account.id
-      out.set(
-        account.id,
-        [
-          `${t("hover.account")}: ${label}`,
-          `${t("hover.site")}: ${account.site_name}`,
-          account.site_url ? `${t("hover.url")}: ${account.site_url}` : "",
-          account.site_type ? `${t("hover.type")}: ${account.site_type}` : "",
-        ]
-          .filter(Boolean)
-          .join("\n"),
-      )
-    }
-
-    return out
-  }, [accountLabelById, enabledAccounts, t])
-
-  const siteOptions = useMemo(() => {
-    const options = enabledAccounts.map((account) => ({
-      value: account.id,
-      label: accountLabelById.get(account.id) ?? account.id,
-      title: siteTitleById.get(account.id),
-      baseName: account.site_name,
-      username: account.account_info?.username ?? "",
+  const tagOptions = useMemo(() => {
+    if (!params.tagStore) return []
+    return listTagsSorted(params.tagStore).map((tag) => ({
+      value: tag.id,
+      label: tag.name,
+      count: enabledAccounts.filter((account) =>
+        account.tagIds?.includes(tag.id),
+      ).length,
     }))
+  }, [params.tagStore, enabledAccounts])
 
-    options.sort((a, b) =>
-      compareAccountDisplayNames(
-        {
-          id: a.value,
-          name: a.label,
-          baseName: a.baseName,
-          username: a.username,
-        },
-        {
-          id: b.value,
-          name: b.label,
-          baseName: b.baseName,
-          username: b.username,
-        },
-      ),
-    )
-    return options.map(
-      ({ baseName: _baseName, username: _username, ...rest }) => rest,
-    )
-  }, [accountLabelById, enabledAccounts, siteTitleById])
-
-  // Filtered accounts for the selected sites.
-  const accountsForSelectedSites = useMemo(() => {
-    if (selectedSiteAccountIds.length === 0) {
+  const accountsForSelectedTags = useMemo(() => {
+    if (selectedTagIds.length === 0) {
       return enabledAccounts
     }
 
-    const selected = new Set(selectedSiteAccountIds)
-    return enabledAccounts.filter((account) => selected.has(account.id))
-  }, [enabledAccounts, selectedSiteAccountIds])
+    const selected = new Set(selectedTagIds)
+    return enabledAccounts.filter((account) =>
+      account.tagIds?.some((id) => selected.has(id)),
+    )
+  }, [enabledAccounts, selectedTagIds])
 
   const accountOptions = useMemo(() => {
-    const options = accountsForSelectedSites.map((account) => ({
+    const options = accountsForSelectedTags.map((account) => ({
       value: account.id,
       label: accountLabelById.get(account.id) ?? account.id,
       count: tokenCountByAccountId.get(account.id) ?? 0,
@@ -147,40 +188,23 @@ export const useUsageAnalyticsFilters = (params: {
       title: [
         `${t("hover.account")}: ${accountLabelById.get(account.id) ?? account.id}`,
         `${t("hover.site")}: ${account.site_name}`,
+        account.site_url ? `${t("hover.url")}: ${account.site_url}` : "",
         account.notes ? `${t("hover.notes")}: ${String(account.notes)}` : "",
       ]
         .filter(Boolean)
         .join("\n"),
     }))
 
-    options.sort((a, b) =>
-      compareAccountDisplayNames(
-        {
-          id: a.value,
-          name: a.label,
-          baseName: a.baseName,
-          username: a.username,
-        },
-        {
-          id: b.value,
-          name: b.label,
-          baseName: b.baseName,
-          username: b.username,
-        },
-      ),
-    )
-    return options.map(
-      ({ baseName: _baseName, username: _username, ...rest }) => rest,
-    )
-  }, [accountLabelById, accountsForSelectedSites, t, tokenCountByAccountId])
+    return sortAccountOptions(options)
+  }, [accountLabelById, accountsForSelectedTags, t, tokenCountByAccountId])
 
   const accountLabels = useMemo(() => {
-    return Object.fromEntries(
+    return Object.fromEntries<string>(
       enabledAccounts.map((account) => [
         account.id,
         accountLabelById.get(account.id) ?? account.id,
       ]),
-    ) as Record<string, string>
+    )
   }, [accountLabelById, enabledAccounts])
 
   useEffect(() => {
@@ -189,32 +213,32 @@ export const useUsageAnalyticsFilters = (params: {
     }
 
     const available = new Set(
-      accountsForSelectedSites.map((account) => account.id),
+      accountsForSelectedTags.map((account) => account.id),
     )
     setSelectedAccountIds((current) =>
       current.filter((id) => available.has(id)),
     )
-  }, [accountsForSelectedSites, selectedAccountIds.length])
+  }, [accountsForSelectedTags, selectedAccountIds.length])
 
   useEffect(() => {
-    if (isLoading || selectedSiteAccountIds.length === 0) {
+    if (isLoading || selectedTagIds.length === 0) {
       return
     }
 
-    const available = new Set(siteOptions.map((option) => option.value))
-    setSelectedSiteAccountIds((current) => {
-      const next = current.filter((siteId) => available.has(siteId))
+    const available = new Set(tagOptions.map((option) => option.value))
+    setSelectedTagIds((current) => {
+      const next = current.filter((tagId) => available.has(tagId))
       return next.length === current.length ? current : next
     })
-  }, [isLoading, selectedSiteAccountIds, siteOptions])
+  }, [isLoading, selectedTagIds, tagOptions])
 
   const resolvedAccountIds = useMemo(() => {
     if (selectedAccountIds.length > 0) {
       return selectedAccountIds
     }
 
-    if (selectedSiteAccountIds.length > 0) {
-      return accountsForSelectedSites.map((account) => account.id)
+    if (selectedTagIds.length > 0) {
+      return accountsForSelectedTags.map((account) => account.id)
     }
 
     if (store) {
@@ -227,55 +251,11 @@ export const useUsageAnalyticsFilters = (params: {
   }, [
     disabledAccountIdSet,
     enabledAccounts,
-    accountsForSelectedSites,
+    accountsForSelectedTags,
     selectedAccountIds,
-    selectedSiteAccountIds.length,
+    selectedTagIds.length,
     store,
   ])
-
-  const availableDayKeys = useMemo(() => {
-    if (!store) return []
-    const keys = new Set<string>()
-    for (const accountId of resolvedAccountIds) {
-      const accountStore = store.accounts[accountId]
-      if (!accountStore) continue
-      for (const dayKey of Object.keys(accountStore.daily)) {
-        keys.add(dayKey)
-      }
-    }
-    return Array.from(keys).sort()
-  }, [resolvedAccountIds, store])
-
-  const minDay = availableDayKeys[0] ?? ""
-  const maxDay = availableDayKeys[availableDayKeys.length - 1] ?? ""
-
-  useEffect(() => {
-    if (!minDay || !maxDay) {
-      return
-    }
-
-    setEndDay((current) =>
-      current && current >= minDay && current <= maxDay ? current : maxDay,
-    )
-    setStartDay((current) => {
-      if (current && current >= minDay && current <= maxDay) {
-        return current
-      }
-
-      const suggested = subtractDaysFromDayKey(maxDay, 6)
-      return suggested < minDay ? minDay : suggested
-    })
-  }, [maxDay, minDay])
-
-  useEffect(() => {
-    if (!startDay || !endDay) {
-      return
-    }
-
-    if (startDay > endDay) {
-      setEndDay(startDay)
-    }
-  }, [endDay, startDay])
 
   const exportSelection: UsageHistoryExportSelection | null = useMemo(() => {
     if (
@@ -338,13 +318,11 @@ export const useUsageAnalyticsFilters = (params: {
     }
 
     const options = Array.from(tokenIds).map((tokenId) => {
-      const tokenName = tokenNamesById[tokenId]
-      const label =
-        tokenId === "unknown"
-          ? t("filters.unknownToken")
-          : tokenName
-            ? `${tokenName} (#${tokenId})`
-            : `#${tokenId}`
+      const label = formatUsageTokenLabel(
+        tokenId,
+        tokenNamesById[tokenId],
+        t("filters.unknownToken"),
+      )
 
       const owners = (tokenOwnersById.get(tokenId) ?? []).slice().sort()
       return {
@@ -378,8 +356,16 @@ export const useUsageAnalyticsFilters = (params: {
   }, [endDay, startDay])
 
   return {
-    selectedSiteAccountIds,
-    setSelectedSiteAccountIds,
+    range,
+    setRange: applyRange,
+    reset: () => {
+      setSelectedTagIds([])
+      setSelectedAccountIds([])
+      setSelectedTokenIds([])
+      applyRange(USAGE_RANGE_DAYS.Week)
+    },
+    selectedTagIds,
+    setSelectedTagIds,
     selectedAccountIds,
     setSelectedAccountIds,
     selectedTokenIds,
@@ -388,9 +374,9 @@ export const useUsageAnalyticsFilters = (params: {
     setStartDay,
     endDay,
     setEndDay,
-    siteOptions,
+    tagOptions,
     accountOptions,
-    accountsForSelectedSites,
+    accountsForSelectedTags,
     tokenOptions,
     accountLabels,
     resolvedAccountIds,

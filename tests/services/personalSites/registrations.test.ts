@@ -27,12 +27,10 @@ import {
 describe("personal site registrations", () => {
   it("splices the personal account types after WONG in a fixed order", () => {
     expect(PERSONAL_ACCOUNT_SITE_TYPE_ORDER).toEqual([
-      SITE_TYPES.WINDHUB,
       SITE_TYPES.WISART,
       SITE_TYPES.PIPI,
       SITE_TYPES.XIAOBAI_BROWSER,
       SITE_TYPES.FENGWIND_WELFARE,
-      SITE_TYPES.LUCKYG,
       SITE_TYPES.DDCAT,
       SITE_TYPES.SONGBEY,
       SITE_TYPES.FLOWREALM,

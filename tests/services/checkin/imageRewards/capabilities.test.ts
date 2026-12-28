@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest"
 
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { IMAGE_REWARD_SITES } from "~/services/checkin/imageRewards/protocol"
 import { readImageRewardSession } from "~/services/checkin/imageRewards/readSession"
 import { PERSONAL_IMAGE_REWARD_SITES } from "~/services/personalSites/sites"
@@ -28,6 +29,7 @@ it.each(
   async (site) => {
     const capabilities = getSiteTypeCapabilities(site)
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: IMAGE_REWARD_SITES[site].origin,
       auth: {
         authType:
@@ -60,6 +62,7 @@ it("rejects another origin before credential use", async () => {
   const c = getSiteTypeCapabilities("flowrealm")
   await expect(
     c.account!.data!.fetchData({
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://other.example",
       auth: {
         authType: AuthTypeEnum.AccessToken,

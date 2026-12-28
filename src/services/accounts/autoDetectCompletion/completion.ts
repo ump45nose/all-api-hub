@@ -14,7 +14,11 @@ import type {
   AccountCompletionRuntimeContext,
 } from "~/services/apiAdapters/contracts/accountCompletion"
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
-import { API_SERVICE_FETCH_CONTEXT_KINDS } from "~/services/apiTransport/type"
+import { bindApiTransportRequest } from "~/services/apiTransport/recovery"
+import {
+  API_DIRECT_REQUEST_REASONS,
+  API_SERVICE_FETCH_CONTEXT_KINDS,
+} from "~/services/apiTransport/type"
 import type {
   ApiServiceFetchContext,
   ApiServiceRequest,
@@ -94,17 +98,20 @@ function createAutoDetectApiRequest(params: {
   fetchContext?: ApiServiceFetchContext
   protectionBypassExecution?: ProtectionBypassExecution
 }): ApiServiceRequest {
-  return {
-    baseUrl: params.baseUrl,
-    auth: params.auth,
-    ...(params.cookieAuthSessionCookie
-      ? { cookieAuthSessionCookie: params.cookieAuthSessionCookie }
-      : {}),
-    ...(params.fetchContext ? { fetchContext: params.fetchContext } : {}),
-    ...(params.protectionBypassExecution
-      ? { protectionBypassExecution: params.protectionBypassExecution }
-      : {}),
-  }
+  return bindApiTransportRequest(
+    {
+      baseUrl: params.baseUrl,
+      auth: params.auth,
+      ...(params.cookieAuthSessionCookie
+        ? { cookieAuthSessionCookie: params.cookieAuthSessionCookie }
+        : {}),
+      ...(params.fetchContext ? { fetchContext: params.fetchContext } : {}),
+      ...(params.protectionBypassExecution
+        ? { protectionBypassExecution: params.protectionBypassExecution }
+        : {}),
+    },
+    API_DIRECT_REQUEST_REASONS.CallerManaged,
+  )
 }
 
 /**
@@ -228,13 +235,13 @@ export async function completeAutoDetectedAccount(
   )
   const earlyHasAuth = Boolean(
     earlyAccessToken ||
-      cookieAuthSessionCookie ||
-      requestedAuthType === AuthTypeEnum.Cookie ||
-      requestedAuthType === AuthTypeEnum.None,
+    cookieAuthSessionCookie ||
+    requestedAuthType === AuthTypeEnum.Cookie ||
+    requestedAuthType === AuthTypeEnum.None,
   )
   const registry = options?.registry ?? autoCheckinMethodRegistry
   const candidateMethodIds = registry
-    .getCandidates(siteType, url)
+    .getCandidates(siteType, url, requestedAuthType)
     .map(({ id }) => id)
   const canProbeEarly =
     candidateMethodIds.length > 0 && Boolean(earlyUserId) && earlyHasAuth
@@ -355,7 +362,7 @@ export async function completeAutoDetectedAccount(
   let completedWithDiscovery: AccountCompletionAdapterResult
 
   if (credentialsMatch && earlyDiscoveryPromise) {
-    let discoveryResult: Awaited<typeof earlyDiscoveryPromise> = null
+    let discoveryResult: Awaited<typeof earlyDiscoveryPromise>
     if (remainingGraceMs > 0) {
       let graceTimer: ReturnType<typeof setTimeout> | undefined
       try {

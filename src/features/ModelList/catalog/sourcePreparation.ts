@@ -14,8 +14,13 @@ import {
 } from "~/features/ModelList/groups/groupContext"
 import { resolveAccountExchangeRate } from "~/features/ModelList/pricing/accountExchangeRate"
 import { normalizeGroupRatios } from "~/services/modelCatalog/groupFacts"
-import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
+import {
+  MODEL_GROUP_ACCESS_EVIDENCE_KINDS,
+  type ModelCatalogSnapshot,
+} from "~/services/modelCatalog/snapshot"
 import { type ModelListSourceIdentity } from "~/services/modelCatalog/sourceIdentity"
+import { MODEL_LIST_SOURCE_KINDS } from "~/services/modelList/pricingModel"
+import type { ModelOfferInput } from "~/services/modelPricing/modelOffers"
 import type { DisplaySiteData } from "~/types"
 
 export interface PreparedModelListItem {
@@ -24,6 +29,7 @@ export interface PreparedModelListItem {
   source: ModelManagementItemSource
   sourceIdentity?: ModelListSourceIdentity
   groupRatios: Record<string, number>
+  offerScopeKind?: ModelOfferInput["offerScopeKind"]
   groupContext: ModelGroupContext
   exchangeRate: number
 }
@@ -65,7 +71,10 @@ function canRepairSourceGroupSelection(params: {
   }
 
   if (params.groupContexts.length === 0) {
-    return params.pricing.groupAccess.kind !== "unavailable"
+    return (
+      params.pricing.groupAccess.kind !==
+      MODEL_GROUP_ACCESS_EVIDENCE_KINDS.UNAVAILABLE
+    )
   }
 
   return true
@@ -96,27 +105,30 @@ export function prepareModelListSource(
       }
     : input.source
   const groupRatios = normalizeGroupRatios(pricing.groupRatios ?? {})
+  const offerScopeKind =
+    pricing.model_list_source?.kind ===
+    MODEL_LIST_SOURCE_KINDS.SUB2API_RUNTIME_KEY
+      ? "key-bound"
+      : pricing.model_list_source?.offerScopeKind
   const resolveGroupContext = createModelGroupResolver({
     groupSemantics: source.groupSemantics,
     groupAccess: pricing.groupAccess,
     groupRatios,
   })
-  const exchangeRate =
-    source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT
-      ? resolveAccountExchangeRate(source.account)
-      : 1
   const providerCatalogFallback = isProviderCatalogFallback(pricing)
-  const items = pricing.data.map(
-    (model): PreparedModelListItem => ({
-      model,
-      source,
-      sourceIdentity,
-      groupRatios,
-      exchangeRate,
-      groupContext: resolveGroupContext(model),
-      ...(providerCatalogFallback ? { isProviderCatalogFallback: true } : {}),
-    }),
-  )
+  const items = pricing.data.map((model): PreparedModelListItem => ({
+    model,
+    source,
+    sourceIdentity,
+    groupRatios,
+    offerScopeKind,
+    exchangeRate:
+      source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT
+        ? resolveAccountExchangeRate(source.account, model.price_metadata)
+        : 1,
+    groupContext: resolveGroupContext(model),
+    ...(providerCatalogFallback ? { isProviderCatalogFallback: true } : {}),
+  }))
   return {
     source,
     sourceIdentity,

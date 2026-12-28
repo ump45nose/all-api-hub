@@ -28,6 +28,7 @@ interface HeaderProps {
   onRepairMissingKeys?: () => void
   onRefresh: () => void
   onOpenSelectedAccountModels?: () => void
+  keyConsoleUrl?: string | null
   onOpenSelectedAccountConsole?: () => void
   onRefreshManagedSiteStatus?: () => void
   managedSiteStatusHint?: string
@@ -49,6 +50,7 @@ export function Header({
   onRepairMissingKeys,
   onRefresh,
   onOpenSelectedAccountModels,
+  keyConsoleUrl,
   onOpenSelectedAccountConsole,
   onRefreshManagedSiteStatus,
   managedSiteStatusHint,
@@ -67,7 +69,7 @@ export function Header({
     isLoading || isProvisioningKeys,
   )
   const bridgeDescription = (
-    <span className="text-muted-foreground mt-density-1 block text-sm">
+    <span className="mt-density-1 block">
       {t("unifiedApiGuidance.headerBridge")}
     </span>
   )
@@ -105,7 +107,7 @@ export function Header({
       <>
         <span className="block">{t("description")}</span>
         {bridgeDescription}
-        <span className="text-warning-text mt-density-1 block font-medium">
+        <span className="mt-density-1 block font-medium text-warning-text">
           {managedSiteStatusHint}
         </span>
       </>
@@ -145,6 +147,7 @@ export function Header({
             ) : undefined
           }
           description={description}
+          showDescriptionOnMobile
           actions={
             <PageActions
               primary={
@@ -165,6 +168,18 @@ export function Header({
                 )
               }
             >
+              {keyConsoleUrl ? (
+                <Button size="sm" variant="outline" asChild>
+                  <a
+                    href={keyConsoleUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <WorkflowTransitionIcon className="h-4 w-4" />
+                    {t("modelList:status.openApiKeyConsole")}
+                  </a>
+                </Button>
+              ) : null}
               {onOpenSelectedAccountConsole ? (
                 <Button
                   type="button"

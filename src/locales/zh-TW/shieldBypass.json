@@ -19,6 +19,7 @@
       "add_account": "新增帳號",
       "checkin_feedback": "收集簽到回報資訊",
       "detect_account": "識別帳號",
+      "find_checkin_page": "尋找簽到頁面",
       "manage_api_keys": "管理 API 金鑰",
       "manage_site_channels": "管理站點渠道",
       "manual_checkin": "手動簽到",
@@ -129,7 +130,11 @@
     "unexpectedContent": "API 回應不是預期格式，可能回傳了站點驗證頁面。"
   },
   "notification": {
+    "authorizationBody": "請在 {{deadline}} 前開啟登入視窗，完成 {{provider}} 的人機驗證。",
+    "checkInAuthorization": "{{site}} 自動簽到 · {{account}}",
     "loginAssistBody": "登入尚未完成。請開啟登入視窗完成驗證碼或兩步驗證，擴充功能會繼續核驗帳號與任務結果。",
+    "loginAuthorization": "{{site}} 登入 · {{account}}",
+    "loginFocusFailed": "無法切換到登入視窗。請手動切換到該視窗，或重試開啟。",
     "loginSessionBody": "此視窗已有登入工作階段。為避免登出其他視窗的帳號，請開啟登入視窗，確認後手動登出；擴充功能會繼續登入目標帳號。",
     "openLogin": "開啟登入視窗",
     "openVerification": "開啟驗證視窗",
@@ -138,6 +143,19 @@
     "turnstileAssistTitle": "All API Hub · 驗證提醒",
     "turnstilePageBody": "站點的人機驗證尚未完成。點擊「開啟驗證視窗」完成驗證碼，擴充套件會繼續檢查工作結果。",
     "verificationEnded": "此次驗證已結束，無需繼續處理。"
+  },
+  "tempWindowFallbackReminder": {
+    "actions": {
+      "neverRemind": "不再提醒",
+      "notNow": "稍後再說",
+      "openSettings": "開啟設定"
+    },
+    "descriptionDisabledTempWindowOnly": "{{accountName}} 的自動重新整理遇到網站驗證，但目前不允許自動工作開啟臨時頁面。請前往「設定 > 資料重新整理」開啟。",
+    "descriptionDisabledWithCookieInterceptor": "{{accountName}} 的自動重新整理遇到網站驗證，但目前不允許自動工作開啟臨時頁面。請前往「設定 > 資料重新整理」開啟。",
+    "descriptionPermissionTempWindowOnly": "{{accountName}} 的自動重新整理需要開啟臨時頁面完成網站驗證。請前往「設定 > 權限」授予所需權限。",
+    "descriptionPermissionWithCookieInterceptor": "{{accountName}} 的自動重新整理需要 Cookies、Web Request 和 Web Request Blocking 權限才能完成網站驗證。請前往「設定 > 權限」授予。",
+    "titleTempWindowOnly": "自動重新整理需要網站驗證",
+    "titleWithCookieInterceptor": "自動重新整理需要網站驗證"
   },
   "titlePrefix": "All API Hub · 過盾助手",
   "toast": {

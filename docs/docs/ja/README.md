@@ -41,7 +41,7 @@ features:
   - title: "🚀 Web ページからの取り込みとワンクリックエクスポート"
     details: "Web ページから Base URL や API Key をすばやく検出し、よく使う AI クライアントへワンクリックでエクスポートできます。"
   - title: "🛠️ 主要 AI ゲートウェイ対応"
-    details: "CLIProxyAPI、New API、Sub2API、AxonHub、Claude Code Hub、Octopus、Veloera、DoneHub を一元管理し、保存済みのアカウントや API 認証情報からサイト設定をすばやく追加できます。対応サイトではモデル同期やリダイレクトも利用できます。"
+    details: "OmniRoute、CLIProxyAPI、New API、Magpie、Sub2API、gpt-load、AxonHub、Claude Code Hub、Octopus、Veloera、DoneHub を一元管理し、保存済みのアカウントや API 認証情報からサイト設定をすばやく追加できます。対応サイトではモデル同期やリダイレクトも利用できます。"
   - title: "🔐 ローカル優先と自動同期"
     details: "データはデフォルトでブラウザ内に保存されます。暗号化 WebDAV 自動同期を有効にすると、複数デバイス間で安全に同期し、パソコンを替えてもそのまま使い続けられます。"
 
@@ -65,7 +65,7 @@ AI の時代には、節約したり別のモデルを試したりするため�
 ### 🛠️ 上級ユーザー（Key コレクター）
 
 - **キー管理**：[独立した URL+Key を API 認証情報庫に保存](./api-credential-profiles.md)
-- **可用性テスト**：[API と CLI の互換性を一括検証](./web-ai-api-check.md)
+- **可用性テスト**：[ウェブページの API テストとクライアント互換性チェック](./web-ai-api-check.md)
 - **デバイス間同期**：[暗号化 WebDAV バックアップを設定](./webdav-sync.md)
 
 ### 👑 サイト管理者（運営者向け）
@@ -78,9 +78,9 @@ AI の時代には、節約したり別のモデルを試したりするため�
 
 どのアーキテクチャを使っていても、高い確率で対応しています：
 
-- **アカウントサイト互換アーキテクチャ**：New API, One API, Sub2API, One-Hub, Veloera, Done-Hub など。
+- **アカウントサイト互換アーキテクチャ**：New API, Sub2API, One API, one-hub, Veloera, DoneHub など。
 - **特色あるアカウントプラットフォームと互換実装**：[OpenRouter](https://openrouter.ai/)、[AnyRouter](https://anyrouter.top/register?aff=tDKX)、[AgentRouter](https://agentrouter.org/register?aff=TUX6)、[AIHubMix](https://aihubmix.com/?aff=W3DN)、Super-API、v-api、Neo-API など。
-- **セルフホスト型管理バックエンド**：CLIProxyAPI、New API、Sub2API、AxonHub、Claude Code Hub、Octopus、Veloera、DoneHub など。バックエンド管理に利用でき、対応サイトでは移行とモデル同期も行えます。
+- **セルフホスト型管理バックエンド**：OmniRoute、CLIProxyAPI、New API、Magpie、Sub2API、gpt-load、AxonHub、Claude Code Hub、Octopus、Veloera、DoneHub など。バックエンド管理に利用でき、対応サイトでは移行とモデル同期も行えます。
 
 > macOS で Safari を使う場合は、先に [Safari インストールガイド](./safari-install.md) を確認してください。
 > QQ / 360 / Brave / Vivaldi / Opera などのブラウザを使う場合は、[その他のブラウザへのインストールガイド](./other-browser-install.md) を確認してください。
@@ -110,25 +110,12 @@ AI の時代には、節約したり別のモデルを試したりするため�
 
 <div class="readme-sponsor">
   <div class="readme-sponsor-logo">
-    <a href="https://s.qiniu.com/qE3eai">
-      <img src="../../../resources/partners/qiniu.png" alt="Qiniu Cloud AI">
+    <a href="https://apinebula.cc/ref/97b659cbbcbd035f">
+      <img src="../../../resources/partners/apinebula.png" alt="APINEBULA">
     </a>
   </div>
   <p class="readme-sponsor-copy">
-    Qiniu Cloud AI は Qiniu Cloud のエンタープライズ向け MaaS プラットフォームで、世界の主要 150 以上のモデルへワンストップでアクセスでき、主要モデルプロバイダーのプロトコルと互換性があります。テキスト、画像、音声、動画、ファイル処理までフルモーダル処理に対応します。エンタープライズユーザーは <a href="https://s.qiniu.com/qE3eai">こちらのリンク</a> から 1,200 万 Token を無料で受け取れ、紹介特典では最大で百億 Token 規模の報酬を獲得できます。
-  </p>
-</div>
-
-<hr class="readme-sponsor-divider">
-
-<div class="readme-sponsor">
-  <div class="readme-sponsor-logo">
-    <a href="https://api.fenno.ai/s/DCGC">
-      <img src="../../../resources/partners/fennoai.jpg" alt="FennoAI">
-    </a>
-  </div>
-  <p class="readme-sponsor-copy">
-    FennoAI は、Codex 中継サービスを中心に提供する安定性と効率性に優れた API 中継サービスプロバイダーです。OpenAI と Anthropic のプロトコルに対応し、Codex、Claude Code、OpenCode などの主要なコーディングツールへ柔軟に接続できます。1 日あたり 1,000 億 Token 規模の企業利用を安定して支え、中国国内および海外法人との企業間決済と請求書発行にも対応しています。All API Hub ユーザー向け特典として、<a href="https://api.fenno.ai/s/DCGC">専用リンク</a>からわずか 1.99 ドルで、50 ドル相当の Coding Plan クレジットを購入できます。友人の購入に対して最大 20% の紹介報酬を受け取ることができ、紹介人数に応じて報酬も増えます（<a href="./service-guides/fenno.md">設定ガイド</a>）。
+    APINEBULA は、银河录像局が運営する企業向け AI プラットフォームです。1 つの API で Claude、GPT、Gemini などを利用でき、多数の同時リクエスト、正式な契約、法人名義の振り込み、請求書の発行に対応しています。モデル料金は通常価格の 6% からで、6.3 Astra は期間限定で通常価格の 4.7% です。<a href="https://apinebula.cc/ref/97b659cbbcbd035f">こちらから登録</a>し、チャージ時にクーポンコード <code>AIHUB</code> を入力すると 10% オフになります。
   </p>
 </div>
 
@@ -150,12 +137,12 @@ AI の時代には、節約したり別のモデルを試したりするため�
 
 <div class="readme-sponsor">
   <div class="readme-sponsor-logo">
-    <a href="https://ai.centos.hk">
-      <img class="readme-sponsor-logo-small" src="../../../resources/partners/xingchen.png" alt="Xingchen AI">
+    <a href="https://apione.ai/?source=all-api-hub">
+      <img src="../../../resources/partners/apione.png" alt="APIONE">
     </a>
   </div>
   <p class="readme-sponsor-copy">
-    Xingchen AI は、Claude Code、Codex、Gemini などに対応した安定性と効率性の高い API 中継サービスプロバイダーです。1:1 のチャージ比率に対応し、請求書も発行でき、Claude は通常価格の 40% 程度から利用できます。詳細と利用開始は <a href="https://ai.centos.hk">こちらのリンク</a>をご覧ください（<a href="./sponsor-guides/xingchen.md">設定ガイド</a>）。
+    本プロジェクトをご支援いただいた <a href="https://apione.ai/?source=all-api-hub">APIONE</a> に感謝します！モデルのすり替えやプロンプトインジェクション、上流サービスの不安定さにお悩みですか？APIONE はモデルのすり替えゼロ、プロンプト注入ゼロを掲げ、Claude、GPT、Gemini などの主要モデルに対応。Claude Code や Codex などの AI コーディングツールでも利用できます。API 中継サービスの運営者も個人の方も歓迎します。代理店向けの特別料金や大口割引もご用意しています。
   </p>
 </div>
 
@@ -176,12 +163,12 @@ AI の時代には、節約したり別のモデルを試したりするため�
 
 <div class="readme-sponsor">
   <div class="readme-sponsor-logo">
-    <a href="https://88api.ai/register?aff=XcTj">
+    <a href="https://88api.net/sign-up?aff=XcTj">
       <img src="../../../resources/partners/88api.jpg" alt="88API Token集約プラットフォーム">
     </a>
   </div>
   <p class="readme-sponsor-copy">
-    <strong>88API Token集約プラットフォーム</strong> 香港企業が運営する、開発者・クリエイター・AI アプリユーザー向けのマルチモデル API プラットフォームです。統一 API でテキスト・画像・音声・動画モデルに接続し、AI コーディング、翻訳、コンテンツ制作、ナレーション、画像生成、動画生成に対応します。CC Switch で直接 Provider を追加・切り替えでき、主要な国際決済、請求書発行、安定した企業向けサービスにも対応します。 <a href="https://88api.ai/register?aff=XcTj">専用リンクから登録すると、特典クレジットを受け取れます！</a>
+    <strong>88API Token集約プラットフォーム</strong> 香港企業が運営する、開発者・クリエイター・AI アプリユーザー向けのマルチモデル API プラットフォームです。統一 API でテキスト・画像・音声・動画モデルに接続し、AI コーディング、翻訳、コンテンツ制作、ナレーション、画像生成、動画生成に対応します。CC Switch で直接 Provider を追加・切り替えでき、主要な国際決済、請求書発行、安定した企業向けサービスにも対応します。 <a href="https://88api.net/sign-up?aff=XcTj">専用リンクから登録すると、特典クレジットを受け取れます！</a>
   </p>
 </div>
 
@@ -189,12 +176,25 @@ AI の時代には、節約したり別のモデルを試したりするため�
 
 <div class="readme-sponsor">
   <div class="readme-sponsor-logo">
-    <a href="https://dzhsmartai.com/">
-      <img class="readme-sponsor-logo-small" src="../../../resources/partners/ccccccapi.jpg" alt="ccccccapi">
+    <a href="https://noonoo.ai/login?aff=Y3u6">
+      <img src="../../../resources/partners/noonoo-ai.jpg" alt="noonoo.ai">
     </a>
   </div>
   <p class="readme-sponsor-copy">
-    <strong>ccccccapi</strong> ChatGPT、Claude、Gemini、Deepseek などに対応。ネット最安値で、お財布にもやさしい。<a href="https://dzhsmartai.com/">仲間なら、お得に使い倒そう！</a>
+    noonoo.ai は開発者と企業向けのワンストップ AI API サービスプラットフォームです。Claude、GPT、Gemini などの主要モデルを提供し、OpenAI と Anthropic の API プロトコルに対応しています。低価格、安定性、導入のしやすさを重視し、複数の Claude モデルは公式定価の約 7.5% から、一部の GPT モデルの入力または出力単価は公式定価の約 7% から利用できます。API 利用コストを抑え、AI コーディング、AI アプリ、自動化ワークフローに安定した信頼性の高いモデルサービスを提供します。詳しくは <a href="https://noonoo.ai/login?aff=Y3u6">noonoo.ai</a> をご覧ください。
+  </p>
+</div>
+
+<hr class="readme-sponsor-divider">
+
+<div class="readme-sponsor">
+  <div class="readme-sponsor-logo">
+    <a href="https://kejicode.com/register?aff=ALLAPIHUB26">
+      <img class="sponsor-logo-small" src="../../../resources/partners/kejicode.png" alt="KejiCode">
+    </a>
+  </div>
+  <p class="readme-sponsor-copy">
+    <a href="https://kejicode.com/register?aff=ALLAPIHUB26">KejiCode</a> — モデルの品質を維持し、料金倍率を明示。チャージ比率は 1:1 です。GPT は特価 0.12 倍、標準 0.22 倍、高速フラッグシップ 0.32 倍、独自の「破甲」専用回線 0.35 倍、Ultrafst「破甲」0.50 倍。Claude は特価 0.12 倍から、kiro 企業版は 0.60 倍、フル性能の ccmax は 1.50 倍です。Kimi と DeepSeek はそれぞれ 0.28 倍から、公式 API 経由の K3.2 Flash は 0.60 倍、GLM は特価 0.15 倍、Gemini Ultra は 0.80 倍。ネイティブ 4K 画像生成は 1 枚 0.03 元です。Alipay・WeChat Pay に対応し、請求書も発行できます。
   </p>
 </div>
 

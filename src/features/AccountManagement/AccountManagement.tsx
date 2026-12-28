@@ -28,7 +28,8 @@ import BookmarkAccountImportDialog from "~/features/AccountManagement/components
 import DedupeAccountsDialog from "~/features/AccountManagement/components/DedupeAccountsDialog"
 import DelAccountDialog from "~/features/AccountManagement/components/DelAccountDialog"
 import { useAccountDataContext } from "~/features/AccountManagement/data/AccountDataContext"
-import { useDialogStateContext } from "~/features/AccountManagement/dialogs/useDialogStateContext"
+import { useAccountEditRouteAction } from "~/features/AccountManagement/dialogs/useAccountEditRouteAction"
+import { useAccountDialogActions } from "~/features/AccountManagement/dialogs/useDialogStateContext"
 import { getAccountRefreshFeedback } from "~/features/AccountManagement/refreshFeedback"
 import {
   ACCOUNT_MANAGEMENT_ROUTE_ACTIONS,
@@ -82,7 +83,10 @@ const headerSurface =
 /** Props used to coordinate account-management page actions with provider-owned dialogs. */
 interface AccountManagementContentProps {
   searchQuery?: string
+  initialSiteTypeFilter?: string
   routeAction?: string
+  routeAccountId?: string
+  routeFocusSection?: string
   isBookmarkImportDialogOpen: boolean
   onOpenBookmarkImport: () => void
   onCloseBookmarkImport: () => void
@@ -93,13 +97,17 @@ interface AccountManagementContentProps {
  */
 function AccountManagementContent({
   searchQuery,
+  initialSiteTypeFilter,
   routeAction,
+  routeAccountId,
+  routeFocusSection,
   isBookmarkImportDialogOpen,
   onOpenBookmarkImport,
   onCloseBookmarkImport,
 }: AccountManagementContentProps) {
   const { t } = useTranslation(["account", "common", "messages"])
-  const { openAddAccount, openEditAccount } = useDialogStateContext()
+  const { openAddAccount, openEditAccount } = useAccountDialogActions()
+  useAccountEditRouteAction({ routeAction, routeAccountId, routeFocusSection })
   const consumedAddRouteActionRef = useRef(false)
   const {
     displayData,
@@ -349,7 +357,7 @@ function AccountManagementContent({
 
   return (
     <div
-      className="py-density-4 sm:py-density-6 flex flex-col px-4 sm:px-6"
+      className="flex flex-col px-4 py-density-4 sm:px-6 sm:py-density-6"
       data-page-motion-wait-for={
         displayData.length > 0 ? "[data-page-motion-ready-item]" : undefined
       }
@@ -492,6 +500,7 @@ function AccountManagementContent({
       <div className="flex flex-col">
         <AccountList
           initialSearchQuery={searchQuery}
+          initialSiteTypeFilter={initialSiteTypeFilter}
           onAddAccount={openAddAccount}
         />
       </div>
@@ -556,7 +565,16 @@ function AccountManagement({
     >
       <AccountManagementContent
         searchQuery={routeParams?.search}
+        initialSiteTypeFilter={
+          routeParams?.[ACCOUNT_MANAGEMENT_ROUTE_PARAMS.SiteTypeFilter]
+        }
         routeAction={routeParams?.[ACCOUNT_MANAGEMENT_ROUTE_PARAMS.Action]}
+        routeAccountId={
+          routeParams?.[ACCOUNT_MANAGEMENT_ROUTE_PARAMS.AccountId]
+        }
+        routeFocusSection={
+          routeParams?.[ACCOUNT_MANAGEMENT_ROUTE_PARAMS.FocusSection]
+        }
         isBookmarkImportDialogOpen={isBookmarkImportDialogOpen}
         onOpenBookmarkImport={openBookmarkImportDialog}
         onCloseBookmarkImport={closeBookmarkImportDialog}

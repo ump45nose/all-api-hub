@@ -6,15 +6,18 @@ import {
   CHECK_IN_PROVIDER_READINESS_REASONS,
 } from "~/constants/checkIn"
 import { createAccountApiRequestFromStoredAccount } from "~/services/accounts/utils/apiServiceRequest"
-import {
-  resolveAccountSiteRouteUrl,
-  SITE_ROUTE_KINDS,
-} from "~/services/accounts/utils/siteRouteResolver"
+import { PMAPI_ENDPOINTS } from "~/services/apiService/pmapi/constants"
 import { fetchPmApiIdentity } from "~/services/apiService/pmapi/identity"
 import { performPmApiCheckIn } from "~/services/apiService/pmapi/rewards"
 import { fetchPmApiStatus } from "~/services/apiService/pmapi/status"
 import { composeAbortSignals } from "~/services/apiTransport/abortableTask"
+import {
+  CHECK_IN_CONFIRMATION_KINDS,
+  createUnconfirmedCheckInResult,
+  withCheckInConfirmation,
+} from "~/services/checkin/autoCheckin/confirmation"
 import { getCheckInMethodUnknownReason } from "~/services/checkin/autoCheckin/errors"
+import { readQuotaAwards } from "~/services/checkin/autoCheckin/providers/shared"
 import { AuthTypeEnum } from "~/types"
 import type { SiteAccount } from "~/types"
 import {
@@ -22,6 +25,7 @@ import {
   CHECKIN_RESULT_STATUS,
 } from "~/types/autoCheckin"
 
+import { createAccountCheckInRequest } from "./accountRequest"
 import type {
   AutoCheckinProvider,
   AutoCheckinProviderContext,
@@ -33,7 +37,7 @@ import {
   resolveProviderErrorResult,
 } from "./shared"
 import type { AutoCheckinProviderOutcome } from "./types"
-import { resolveVerificationContinuation } from "./verificationContinuationPreference"
+import { getVerificationAssistanceBlock } from "./verificationContinuationPreference"
 
 /**
  * The console's own refusal copy. A `checkin` captcha scene means the site
@@ -111,22 +115,9 @@ async function resolveVerificationRequired(
   message: string,
   context: AutoCheckinProviderContext,
 ): Promise<AutoCheckinProviderOutcome> {
-  if (await resolveVerificationContinuation(account.checkIn ?? {})) {
-    return clickNativeCheckInPage(account, context)
-  }
-
-  const checkInUrl = await resolveAccountSiteRouteUrl(
-    { baseUrl: account.site_url, siteType: account.site_type },
-    SITE_ROUTE_KINDS.CheckIn,
-  )
-  return {
-    status: CHECKIN_RESULT_STATUS.FAILED,
-    reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
-    messageKey:
-      AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.nativePageVerificationRequired,
-    messageParams: { checkInUrl: checkInUrl ?? account.site_url },
-    rawMessage: message,
-  }
+  const blocked = await getVerificationAssistanceBlock(account)
+  if (blocked) return { ...blocked, rawMessage: message }
+  return clickNativeCheckInPage(account, context)
 }
 
 export const pmApiProvider: AutoCheckinProvider = {
@@ -147,14 +138,12 @@ export const pmApiProvider: AutoCheckinProvider = {
   getStatus,
   async checkIn(account, context) {
     try {
-      const result = await performPmApiCheckIn({
-        ...createAccountApiRequestFromStoredAccount(account as SiteAccount)
-          .request,
-        tempWindowRequestSource: context.tempWindowRequestSource,
-        protectionBypassExecution: context.protectionBypassExecution,
-        observer: context.mutationLifecycle,
-      })
-      return {
+      const result = await performPmApiCheckIn(
+        createAccountCheckInRequest(account as SiteAccount, context),
+      )
+      if (result.status === CHECKIN_RESULT_STATUS.UNCERTAIN)
+        return createUnconfirmedCheckInResult(account as SiteAccount)
+      const outcome = {
         status: result.alreadyChecked
           ? CHECKIN_RESULT_STATUS.ALREADY_CHECKED
           : CHECKIN_RESULT_STATUS.SUCCESS,
@@ -165,11 +154,33 @@ export const pmApiProvider: AutoCheckinProvider = {
           ? {
               // The console reports the grant in its New API quota unit,
               // which is the extension's internal monetary quota.
-              reward: { quota: result.quotaGranted },
+              awards: readQuotaAwards(
+                account as SiteAccount,
+                result.quotaGranted,
+                { operation: PMAPI_ENDPOINTS.CheckIn, field: "quota" },
+              ),
               data: result.raw,
             }
           : {}),
       }
+      return withCheckInConfirmation(
+        account as SiteAccount,
+        outcome,
+        result.alreadyChecked
+          ? {
+              kind: CHECK_IN_CONFIRMATION_KINDS.Observed,
+              status: {
+                outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+                availability: CHECK_IN_METHOD_AVAILABILITIES.Enabled,
+                today: CHECK_IN_METHOD_TODAY_STATUSES.Checked,
+                evidence: {
+                  source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
+                  observedAt: result.statusObservation.observedAt,
+                },
+              },
+            }
+          : { kind: CHECK_IN_CONFIRMATION_KINDS.Response },
+      )
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       if (CAPTCHA_REFUSAL.test(message))

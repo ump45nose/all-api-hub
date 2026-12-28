@@ -31,8 +31,8 @@
     "saveToApiProfiles": "Speichern und mit API-Anmeldedaten verknüpfen",
     "showKey": "Schlüssel anzeigen",
     "useInCherry": "Verwendung in Cherry Studio",
-    "verifyApi": "API überprüfen",
-    "verifyCliSupport": "Überprüfen Sie die CLI-Unterstützung"
+    "verifyApi": "API testen",
+    "verifyCliSupport": "CLI-Kompatibilitätstest"
   },
   "actionToolbar": {
     "apiCredential": "API-Anmeldedaten",
@@ -96,7 +96,7 @@
       "groups": "Gruppen",
       "models": "Modelle"
     },
-    "gatewayDescription": "Dadurch werden Kontoschlüssel als selbstgehostete AI-Gateway-Kanäle importiert. Nach dem Import können mehrere Schlüssel von Clients über eine AI-API verwendet werden.",
+    "gatewayDescription": "Dadurch werden API-Schlüssel als selbstgehostete AI-Gateway-Kanäle importiert. Nach dem Import können mehrere Schlüssel von Clients über eine AI-API verwendet werden.",
     "importMode": {
       "appendTo": "Zu bestehendem Kanal hinzufügen: {{name}}",
       "chooseTarget": "Kanal für diese Schlüssel auswählen",
@@ -154,7 +154,7 @@
     "selection": {
       "accountGroup": "Wählen Sie sichtbare Schlüssel für Konto {{name}}",
       "rowLabel": "Wählen Sie {{name}} für den Batch-Import",
-      "visible": "{{selected}}/{{total}} sichtbar ausgewählt"
+      "visible": "{{selected}}/{{total}} geeignete Schlüssel ausgewählt"
     },
     "status": {
       "blocked": "Blockiert",
@@ -180,6 +180,40 @@
     "eligibilityHint": "Stapelaktionen wählen nur exportierbare Inferenzschlüssel aus. Verwaltungsschlüssel und Schlüssel, deren vollständiger Wert nicht verfügbar ist, sind ausgeschlossen.",
     "helpLabel": "Hinweise zur Mehrfachauswahl",
     "unavailableReason": "Dieser Schlüssel unterstützt keine Batch-Aktionen."
+  },
+  "clearAccountFilter": "Kontofilter löschen",
+  "clearFilters": "Filter löschen",
+  "clearSearch": "Suche löschen",
+  "copyKeyDialog": {
+    "copied": "Kopiert",
+    "copy": "Kopieren",
+    "copyFailedManual": "Kopieren fehlgeschlagen, bitte manuell kopieren",
+    "createCustomKey": "Benutzerdefinierten Schlüssel erstellen",
+    "createFailed": "Schlüssel konnte nicht erstellt werden: {{error}}",
+    "createKey": "Standardschlüssel erstellen",
+    "createNotSupported": "Dieses Konto unterstützt das Erstellen von Schlüsseln über diesen Dialog nicht.",
+    "createSuccess": "Schlüssel erstellt",
+    "creatingKey": "Standardschlüssel wird erstellt...",
+    "defaultGroup": "Standardgruppe",
+    "details": {
+      "allowedModels": "Erlaubte Modelle",
+      "excludedModels": "Ausgeschlossene Modelle",
+      "groups": "Modellgruppen",
+      "notes": "Notizen"
+    },
+    "getFailed": "Schlüssel konnten nicht abgerufen werden",
+    "keyCopied": "Schlüssel in Zwischenablage kopiert",
+    "loadFailed": "Schlüsselliste konnte nicht geladen werden: {{error}}",
+    "loading": "Schlüsselliste wird geladen...",
+    "managementConfigurationRequired": "Zum Laden und Verwalten der Schlüsselliste der Website ist ein Verwaltungstoken erforderlich. Gespeicherte API-Schlüssel können weiterhin unabhängig davon verwendet werden.",
+    "noKeyFoundAfterCreate": "Nach der Erstellung wurde kein Schlüssel gefunden. Bitte versuchen Sie es erneut.",
+    "noKeys": "Noch keine Schlüsseldaten",
+    "noKeysDescription": "Erstellen Sie schnell einen Standardschlüssel oder einen benutzerdefinierten Schlüssel mit erweiterten Einstellungen.",
+    "searchPlaceholderCompact": "Schlüssel suchen",
+    "serviceCredentialGroup": "Dienstanmeldedaten",
+    "title": "Schlüsselliste",
+    "totalKeys_one": "Gesamt {{count}} Schlüssel",
+    "totalKeys_other": "Insgesamt {{count}} Schlüssel"
   },
   "createdKey": {
     "subtitle": "{{name}} wurde erstellt. Sie können ihn jetzt kopieren oder später erneut anzeigen.",
@@ -221,6 +255,7 @@
     "groupLabel": "Gruppe",
     "ipLimits": "IP-Limits",
     "ipPlaceholder": "Für keine Begrenzung leer lassen, mehrere IPs durch Kommas trennen",
+    "lifecycle": "Lebenszyklus",
     "modelLimits": "Modellgrenzen",
     "novitaConsoleRequired": "Zum Erstellen von Schlüsseln ist Konsolenautorisierung erforderlich. Bearbeite dieses Konto und hole Zugangsdaten für dasselbe Novita-Konto ab oder erstelle den Schlüssel in der Novita-Konsole.",
     "quotaPlaceholder": "Bitte geben Sie den Kontingentbetrag (USD) ein",
@@ -242,25 +277,60 @@
       "gateways": "Gateways und Routing-Tools"
     }
   },
+  "financial": {
+    "alertOnly": "Nur Hinweis",
+    "allocation": "Zugewiesenes Guthaben",
+    "budget": "Ausgabenbudget",
+    "disabled": "Budget inaktiv",
+    "excludesByok": "BYOK ausgeschlossen",
+    "hardLimit": "Harte Grenze",
+    "includesByok": "BYOK eingeschlossen",
+    "inherited": "Kontobudget übernommen",
+    "lifetime": "Gesamtzeit",
+    "limit": "Limit",
+    "nativeQuota": "Native Quote",
+    "partial": "Teilweise",
+    "period": {
+      "5h": "5 Stunden",
+      "day": "Täglich",
+      "month": "Monatlich",
+      "week": "Wöchentlich",
+      "year": "Jährlich"
+    },
+    "remaining": "Verbleibend",
+    "reserved": "Reserviert",
+    "reset": "Zurücksetzen",
+    "rolling": "Rollierend",
+    "stale": "Veraltet",
+    "unconfigured": "Kein Budget konfiguriert",
+    "unknownEnforcement": "Verhalten bei Erreichen des Limits unbekannt",
+    "unknownWindow": "Zeitraum unbekannt",
+    "used": "Verbraucht"
+  },
   "keyDetails": {
     "channels": "Kanäle",
     "createResponseOnlySecret": "Diese Website zeigt den vollständigen Schlüssel nur an, wenn er erstellt wird. Wenn Sie ihn nicht gespeichert haben, öffnen Sie die Schlüsselverwaltung und erstellen Sie einen Ersatzschlüssel.",
     "createTime": "Erstellungszeit:",
     "defaultChannels": "Standardkanäle der Website",
     "expireTime": "Ablaufzeit:",
+    "fixedProvider": "Fester Anbieter",
     "followsAccountGroup": "Folgt der Kontogruppe",
     "group": "Gruppe:",
     "ipLimits": "IP-Grenzwerte:",
     "key": "Schlüssel:",
     "lastUsedTime": "Zuletzt verwendet:",
+    "modelCount_one": "{{count}} Modell",
+    "modelCount_other": "{{count}} Modelle",
     "models": "Modellbeschränkungen:",
     "neverExpires": "Läuft nie ab",
     "note": "Hinweis:",
-    "remainingQuota": "Verbleibendes Kontingent:",
+    "owner": "Inhaber",
+    "priceFirst": "Preis zuerst",
+    "requestCount": "Verwendete Anfragen",
+    "secretUnavailable": "Qulink kann diesen Schlüssel nicht vollständig anzeigen.",
+    "stabilityFirst": "Erfolgsquote zuerst",
     "tools": "Erlaubte Tools",
-    "totalQuota": "Gesamtkontingent:",
     "ungrouped": "Nicht gruppiert",
-    "usedQuota": "Verwendetes Kontingent:",
     "websiteVerificationSecret": "Die Verwaltungs-API liefert keine vollständigen Schlüssel. Öffnen Sie die API-Seite von NanoGPT und schließen Sie die erforderliche Anmeldeprüfung ab, um einen vorhandenen Schlüssel erneut anzuzeigen oder zu kopieren."
   },
   "knownTotalKeys_one": "{{count}} Schlüssel gelesen",
@@ -274,9 +344,9 @@
     "retryDescription": "Unvollständige Bereinigungen werden gespeichert. Fortsetzung erst nach bestätigter Löschung des Quellschlüssels."
   },
   "loadError": {
-    "description": "Die Erweiterung konnte keine Schlüssel für dieses Konto laden. Möglicherweise ist die Sitzung abgelaufen, die Berechtigungen reichen möglicherweise nicht aus oder die Website ist möglicherweise vorübergehend nicht verfügbar. Melden Sie sich erneut auf der Website an und versuchen Sie es erneut.\n\nFehler: {{error}}",
+    "description": "Schlüssel konnten nicht geladen werden. Prüfen Sie den Kontozugriff und versuchen Sie es erneut oder öffnen Sie die Website, um den Kontostatus zu prüfen.",
     "openSite": "Website öffnen",
-    "title": "Fehler beim Laden der Schlüssel"
+    "title": "Schlüssel sind vorübergehend nicht verfügbar"
   },
   "managedSiteSetupRecovery": {
     "configureManagedSite": "Selbstgehostetes KI-Gateway konfigurieren",
@@ -303,6 +373,7 @@
     "descriptions": {
       "backendSearchFailed": "Die Prüfungen für die verwaltete Website konnten nicht abgeschlossen werden.",
       "baseUrlSearchUnsupported": "Diese Funktion wird auf der aktuell verwalteten Website nicht unterstützt, da sie die Basis-URL-Suche für die Kanalsuche nicht unterstützt.",
+      "cachedSource": "Der Vergleich verwendet den zwischengespeicherten Quellschlüssel. Wenn du den Schlüssel auf der Website geändert hast, lade diese Seite zur erneuten Prüfung neu.",
       "configMissingOptional": "Optionale Kanalprüfungen für verwaltete Websites sind noch nicht aktiviert. Das Anzeigen, Kopieren und Erstellen von Schlüsseln funktioniert weiterhin.",
       "inputPreparationFailed": "Die Verifizierung konnte keine vergleichbaren Kanaleingaben vorbereiten.",
       "newApiRetrieveKeyHint": "Für New API hängt der vollständige Schlüsselvergleich vom Kanalschlüssel ab und die Anzeige dieses Kanalschlüssels selbst erfordert eine 2FA-Verifizierung, sodass ein vollständiger Schlüsselvergleich derzeit nicht verfügbar ist."
@@ -352,14 +423,14 @@
     "batchSavedToApiProfilesNeedsConfirmation": "Ausgewählte Schlüssel gespeichert. Prüfen Sie die markierten Verknüpfungen in der API-Anmeldeinformationsbibliothek.",
     "batchSaveToApiProfilesFailed": "Ausgewählte Schlüssel konnten nicht in der API-Anmeldeinformationsbibliothek gespeichert werden",
     "batchSaveToApiProfilesPartialFailed": "Gespeicherte Schlüssel: {{savedCount}}/{{totalCount}}. Nicht gespeicherte Schlüssel: {{failedCount}}.",
-    "copyFailed": "Kopieren fehlgeschlagen",
     "keyCopied": "Schlüssel {{name}} in Zwischenablage kopiert",
     "keyDeleted": "Schlüssel {{name}} gelöscht",
     "keyDeletedSimple": "Schlüssel gelöscht",
+    "keyRevealPermission": "Zum Anzeigen oder Kopieren des vollständigen Schlüssels benötigst du ein Zugriffstoken mit der Berechtigung api_key:reveal.",
     "keySiteTypeMismatch": "Diese Website entspricht {{suggestedType}}, das Konto ist jedoch auf {{storedType}} eingestellt. Stellen Sie den Website-Typ unter „Konto bearbeiten“ auf {{suggestedType}} um und versuchen Sie es erneut.",
     "keyUpdated": "Schlüssel {{name}} aktualisiert",
     "keyUpdatedSimple": "Schlüssel aktualisiert",
-    "loadFailed": "Schlüsselliste konnte nicht geladen werden",
+    "loadFailed": "Schlüssel konnten nicht geladen werden. Prüfen Sie den Kontozugriff und versuchen Sie es erneut.",
     "revealFailed": "Schlüssel konnte nicht angezeigt werden",
     "savedToApiProfiles": "{{name}} in der API-Anmeldeinformationsbibliothek gespeichert",
     "savedToApiProfilesNeedsConfirmation": "Anmeldeinformation gespeichert. Prüfen Sie die Schlüsselverknüpfung in der API-Anmeldeinformationsbibliothek.",
@@ -367,8 +438,8 @@
     "serviceCredentialCopied": "Serviceschlüssel in Zwischenablage kopiert",
     "serviceCredentialRotated": "Serviceschlüssel-Reset",
     "serviceCredentialRotateFailed": "Dienstschlüssel konnte nicht zurückgesetzt werden",
-    "verifyApiFailed": "Fehler beim Öffnen der API-Verifizierung",
-    "verifyCliSupportFailed": "Fehler beim Öffnen der CLI-Kompatibilitätsüberprüfung"
+    "verifyApiFailed": "API-Tests konnten nicht geöffnet werden",
+    "verifyCliSupportFailed": "CLI-Kompatibilitätstest konnte nicht geöffnet werden"
   },
   "native": {
     "actions": {
@@ -409,9 +480,10 @@
     "detailsLoadFailed": "Schlüsseldetails konnten nicht geladen werden.",
     "editor": {
       "actions": {
-        "cancel": "Abbrechen",
         "save": "Schlüssel speichern"
       },
+      "adminPermission": "Admin-Berechtigung",
+      "adminPermissionHelp": "Erlaubt diesem Schlüssel Verwaltungsaufrufe, wie im Konsolen-Formular „Admin Permission“. Standardmäßig aus; erteile es nur, wenn du die Verwaltungsfunktionen dieses Schlüssels brauchst.",
       "aimlapi": {
         "allowedModels": "Erlaubte Modelle",
         "allowedModelsHelp": "Modelle nach Name oder ID suchen. Leer lassen, um alle zu erlauben.",
@@ -449,14 +521,33 @@
       "allowlistHelp": "Durch Kommas oder Zeilenumbrüche trennen. Leer bedeutet keine Einschränkung.",
       "allowWallet": "Guthaben zulassen",
       "allowWalletHelp": "Lässt diesen Schlüssel nach Ausschöpfen des Kontingents weiter über das Kontoguthaben laufen.",
+      "apione": {
+        "awaitingUse_one": "Ab erster Nutzung nach {{count}} Tag Inaktivität",
+        "awaitingUse_other": "Ab erster Nutzung nach {{count}} Tagen Inaktivität",
+        "expiryHelp": "Ein festes Ablaufdatum hat Vorrang vor der Inaktivitätsfrist.",
+        "idleDays": "Ablauf nach inaktiven Tagen (0 für nie)",
+        "lockedGroup": "APIONE hat die Preisgruppe dieses Schlüssels gesperrt.",
+        "noFixedExpiry": "Kein festes Ablaufdatum"
+      },
+      "bananarouter": {
+        "amountLimit": "Guthabenobergrenze (CNY)",
+        "amountLimitHelp": "Guthaben, das dieser Schlüssel verbrauchen darf. 0 bedeutet unbegrenzt. Der Betrag ist das CNY-Guthaben der Seite, kein USD-Budget.",
+        "expiryWeek": "Eine Woche",
+        "groupOrderHelp": "Der Schlüssel probiert die Gruppen in dieser Reihenfolge. Zum Sortieren ziehen oder die Pfeiltasten verwenden; mindestens eine Gruppe ist erforderlich.",
+        "maxRetries": "Maximale Wiederholungen",
+        "maxRetriesHelp": "Wie oft das Gateway eine Anfrage wiederholt, bevor sie fehlschlägt.",
+        "quotaMode": "Kontingentmodus",
+        "quotaModeAmount": "Nach Guthaben",
+        "quotaModeCount": "Nach erfolgreichen Anfragen",
+        "quotaModeHelp": "Der Anfragenmodus zählt erfolgreiche Aufrufe; der Guthabenmodus begrenzt das CNY-Guthaben, das dieser Schlüssel verbrauchen darf.",
+        "requestLimit": "Anfragenobergrenze",
+        "requestLimitHelp": "Erfolgreiche Aufrufe, die dieser Schlüssel machen darf. 0 bedeutet unbegrenzt; fehlgeschlagene Anfragen verbrauchen kein Kontingent."
+      },
       "budget5h": "5-Stunden-Budget (USD)",
       "budgetDay": "Tagesbudget (USD)",
       "budgetMonth": "Monatsbudget (USD)",
-      "budgetNextReset": "Zurücksetzung {{time}} (UTC+8)",
       "budgetResetHelp": "0 bedeutet unbegrenzt. Das 5-Stunden-Budget ist gleitend; Tages-, Wochen- und Monatsbudgets werden nach Pekinger Zeit zurückgesetzt. Wochen beginnen montags.",
-      "budgetRolling": "Rollierendes Fenster",
       "budgetsAndLimits": "Budgets und Zugriffslimits",
-      "budgetUsage": "Verbraucht ${{used}} / ${{limit}} · übrig ${{remaining}} · reserviert ${{reserved}}",
       "budgetWeek": "Wochenbudget (USD)",
       "channel": "Kanal",
       "dahl": {
@@ -505,7 +596,7 @@
       },
       "description": "Beschreibung (optional)",
       "emrank": {
-        "expiration": "Ablauf",
+        "expiration": "Ablaufoption",
         "expirationOptions": {
           "custom": "Benutzerdefinierter Zeitpunkt",
           "day": "Ein Tag",
@@ -525,6 +616,8 @@
         "authenticationFailed": "Melden Sie sich erneut an oder aktualisieren Sie die Zugangsdaten dieses Kontos und versuchen Sie es erneut.",
         "error": "Befolgen Sie die Fehlerdetails unten und versuchen Sie es dann erneut.",
         "permissionDenied": "Verwenden Sie Zugangsdaten mit Berechtigung zum Anzeigen und Verwalten von Schlüsseln und versuchen Sie es erneut.",
+        "rateLimited": "Die Website begrenzt derzeit die Anfragerate. Versuchen Sie es später erneut.",
+        "rateLimitedUncertain": "Die Website hat diese Anfrage begrenzt, die Änderung könnte jedoch angewendet worden sein. Aktualisieren und prüfen Sie den Status, bevor Sie es erneut versuchen.",
         "title": "Schlüssel konnte nicht gespeichert werden",
         "unavailable": "Der Dienst ist vorübergehend nicht verfügbar. Versuchen Sie es in Kürze noch einmal.",
         "uncertain": "Der Dienst hat diese Änderung möglicherweise übernommen. Aktualisieren Sie die Schlüssel, um den aktuellen Status zu bestätigen, bevor Sie entscheiden, ob Sie es erneut versuchen.",
@@ -581,6 +674,19 @@
         "retryOn": "Ein",
         "validDuration": "Gültigkeit nach Aktivierung (Tage)"
       },
+      "midcode": {
+        "groupOrderHelp": "Innerhalb eines Anbieters werden die Gruppen der Reihe nach verwendet: zuerst die bevorzugte Gruppe, dann die Fallbacks.",
+        "inactiveGroup": "Diese Gruppe ist inaktiv. Bestehende Zuordnungen können entfernt, aber keine neuen hinzugefügt werden.",
+        "inconsistentDiscount": "Rabatt variiert",
+        "modelCount_one": "{{count}} Modell",
+        "modelCount_other": "{{count}} Modelle",
+        "noOfficialPrice": "Kein offizieller Preis",
+        "officialPriceRatio": "{{percent}}% des offiziellen Preises",
+        "todayConsumed": "Heutiger Verbrauch",
+        "totalConsumed": "Gesamtverbrauch",
+        "unassignedProvider": "Nicht zugewiesener Anbieter",
+        "unavailableGroup": "Diese Gruppe kann nicht geändert werden. Bestehende Zuordnungen bleiben erhalten."
+      },
       "modelAllowlist": "Modell-Freigabeliste",
       "nanogpt": {
         "anonymized": "Anonymisiertes Routing",
@@ -600,6 +706,10 @@
         "weeklyTokens": "Wöchentliches Eingabetokenlimit",
         "zdr": "Keine Datenspeicherung",
         "zdrPolicy": "Datenschutz-Routing"
+      },
+      "nofxone": {
+        "createUnavailable": "All API Hub kann NofxOne-Schlüssel lesen, aber hier keine erstellen. Verwalte Schlüssel in der NofxOne-Konsole.",
+        "pointsQuota": "Punktelimit"
       },
       "novita": {
         "allEnabled": "Alle aktivierten Modelle",
@@ -626,15 +736,40 @@
         "rpm": "Anfragen pro Minute",
         "rpmHelp": "Maximale Anfragen pro Minute für dieses Token; 0 bedeutet unbegrenzt."
       },
+      "pmplan": {
+        "customExpiryHelp": "Geben Sie ein zukünftiges Ablaufdatum mit Uhrzeit in Ihrer lokalen Zeitzone ein.",
+        "modelsHelp": "Leer lassen, um alle aktuell und künftig für das Konto verfügbaren Modelle zu erlauben. Schlüssel teilen die rollierenden Nutzungslimits des Kontos."
+      },
+      "qulinkCap": "Gesamtlimit (Punkte)",
+      "qulinkMarketplace": "Alle Punkteanbieter (automatisches Routing)",
+      "qulinkRoute": "Punkteanbieter",
       "quotaCredits": "Verbleibende Credits",
       "quotaCreditsHelp": "Sobald diese Credits aufgebraucht sind, funktioniert der Schlüssel nicht mehr.",
       "quotaUsd": "Kontingent (USD)",
+      "refable": {
+        "allowedModels": "Erlaubte Modelle",
+        "allowedModelsHelp": "Leer lassen, um alle Modelle der ausgewählten Gruppe zuzulassen.",
+        "concurrency": "Gleichzeitige Anfragen",
+        "expiry": {
+          "days30": "In 30 Tagen",
+          "days7": "In 7 Tagen",
+          "days90": "In 90 Tagen",
+          "keep": "Aktuelles Ablaufdatum beibehalten",
+          "never": "Läuft nie ab"
+        },
+        "ipWhitelist": "IP-Allowlist",
+        "rpm": "Anfragen pro Minute"
+      },
       "remainingCount": "Verbleibende Aufrufe",
       "remainingCountPlaceholder": "Wie viele Aufrufe dieser Schlüssel noch erlaubt",
       "requestyManagePermission": "Verwaltungsberechtigung",
       "requestyManagePermissionHelp": "Dieser Schlüssel kann Verwaltungsendpunkte aufrufen und andere Schlüssel verwalten.",
       "requestyMonthlyLimit": "Monatslimit (USD)",
       "requestyMonthlyLimitPlaceholder": "0 oder leer = unbegrenzt",
+      "routerpark": {
+        "quotaHelp": "Maximal 100 $ pro Schlüssel. 0 wird abgelehnt; lassen Sie unbegrenztes Kontingent aktiviert, um kein Limit festzulegen.",
+        "quotaUsd": "Kontingent (USD)"
+      },
       "storageLocation": "Speicherort",
       "storageLocationGlobal": "Globaler Knoten",
       "storageLocationHelp": "Wo die von diesem Schlüssel erzeugten Medien abgelegt werden.",
@@ -661,13 +796,9 @@
         "budgetAlerts": "E-Mail an den Schlüsselersteller bei diesen Schwellen",
         "budgetEnabled": "Ausgabenbudget",
         "budgetHelp": "Eigenes Limit in USD festlegen. Ohne eigenes Budget gilt das Team-Standardbudget, falls vorhanden. Neue Budgets schließen BYOK-Ausgaben aus.",
-        "budgetInactive": "Budget inaktiv",
         "budgetLimit": "Ausgabenlimit (USD, mindestens $1)",
         "budgetPeriod": "Budget erneuern",
-        "budgetUnavailable": "Budget konnte nicht gelesen werden. Vor dem Bearbeiten erneut versuchen.",
         "consoleFailed": "Teamkonsole konnte nicht geöffnet werden. Zugriffstoken prüfen und erneut versuchen.",
-        "inheritedBudget": "Team-Standardbudget",
-        "noBudget": "Kein eigenes Schlüsselbudget",
         "openConsole": "Vercel-Konsole öffnen",
         "period": {
           "daily": "Täglich",
@@ -678,6 +809,10 @@
         "spendAttribution": "Ausgabenzuordnung",
         "spendAttributionHelp": "Wessen Budget dieser Schlüssel belastet. Nur Teambesitzer und AI Gateway Budget Managers können die Zuordnung ändern."
       }
+    },
+    "groupFilter": {
+      "all": "Alle Gruppen",
+      "label": "Schlüsselgruppe"
     },
     "heading": "API-Schlüssel",
     "lifecycle": {
@@ -694,6 +829,8 @@
       "manageNotGranted": "Nur Inferenz"
     },
     "revoke": {
+      "accountCredentialWarningDescription": "Das Widerrufen dieses Schlüssels kann Kontofunktionen unterbrechen, die ihn verwenden. Aktualisieren Sie zuerst den Zugangsschlüssel des Kontos; dieser Schlüssel kann hier nicht wiederhergestellt werden.",
+      "accountCredentialWarningTitle": "Den eigenen Zugangsschlüssel des Kontos widerrufen",
       "description": "„{{name}}“ widerrufen? Der Schlüssel wird dauerhaft deaktiviert. Der Eintrag bleibt bis zur Löschung erhalten.",
       "feedback": {
         "error": "Dieser Schlüssel konnte nicht widerrufen werden. Aktualisiere die Seite und versuche es erneut."
@@ -704,8 +841,8 @@
     },
     "scope": {
       "empty": "Keine Bereiche verfügbar",
-      "error": "Bereiche konnten nicht geladen werden",
-      "errorHelp": "Prüfe den Kontozugriff und versuche es erneut.",
+      "error": "Bereiche sind vorübergehend nicht verfügbar",
+      "errorHelp": "Stellen Sie sicher, dass dieses Konto Bereiche anzeigen darf, und versuchen Sie es erneut.",
       "fallback": "Der angeforderte Bereich ist nicht verfügbar. Der Standardbereich wird angezeigt.",
       "heading": "Bereich",
       "label": "Bereich auswählen",
@@ -713,7 +850,7 @@
       "nanoGptManagementOptional": "Das Verwaltungstoken ist optional. Der gespeicherte Inferenz-API-Schlüssel kann weiterhin kopiert, exportiert und geprüft werden. Für die Liste und Verwaltung entfernter Schlüssel ergänzen Sie ein Verwaltungstoken unter Konto bearbeiten.",
       "partial": "Einige Bereiche konnten nicht geladen werden. Verfügbare Bereiche können weiterhin verwendet werden.",
       "placeholder": "Bereich wählen",
-      "retry": "Bereiche erneut laden"
+      "retry": "Erneut versuchen"
     },
     "status": {
       "all": "Alle",
@@ -729,8 +866,12 @@
   "noAccountsSupportKeyCreation": "Keines der Konten in dieser Ansicht unterstützt das Erstellen von API-Schlüsseln. Wählen Sie ein anderes Konto oder fügen Sie ein unterstütztes Konto hinzu.",
   "noKeys": "Noch keine Schlüsseldaten",
   "noMatchingKeys": "Keine passenden Schlüssel gefunden",
+  "noMatchingKeysAccountDescription": "Keine Schlüssel entsprechen den ausgewählten Konten.",
+  "noMatchingKeysAccountFilter": "Konto",
+  "noMatchingKeysFilters": "Filter",
+  "noMatchingKeysSearchDescription": "Suchen Sie nach dem Namen, dem vollständigen Schlüssel oder einem Teil davon. Prüfen Sie auch die aktiven Filter.",
+  "noMatchingKeysStatusDescription": "Keine Schlüssel entsprechen dem ausgewählten Schlüsselstatus.",
   "oneTimeKey": {
-    "close": "Schließen",
     "closeConfirm": {
       "cancel": "Zurück zum Schlüssel",
       "confirm": "Trotzdem schließen",
@@ -817,7 +958,6 @@
       "sections": {
         "advanced": "Erweitert",
         "basic": "Grundlagen",
-        "lifecycle": "Lebenszyklus",
         "spending": "Ausgaben"
       },
       "summary": "API-Schlüsseleinstellungen",
@@ -865,21 +1005,20 @@
       "values": {
         "missing": "Nicht verfügbar",
         "no": "Nein",
-        "unlimited": "Unbegrenzt",
         "yes": "Ja"
       }
     },
     "workspace": {
       "empty": "Für dieses Konto sind keine Arbeitsbereiche verfügbar.",
-      "error": "Arbeitsbereiche konnten nicht geladen werden",
-      "errorHelp": "Überprüfen Sie Ihren Kontozugriff und versuchen Sie es dann erneut.",
+      "error": "Arbeitsbereiche sind vorübergehend nicht verfügbar",
+      "errorHelp": "Stellen Sie sicher, dass dieses Konto Arbeitsbereiche anzeigen darf, und versuchen Sie es erneut.",
       "fallback": "Der angeforderte Arbeitsbereich ist nicht verfügbar; Der Standardarbeitsbereich wird angezeigt.",
       "heading": "Arbeitsbereich",
       "label": "Arbeitsbereich",
       "loading": "Arbeitsbereiche werden geladen...",
       "partial": "Einige Arbeitsbereiche konnten nicht geladen werden.",
       "placeholder": "Wählen Sie einen Arbeitsbereich aus",
-      "retry": "Versuchen Sie erneut, Arbeitsbereiche zu laden"
+      "retry": "Erneut versuchen"
     }
   },
   "pleaseAddAccount": "Bitte fügen Sie zuerst ein Konto hinzu",
@@ -915,9 +1054,13 @@
     "action": "Prüfen und reparieren",
     "actions": {
       "cancel": "Prüfung abbrechen",
-      "rerun": "Überprüfen Sie es noch einmal",
+      "rerun": "Auswahl erneut prüfen ({{total}})",
+      "resume": "Offene und fehlgeschlagene erneut prüfen ({{total}})",
+      "retryFailed": "Fehlgeschlagene erneut prüfen ({{total}})",
       "start": "Beginnen Sie mit der Überprüfung und füllen Sie Lücken"
     },
+    "activeSites": "Aktive Websites: {{total}}",
+    "activity": "Verstrichen {{elapsed}} · Übersprungen {{skipped}}",
     "deleteConfirm": {
       "confirm": "Ausgewählte Schlüssel löschen",
       "description": "Diese Schlüssel werden auch von den entsprechenden Websites gelöscht und können nicht über die Erweiterung wiederhergestellt werden. Bestätigen Sie, dass sie nicht mehr benötigt werden.",
@@ -940,8 +1083,8 @@
       "upstreamRejected": "Die Website hat die Anfrage abgelehnt. Beheben Sie das in der Antwort beschriebene Problem und versuchen Sie es erneut.",
       "validationFailed": "Prüfen Sie die erforderlichen Schlüsseleinstellungen, korrigieren Sie sie und versuchen Sie es erneut."
     },
-    "historyNote": "Dies zeigt das vorherige Prüfergebnis. Derzeit wird kein Job ausgeführt und Sie können die Prüfung erneut ausführen.",
     "initialNotice": "Ausgewählte Konten Gruppe für Gruppe prüfen und fehlende Schlüssel erstellen, soweit unterstützt. Gruppen mit nutzbaren Schlüsseln werden übersprungen.",
+    "interrupted": "Hintergrundprüfung unterbrochen",
     "invalidKeys": {
       "badge": "Ungültig",
       "deleteFailed": "Ungültige Schlüssel konnten nicht gelöscht werden",
@@ -1011,8 +1154,11 @@
       "title": "Vorheriges Prüfergebnis verfügbar",
       "view": "Vorheriges Ergebnis anzeigen"
     },
+    "processed": "Bearbeitet",
     "progressChecked": "Geprüft",
     "progressLabel": "Fortschritt",
+    "rateLimited": "Zu viele Anfragen. Bitte später erneut versuchen.",
+    "readTimeout": "Zeitlimit beim Lesen der Schlüssel erreicht. Website oder Proxy prüfen und erneut versuchen.",
     "remoteWriteNotice": "Diese Aktion erstellt möglicherweise neue Schlüssel auf den entsprechenden Websites. Es werden keine Schlüssel automatisch gelöscht.",
     "renameOption": {
       "helper": "Gilt nur für Schlüssel, die automatisch von der Erweiterung erstellt werden. Bei der Prüfung folgen ihre Namen der aktuellen Gruppe.",
@@ -1041,6 +1187,7 @@
     "runningNote": "Dieser Job läuft im Hintergrund. Sie können dieses Dialogfeld schließen und später überprüfen oder den Vorgang über die Fortschrittskarte abbrechen.",
     "scope": {
       "allSelected": "Alle Konten ausgewählt",
+      "edit": "Konten und Optionen ({{total}})",
       "label": "Zu prüfende Konten"
     },
     "searchLabel": "Suche",
@@ -1054,19 +1201,30 @@
       "completed": "Abgeschlossen",
       "needsAttention": "Handlung nötig"
     },
+    "stopped": "Die Prüfung wurde gestoppt. Gesendete Änderungen können noch wirksam werden. Aktualisieren Sie vor dem nächsten Versuch die Schlüsselliste.",
+    "stoppedEmpty": "Prüfung vor dem ersten Kontoergebnis gestoppt.",
     "summary": {
       "completedNeedsAttention": "Prüfung abgeschlossen. Einige Ergebnisse müssen bearbeitet werden. Details finden Sie unten.",
       "completedWithSkipped": "Prüfung abgeschlossen. Einige Konten konnten nicht automatisch bearbeitet werden. Gründe finden Sie unten.",
       "healthy": "Prüfung abgeschlossen. Es wurden keine zu bearbeitenden Probleme gefunden."
     },
+    "timeoutGuidance": "Zeitlimit beim Schreiben erreicht. Änderungen sind eventuell wirksam. Vor dem nächsten Versuch die Schlüsselliste aktualisieren.",
+    "timeoutTotal": "Zeitüberschreitungen {{total}}",
     "title": "Kontoschlüssel prüfen",
     "views": {
       "accountCoverage": "Kontoergebnisse",
       "invalidKeys": "Ungültige Schlüssel",
       "label": "Ergebnisansicht"
-    }
+    },
+    "waiting": "Warten auf das erste Ergebnis…"
   },
-  "searchPlaceholder": "Schlüsselname suchen...",
+  "resetStatusFilter": "Statusfilter zurücksetzen",
+  "searchAllKeys": "Alle Schlüssel durchsuchen",
+  "searchAllKeysDescription": "Die noch ungeprüften Schlüssel der aktuellen Auswahl von der Website abrufen und lokal nach einem beliebigen Teil suchen.",
+  "searchChecking": "Vollständige Schlüssel werden von der Website abgerufen und lokal geprüft…",
+  "searchIncomplete": "Einige Schlüssel konnten nicht geprüft werden. Die Ergebnisse können Treffer enthalten, bei denen nur die sichtbaren Teile übereinstimmen.",
+  "searchPlaceholder": "Namen, ganze Schlüssel oder Teile davon suchen…",
+  "searchRetryUnchecked": "Ungeprüfte Schlüssel erneut prüfen",
   "selectAccount": "Konto auswählen",
   "selectAccountToContinue": "Wählen Sie oben ein Konto aus, bevor Sie Schlüssel anzeigen oder erstellen.",
   "serviceCredential": {

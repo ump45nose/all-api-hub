@@ -6,7 +6,6 @@ import {
   CHECK_IN_METHOD_STATUS_OUTCOMES,
   CHECK_IN_METHOD_TODAY_STATUSES,
 } from "~/constants/checkIn"
-import { QUOTA_PER_USD } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
 import {
   CLAWHUD_DAILY_CHECK_IN_ERROR_CODES,
@@ -16,6 +15,7 @@ import {
 } from "~/services/apiService/sub2api/checkin/clawhudCheckIn"
 import { ForeignCheckInContractError } from "~/services/apiService/sub2api/checkin/foreignCheckInContract"
 import { ApiError } from "~/services/apiTransport/errors"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { executeSelectedCheckIn } from "~/services/checkin/autoCheckin/methods"
 import { autoCheckinMethodRegistry } from "~/services/checkin/autoCheckin/providers"
 import { clawhudProvider } from "~/services/checkin/autoCheckin/providers/clawhud"
@@ -140,6 +140,7 @@ describe("Clawhud check-in integration", () => {
     const originalSignal = new AbortController().signal
     const signal = new AbortController().signal
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://provided.example",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -153,10 +154,10 @@ describe("Clawhud check-in integration", () => {
       signal,
       observedAt: 200,
     })
-    expect(fetchClawhudDailyCheckInStatus).toHaveBeenCalledWith({
-      ...request,
-      abortSignal: signal,
-    })
+    expect(fetchClawhudDailyCheckInStatus).toHaveBeenCalledWith(
+      { ...request, abortSignal: signal },
+      undefined,
+    )
     expect(request.abortSignal).toBe(originalSignal)
   })
 
@@ -246,7 +247,7 @@ describe("Clawhud check-in integration", () => {
       status: CHECKIN_RESULT_STATUS.SUCCESS,
     })
   })
-  it("reports the awarded USD amount as a quota reward", async () => {
+  it("reports the awarded USD amount without a quota round trip and retains its source", async () => {
     vi.mocked(performClawhudDailyCheckIn).mockResolvedValue({
       kind: CLAWHUD_DAILY_CHECK_IN_RESULT_KINDS.Applied,
       data: { rewardAmount: 1.14 },
@@ -258,7 +259,24 @@ describe("Clawhud check-in integration", () => {
       }),
     ).resolves.toMatchObject({
       status: CHECKIN_RESULT_STATUS.SUCCESS,
-      reward: { quota: 1.14 * QUOTA_PER_USD },
+      awards: [
+        {
+          asset: { kind: "currency", code: "USD" },
+          amount: {
+            status: "known",
+            value: "1.14",
+            source: {
+              operation: "/api/v1/user/checkin",
+              inputs: ["today_amount"],
+            },
+          },
+          scope: {
+            authority: "https://api.clawhud.com",
+            subject: { accountId: "clawhud-account" },
+          },
+          fulfillment: "credited",
+        },
+      ],
     })
   })
   it("maps the duplicate-mutation upstream reason to already checked", async () => {

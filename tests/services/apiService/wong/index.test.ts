@@ -11,12 +11,15 @@ import {
 } from "~/services/apiService/wong"
 import { getSelectedCheckInStatus } from "~/services/checkin/autoCheckin/discovery/inspection"
 import { AuthTypeEnum, SiteHealthStatus } from "~/types"
+import { buildAccountBalanceObservation } from "~~/tests/test-utils/accountBalance"
 
 import { createCheckInConfig } from "../../apiAdapters/checkInFixtures"
 
+const balanceObservation = buildAccountBalanceObservation("1200")
+
 const {
   mockDetermineHealthStatus,
-  mockFetchAccountQuota,
+  mockFetchAccountBalance,
   mockFetchApi,
   mockFetchApiData,
   mockFetchTodayIncome,
@@ -24,7 +27,7 @@ const {
   mockT,
 } = vi.hoisted(() => ({
   mockDetermineHealthStatus: vi.fn(),
-  mockFetchAccountQuota: vi.fn(),
+  mockFetchAccountBalance: vi.fn(),
   mockFetchApi: vi.fn(),
   mockFetchApiData: vi.fn(),
   mockFetchTodayIncome: vi.fn(),
@@ -37,7 +40,7 @@ vi.mock("~/services/accounts/accountHealth", () => ({
 }))
 
 vi.mock("~/services/apiService/newApiFamily/default/accountData", () => ({
-  fetchAccountQuota: mockFetchAccountQuota,
+  fetchAccountBalance: mockFetchAccountBalance,
   fetchTodayIncome: mockFetchTodayIncome,
   fetchTodayUsage: mockFetchTodayUsage,
 }))
@@ -79,7 +82,7 @@ describe("apiService wong", () => {
       status: SiteHealthStatus.Unknown,
       message: "mapped error",
     })
-    mockFetchAccountQuota.mockResolvedValue(1200)
+    mockFetchAccountBalance.mockResolvedValue(balanceObservation)
     mockFetchTodayUsage.mockResolvedValue({
       today_quota_consumption: 10,
       today_prompt_tokens: 20,
@@ -220,7 +223,7 @@ describe("apiService wong", () => {
     const result = await fetchAccountData(baseRequest)
 
     expect(result).toMatchObject({
-      quota: 1200,
+      balance: balanceObservation.balance,
       today_income: 50,
       today_quota_consumption: 10,
       today_prompt_tokens: 20,
@@ -269,7 +272,7 @@ describe("apiService wong", () => {
     expect(result).toEqual({
       success: true,
       data: expect.objectContaining({
-        quota: 1200,
+        balance: balanceObservation.balance,
         checkIn: expect.any(Object),
       }),
       healthStatus: {
@@ -286,7 +289,7 @@ describe("apiService wong", () => {
   })
 
   it("maps refresh failures through determineHealthStatus", async () => {
-    mockFetchAccountQuota.mockRejectedValueOnce(new Error("quota failed"))
+    mockFetchAccountBalance.mockRejectedValueOnce(new Error("quota failed"))
 
     const result = await refreshAccountData(baseRequest)
 
@@ -310,12 +313,15 @@ describe("apiService wong", () => {
       } as any),
     ).resolves.toBe("resolved-secret")
 
-    expect(mockFetchApiData).toHaveBeenCalledWith(baseRequest, {
-      endpoint: "/api/token/7/key",
-      options: {
-        method: "GET",
+    expect(mockFetchApiData).toHaveBeenCalledWith(
+      { ...baseRequest, abortSignal: expect.any(AbortSignal) },
+      {
+        endpoint: "/api/token/7/key",
+        options: {
+          method: "GET",
+        },
       },
-    })
+    )
   })
 
   it("surfaces missing WONG token secret payloads as resolution failures", async () => {

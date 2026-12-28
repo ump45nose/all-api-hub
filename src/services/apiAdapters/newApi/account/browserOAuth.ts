@@ -1,12 +1,23 @@
-import { BROWSER_LOGIN_SESSION_KEYS } from "~/constants/browserLogin"
-import { BROWSER_OAUTH_COMPLETION_STATUS } from "~/constants/browserOAuth"
+import {
+  BROWSER_LOGIN_SESSION_KEYS,
+  BROWSER_LOGIN_STATUS,
+} from "~/constants/browserLogin"
+import {
+  BROWSER_OAUTH_COMPLETION_STATUS,
+  BROWSER_OAUTH_CONTENT_FAILURE_REASONS,
+  BROWSER_OAUTH_REQUEST_FAILURE_REASONS,
+} from "~/constants/browserOAuth"
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import type { AccountLoginEvidence } from "~/services/apiAdapters/contracts/accountLogin"
+import { captureNewApiLoginCookieCredential } from "~/services/apiAdapters/newApi/account/cookieCredential"
 import {
+  LINUX_DO_OAUTH,
+  NEW_API_OAUTH_PROVIDER_LABELS,
   NEW_API_OAUTH_PROVIDERS,
   type NewApiOAuthProvider,
 } from "~/services/apiService/newApiFamily/oauth/contracts"
 import {
+  type AuthorizationReminder,
   type BrowserOAuthCompletion,
   type BrowserOAuthFlow,
 } from "~/services/browserOAuth/browserOAuth"
@@ -17,8 +28,10 @@ function parseCompletion(
   response: unknown,
 ): BrowserOAuthCompletion<AccountLoginEvidence> {
   const record = isRecord(response) ? response : null
-  if (record?.reason === "identity_mismatch") {
-    return { status: "identity_mismatch" as const }
+  if (
+    record?.reason === BROWSER_OAUTH_CONTENT_FAILURE_REASONS.IdentityMismatch
+  ) {
+    return { status: BROWSER_LOGIN_STATUS.IdentityMismatch }
   }
   const identity =
     typeof record?.userId === "string" ? record.userId.trim() : ""
@@ -43,6 +56,7 @@ function parseCompletion(
 /** Adapts the New API protocol to the generic browser executor using site policy. */
 export function createNewApiOAuthFlow(input: {
   provider: NewApiOAuthProvider
+  reminder?: AuthorizationReminder
   loginPath: string
   userIdHeader: string
   completionPaths: readonly string[]
@@ -52,7 +66,12 @@ export function createNewApiOAuthFlow(input: {
     id: `new-api-${provider}`,
     concurrencyKey: BROWSER_LOGIN_SESSION_KEYS.NewApi,
     displayName: "New API",
+    authorizationGuard: {
+      reminder: input.reminder,
+      provider: NEW_API_OAUTH_PROVIDER_LABELS[provider],
+    },
     loginPath: input.loginPath,
+    captureCredential: captureNewApiLoginCookieCredential,
     prepareAction: RuntimeActionIds.ContentPrepareNewApiOAuth,
     prepareDetails: {
       loginProvider: provider,
@@ -67,9 +86,9 @@ export function createNewApiOAuthFlow(input: {
             action: RuntimeActionIds.ContentApproveLinuxDoOAuth,
             isInteractionUrl(current: URL, requested: URL) {
               return (
-                current.origin === "https://connect.linux.do" &&
+                current.origin === LINUX_DO_OAUTH.origin &&
                 current.origin === requested.origin &&
-                current.pathname === "/oauth2/authorize" &&
+                current.pathname === LINUX_DO_OAUTH.path &&
                 current.pathname === requested.pathname &&
                 current.searchParams.get("client_id") ===
                   requested.searchParams.get("client_id") &&
@@ -82,7 +101,10 @@ export function createNewApiOAuthFlow(input: {
       : {}),
     parsePreparation(response) {
       const record = isRecord(response) ? response : null
-      if (record?.reason === "unsupported" || record?.reason === "uncertain") {
+      if (
+        record?.reason === BROWSER_OAUTH_CONTENT_FAILURE_REASONS.Unsupported ||
+        record?.reason === BROWSER_OAUTH_REQUEST_FAILURE_REASONS.Uncertain
+      ) {
         return { status: record.reason }
       }
       return record?.success === true &&
@@ -100,22 +122,22 @@ export function createNewApiOAuthFlow(input: {
         !url.searchParams.get("client_id")
       )
         return false
-      if (provider === "github")
+      if (provider === NEW_API_OAUTH_PROVIDERS.Github)
         return (
           url.origin === "https://github.com" &&
           url.pathname === "/login/oauth/authorize"
         )
-      if (provider === "linuxdo")
+      if (provider === NEW_API_OAUTH_PROVIDERS.LinuxDo)
         return (
-          url.origin === "https://connect.linux.do" &&
-          url.pathname === "/oauth2/authorize"
+          url.origin === LINUX_DO_OAUTH.origin &&
+          url.pathname === LINUX_DO_OAUTH.path
         )
-      if (provider === "discord")
+      if (provider === NEW_API_OAUTH_PROVIDERS.Discord)
         return (
           url.origin === "https://discord.com" &&
           url.pathname === "/oauth2/authorize"
         )
-      return provider === "oidc"
+      return provider === NEW_API_OAUTH_PROVIDERS.Oidc
     },
     isCompletionUrl(url, origin) {
       return (

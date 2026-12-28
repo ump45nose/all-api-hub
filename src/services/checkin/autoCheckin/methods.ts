@@ -1,56 +1,89 @@
 import {
+  AUTO_CHECKIN_METHOD_IDS,
+  CHECK_IN_CAMPAIGN_END_MESSAGES,
   CHECK_IN_EXECUTION_SKIP_REASONS,
   CHECK_IN_METHOD_AVAILABILITIES,
   CHECK_IN_METHOD_DETECTION_EVIDENCE_SOURCES,
   CHECK_IN_METHOD_DETECTION_OUTCOMES,
   CHECK_IN_METHOD_EXECUTION_RESULT_KINDS,
   CHECK_IN_METHOD_STATUS_OUTCOMES,
-  CHECK_IN_METHOD_TODAY_STATUSES,
   CHECK_IN_METHOD_UNKNOWN_REASON_CODES,
+  CHECK_IN_SELECTION_STATUSES,
 } from "~/constants/checkIn"
-import {
-  getSub2ApiAuthPersistenceStatus,
-  SUB2API_AUTH_PERSISTENCE_STATUSES,
-} from "~/services/apiService/sub2api/auth/authSession"
 import { ApiError } from "~/services/apiTransport/errors"
+import {
+  CHECK_IN_CONFIRMATION_KINDS,
+  confirmCheckInAttempt,
+  getCheckInGrantTiming,
+  type CheckInConfirmation,
+} from "~/services/checkin/autoCheckin/confirmation"
+import { logger } from "~/services/checkin/autoCheckin/diagnostics"
 import {
   inspectAccountCheckIn,
   resolveSelectedCheckInMethod,
   shouldAutomaticallyDiscoverAccountCheckIn,
 } from "~/services/checkin/autoCheckin/discovery/inspection"
 import {
-  AUTO_CHECKIN_ERROR_CATEGORIES,
-  classifyAutoCheckinError,
+  getCheckInSiteAttribution,
+  getReportedCheckInDay,
+} from "~/services/checkin/autoCheckin/domain"
+import {
+  CheckInExecutionError,
+  getCheckInMethodUnknownReason,
 } from "~/services/checkin/autoCheckin/errors"
 import {
+  checkInAccountIdentity,
+  hasSameCheckInAccountIdentity,
   inspectCheckInMutationAdmission,
-  toProviderReadinessSkipReason,
 } from "~/services/checkin/autoCheckin/execution/checkInMutationAdmission"
 import { canAutomaticallyRetryCheckinResult } from "~/services/checkin/autoCheckin/execution/resultPolicy"
 import { autoCheckinMethodRegistry } from "~/services/checkin/autoCheckin/providers"
-import type {
-  AutoCheckinMutationLifecycle,
-  AutoCheckinProvider,
-  AutoCheckinProviderContext,
+import {
+  CHECK_IN_STATUS_DAY_GUARD_OWNERS,
+  type AutoCheckinMutationLifecycle,
+  type AutoCheckinProvider,
+  type AutoCheckinProviderContext,
 } from "~/services/checkin/autoCheckin/providers/contracts"
 import { readProviderDetectResult } from "~/services/checkin/autoCheckin/providers/detection"
 import {
+  getCheckInMethodStatusPeriodKey,
+  getCheckInResetTimeZone,
   isCheckInMethodId,
+  NON_REPEAT_SAFE_CHECKIN_METHOD_IDS,
   type AutoCheckinMethodRegistration,
 } from "~/services/checkin/autoCheckin/providers/registry"
-import { AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS } from "~/services/checkin/autoCheckin/providers/shared"
-import type { AutoCheckinProviderResult } from "~/services/checkin/autoCheckin/providers/types"
+import type {
+  AutoCheckinProviderOutcome,
+  AutoCheckinProviderResult,
+} from "~/services/checkin/autoCheckin/providers/types"
+import {
+  canConfirmSelectedCheckInMethod,
+  canRecheckAvailability,
+} from "~/services/checkin/autoCheckin/skipReasons"
 import {
   isPersistableInitialCheckInDetection,
   replaceCheckInMethodDetection,
   replaceCheckInMethodStatus,
 } from "~/services/checkin/autoCheckin/state"
+import { autoCheckinStorage } from "~/services/checkin/autoCheckin/storage"
+import {
+  isCheckInObservationCurrent,
+  readDayStableCheckInObservation,
+} from "~/services/checkin/statusObservation"
+import {
+  createKeyedTaskQueue,
+  type KeyedTaskQueue,
+} from "~/services/core/keyedTaskQueue"
+import { PROTECTION_BYPASS_EXECUTION_KINDS } from "~/services/protectionBypass/contracts"
 import type { SiteAccount } from "~/types"
 import {
   AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RECONCILIATION_OUTCOME,
   CHECKIN_RESULT_STATUS,
   getAutoCheckinSkipReasonTranslationKey,
+  getCheckInAvailabilityResultMessage,
+  type CheckinAccountResult,
+  type CheckInReadinessMessageKey,
 } from "~/types/autoCheckin"
 import type {
   CheckInConfig,
@@ -60,6 +93,7 @@ import type {
   CheckInMethodStatus,
   CheckInMethodUnknownReason,
 } from "~/types/checkIn"
+import { safeRandomUUID } from "~/utils/core/identifier"
 
 /**
  * A provider outcome plus the retry decision the policy derived from it. The
@@ -70,22 +104,67 @@ type DecidedCheckInResult = AutoCheckinProviderResult & { retryable: boolean }
 
 type ExecuteSelectedCheckInResult =
   | {
+      kind: typeof CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Pending
+      result: CheckinAccountResult
+      reused: true
+    }
+  | {
       kind: typeof CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed
       methodId: CheckInMethodId
       result: AutoCheckinProviderResult
+      confirmation: CheckInConfirmation
+      /** Site date of this attempt, independent of any later status read. */
+      siteDay?: string
+      resetTimeZone?: string
       /** Whether a later attempt can safely begin with authoritative readback. */
       retryable: boolean
+      /**
+       * Protocol completion time when supplied; otherwise the observation time.
+       * `confirmation.observedAt` determines freshness, including for waiters.
+       */
+      completedAt?: number
+      /** Identifies this local execution independently of upstream award events. */
+      executionReceiptId?: string
+      pendingClaimIdentity?: string
+      /** A waiter observed this attempt without executing another mutation. */
+      reused?: true
     }
   | {
       kind: typeof CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped
       reason: CheckInExecutionSkipReason
+      methodId?: CheckInMethodId
+      siteDay?: string
+      resetTimeZone?: string
+      rawMessage?: string
+      messageKey?: string
     }
   | {
       /** Execution or local state recovery failed; persisted as an existing failed result. */
       kind: typeof CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Blocked
       reason: CheckInExecutionSkipReason
       retryable: boolean
+      /** Allows the batch write to finish releasing a known unsent claim. */
+      executionReceiptId?: string
+      completedAt?: number
+      reused?: true
     }
+
+/** Keep app-owned reasons translatable and native site messages verbatim. */
+function disabledMethodMessage(
+  reason: CheckInExecutionSkipReason,
+  status?: CheckInMethodStatus,
+) {
+  if (
+    reason !== CHECK_IN_EXECUTION_SKIP_REASONS.MethodDisabled ||
+    status?.outcome !== CHECK_IN_METHOD_STATUS_OUTCOMES.Known
+  )
+    return {}
+  if (status.campaignEnd)
+    return { messageKey: CHECK_IN_CAMPAIGN_END_MESSAGES[status.campaignEnd] }
+  return status.availabilityMessage
+    ? getCheckInAvailabilityResultMessage(status.availabilityMessage)
+    : {}
+}
 
 const resolveSelectedCheckInRegistration = (input: {
   account: SiteAccount
@@ -96,6 +175,7 @@ const resolveSelectedCheckInRegistration = (input: {
     config: input.account.checkIn,
     siteType: input.account.site_type,
     siteUrl: input.account.site_url,
+    authType: input.account.authType,
     accountDisabled: input.account.disabled,
     globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
     loginProviderClaimedByAnother: input.loginProviderClaimedByAnother,
@@ -109,43 +189,17 @@ const resolveSelectedCheckInRegistration = (input: {
 
 const toStatusReadSkipReason = (
   error: unknown,
-  classifyStatusError?: AutoCheckinProvider["classifyStatusError"],
+  classifyStatusError: NonNullable<
+    AutoCheckinProvider["classifyStatusError"]
+  > = getCheckInMethodUnknownReason,
 ): CheckInExecutionSkipReason => {
-  const persistenceStatus = getSub2ApiAuthPersistenceStatus(error)
-  if (
-    persistenceStatus === SUB2API_AUTH_PERSISTENCE_STATUSES.IDENTITY_MISMATCH
-  ) {
-    return CHECK_IN_EXECUTION_SKIP_REASONS.AuthenticationRequired
-  }
-  if (
-    persistenceStatus === SUB2API_AUTH_PERSISTENCE_STATUSES.ACCOUNT_MISSING ||
-    persistenceStatus === SUB2API_AUTH_PERSISTENCE_STATUSES.WRITE_FAILED
-  ) {
-    return CHECK_IN_EXECUTION_SKIP_REASONS.AccountUnavailable
-  }
   if (
     error instanceof ApiError &&
     (error.statusCode === 404 || error.statusCode === 405)
   ) {
     return CHECK_IN_EXECUTION_SKIP_REASONS.MethodUnsupported
   }
-  if (classifyStatusError) {
-    return toUnknownStatusSkipReason(classifyStatusError(error))
-  }
-  switch (classifyAutoCheckinError(error)) {
-    case AUTO_CHECKIN_ERROR_CATEGORIES.AuthenticationRequired:
-      return CHECK_IN_EXECUTION_SKIP_REASONS.AuthenticationRequired
-    case AUTO_CHECKIN_ERROR_CATEGORIES.Network:
-      return CHECK_IN_EXECUTION_SKIP_REASONS.NetworkError
-    case AUTO_CHECKIN_ERROR_CATEGORIES.PermissionDenied:
-      return CHECK_IN_EXECUTION_SKIP_REASONS.PermissionDenied
-    case AUTO_CHECKIN_ERROR_CATEGORIES.SourceUnavailable:
-      return CHECK_IN_EXECUTION_SKIP_REASONS.SourceUnavailable
-    case AUTO_CHECKIN_ERROR_CATEGORIES.Timeout:
-      return CHECK_IN_EXECUTION_SKIP_REASONS.Timeout
-    default:
-      return CHECK_IN_EXECUTION_SKIP_REASONS.StatusUnavailable
-  }
+  return toUnknownStatusSkipReason(classifyStatusError(error))
 }
 
 const canRetryStatusConfirmationFailure = (
@@ -158,15 +212,28 @@ const canRetryStatusConfirmationFailure = (
 
 const statusReadFailure = (
   reason: CheckInExecutionSkipReason,
+  accessFailureMessageKey?: CheckInReadinessMessageKey,
 ): ExecuteSelectedCheckInResult =>
   reason === CHECK_IN_EXECUTION_SKIP_REASONS.AuthenticationRequired ||
   reason === CHECK_IN_EXECUTION_SKIP_REASONS.PermissionDenied
-    ? { kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped, reason }
+    ? {
+        kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+        reason,
+        ...(accessFailureMessageKey
+          ? { messageKey: accessFailureMessageKey }
+          : {}),
+      }
     : {
         kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Blocked,
         reason,
         retryable: canRetryStatusConfirmationFailure(reason),
+        completedAt: Date.now(),
       }
+
+const isAccountAccessFailure = (reason: CheckInExecutionSkipReason) =>
+  reason === CHECK_IN_EXECUTION_SKIP_REASONS.AuthenticationRequired ||
+  reason === CHECK_IN_EXECUTION_SKIP_REASONS.PermissionDenied ||
+  reason === CHECK_IN_EXECUTION_SKIP_REASONS.AccountUnavailable
 
 const toUnknownStatusSkipReason = (
   reason: CheckInMethodUnknownReason,
@@ -190,24 +257,30 @@ const toUnknownStatusSkipReason = (
   }
 }
 
-const accountStateWriteFailure = (): ExecuteSelectedCheckInResult => ({
+const accountStateWriteFailure = (
+  executionReceiptId?: string,
+): ExecuteSelectedCheckInResult => ({
   kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Blocked,
   reason: CHECK_IN_EXECUTION_SKIP_REASONS.AccountUnavailable,
   retryable: false,
+  ...(executionReceiptId ? { executionReceiptId } : {}),
+  completedAt: Date.now(),
 })
 
-const createMutationLifecycle = (): AutoCheckinMutationLifecycle => {
-  const lifecycle: AutoCheckinMutationLifecycle = {
+const createMutationLifecycle = () => {
+  const lifecycle: AutoCheckinMutationLifecycle & { dispatchedAt?: number } = {
     dispatched: false,
     responseReceived: false,
     onDispatch() {
       lifecycle.dispatched = true
+      lifecycle.dispatchedAt = Date.now()
     },
     onResponse() {
       lifecycle.responseReceived = true
     },
     onPreHandlerUnauthorized() {
       lifecycle.dispatched = false
+      lifecycle.dispatchedAt = undefined
       lifecycle.responseReceived = false
     },
   }
@@ -254,11 +327,11 @@ const createRecoveredMutationGuard = (input: {
   registration: AutoCheckinMethodRegistration
   revalidateAccount?: RevalidateCheckInAccount
   isAutomaticExecutionEnabled?: () => Promise<boolean>
-}): (() => Promise<boolean>) | undefined => {
+}): AutoCheckinProviderContext["beforeRecoveredMutation"] => {
   const revalidateAccount = input.revalidateAccount
   if (!revalidateAccount) return undefined
 
-  return async () => {
+  return async (onAdmitted) => {
     let latestAccount: SiteAccount | null
     try {
       latestAccount = await revalidateAccount(input.refreshedConfig)
@@ -272,7 +345,9 @@ const createRecoveredMutationGuard = (input: {
       globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
       isAutomaticExecutionEnabled: input.isAutomaticExecutionEnabled,
     })
-    return admission.eligible
+    if (!admission.eligible) return false
+    onAdmitted?.(admission.account)
+    return true
   }
 }
 
@@ -284,89 +359,48 @@ const withAutomaticRetry = (
   retryable: canAutomaticallyRetryCheckinResult(result, methodId),
 })
 
-/** Reads final status for every provider outcome without erasing confirmed grants. */
+/** Gather final evidence without taking over provider-owned login sessions. */
 const reconcileProviderResult = async (input: {
   account: SiteAccount
-  methodId: AutoCheckinMethodRegistration["id"]
-  providerResult: AutoCheckinProviderResult
+  registration: AutoCheckinMethodRegistration
+  providerResult: AutoCheckinProviderOutcome
+  startedAt: number
+  mutationStartedAt?: number
+  admittedSiteDay?: string
+  resetTimeZone?: string
   getStatus?: NonNullable<AutoCheckinProvider["getStatus"]>
-}): Promise<DecidedCheckInResult> => {
-  const original = withAutomaticRetry(input.providerResult, input.methodId)
-  const uncertain =
-    input.providerResult.status === CHECKIN_RESULT_STATUS.UNCERTAIN
-  const unresolved = (
-    reconciliation: DecidedCheckInResult["reconciliation"],
-  ) => (uncertain ? { ...original, reconciliation } : original)
-  if (!input.getStatus) {
-    return unresolved(CHECKIN_RECONCILIATION_OUTCOME.UNAVAILABLE)
-  }
-
-  try {
-    const status = await input.getStatus({
-      account: input.account,
-      observedAt: Date.now(),
-      forCheckInExecution: true,
-    })
-    if (status?.outcome !== CHECK_IN_METHOD_STATUS_OUTCOMES.Known) {
-      return unresolved(
-        status
-          ? CHECKIN_RECONCILIATION_OUTCOME.UNKNOWN
-          : CHECKIN_RECONCILIATION_OUTCOME.UNAVAILABLE,
-      )
-    }
-    if (status.today === CHECK_IN_METHOD_TODAY_STATUSES.Checked) {
-      if (
-        !uncertain &&
-        input.providerResult.reasonCode !==
-          AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED
-      )
-        return original
-      return {
-        status: CHECKIN_RESULT_STATUS.SUCCESS,
-        messageKey:
-          AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.checkinSuccessful,
-        data: input.providerResult.data,
-        retryable: false,
-        reconciliation: CHECKIN_RECONCILIATION_OUTCOME.CHECKED,
-      }
-    }
-    // Known provider results remain authoritative when readback is inconclusive
-    // or has not yet caught up; only uncertain writes need further classification.
-    if (!uncertain) return original
-    if (status.availability === CHECK_IN_METHOD_AVAILABILITIES.Disabled) {
-      return {
-        ...input.providerResult,
-        status: CHECKIN_RESULT_STATUS.FAILED,
-        reasonCode: AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED,
-        messageKey: getAutoCheckinSkipReasonTranslationKey(
-          AUTO_CHECKIN_SKIP_REASON.METHOD_DISABLED,
-        ),
-        retryable: false,
-        reconciliation: CHECKIN_RECONCILIATION_OUTCOME.NOT_CHECKED,
-      }
-    }
-    if (status.today === CHECK_IN_METHOD_TODAY_STATUSES.NotChecked) {
-      const reasonCode =
-        input.providerResult.reasonCode ??
-        AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED
-      return withAutomaticRetry(
-        {
-          ...input.providerResult,
-          status: CHECKIN_RESULT_STATUS.FAILED,
-          reasonCode,
-          messageKey: input.providerResult.reasonCode
-            ? input.providerResult.messageKey
-            : getAutoCheckinSkipReasonTranslationKey(
-                AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
-              ),
-          reconciliation: CHECKIN_RECONCILIATION_OUTCOME.NOT_CHECKED,
-        },
-        input.methodId,
-      )
-    }
-    return unresolved(CHECKIN_RECONCILIATION_OUTCOME.UNKNOWN)
-  } catch {
-    return unresolved(CHECKIN_RECONCILIATION_OUTCOME.UNAVAILABLE)
+}): Promise<{
+  result: DecidedCheckInResult
+  confirmation: CheckInConfirmation
+}> => {
+  const execution = await confirmCheckInAttempt({
+    account: input.account,
+    methodId: input.registration.id,
+    timeZone: getCheckInResetTimeZone(
+      input.registration.id,
+      input.resetTimeZone,
+    ),
+    requiresPositiveReadback:
+      input.registration.provider.requiresPositiveReadback,
+    result: input.providerResult,
+    startedAt: input.startedAt,
+    mutationStartedAt: input.mutationStartedAt,
+    admittedSiteDay: input.admittedSiteDay,
+    readStatus: input.getStatus
+      ? async () => {
+          const status = await input.getStatus!({
+            account: input.account,
+            observedAt: Date.now(),
+            forCheckInExecution: true,
+            dayBoundaryGuardOwner: CHECK_IN_STATUS_DAY_GUARD_OWNERS.Caller,
+          })
+          return status ? { status } : undefined
+        }
+      : undefined,
+  })
+  return {
+    result: withAutomaticRetry(execution.result, input.registration.id),
+    confirmation: execution.confirmation,
   }
 }
 
@@ -376,11 +410,16 @@ export function inspectSelectedCheckInCompatibility(input: {
   globalAutomaticExecutionEnabled: boolean
   loginProviderClaimedByAnother?: boolean
 }) {
-  const { state, registration } = resolveSelectedCheckInRegistration({
+  const { state } = resolveSelectedCheckInRegistration({
     account: input.account,
     globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
     loginProviderClaimedByAnother: input.loginProviderClaimedByAnother,
   })
+  // Routine execution skips do not make a confirmed method's credentials unusable.
+  const registration =
+    state.selectionState.status === CHECK_IN_SELECTION_STATUSES.Selected
+      ? autoCheckinMethodRegistry.resolveById(state.selectionState.methodId)
+      : null
   const providerReadiness = registration?.provider.getReadiness(input.account)
   return {
     state,
@@ -421,6 +460,7 @@ const recordConfirmedMethodProbe = (input: {
 const probeSelectedMethod = async (
   registration: AutoCheckinMethodRegistration,
   account: SiteAccount,
+  attempt?: ReturnType<NonNullable<AutoCheckinProvider["forExecution"]>>,
 ): Promise<
   | { detection: CheckInMethodDetection; status?: CheckInMethodStatus }
   | undefined
@@ -430,8 +470,21 @@ const probeSelectedMethod = async (
     ReturnType<NonNullable<AutoCheckinProvider["prepareExecution"]>>
   >
   try {
-    if (!registration.provider.getReadiness(account).ready) return undefined
     resource = await registration.provider.prepareExecution?.(account)
+    const detect = attempt?.detect
+    if (detect) {
+      const stable = await readDayStableCheckInObservation(
+        () =>
+          detect({
+            account,
+            observedAt: Date.now(),
+            forCheckInExecution: true,
+            dayBoundaryGuardOwner: CHECK_IN_STATUS_DAY_GUARD_OWNERS.Caller,
+          }),
+        getCheckInResetTimeZone(registration.id),
+      )
+      return stable && readProviderDetectResult(stable.observation)
+    }
     return readProviderDetectResult(
       await registration.provider.detect({
         account,
@@ -459,6 +512,8 @@ const SELECTED_METHOD_CONFIRMATION_OUTCOMES = {
 
 const confirmSelectedCheckInMethod = async (input: {
   account: SiteAccount
+  confirmAfterDiscovery?: CheckInMethodId
+  context: AutoCheckinProviderContext
   globalAutomaticExecutionEnabled: boolean
   loginProviderClaimedByAnother?: boolean
   revalidateAccount?: RevalidateCheckInAccount
@@ -467,6 +522,7 @@ const confirmSelectedCheckInMethod = async (input: {
   | {
       outcome: typeof SELECTED_METHOD_CONFIRMATION_OUTCOMES.Continue
       account: SiteAccount
+      attempt?: ReturnType<NonNullable<AutoCheckinProvider["forExecution"]>>
     }
   | {
       outcome: typeof SELECTED_METHOD_CONFIRMATION_OUTCOMES.Finished
@@ -480,6 +536,7 @@ const confirmSelectedCheckInMethod = async (input: {
     input.account.checkIn.methodKnowledge.methods[methodId]?.detection
       ?.outcome === CHECK_IN_METHOD_DETECTION_OUTCOMES.Matched ||
     (input.isAutomaticExecutionEnabled &&
+      input.confirmAfterDiscovery !== methodId &&
       (input.account.checkIn.methodKnowledge.methods[methodId]?.detection ||
         !shouldAutomaticallyDiscoverAccountCheckIn(input.account)))
   ) {
@@ -493,18 +550,14 @@ const confirmSelectedCheckInMethod = async (input: {
     config: input.account.checkIn,
     siteType: input.account.site_type,
     siteUrl: input.account.site_url,
+    authType: input.account.authType,
     accountDisabled: input.account.disabled,
     globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
     loginProviderClaimedByAnother: input.loginProviderClaimedByAnother,
   })
   if (
     state.executionEligibility.eligible ||
-    (state.executionEligibility.skipReason !==
-      CHECK_IN_EXECUTION_SKIP_REASONS.MethodNotMatched &&
-      state.executionEligibility.skipReason !==
-        CHECK_IN_EXECUTION_SKIP_REASONS.MethodUnsupported &&
-      state.executionEligibility.skipReason !==
-        CHECK_IN_EXECUTION_SKIP_REASONS.Timeout)
+    !canConfirmSelectedCheckInMethod(state.executionEligibility.skipReason)
   ) {
     return {
       outcome: SELECTED_METHOD_CONFIRMATION_OUTCOMES.Continue,
@@ -519,11 +572,43 @@ const confirmSelectedCheckInMethod = async (input: {
       account: input.account,
     }
   }
-  const probed = await probeSelectedMethod(registration, input.account)
+  if (registration.provider.prepareExecution) {
+    const readiness = registration.provider.getReadiness(input.account)
+    if (!readiness.ready) {
+      return readiness.messageKey
+        ? {
+            outcome: SELECTED_METHOD_CONFIRMATION_OUTCOMES.Finished,
+            result: {
+              kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+              reason: readiness.reason,
+              messageKey: readiness.messageKey,
+            },
+          }
+        : {
+            outcome: SELECTED_METHOD_CONFIRMATION_OUTCOMES.Continue,
+            account: input.account,
+          }
+    }
+  }
+  const attempt = registration.provider.forExecution?.(input.context)
+  const probed = await probeSelectedMethod(registration, input.account, attempt)
+  if (
+    attempt?.detect &&
+    probed?.detection.outcome === CHECK_IN_METHOD_DETECTION_OUTCOMES.Unknown
+  ) {
+    const reason = toUnknownStatusSkipReason(probed.detection.reason)
+    if (isAccountAccessFailure(reason)) {
+      return {
+        outcome: SELECTED_METHOD_CONFIRMATION_OUTCOMES.Finished,
+        result: statusReadFailure(reason, attempt.accessFailureMessageKey),
+      }
+    }
+  }
   if (!probed || !isPersistableInitialCheckInDetection(probed.detection)) {
     return {
       outcome: SELECTED_METHOD_CONFIRMATION_OUTCOMES.Continue,
       account: input.account,
+      attempt,
     }
   }
 
@@ -543,9 +628,26 @@ const confirmSelectedCheckInMethod = async (input: {
           result: accountStateWriteFailure(),
         }
       }
-      const persistedDetection =
-        persisted.checkIn.methodKnowledge.methods[methodId]?.detection
-      if (persistedDetection) account = persisted
+      if (!hasSameCheckInAccountIdentity(input.account, persisted)) {
+        return {
+          outcome: SELECTED_METHOD_CONFIRMATION_OUTCOMES.Finished,
+          result: {
+            kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+            reason: CHECK_IN_EXECUTION_SKIP_REASONS.AccountUnavailable,
+          },
+        }
+      }
+      if (
+        persisted.checkIn.selection.methodId !== methodId ||
+        persisted.checkIn.selection.mode !== selection.mode
+      ) {
+        // The reloaded selection owns its own admission and browser binding.
+        return {
+          outcome: SELECTED_METHOD_CONFIRMATION_OUTCOMES.Continue,
+          account: persisted,
+        }
+      }
+      account = persisted
     } catch {
       return {
         outcome: SELECTED_METHOD_CONFIRMATION_OUTCOMES.Finished,
@@ -564,12 +666,20 @@ const confirmSelectedCheckInMethod = async (input: {
       },
     }
   }
-  return { outcome: SELECTED_METHOD_CONFIRMATION_OUTCOMES.Continue, account }
+  return {
+    outcome: SELECTED_METHOD_CONFIRMATION_OUTCOMES.Continue,
+    account,
+    attempt,
+  }
 }
 
-/** Compatibility execution entrance used by the scheduler. */
-export async function executeSelectedCheckIn(input: {
+type ExecuteSelectedCheckInInput = {
+  batchQueue?: KeyedTaskQueue
   account: SiteAccount
+  /** Limits one-shot reset runs to the method that scheduled them. */
+  expectedMethodId?: CheckInMethodId
+  /** This daily run completed passive discovery and the selected protocol required authentication. */
+  confirmAfterDiscovery?: CheckInMethodId
   globalAutomaticExecutionEnabled: boolean
   context: AutoCheckinProviderContext
   revalidateAccount?: RevalidateCheckInAccount
@@ -587,23 +697,343 @@ export async function executeSelectedCheckIn(input: {
    * `requiresAuthoritativeStatusBeforeMutation`.
    */
   requireStatusConfirmationBeforeMutation?: boolean
-}): Promise<ExecuteSelectedCheckInResult> {
+}
+
+type ActiveAccountExecution = {
+  retryableManualFailure?: boolean
+  input: ExecuteSelectedCheckInInput
+  promise: Promise<ExecuteSelectedCheckInResult>
+}
+
+type AccountExecutionGroup = {
+  pendingCallers: number
+  /** The last actual attempt; a skipped waiter must not erase its outcome. */
+  attempt?: ActiveAccountExecution
+}
+
+const accountExecutionQueue = createKeyedTaskQueue()
+const zdxjlUserQueue = createKeyedTaskQueue()
+const activeAccountExecutions = new Map<string, AccountExecutionGroup>()
+
+/** Use the same period as result attribution, including a grant confirmed after reset. */
+function isCurrentCheckInReceipt(
+  result: Extract<
+    ExecuteSelectedCheckInResult,
+    { kind: typeof CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed }
+  >,
+) {
+  const { methodId, confirmation } = result
+  const grant = getCheckInGrantTiming(confirmation, confirmation.observedAt)
+  const timestamp = grant?.timestamp ?? confirmation.observedAt
+  const now = Date.now()
+  const period = getCheckInMethodStatusPeriodKey(methodId, timestamp)
+  if (period !== undefined)
+    return period === getCheckInMethodStatusPeriodKey(methodId, now)
+  const zone = getCheckInResetTimeZone(
+    methodId,
+    result.resetTimeZone ?? grant?.resetTimeZone,
+  )
+  // Device midnight alone cannot authorize repeating a bonus-bearing write.
+  if (!zone && NON_REPEAT_SAFE_CHECKIN_METHOD_IDS.has(methodId)) return true
+  if (result.siteDay && zone)
+    return (
+      result.siteDay === getCheckInSiteAttribution(methodId, now, zone).siteDay
+    )
+  return isCheckInObservationCurrent(timestamp, zone, now)
+}
+
+/**
+ * Reuse an overlapping attempt instead of replaying a successful or uncertain
+ * write. A manual command may recover an automatic failure, but only with its
+ * own authority and fresh authoritative readback from a repeat-safe method.
+ */
+async function continueAfterAccountExecution(
+  input: ExecuteSelectedCheckInInput,
+  previous: ActiveAccountExecution,
+  execute: (
+    input: ExecuteSelectedCheckInInput,
+  ) => Promise<ExecuteSelectedCheckInResult>,
+): Promise<ExecuteSelectedCheckInResult> {
+  const result = await previous.promise.catch((error: unknown) => {
+    if (!(error instanceof CheckInExecutionError)) throw error
+    throw new CheckInExecutionError(error.cause, error.completedAt, true)
+  })
+  let latestAccount = input.account
+  if (input.revalidateAccount) {
+    try {
+      const latest = await input.revalidateAccount()
+      if (!latest)
+        return {
+          kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+          reason: CHECK_IN_EXECUTION_SKIP_REASONS.AccountUnavailable,
+        }
+      latestAccount = latest
+    } catch {
+      return accountStateWriteFailure()
+    }
+  }
+  if (!hasSameCheckInAccountIdentity(input.account, latestAccount)) {
+    return {
+      kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+      reason: CHECK_IN_EXECUTION_SKIP_REASONS.AccountUnavailable,
+    }
+  }
+  const methodId = resolveSelectedCheckInMethod({
+    config: latestAccount.checkIn,
+    siteType: latestAccount.site_type,
+    siteUrl: latestAccount.site_url,
+    authType: latestAccount.authType,
+  })
+  if (input.expectedMethodId && methodId !== input.expectedMethodId) {
+    return {
+      kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+      reason: CHECK_IN_EXECUTION_SKIP_REASONS.StatusUnavailable,
+    }
+  }
+  const registration = methodId
+    ? autoCheckinMethodRegistry.resolveById(methodId)
+    : null
+  const isManualFollowingAutomatic =
+    input.context.protectionBypassExecution.kind ===
+      PROTECTION_BYPASS_EXECUTION_KINDS.UserCommand &&
+    previous.input.context.protectionBypassExecution.kind ===
+      PROTECTION_BYPASS_EXECUTION_KINDS.Automatic
+  const canRecoverAutomaticallyStartedAttempt =
+    isManualFollowingAutomatic &&
+    registration?.provider.getStatus &&
+    !NON_REPEAT_SAFE_CHECKIN_METHOD_IDS.has(registration.id) &&
+    (result.kind !== CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed ||
+      result.result.status === CHECKIN_RESULT_STATUS.FAILED)
+  const admission = registration
+    ? await inspectCheckInMutationAdmission({
+        expectedAccount: input.account,
+        account: latestAccount,
+        registration,
+        globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
+        loginProviderClaimedByAnother: input.loginProviderClaimedByAnother,
+        isAutomaticExecutionEnabled: input.isAutomaticExecutionEnabled,
+      })
+    : null
+  const expiredSuccess =
+    result.kind === CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed &&
+    (result.result.status === CHECKIN_RESULT_STATUS.SUCCESS ||
+      result.result.status === CHECKIN_RESULT_STATUS.ALREADY_CHECKED) &&
+    !isCurrentCheckInReceipt(result)
+  const hasMutationOutcomeToReuse =
+    !expiredSuccess &&
+    result.kind === CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed &&
+    result.result.status !== CHECKIN_RESULT_STATUS.FAILED
+  if (registration && admission) {
+    // Disabling future execution cannot erase an already completed attempt for
+    // this identity and method. No new read or mutation is admitted here.
+    if (
+      !admission.eligible &&
+      hasMutationOutcomeToReuse &&
+      methodId === result.methodId &&
+      hasSameCheckInAccountIdentity(previous.input.account, latestAccount) &&
+      (admission.reason === CHECK_IN_EXECUTION_SKIP_REASONS.AccountDisabled ||
+        admission.reason ===
+          CHECK_IN_EXECUTION_SKIP_REASONS.AutomaticExecutionDisabled ||
+        admission.reason ===
+          CHECK_IN_EXECUTION_SKIP_REASONS.GlobalAutomaticExecutionDisabled)
+    ) {
+      return { ...result, reused: true }
+    }
+    if (
+      !admission.eligible &&
+      !(
+        (canRecoverAutomaticallyStartedAttempt ||
+          hasMutationOutcomeToReuse ||
+          expiredSuccess) &&
+        (canRecheckAvailability(admission.reason) ||
+          admission.reason === CHECK_IN_EXECUTION_SKIP_REASONS.AlreadyChecked)
+      )
+    ) {
+      const status =
+        latestAccount.checkIn.methodKnowledge.methods[registration.id]?.status
+      return {
+        kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+        reason: admission.reason,
+        ...disabledMethodMessage(admission.reason, status),
+      }
+    }
+  }
+  const previousMethodId =
+    result.kind === CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed
+      ? result.methodId
+      : resolveSelectedCheckInMethod({
+          config: previous.input.account.checkIn,
+          siteType: previous.input.account.site_type,
+          siteUrl: previous.input.account.site_url,
+          authType: previous.input.account.authType,
+        })
+  if (
+    !hasSameCheckInAccountIdentity(previous.input.account, latestAccount) ||
+    methodId !== previousMethodId ||
+    expiredSuccess
+  ) {
+    return execute({ ...input, account: latestAccount })
+  }
+  if (
+    result.kind === CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed &&
+    (result.result.status === CHECKIN_RESULT_STATUS.SUCCESS ||
+      result.result.status === CHECKIN_RESULT_STATUS.ALREADY_CHECKED)
+  ) {
+    return { ...result, reused: true }
+  }
+  // The global switch stopped the automatic attempt before mutation. The
+  // explicit command can start even when replaying a mutation would be unsafe.
+  if (
+    isManualFollowingAutomatic &&
+    result.kind === CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped &&
+    result.reason ===
+      CHECK_IN_EXECUTION_SKIP_REASONS.GlobalAutomaticExecutionDisabled
+  ) {
+    return execute({ ...input, account: latestAccount })
+  }
+  if (canRecoverAutomaticallyStartedAttempt) {
+    return execute({
+      ...input,
+      account: latestAccount,
+      requireStatusConfirmationBeforeMutation: true,
+    })
+  }
+  return result.kind !== CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped
+    ? { ...result, reused: true }
+    : result
+}
+
+/** Coordinate overlapping status/mutation sequences for one saved account in this worker. */
+export async function executeSelectedCheckIn(
+  input: ExecuteSelectedCheckInInput,
+): Promise<ExecuteSelectedCheckInResult> {
+  const group = activeAccountExecutions.get(input.account.id) ?? {
+    pendingCallers: 0,
+  }
+  // Only a manual command arriving after this failure may start a fresh attempt.
+  // Keep one group so an older waiter sees a later successful retry.
+  const retryOf =
+    input.context.protectionBypassExecution.kind ===
+      PROTECTION_BYPASS_EXECUTION_KINDS.UserCommand &&
+    group.attempt?.retryableManualFailure
+      ? group.attempt
+      : undefined
+  group.pendingCallers++
+  activeAccountExecutions.set(input.account.id, group)
+  if (group.pendingCallers > 1) {
+    logger.debug("Queued concurrent check-in", {
+      accountId: input.account.id,
+      pendingCallers: group.pendingCallers,
+    })
+  }
+  const execute = (next: ExecuteSelectedCheckInInput) => {
+    const executionReceiptId = safeRandomUUID("checkin-execution")
+    // Queue the actual selection after a batch reload. Each entry reads the
+    // latest status under its own credentials and keeps its own receipt.
+    const run = () => executeSelectedCheckInOnce(next, executionReceiptId)
+    const outcome =
+      next.account.checkIn.selection.methodId ===
+      AUTO_CHECKIN_METHOD_IDS.ZdxjlDailyCheckIn
+        ? zdxjlUserQueue.run(checkInAccountIdentity(next.account), run)
+        : run()
+    const attempt: ActiveAccountExecution = {
+      input: next,
+      promise: outcome
+        .then((result) => {
+          // Never mark a successful or uncertain write as replayable.
+          const retryableCommand =
+            result.kind === CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Blocked ||
+            (result.kind === CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped &&
+              (isAccountAccessFailure(result.reason) ||
+                result.reason ===
+                  CHECK_IN_EXECUTION_SKIP_REASONS.MethodUnsupported)) ||
+            (result.kind === CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed &&
+              result.result.status === CHECKIN_RESULT_STATUS.FAILED &&
+              !NON_REPEAT_SAFE_CHECKIN_METHOD_IDS.has(result.methodId))
+          attempt.retryableManualFailure =
+            retryableCommand &&
+            next.context.protectionBypassExecution.kind ===
+              PROTECTION_BYPASS_EXECUTION_KINDS.UserCommand
+          return result.kind === CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed
+            ? { ...result, executionReceiptId }
+            : result
+        })
+        .catch((error) => {
+          throw new CheckInExecutionError(error)
+        }),
+    }
+    group.attempt = attempt
+    return attempt.promise
+  }
+  try {
+    const start = async (): Promise<ExecuteSelectedCheckInResult> => {
+      if (group.attempt && group.attempt !== retryOf)
+        return continueAfterAccountExecution(input, group.attempt, execute)
+      // Reload after waiting for capacity, before the first provider read.
+      if (!input.batchQueue || !input.revalidateAccount) return execute(input)
+      let latest
+      try {
+        latest = await input.revalidateAccount()
+      } catch {
+        return accountStateWriteFailure()
+      }
+      if (!latest || !hasSameCheckInAccountIdentity(input.account, latest)) {
+        return {
+          kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+          reason: CHECK_IN_EXECUTION_SKIP_REASONS.AccountUnavailable,
+        }
+      }
+      return execute({ ...input, account: latest })
+    }
+    // Register before waiting for batch capacity. A manual check-in can run
+    // meanwhile, and its receipt must survive until this caller observes it.
+    const admit = () => accountExecutionQueue.run(input.account.id, start)
+    return await (input.batchQueue
+      ? input.batchQueue.run(input.account.id, admit)
+      : admit())
+  } finally {
+    // Keep the last attempt (including a rejection) until every overlapping
+    // caller has observed it. A later independent command starts a new group.
+    group.pendingCallers--
+    if (
+      group.pendingCallers === 0 &&
+      activeAccountExecutions.get(input.account.id) === group
+    ) {
+      activeAccountExecutions.delete(input.account.id)
+    }
+  }
+}
+
+/** Execute after this account's preceding status/mutation sequence has settled. */
+async function executeSelectedCheckInOnce(
+  input: ExecuteSelectedCheckInInput,
+  executionReceiptId: string,
+): Promise<ExecuteSelectedCheckInResult> {
   const prepared = await confirmSelectedCheckInMethod(input)
   if (prepared.outcome === SELECTED_METHOD_CONFIRMATION_OUTCOMES.Finished)
     return prepared.result
   const account = prepared.account
+  if (
+    input.expectedMethodId &&
+    account.checkIn.selection.methodId !== input.expectedMethodId
+  ) {
+    return {
+      kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+      reason: CHECK_IN_EXECUTION_SKIP_REASONS.StatusUnavailable,
+    }
+  }
   const initialState = inspectAccountCheckIn({
     config: account.checkIn,
     siteType: account.site_type,
     siteUrl: account.site_url,
+    authType: account.authType,
     accountDisabled: account.disabled,
     globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
     loginProviderClaimedByAnother: input.loginProviderClaimedByAnother,
   })
   const canRefreshCachedStatus =
     !initialState.executionEligibility.eligible &&
-    (initialState.executionEligibility.skipReason ===
-      CHECK_IN_EXECUTION_SKIP_REASONS.MethodDisabled ||
+    (canRecheckAvailability(initialState.executionEligibility.skipReason) ||
       initialState.executionEligibility.skipReason ===
         CHECK_IN_EXECUTION_SKIP_REASONS.AlreadyChecked)
   if (!initialState.executionEligibility.eligible && !canRefreshCachedStatus) {
@@ -617,6 +1047,7 @@ export async function executeSelectedCheckIn(input: {
     config: account.checkIn,
     siteType: account.site_type,
     siteUrl: account.site_url,
+    authType: account.authType,
   })
   const registration = selectedMethodId
     ? autoCheckinMethodRegistry.resolveById(selectedMethodId)
@@ -631,169 +1062,312 @@ export async function executeSelectedCheckIn(input: {
   if (!initialReadiness.ready) {
     return {
       kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
-      reason: toProviderReadinessSkipReason(initialReadiness.reason),
+      reason: initialReadiness.reason,
+      ...(initialReadiness.messageKey
+        ? { messageKey: initialReadiness.messageKey }
+        : {}),
     }
   }
-  let executionResource: Awaited<
+  let resource: Awaited<
     ReturnType<NonNullable<AutoCheckinProvider["prepareExecution"]>>
   >
   try {
-    executionResource = await registration.provider.prepareExecution?.(account)
+    resource = await registration.provider.prepareExecution?.(account)
   } catch (error) {
     return statusReadFailure(
       toStatusReadSkipReason(error, registration.provider.classifyStatusError),
     )
   }
   try {
-    return await runSelectedCheckIn(input, account, registration)
-  } finally {
-    await executionResource?.release().catch(() => {})
-  }
-}
-
-/** Status gate, mutation, and readback, run while the caller holds execution resources. */
-const runSelectedCheckIn = async (
-  input: Parameters<typeof executeSelectedCheckIn>[0],
-  account: SiteAccount,
-  registration: AutoCheckinMethodRegistration,
-): Promise<ExecuteSelectedCheckInResult> => {
-  const requiresAuthoritativeStatus =
-    input.requireStatusConfirmationBeforeMutation === true ||
-    registration.provider.requiresAuthoritativeStatusBeforeMutation === true
-  let refreshedConfig: CheckInConfig | undefined
-  let statusProof: AutoCheckinProviderContext["statusProof"]
-  if (registration.provider.getStatus) {
-    try {
-      const status = await registration.provider.getStatus({
-        account: account,
-        observedAt: Date.now(),
-        forCheckInExecution: true,
-      })
-      if (status) {
-        if (status.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Unknown) {
-          const reason = toUnknownStatusSkipReason(status.reason)
-          if (
-            requiresAuthoritativeStatus ||
-            reason === CHECK_IN_EXECUTION_SKIP_REASONS.AuthenticationRequired ||
-            reason === CHECK_IN_EXECUTION_SKIP_REASONS.PermissionDenied ||
-            reason === CHECK_IN_EXECUTION_SKIP_REASONS.AccountUnavailable
-          ) {
-            return statusReadFailure(reason)
-          }
-        }
-        if (status.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known) {
-          if (
-            requiresAuthoritativeStatus &&
-            status.availability !== CHECK_IN_METHOD_AVAILABILITIES.Disabled &&
-            status.today === undefined
-          ) {
-            return statusReadFailure(
-              CHECK_IN_EXECUTION_SKIP_REASONS.StatusUnavailable,
-            )
-          }
-          statusProof = status
-        }
-        refreshedConfig = replaceCheckInMethodStatus({
-          config: account.checkIn,
-          methodId: registration.id,
-          status,
-        })
-      } else if (requiresAuthoritativeStatus) {
-        return statusReadFailure(
-          CHECK_IN_EXECUTION_SKIP_REASONS.StatusUnavailable,
+    const requiresAuthoritativeStatus =
+      input.requireStatusConfirmationBeforeMutation === true ||
+      registration.provider.requiresAuthoritativeStatusBeforeMutation === true
+    const ownsStatusAdmission =
+      registration.provider.ownsStatusAdmission?.(account) === true
+    let refreshedConfig: CheckInConfig | undefined
+    let statusProof: AutoCheckinProviderContext["statusProof"]
+    const attempt =
+      prepared.attempt ?? registration.provider.forExecution?.(input.context)
+    const operations = attempt ?? registration.provider
+    const getAuthenticatedStatus =
+      attempt?.getAuthenticatedStatus ?? operations.getStatus
+    if (getAuthenticatedStatus && !ownsStatusAdmission) {
+      try {
+        const stable = await readDayStableCheckInObservation(
+          () =>
+            getAuthenticatedStatus({
+              account,
+              observedAt: Date.now(),
+              forCheckInExecution: true,
+              dayBoundaryGuardOwner: CHECK_IN_STATUS_DAY_GUARD_OWNERS.Caller,
+            }),
+          getCheckInResetTimeZone(registration.id),
         )
-      }
-    } catch (error) {
-      const reason = toStatusReadSkipReason(
-        error,
-        registration.provider.classifyStatusError,
-      )
-      if (reason === CHECK_IN_EXECUTION_SKIP_REASONS.MethodUnsupported) {
-        if (
-          !(await persistUnsupportedMethod(
-            account,
-            registration.id,
-            input.revalidateAccount,
-          ))
-        ) {
-          return accountStateWriteFailure()
+        const status = stable?.observation
+        if (status) {
+          if (status.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Unknown) {
+            const reason = toUnknownStatusSkipReason(status.reason)
+            if (requiresAuthoritativeStatus || isAccountAccessFailure(reason)) {
+              return statusReadFailure(reason, attempt?.accessFailureMessageKey)
+            }
+          }
+          if (status.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known) {
+            if (
+              requiresAuthoritativeStatus &&
+              status.availability !== CHECK_IN_METHOD_AVAILABILITIES.Disabled &&
+              status.today === undefined
+            ) {
+              return statusReadFailure(
+                CHECK_IN_EXECUTION_SKIP_REASONS.StatusUnavailable,
+              )
+            }
+            statusProof = status
+          }
+          refreshedConfig = replaceCheckInMethodStatus({
+            config: account.checkIn,
+            methodId: registration.id,
+            status,
+          })
+        } else if (requiresAuthoritativeStatus) {
+          return statusReadFailure(
+            CHECK_IN_EXECUTION_SKIP_REASONS.StatusUnavailable,
+          )
         }
-        return { kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped, reason }
+      } catch (error) {
+        const reason = toStatusReadSkipReason(
+          error,
+          registration.provider.classifyStatusError,
+        )
+        if (reason === CHECK_IN_EXECUTION_SKIP_REASONS.MethodUnsupported) {
+          if (
+            !(await persistUnsupportedMethod(
+              account,
+              registration.id,
+              input.revalidateAccount,
+            ))
+          ) {
+            return accountStateWriteFailure()
+          }
+          return {
+            kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+            reason,
+          }
+        }
+        if (
+          requiresAuthoritativeStatus ||
+          reason === CHECK_IN_EXECUTION_SKIP_REASONS.AuthenticationRequired ||
+          reason === CHECK_IN_EXECUTION_SKIP_REASONS.PermissionDenied
+        ) {
+          return statusReadFailure(reason, attempt?.accessFailureMessageKey)
+        }
       }
-      if (
-        requiresAuthoritativeStatus ||
-        reason === CHECK_IN_EXECUTION_SKIP_REASONS.AuthenticationRequired ||
-        reason === CHECK_IN_EXECUTION_SKIP_REASONS.PermissionDenied
-      ) {
-        return statusReadFailure(reason)
+    }
+
+    let currentAccount: SiteAccount | null = refreshedConfig
+      ? { ...account, checkIn: refreshedConfig }
+      : account
+    if (input.revalidateAccount) {
+      try {
+        currentAccount = await input.revalidateAccount(refreshedConfig)
+      } catch {
+        currentAccount = null
       }
     }
-  }
-
-  let currentAccount: SiteAccount | null = refreshedConfig
-    ? { ...account, checkIn: refreshedConfig }
-    : account
-  if (input.revalidateAccount) {
-    try {
-      currentAccount = await input.revalidateAccount(refreshedConfig)
-    } catch {
-      currentAccount = null
+    const admission = await inspectCheckInMutationAdmission({
+      expectedAccount: account,
+      account: currentAccount,
+      registration,
+      globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
+      isAutomaticExecutionEnabled: input.isAutomaticExecutionEnabled,
+    })
+    if (!admission.eligible) {
+      const siteDay = getReportedCheckInDay(registration.id, statusProof)
+      const attribution = siteDay
+        ? { siteDay }
+        : statusProof && "observedAt" in statusProof.evidence
+          ? getCheckInSiteAttribution(
+              registration.id,
+              Date.now(),
+              statusProof.resetTimeZone,
+            )
+          : {}
+      return {
+        kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+        reason: admission.reason,
+        ...(attribution.siteDay
+          ? { methodId: registration.id, ...attribution }
+          : {}),
+        ...disabledMethodMessage(admission.reason, statusProof),
+      }
     }
-  }
-  const admission = await inspectCheckInMutationAdmission({
-    expectedAccount: account,
-    account: currentAccount,
-    registration,
-    globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
-    isAutomaticExecutionEnabled: input.isAutomaticExecutionEnabled,
-  })
-  if (!admission.eligible) {
-    return {
-      kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
-      reason: admission.reason,
-    }
-  }
-  currentAccount = admission.account
+    currentAccount = admission.account
 
-  const mutationLifecycle = createMutationLifecycle()
-  const beforeRecoveredMutation = createRecoveredMutationGuard({
-    currentAccount,
-    refreshedConfig,
-    globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
-    registration,
-    revalidateAccount: input.revalidateAccount,
-    isAutomaticExecutionEnabled: input.isAutomaticExecutionEnabled,
-  })
-  const providerResult = await registration.provider.checkIn(currentAccount, {
-    ...input.context,
-    mutationLifecycle,
-    ...(statusProof ? { statusProof } : {}),
-    ...(beforeRecoveredMutation ? { beforeRecoveredMutation } : {}),
-  })
-  if (
-    providerResult.status === CHECKIN_RESULT_STATUS.FAILED &&
-    providerResult.reasonCode === AUTO_CHECKIN_SKIP_REASON.METHOD_UNSUPPORTED
-  ) {
+    const mutationLifecycle = createMutationLifecycle()
+    let stoppedClaim: ExecuteSelectedCheckInResult | undefined
+    let reserved = false
+    if (registration.provider.requiresPositiveReadback) {
+      const identity = checkInAccountIdentity(currentAccount)
+      mutationLifecycle.reserveClaim = async ({
+        startedAt,
+        resetTimeZone,
+        siteDay,
+      }) => {
+        // A receiver retry can revisit this hook before delivery, never after a possible POST.
+        if (mutationLifecycle.dispatched)
+          throw new Error("checkin_claim_already_sent")
+        const reservation = await autoCheckinStorage.reserveClaim({
+          accountId: account.id,
+          accountName: account.site_name,
+          methodId: registration.id,
+          executionReceiptId,
+          pendingClaimIdentity: identity,
+          status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+          retryable: false,
+          reconciliation: CHECKIN_RECONCILIATION_OUTCOME.UNAVAILABLE,
+          reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+          messageKey: getAutoCheckinSkipReasonTranslationKey(
+            AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+          ),
+          timestamp: startedAt,
+          siteDay,
+          resetTimeZone,
+        })
+        if (!reservation.ok) stoppedClaim = accountStateWriteFailure()
+        else if (
+          reservation.result &&
+          reservation.result.accountId !== account.id
+        )
+          // Another entry owns this unresolved submission. Never copy its receipt.
+          stoppedClaim = {
+            kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Skipped,
+            reason: CHECK_IN_EXECUTION_SKIP_REASONS.StatusUnavailable,
+            messageKey: getAutoCheckinSkipReasonTranslationKey(
+              AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+            ),
+          }
+        else if (
+          reservation.result &&
+          reservation.result.executionReceiptId !== executionReceiptId
+        )
+          stoppedClaim = {
+            kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Pending,
+            result: reservation.result,
+            reused: true,
+          }
+        if (stoppedClaim) throw new Error("checkin_claim_not_admitted")
+        reserved = true
+      }
+    }
+    const beforeRecoveredMutation = createRecoveredMutationGuard({
+      currentAccount,
+      refreshedConfig,
+      globalAutomaticExecutionEnabled: input.globalAutomaticExecutionEnabled,
+      registration,
+      revalidateAccount: input.revalidateAccount,
+      isAutomaticExecutionEnabled: input.isAutomaticExecutionEnabled,
+    })
+    const startedAt = Date.now()
+    const providerResult = await operations.checkIn(currentAccount, {
+      ...input.context,
+      mutationLifecycle,
+      ...(statusProof ? { statusProof } : {}),
+      ...(beforeRecoveredMutation ? { beforeRecoveredMutation } : {}),
+    })
+    // ZDXJL duplicates can run before batch persistence. Release a definitive
+    // rejection here, keeping ambiguous submissions guarded across entries.
+    const rejected =
+      registration.id === AUTO_CHECKIN_METHOD_IDS.ZdxjlDailyCheckIn &&
+      providerResult.status === CHECKIN_RESULT_STATUS.FAILED
+    if (reserved && (!mutationLifecycle.dispatched || rejected)) {
+      const released = await autoCheckinStorage.releaseClaim(executionReceiptId)
+      if (!released.ok) return accountStateWriteFailure(executionReceiptId)
+    }
+    if (stoppedClaim) return stoppedClaim
     if (
-      !(await persistUnsupportedMethod(
-        currentAccount,
-        registration.id,
-        input.revalidateAccount,
-      ))
+      providerResult.status === CHECKIN_RESULT_STATUS.FAILED &&
+      providerResult.reasonCode === AUTO_CHECKIN_SKIP_REASON.METHOD_UNSUPPORTED
     ) {
-      return accountStateWriteFailure()
+      if (
+        !(await persistUnsupportedMethod(
+          currentAccount,
+          registration.id,
+          input.revalidateAccount,
+        ))
+      ) {
+        return accountStateWriteFailure()
+      }
     }
-  }
-  const result = await reconcileProviderResult({
-    account: currentAccount,
-    methodId: registration.id,
-    providerResult,
-    getStatus: registration.provider.getStatus,
-  })
-  return {
-    kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed,
-    methodId: registration.id,
-    result,
-    retryable: result.retryable,
+    const execution = await reconcileProviderResult({
+      account: currentAccount,
+      registration,
+      providerResult,
+      startedAt,
+      resetTimeZone:
+        mutationLifecycle.admittedMutation?.resetTimeZone ??
+        statusProof?.resetTimeZone,
+      mutationStartedAt: mutationLifecycle.admittedMutation?.startedAt,
+      admittedSiteDay: mutationLifecycle.admittedSiteDay,
+      getStatus: operations.getStatus,
+    })
+    // Account revalidation can cross midnight before POST. Date the attempt by
+    // dispatch, keeping the full execution window for conservative readback.
+    const { dispatchedAt } = mutationLifecycle
+    const duplicate =
+      execution.result.status === CHECKIN_RESULT_STATUS.ALREADY_CHECKED
+    const success = execution.result.status === CHECKIN_RESULT_STATUS.SUCCESS
+    const uncertain =
+      execution.result.status === CHECKIN_RESULT_STATUS.UNCERTAIN
+    const unconfirmedCampaignEnd =
+      uncertain &&
+      execution.confirmation.kind === CHECK_IN_CONFIRMATION_KINDS.Observed &&
+      execution.confirmation.status.outcome ===
+        CHECK_IN_METHOD_STATUS_OUTCOMES.Known &&
+      execution.confirmation.status.campaignEnd
+    const attribution =
+      registration.id === AUTO_CHECKIN_METHOD_IDS.WuxiankenengDailyCheckIn &&
+      dispatchedAt !== undefined &&
+      (duplicate ||
+        ((success || uncertain) &&
+          !isCheckInObservationCurrent(
+            dispatchedAt,
+            getCheckInResetTimeZone(registration.id),
+            execution.confirmation.observedAt,
+          )))
+        ? getCheckInSiteAttribution(registration.id, dispatchedAt)
+        : undefined
+    return {
+      kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed,
+      methodId: registration.id,
+      result:
+        attribution?.siteDay && (duplicate || unconfirmedCampaignEnd)
+          ? {
+              ...execution.result,
+              messageKey: duplicate
+                ? "autoCheckin:methods.wuxiankeneng.alreadyCheckedOn"
+                : execution.result.messageKey,
+              messageParams: { day: attribution.siteDay },
+            }
+          : execution.result,
+      confirmation: execution.confirmation,
+      retryable: execution.result.retryable,
+      ...(registration.provider.requiresPositiveReadback &&
+      execution.result.status === CHECKIN_RESULT_STATUS.UNCERTAIN &&
+      mutationLifecycle.admittedMutation
+        ? { pendingClaimIdentity: checkInAccountIdentity(currentAccount) }
+        : {}),
+      ...(mutationLifecycle.admittedSiteDay
+        ? {
+            siteDay: mutationLifecycle.admittedSiteDay,
+            resetTimeZone: statusProof?.resetTimeZone,
+          }
+        : attribution),
+      completedAt:
+        execution.confirmation.kind === CHECK_IN_CONFIRMATION_KINDS.Response
+          ? (execution.confirmation.completedAt ??
+            execution.confirmation.observedAt)
+          : execution.confirmation.observedAt,
+    }
+  } finally {
+    await resource?.release().catch(() => {})
   }
 }

@@ -169,6 +169,7 @@ describe("prepared check-in execution resources", () => {
       }),
     ).resolves.toEqual({
       kind: "blocked",
+      completedAt: expect.any(Number),
       reason: "method_unsupported",
       retryable: false,
     })
@@ -212,7 +213,8 @@ describe("prepared check-in execution resources", () => {
       .spyOn(registration.provider, "getStatus")
       .mockResolvedValue(notCheckedStatus())
     vi.spyOn(registration.provider, "checkIn").mockResolvedValue({
-      status: "success",
+      status: "uncertain",
+      reasonCode: "checkin_unconfirmed",
     })
 
     await executeSelectedCheckIn({
@@ -234,9 +236,14 @@ describe("prepared check-in execution resources", () => {
     const prepare = vi
       .spyOn(registration.provider, "prepareExecution")
       .mockResolvedValue({ release })
-    const detect = vi
-      .spyOn(registration.provider, "detect")
-      .mockResolvedValue(unsupportedDetection)
+    const detect = vi.fn().mockResolvedValue(unsupportedDetection)
+    const attempt = registration.provider.forExecution!(
+      createExecutionContext(),
+    )
+    vi.spyOn(registration.provider, "forExecution").mockReturnValue({
+      ...attempt,
+      detect,
+    })
 
     await expect(
       executeSelectedCheckIn({

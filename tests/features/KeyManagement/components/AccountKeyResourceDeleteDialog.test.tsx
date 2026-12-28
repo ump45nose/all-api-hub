@@ -3,8 +3,13 @@ import type { ComponentProps } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
+import { KEY_RESOURCE_CARD_STATUSES } from "~/features/KeyManagement/presentation/keyResourceCard"
 import { AccountKeyResourceDeleteDialog } from "~/features/KeyManagement/resources/AccountKeyResourceDeleteDialog"
-import { ACCOUNT_KEY_RESOURCE_FAILURE_CODES } from "~/services/apiAdapters/contracts/accountKeyResource"
+import {
+  ACCOUNT_KEY_DISPLAY_FACT_KINDS,
+  ACCOUNT_KEY_PERMISSION_ROLES,
+  ACCOUNT_KEY_RESOURCE_FAILURE_CODES,
+} from "~/services/apiAdapters/contracts/accountKeyResource"
 import { buildApiCredentialProfile } from "~~/tests/test-utils/factories"
 import { render, screen, waitFor } from "~~/tests/test-utils/render"
 
@@ -15,9 +20,6 @@ vi.mock("~/services/apiAdapters/registry", async (importOriginal) => ({
 }))
 vi.mock("~/services/managedSites/configuration/runtimeConfig", () => ({
   getCurrentManagedSiteType: async () => "new-api",
-}))
-vi.mock("~/services/accounts/keys/keyProductCapabilities", () => ({
-  supportsRecoverableAccountRuntimeKeySecrets: () => true,
 }))
 
 type Props = ComponentProps<typeof AccountKeyResourceDeleteDialog>
@@ -62,6 +64,23 @@ it("uses revocation-specific failure feedback", async () => {
   expect(
     await screen.findByText("keyManagement:native.revoke.feedback.error"),
   ).toBeVisible()
+})
+
+it("looks up the saved GPT-GOD locator even when an inventory refresh lost its row", async () => {
+  const props = createProps()
+  props.accounts[0]!.siteType = SITE_TYPES.GPTGOD
+  const ref = {
+    ...props.nativeKeys.deleteState.ref!,
+    siteType: SITE_TYPES.GPTGOD,
+  }
+  props.nativeKeys.deleteState.ref = ref
+  render(<AccountKeyResourceDeleteDialog {...props} />)
+  await waitFor(() =>
+    expect(props.getProfileForLocator).toHaveBeenCalledWith(
+      { source: "account_key_resource", ref },
+      undefined,
+    ),
+  )
 })
 
 it("confirms record-preserving revocation separately and never offers linked deletion cleanup", async () => {
@@ -200,8 +219,8 @@ describe("account credential deletion guard", () => {
         displayFacts: [
           {
             fieldId: "permissions",
-            kind: "permission",
-            role: "manage",
+            kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Permission,
+            role: ACCOUNT_KEY_PERMISSION_ROLES.Manage,
             granted: true,
           },
         ],
@@ -236,7 +255,10 @@ describe("account credential deletion guard", () => {
     props.nativeKeys.allRows = [
       {
         ...props.nativeKeys.allRows[0]!,
-        accountCredentialIdentity: { status: "unknown", source: "none" },
+        accountCredentialIdentity: {
+          status: KEY_RESOURCE_CARD_STATUSES.Unknown,
+          source: "none",
+        },
       },
     ]
     props.getProfileForLocator = vi
@@ -281,7 +303,7 @@ describe("account credential deletion guard", () => {
     ).toBeNull()
   })
 
-  it("keeps revocation of the account credential free of the delete gate", async () => {
+  it("requires acknowledgement before revoking the account credential", async () => {
     const props = createRequestyCredentialProps()
     props.nativeKeys.deleteState.operation = "revoke"
     render(<AccountKeyResourceDeleteDialog {...props} />)
@@ -290,6 +312,53 @@ describe("account credential deletion guard", () => {
     ).toBeInTheDocument()
     expect(
       screen.queryByTestId("key-management-native-delete-credential-warning"),
-    ).toBeNull()
+    ).toBeVisible()
+    const confirm = screen.getByRole("button", {
+      name: "keyManagement:native.actions.revoke",
+    })
+    expect(confirm).toBeDisabled()
+    await userEvent.click(
+      screen.getByRole("checkbox", {
+        name: "keyManagement:native.delete.accountCredentialAcknowledge",
+      }),
+    )
+    expect(confirm).toBeEnabled()
+    await userEvent.click(confirm)
+    expect(props.nativeKeys.confirmDelete).toHaveBeenCalledWith(false)
   })
+})
+
+it("keeps deletion available without offering cleanup for an unreadable Qulink resource", async () => {
+  const props = createProps()
+  const ref = {
+    ...props.nativeKeys.deleteState.ref!,
+    siteType: SITE_TYPES.QULINK,
+  }
+  props.nativeKeys.deleteState.ref = ref
+  props.accounts[0]!.siteType = ref.siteType
+  props.nativeKeys.allRows = [
+    {
+      ref,
+      displayName: "Archive",
+      maskedLabel: "sk-••••",
+      status: "enabled",
+      fields: [],
+      actions: { canDelete: true, canUpdate: true },
+      runtimeKey: {
+        secretAvailable: false,
+        modelAccess: {
+          groups: null,
+          allowedModelIds: null,
+          suggestedModelIds: [],
+        },
+      },
+    },
+  ]
+  render(<AccountKeyResourceDeleteDialog {...props} />)
+  const confirm = await screen.findByRole("button", {
+    name: "keyManagement:native.delete.confirm",
+  })
+  expect(screen.queryByRole("checkbox")).toBeNull()
+  await userEvent.click(confirm)
+  expect(props.nativeKeys.confirmDelete).toHaveBeenCalledWith(false)
 })

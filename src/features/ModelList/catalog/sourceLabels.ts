@@ -1,3 +1,5 @@
+import type { TFunction } from "i18next"
+
 import type { ModelManagementItemSource } from "~/features/ModelList/catalog/modelManagementSources"
 import { MODEL_MANAGEMENT_SOURCE_KINDS } from "~/features/ModelList/catalog/modelManagementSources"
 import type { ModelListSourceIdentity } from "~/services/modelCatalog/sourceIdentity"
@@ -6,6 +8,7 @@ import { tryParseUrl } from "~/utils/core/urlParsing"
 
 type ModelListSourceLabel = {
   label: string
+  accountLabel?: string
   title?: string
 }
 
@@ -95,6 +98,45 @@ export function formatModelListSourceLabel(
 
   return {
     label: host ? `${accountLabel} · ${host}` : accountLabel,
+    accountLabel,
     title: baseUrl || undefined,
+  }
+}
+
+/** Keep the scenario editor and the corresponding model cards on the same catalog scope. */
+export function modelOfferSourceLabel(
+  t: TFunction<"modelList">,
+  source: ModelManagementItemSource,
+  sourceIdentity?: ModelListSourceIdentity,
+  showHost = false,
+) {
+  const catalogUrl =
+    sourceIdentity?.kind === MODEL_LIST_SOURCE_IDENTITY_KINDS.PROVIDER_CATALOG
+      ? tryParseUrl(sourceIdentity.catalogUrl)
+      : null
+  const publicCatalogUrl =
+    catalogUrl?.protocol === "https:" || catalogUrl?.protocol === "http:"
+      ? catalogUrl.href
+      : undefined
+  const formatted = formatModelListSourceLabel(
+    source,
+    {
+      formatProfileLabel: ({ name, host }) =>
+        t("sourceLabels.profileBadge", { name, host }),
+      formatProviderCatalogLabel: ({ providerName }) =>
+        publicCatalogUrl
+          ? t("sourceLabels.publicCatalogBadge", { provider: providerName })
+          : t("sourceLabels.providerCatalogBadge", { provider: providerName }),
+      formatPersonalizedCatalogLabel: ({ accountName }) =>
+        t("sourceLabels.personalizedCatalogBadge", { account: accountName }),
+    },
+    sourceIdentity,
+  )
+  return {
+    ...formatted,
+    publicCatalogUrl,
+    compactLabel: showHost
+      ? formatted.label
+      : formatted.accountLabel || formatted.label,
   }
 }

@@ -41,7 +41,7 @@ features:
   - title: "🚀 Web Capture & One-Click Export"
     details: "Quickly find Base URLs or API Keys on web pages and export them to popular AI clients with one click."
   - title: "🛠️ Popular AI Gateway Support"
-    details: "Manage CLIProxyAPI, New API, Sub2API, AxonHub, Claude Code Hub, Octopus, Veloera, and DoneHub in one place; quickly add site configurations from saved accounts or API credentials, with model sync and redirects where supported."
+    details: "Manage OmniRoute, CLIProxyAPI, New API, Magpie, Sub2API, gpt-load, AxonHub, Claude Code Hub, Octopus, Veloera, and DoneHub in one place; quickly add site configurations from saved accounts or API credentials, with model sync and redirects where supported."
   - title: "🔐 Local-First Storage & Auto-Sync"
     details: "Data stays in your browser by default; enable encrypted WebDAV auto-sync to keep it safely synchronized across devices and continue where you left off after switching computers."
 
@@ -65,7 +65,7 @@ In the AI era, many of us keep multiple relay-site accounts to save money or try
 ### 🛠️ I am an advanced user (Key collector)
 
 - **Key management**: [Save standalone URL+Key pairs to the API Credential Library](./api-credential-profiles.md)
-- **Availability testing**: [Batch verify API and CLI compatibility](./web-ai-api-check.md)
+- **Availability testing**: [Web API Testing and client compatibility checks](./web-ai-api-check.md)
 - **Cross-device sync**: [Configure encrypted WebDAV backup](./webdav-sync.md)
 
 ### 👑 I am a site admin (operator area)
@@ -78,9 +78,9 @@ In the AI era, many of us keep multiple relay-site accounts to save money or try
 
 No matter which architecture you use, there is a good chance we support it:
 
-- **Account-site compatible architectures**: New API, One API, Sub2API, One-Hub, Veloera, Done-Hub, and more.
+- **Account-site compatible architectures**: New API, Sub2API, One API, one-hub, Veloera, DoneHub, and more.
 - **Specialized account platforms and compatible implementations**: [OpenRouter](https://openrouter.ai/), [AnyRouter](https://anyrouter.top/register?aff=tDKX), [AgentRouter](https://agentrouter.org/register?aff=TUX6), [AIHubMix](https://aihubmix.com/?aff=W3DN), Super-API, v-api, Neo-API, and more.
-- **Self-hosted admin backends**: CLIProxyAPI, New API, Sub2API, AxonHub, Claude Code Hub, Octopus, Veloera, DoneHub, and more, for backend management, with migration and model sync where supported.
+- **Self-hosted admin backends**: OmniRoute, CLIProxyAPI, New API, Magpie, Sub2API, gpt-load, AxonHub, Claude Code Hub, Octopus, Veloera, DoneHub, and more, for backend management, with migration and model sync where supported.
 
 > If you use Safari on macOS, read the [Safari Installation Guide](./safari-install.md) first.
 > If you use QQ Browser, 360 Browser, Brave, Vivaldi, Opera, or similar browsers, read the [Other Browser Installation Guide](./other-browser-install.md).
@@ -110,25 +110,12 @@ Thank you to all our sponsors for supporting the project's long-term feature dev
 
 <div class="readme-sponsor">
   <div class="readme-sponsor-logo">
-    <a href="https://s.qiniu.com/qE3eai">
-      <img src="../../../resources/partners/qiniu.png" alt="Qiniu Cloud AI">
+    <a href="https://apinebula.cc/ref/97b659cbbcbd035f">
+      <img src="../../../resources/partners/apinebula.png" alt="APINEBULA">
     </a>
   </div>
   <p class="readme-sponsor-copy">
-    Qiniu Cloud AI is Qiniu Cloud's enterprise MaaS platform, offering one-stop access to 150+ mainstream models worldwide with compatibility across major provider protocols and full-modal capabilities for text, image, audio, video, and file processing. Enterprise users can claim 12 million free tokens via <a href="https://s.qiniu.com/qE3eai">this link</a>, with referral rewards up to tens of billions of tokens.
-  </p>
-</div>
-
-<hr class="readme-sponsor-divider">
-
-<div class="readme-sponsor">
-  <div class="readme-sponsor-logo">
-    <a href="https://api.fenno.ai/s/DCGC">
-      <img src="../../../resources/partners/fennoai.jpg" alt="FennoAI">
-    </a>
-  </div>
-  <p class="readme-sponsor-copy">
-    FennoAI is a stable and efficient API relay provider focused on Codex relay services. It supports the OpenAI and Anthropic protocols, integrates flexibly with popular coding tools such as Codex, Claude Code, and OpenCode, and reliably handles enterprise demand at the scale of 100 billion tokens per day. It also supports business-to-business settlement and invoicing for entities in China and overseas. FennoAI offers an exclusive benefit for All API Hub users: subscribe through <a href="https://api.fenno.ai/s/DCGC">the dedicated link</a> for just $1.99 to receive $50 in Coding Plan credits. Its referral program offers up to 20% commission on friends' purchases, with higher rewards as you invite more people (<a href="./service-guides/fenno.md">setup guide</a>).
+    APINEBULA is an enterprise AI platform from 银河录像局. It offers Claude, GPT, Gemini and other models through one API, with support for high concurrency, formal contracts, corporate bank transfers and invoicing. Model prices start at 6% of the regular price, with 6.3 Astra at 4.7% for a limited time. <a href="https://apinebula.cc/ref/97b659cbbcbd035f">Sign up here</a> and enter <code>AIHUB</code> when you top up for 10% off.
   </p>
 </div>
 
@@ -151,12 +138,12 @@ Thank you to all our sponsors for supporting the project's long-term feature dev
 
 <div class="readme-sponsor">
   <div class="readme-sponsor-logo">
-    <a href="https://ai.centos.hk">
-      <img class="readme-sponsor-logo-small" src="../../../resources/partners/xingchen.png" alt="Xingchen AI">
+    <a href="https://apione.ai/?source=all-api-hub">
+      <img src="../../../resources/partners/apione.png" alt="APIONE">
     </a>
   </div>
   <p class="readme-sponsor-copy">
-    Xingchen AI is a stable and efficient API relay provider offering services for Claude Code, Codex, Gemini, and more. It supports 1:1 top-ups, provides invoices, and offers Claude at as low as 40% of the standard price. You can learn more and start using it through <a href="https://ai.centos.hk">this link</a> (<a href="./sponsor-guides/xingchen.md">setup guide</a>).
+    Thank you to <a href="https://apione.ai/?source=all-api-hub">APIONE</a> for sponsoring this project! Worried about model substitution, prompt injection or unreliable upstream providers? APIONE pledges zero model substitution and zero prompt injection. It supports Claude, GPT, Gemini and other major models and works with AI coding tools such as Claude Code and Codex. API relay operators and individual users are welcome. APIONE offers special reseller rates and volume discounts.
   </p>
 </div>
 
@@ -177,12 +164,12 @@ Thank you to all our sponsors for supporting the project's long-term feature dev
 
 <div class="readme-sponsor">
   <div class="readme-sponsor-logo">
-    <a href="https://88api.ai/register?aff=XcTj">
+    <a href="https://88api.net/sign-up?aff=XcTj">
       <img src="../../../resources/partners/88api.jpg" alt="88API Token Aggregation Platform">
     </a>
   </div>
   <p class="readme-sponsor-copy">
-    <strong>88API Token Aggregation Platform</strong> A one-stop multi-model API platform operated by a Hong Kong company for developers, creators, and AI application users. Its unified API connects text, image, speech, and video models for AI coding, translation, content creation, voiceovers, image generation, and video generation. Add and switch providers directly in CC Switch, with major international payment methods, invoicing, and stable enterprise services. <a href="https://88api.ai/register?aff=XcTj">Register through the dedicated link to receive bonus credits!</a>
+    <strong>88API Token Aggregation Platform</strong> A one-stop multi-model API platform operated by a Hong Kong company for developers, creators, and AI application users. Its unified API connects text, image, speech, and video models for AI coding, translation, content creation, voiceovers, image generation, and video generation. Add and switch providers directly in CC Switch, with major international payment methods, invoicing, and stable enterprise services. <a href="https://88api.net/sign-up?aff=XcTj">Register through the dedicated link to receive bonus credits!</a>
   </p>
 </div>
 
@@ -190,12 +177,25 @@ Thank you to all our sponsors for supporting the project's long-term feature dev
 
 <div class="readme-sponsor">
   <div class="readme-sponsor-logo">
-    <a href="https://dzhsmartai.com/">
-      <img class="readme-sponsor-logo-small" src="../../../resources/partners/ccccccapi.jpg" alt="ccccccapi">
+    <a href="https://noonoo.ai/login?aff=Y3u6">
+      <img src="../../../resources/partners/noonoo-ai.jpg" alt="noonoo.ai">
     </a>
   </div>
   <p class="readme-sponsor-copy">
-    <strong>ccccccapi</strong> Supports ChatGPT, Claude, Gemini, Deepseek, and more at the lowest prices online. Use AI without burning a hole in your wallet—<a href="https://dzhsmartai.com/">come grab a bargain!</a>
+    noonoo.ai is a one-stop AI API platform for developers and businesses, offering Claude, GPT, Gemini, and other leading models through OpenAI- and Anthropic-compatible APIs. With low prices, stability, and easy integration, several Claude models cost as little as approximately 7.5% of official list prices, while input or output rates for some GPT models are as low as approximately 7%. It helps reduce API costs and provides reliable model services for AI-assisted coding, AI applications, and automated workflows. Visit <a href="https://noonoo.ai/login?aff=Y3u6">noonoo.ai</a> to learn more and get started.
+  </p>
+</div>
+
+<hr class="readme-sponsor-divider">
+
+<div class="readme-sponsor">
+  <div class="readme-sponsor-logo">
+    <a href="https://kejicode.com/register?aff=ALLAPIHUB26">
+      <img class="sponsor-logo-small" src="../../../resources/partners/kejicode.png" alt="KejiCode">
+    </a>
+  </div>
+  <p class="readme-sponsor-copy">
+    <a href="https://kejicode.com/register?aff=ALLAPIHUB26">KejiCode</a> — Get full model quality with transparent rates and 1:1 top-ups. GPT rates are 0.12x for the special offer, 0.22x for standard, 0.32x for high-speed flagship, 0.35x for the exclusive “破甲” route and 0.50x for Ultrafst “破甲”. Claude starts at 0.12x, with kiro Enterprise at 0.60x and full-power ccmax at 1.50x. Kimi and DeepSeek each start at 0.28x, K3.2 Flash via the official API costs 0.60x, and GLM is on offer at 0.15x. Gemini Ultra costs 0.80x. Generate true 4K images for CNY 0.03 each. Pay with Alipay or WeChat Pay and request an invoice.
   </p>
 </div>
 

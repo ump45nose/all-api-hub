@@ -1,3 +1,6 @@
+import { OBSERVATION_STATUSES } from "~/services/amounts/financialConstants"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
+
 // Initialize provider registrations before measuring the shared snapshot queries.
 import "~/services/checkin/autoCheckin/providers"
 
@@ -31,7 +34,10 @@ import {
 } from "~/services/apiService/pmapi/rewards"
 import { fetchPmApiCheckInSupport } from "~/services/apiService/pmapi/status"
 import { AuthTypeEnum } from "~/types"
-import { ACCOUNT_TODAY_METRIC_STATUSES } from "~/types/accountTodayStats"
+import {
+  ACCOUNT_TODAY_METRIC_REASONS,
+  ACCOUNT_TODAY_METRIC_STATUSES,
+} from "~/types/accountTodayStats"
 import { server } from "~~/tests/msw/server"
 
 const origin = "https://pmcat.top"
@@ -62,6 +68,7 @@ const identity = {
 }
 
 const accountRequest = (): ApiServiceAccountRequest => ({
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: origin,
   auth: {
     authType: AuthTypeEnum.AccessToken,
@@ -115,7 +122,7 @@ const keyRow = {
 describe("PM-API account data", () => {
   afterEach(() => vi.restoreAllMocks())
 
-  it("keeps the console's New API quota unit untouched", async () => {
+  it("retains verified wallet USD and identifies the server-day usage", async () => {
     mockIdentity([
       http.get(`${origin}/api/me/stats`, () =>
         HttpResponse.json(
@@ -133,14 +140,40 @@ describe("PM-API account data", () => {
       ),
     ])
     const data = await fetchAccountData(accountRequest())
-    expect(data.quota).toBe(1_250_000)
+    expect(data.balance?.positions[0]?.amount).toMatchObject({
+      status: "known",
+      value: "2.5",
+    })
     expect(data.today_quota_consumption).toBe(125_000)
     expect(data.today_requests_count).toBe(4)
     // The console reports one combined token total without a prompt split.
     expect(data.today_prompt_tokens).toBe(300)
     expect(data.today_completion_tokens).toBe(0)
     expect(data.todayStatsAvailability?.consumption).toMatchObject({
-      status: ACCOUNT_TODAY_METRIC_STATUSES.Complete,
+      status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+      reason: ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod,
+    })
+  })
+
+  it("keeps valid daily cost independent of malformed request and token counters", async () => {
+    mockIdentity([
+      http.get(`${origin}/api/me/stats`, () =>
+        HttpResponse.json(
+          envelope({
+            today: { quota: 125000, requests: -1, tokens: "pending" },
+            user: identity,
+          }),
+        ),
+      ),
+    ])
+    const data = await fetchAccountData(accountRequest())
+    expect(data.today_requests_count).toBe(0)
+    expect(data.today_prompt_tokens).toBe(0)
+    expect(data.todayStatsAvailability?.requests.status).toBe("unavailable")
+    expect(data.todayStatsAvailability?.tokens.status).toBe("unavailable")
+    expect(data.usage?.cost?.amount).toMatchObject({
+      value: "0.25",
+      status: "known",
     })
   })
 
@@ -151,7 +184,10 @@ describe("PM-API account data", () => {
       ),
     ])
     const data = await fetchAccountData(accountRequest())
-    expect(data.quota).toBe(1_250_000)
+    expect(data.balance?.positions[0]?.amount).toMatchObject({
+      status: "known",
+      value: "2.5",
+    })
     expect(data.todayStatsAvailability?.consumption).toMatchObject({
       status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
     })
@@ -392,6 +428,12 @@ describe("PM-API check-in", () => {
     )
     const result = await performPmApiCheckIn(accountRequest())
     expect(result.alreadyChecked).toBe(true)
+    expect(result).toMatchObject({
+      statusObservation: {
+        observation: { id: 10171, checkedInToday: true },
+        observedAt: expect.any(Number),
+      },
+    })
     expect(claim).not.toHaveBeenCalled()
   })
 
@@ -418,6 +460,57 @@ describe("PM-API redemption", () => {
     const result = await redeemPmApiCode(accountRequest(), "TESTCODE")
     expect(result.quotaGranted).toBe(250_000)
   })
+
+  it.each([
+    {
+      data: { quota: "0.5" },
+      amount: { status: OBSERVATION_STATUSES.Known, value: "0.000001" },
+    },
+    {
+      data: { quota: 0 },
+      amount: { status: OBSERVATION_STATUSES.Known, value: "0" },
+    },
+    { data: {}, amount: { status: "unknown" } },
+    { data: null, amount: { status: "unknown" } },
+    { data: { quota: "invalid" }, amount: { status: "unavailable" } },
+    { data: { quota: -1 }, amount: { status: "unavailable" } },
+  ])(
+    "keeps confirmed redemption with reported amount facts: $data",
+    async ({ data, amount }) => {
+      const redeem = vi.fn(() => HttpResponse.json(envelope(data)))
+      mockIdentity([http.post(`${origin}/api/me/redeem`, redeem)])
+      const result = await pmApiCapabilities.account!.redemption!.redeem({
+        request: accountRequest(),
+        code: "CONFIRMED",
+      })
+      expect(result.awards).toMatchObject([
+        {
+          asset: { kind: "currency", code: "USD" },
+          amount,
+          fulfillment: "credited",
+        },
+      ])
+      expect(redeem).toHaveBeenCalledOnce()
+    },
+  )
+
+  it.each([
+    { success: false, data: { quota: 250000 }, message: "Rejected" },
+    { data: { quota: 250000 } },
+  ])(
+    "rejects unconfirmed redemption without replay: $success",
+    async (body) => {
+      const redeem = vi.fn(() => HttpResponse.json(body))
+      mockIdentity([http.post(`${origin}/api/me/redeem`, redeem)])
+      await expect(
+        pmApiCapabilities.account!.redemption!.redeem({
+          request: accountRequest(),
+          code: "UNCONFIRMED",
+        }),
+      ).rejects.toThrow()
+      expect(redeem).toHaveBeenCalledOnce()
+    },
+  )
 })
 
 describe("PM-API aff", () => {
@@ -557,7 +650,7 @@ describe("PM-API reported error and capability coverage", () => {
       code: "JSON_PARSE_ERROR",
     })
   })
-  it("rejects malformed rotation and redemption grants", async () => {
+  it("requires key and check-in details but preserves an acknowledged redemption", async () => {
     server.use(
       http.post(`${origin}/api/tokens/1/regenerate`, () =>
         HttpResponse.json(envelope(null)),
@@ -574,7 +667,7 @@ describe("PM-API reported error and capability coverage", () => {
     ).rejects.toMatchObject({ code: "JSON_PARSE_ERROR" })
     await expect(
       redeemPmApiCode(accountRequest(), "CODE"),
-    ).rejects.toMatchObject({ code: "JSON_PARSE_ERROR" })
+    ).resolves.toMatchObject({ quotaGranted: undefined })
     await expect(performPmApiCheckIn(accountRequest())).rejects.toMatchObject({
       code: "JSON_PARSE_ERROR",
     })
@@ -598,7 +691,12 @@ describe("PM-API reported error and capability coverage", () => {
       }),
     ).rejects.toMatchObject({ code: "JSON_PARSE_ERROR" })
   })
-  it("reads keys across every inventory page", async () => {
+  it("uses the same verified identity for inherited keys across every page", async () => {
+    const me = vi.fn(() =>
+      HttpResponse.json(envelope({ ...identity, group: "standard" })),
+    )
+    server.use(http.get(`${origin}/api/me`, me))
+
     const pages: string[] = []
     server.use(
       http.get(`${origin}/api/tokens`, ({ request }) => {
@@ -606,15 +704,24 @@ describe("PM-API reported error and capability coverage", () => {
         pages.push(page)
         return HttpResponse.json(
           envelope({
-            items: [{ ...keyRow, id: page === "1" ? 1 : 101 }],
+            items: [
+              {
+                ...keyRow,
+                id: page === "1" ? 1 : 101,
+                grp: page === "1" ? "" : null,
+              },
+            ],
             total: 101,
           }),
         )
       }),
     )
-    expect(
-      (await fetchPmApiKeys(accountRequest())).map((key) => key.id),
-    ).toEqual([1, 101])
+    const keys = await fetchPmApiKeys(accountRequest())
+    expect(keys).toMatchObject([
+      { id: 1, grp: "", effectiveGroup: "standard" },
+      { id: 101, grp: "", effectiveGroup: "standard" },
+    ])
+    expect(me).toHaveBeenCalledTimes(1)
     expect(pages).toEqual(["1", "2"])
   })
   it("reads described group objects from the native editor endpoint", async () => {
@@ -651,7 +758,15 @@ describe("PM-API reported error and capability coverage", () => {
         request: accountRequest(),
         code: "CODE",
       } as never),
-    ).toBe(123)
+    ).toMatchObject({
+      awards: [
+        {
+          asset: { kind: "currency", code: "USD" },
+          amount: { status: "known", value: "0.000246" },
+          fulfillment: "credited",
+        },
+      ],
+    })
     expect(
       await pmApiCapabilities.site!.announcements!.fetch(accountRequest()),
     ).toBeDefined()
@@ -694,7 +809,13 @@ describe("PM-API reported error and capability coverage", () => {
       ),
     )
     expect(await fetchAccountData(accountRequest())).toMatchObject({
-      quota: 1250000,
+      balance: {
+        positions: [
+          expect.objectContaining({
+            amount: expect.objectContaining({ status: "known", value: "2.5" }),
+          }),
+        ],
+      },
     })
   })
   it("loads fallback bootstrap names and exchange rates and probes support when uncached", async () => {
@@ -789,7 +910,10 @@ describe("PM-API reported error and capability coverage", () => {
       ),
     )
     const result = await fetchAccountData(accountRequest())
-    expect(result.quota).toBe(1250000)
+    expect(result.balance?.positions[0]?.amount).toMatchObject({
+      status: "known",
+      value: "2.5",
+    })
     expect(result.todayStatsAvailability!.consumption).toMatchObject({
       status: "unavailable",
     })

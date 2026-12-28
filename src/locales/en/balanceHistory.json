@@ -1,12 +1,21 @@
 {
   "actions": {
+    "accounts": "Manage accounts",
+    "addAccount": "Add account",
+    "adjust": "Adjust filters",
     "applySettings": "Apply settings",
-    "prune": "Prune",
-    "refreshNow": "Refresh now"
+    "extend": "View last 90 days",
+    "prune": "Clear expired records",
+    "pruneHint": "Remove records older than {{days}} days for all accounts",
+    "refreshNow": "Refresh all accounts",
+    "refreshSelected_one": "Refresh {{count}} selected account",
+    "refreshSelected_other": "Refresh {{count}} selected accounts",
+    "reload": "Reload history",
+    "reset": "Reset filters"
   },
   "breakdown": {
     "chartTypes": {
-      "histogram": "Histogram",
+      "bars": "Bars",
       "pie": "Pie"
     },
     "controls": {
@@ -16,26 +25,74 @@
     "coverage": "{{covered}}/{{total}} accounts with data",
     "empty": "No data to display for this breakdown.",
     "hints": {
-      "pieDisabledForNegative": "Pie charts are unavailable for negative values."
+      "pieAbsoluteValues": "Slices show each account’s share of the sum of absolute values.",
+      "pieDisabledForZero": "Pie charts are unavailable when all values are zero.",
+      "pieNotSummable": "This metric cannot be summed for a pie chart.",
+      "switchedToBars": "Switched to bars."
     },
     "title": "Account breakdown"
   },
-  "description": "View daily balance and cashflow trends to track changes in account funds.",
+  "charts": {
+    "view": "Chart view"
+  },
+  "dashboard": {
+    "active": "With usage",
+    "all": "All",
+    "archive": "Last record",
+    "conflict": "Conflict · excluded",
+    "currency": "Native currency",
+    "excludedCount": "{{total}} excluded · wallet conflict",
+    "explanation": "Totals use each account’s latest valid balance in the period. Dates may differ between accounts. Accounts that may share a wallet are excluded from native balance and cashflow totals, even when updated.",
+    "extras": "Other assets",
+    "latestSnapshot": "Latest snapshot",
+    "noBillingDay": "Latest reading · billing day unavailable",
+    "noFlow": "No cashflow · why?",
+    "noFlowHint": "This period has no recorded income or spending for eligible wallets. Try a longer range or check capture settings.",
+    "noWallet": "No USD or CNY balances to total",
+    "paused": "Recording paused. Saved history is still available.",
+    "pending": "Pending",
+    "pendingCount_one": "{{count}} pending",
+    "pendingCount_other": "{{count}} pending",
+    "reference": "Reference",
+    "retryMissing_one": "Refresh only {{count}} pending account",
+    "retryMissing_other": "Refresh only {{count}} pending accounts",
+    "sharedWallet": "Possible shared wallet · excluded from totals",
+    "singleDay": "A trend needs at least two days of data. Extend the range or refresh on another day.",
+    "updated": "Updated today {{updated}}/{{total}}",
+    "version": "This history format is unsupported. Update the extension and retry. Saved data is unchanged.",
+    "zero": "No usage"
+  },
+  "description": "See how your balances and allowances change over time.",
   "empty": {
-    "description": "Enable Balance History and refresh an account to record the first snapshot.",
-    "title": "No snapshots yet"
+    "addHint": "Add a site account. Successful refreshes will record today’s balances and allowances.",
+    "allDisabled": "No enabled accounts",
+    "description": "Successful account refreshes automatically record today’s balances and allowances.",
+    "disabled_one": "Your {{count}} account is disabled. Enable it or add an account to start recording balances on refresh.",
+    "disabled_other": "All {{count}} accounts are disabled. Enable one or add an account to start recording balances on refresh.",
+    "noAccounts": "No accounts yet",
+    "savedDisabled_one": "Your {{count}} account is disabled. Your history is saved. Enable the account to view it again.",
+    "savedDisabled_other": "All {{count}} accounts are disabled. Your history is saved. Enable an account to view it again.",
+    "title": "No balance records yet"
   },
   "emptyRange": {
-    "description": "Snapshots exist, but none fall within the selected date range. Try widening the range or refreshing an account.",
-    "title": "No snapshots in this range"
+    "description": "Other dates have records. Try a longer period.",
+    "enableHint": "If you disabled an account, enable it again to view its saved history.",
+    "filtered": "No records match these filters",
+    "filterHint": "Reset the filters or change the accounts, currency or dates to find saved records.",
+    "noEnabledHistory": "No records for enabled accounts",
+    "title": "No records in this range"
   },
   "filters": {
+    "accountCount_one": "{{count}} account",
+    "accountCount_other": "{{count}} accounts",
     "accounts": "Accounts",
     "accountsHint": "Select accounts to include in charts.",
     "allAccounts": "All accounts",
     "allTags": "All tags",
+    "description": "Filter by tags, accounts, currency, and date range. Changes apply immediately.",
     "endDay": "End Date",
     "noDataInRange": "No data in this range",
+    "noResults": "No matching results",
     "quickRanges": {
       "180d": "180 days",
       "30d": "30 days",
@@ -45,25 +102,59 @@
     },
     "range": "Date range",
     "rangeHint": "Bounded by retention window ({{days}} days).",
+    "searchAccounts": "Search accounts",
+    "searchTags": "Search tags",
     "startDay": "Start Date",
     "tags": "Tags",
-    "tagsHint": "Filter accounts by tags."
+    "tagScope": "Tags only filter the report. Refresh updates all enabled accounts.",
+    "tagsHint": "Filter accounts by tags.",
+    "title": "Filters"
+  },
+  "help": {
+    "automatic": "Automatic recording",
+    "automaticText": "Balance history is on by default. Successful manual and automatic refreshes update today’s record for one or all accounts. Balances, allowances and cash flow depend on what each site reports.",
+    "description": "Learn what each refresh records and when trends appear.",
+    "night": "Automatic end-of-day refresh (off by default)",
+    "nightText": "Turn this on in settings to try an extra refresh around {{time}} for the day’s cash flow. It requires browser scheduling and may not succeed every day. Regular refreshes work independently.",
+    "refresh": "What does refresh do here?",
+    "refreshText": "It gets the latest account information from each site and updates today’s record. Only checked accounts refresh. With none checked, all enabled accounts refresh. Dates, native currency and tags only filter the report.",
+    "title": "How are balances recorded?",
+    "trend": "Why is there no trend yet?",
+    "trendText": "Each refresh updates the same day’s record. Trends need at least two days of data. Refreshing cannot fill in past balances."
   },
   "hints": {
     "disabled": {
       "actions": {
-        "openSettings": "Open settings"
+        "openSettings": "Go to settings"
       },
-      "description": "Enable Balance History in settings to start recording snapshots.",
-      "title": "Balance History is disabled"
+      "description": "Turn on “Record balance history” in settings to record today’s balances and allowances on successful refreshes.",
+      "title": "Balance history is off"
     },
     "incompleteSelection": {
       "description": "Totals are computed on a best-effort basis by summing accounts that have data on each day. When coverage is incomplete ({{minCovered}}–{{maxCovered}}/{{totalAccounts}} accounts), totals may be underestimated.",
       "title": "Total may be incomplete"
     }
   },
+  "legacy": {
+    "accountDetails": "Converted account details",
+    "columnsHint": "These amounts use the reference currency selected in Filters. Select a column heading to sort the accounts.",
+    "coverage": "Days with reference figures",
+    "currency": "Reference currency",
+    "currencyHint": "CNY uses the account’s current exchange rate.",
+    "missingEnd": "No converted balance was recorded on {{day}}, the last day of the period. The latest snapshots below are for reference and excluded from native totals.",
+    "referenceRate": "{{account}} · Reference on {{date}}: 1 USD = {{rate}} CNY",
+    "referenceRates": "Reference exchange rates",
+    "showColumns": "Show converted columns",
+    "title": "Converted history",
+    "totalsHint": "Old snapshots use the selected reference currency."
+  },
   "messages": {
     "error": {
+      "captureResultUnavailable": "Capture result unavailable.",
+      "firstRefresh": "Refresh failed. Check your connection and try again.",
+      "lastLoadedDescription": "Showing the last loaded history. Reload failed; retry to update it.",
+      "loadDescription": "Saved history was not replaced. Retry, or use an app version that supports this data.",
+      "loadTitle": "History could not be loaded",
       "pruneFailed": "Prune failed: {{error}}",
       "refreshFailed": "Refresh failed: {{error}}",
       "settingsSaveFailed": "Failed to save settings: {{error}}"
@@ -78,14 +169,76 @@
       "pruneCompleted": "Prune completed",
       "refreshCompleted": "Refresh completed",
       "settingsSaved": "Settings saved"
+    },
+    "warning": {
+      "missingObservations": "Some accounts still lack a balance or allowance reading for today.",
+      "refreshIncomplete": "Accounts recorded: {{captured}}. Not recorded: {{uncaptured}}."
     }
+  },
+  "metricHelp": {
+    "allowanceHint": "Remaining allowance reported by the provider. The provider sets where it can be used and when it expires.",
+    "bonusHint": "Credits granted by the provider. The provider sets which charges they cover and when they expire.",
+    "convertedHint": "Historical balance shown in the reference currency selected in Filters, using the account’s current exchange rate.",
+    "estimatedHint": "Reference estimate from two archived balances and the recorded usage for that day. The balance and usage periods may differ.",
+    "incomeHint": "Money credited to the account, as recorded by the provider.",
+    "ledgerHint": "The account balance reported by the provider, shown in its original unit.",
+    "nativeHint": "This amount as reported by the provider, shown in its original unit.",
+    "netHint": "Recorded income minus recorded spending.",
+    "outcomeHint": "Spending recorded by the provider.",
+    "quotaHint": "Balance or remaining allowance measured in {{unit}}. The provider sets the deduction rules.",
+    "title": "Metric guide",
+    "trigger": "{{chart}} metric guide"
+  },
+  "metricMenu": {
+    "allowances": "Allowances",
+    "balances": "Balances",
+    "cashflow": "Income and spending",
+    "convertedBalance": "Converted balance"
   },
   "metrics": {
     "balance": "Balance",
-    "estimatedIncome": "Estimated income",
+    "estimatedIncome": "Estimated net inflow",
     "income": "Income",
     "net": "Net change",
     "outcome": "Outcome"
+  },
+  "native": {
+    "activityCoverage": "{{covered}}/{{total}} days with records",
+    "activityHint": "Native income and spending use the site's reporting dates.",
+    "activityTitle": "Period summary",
+    "amountsTitle": "Balances and allowances",
+    "coverage": "{{covered}} of {{total}} accounts have records",
+    "dimensions": {
+      "groups": "Groups",
+      "keys": "Keys",
+      "models": "Models",
+      "projects": "Projects",
+      "routes": "Routes"
+    },
+    "ended": "Ended",
+    "expired": "Expired",
+    "firstRecord": "First record",
+    "gaps": "Gaps = no value",
+    "latest": "Latest record",
+    "netInflow": "Estimated net inflow",
+    "netInflowHint": "— means there is not enough data to estimate net inflow.",
+    "originalObservation": "Value from {{date}}",
+    "recordedIncome": "Recorded income",
+    "recordedRange": "Recorded dates: {{range}}",
+    "recordedSpending": "Recorded spending",
+    "reset": "Reset",
+    "restrictions": "{{dimension}}: {{value}}",
+    "scope": "Authority · organization · wallet",
+    "sources": {
+      "console": "Console",
+      "inference": "Inference API",
+      "numbered": "Source {{number}}"
+    },
+    "status": "State",
+    "time": "Time",
+    "unknown": "Unknown",
+    "unknownAsset": "Unknown asset",
+    "unsupported": "Unsupported"
   },
   "overview": {
     "kpis": {
@@ -103,16 +256,16 @@
         "label": "Range net"
       }
     },
-    "title": "Overview"
+    "viewTrend": "View trend: {{metric}}, {{amount}}"
   },
   "settings": {
-    "alarmUnsupported": "Alarms API is not available in this browser; end-of-day capture cannot be enabled.",
-    "enabled": "Enable Balance History",
-    "enabledHint": "When disabled, no snapshots are recorded and scheduled capture is turned off.",
-    "endOfDayCapture": "End-of-day capture",
-    "endOfDayCaptureHint": "Best-effort daily capture near {{time}} (requires Alarms API).",
-    "estimatedTodayIncome": "Show estimated today income",
-    "estimatedTodayIncomeHint": "Uses balance history to estimate rewards that do not appear in site income logs. Unavailable when the previous-day baseline is missing.",
+    "alarmUnsupported": "This browser cannot schedule automatic end-of-day refreshes.",
+    "enabled": "Record balance history",
+    "enabledHint": "Record on successful refreshes. Turning this off keeps saved history and stops recording and automatic end-of-day refreshes.",
+    "endOfDayCapture": "Automatic end-of-day refresh",
+    "endOfDayCaptureHint": "Try an extra refresh around {{time}} each day to capture the day’s cash flow.",
+    "estimatedTodayIncome": "Show estimated net inflow",
+    "estimatedTodayIncomeHint": "Estimate net inflow from comparable balances near the start of the day and settled usage over roughly the same period.",
     "retentionDays": "Retention (days)"
   },
   "summary": {
@@ -123,7 +276,7 @@
       "account": "Account",
       "cashflowCoverage": "Cashflow coverage",
       "endBalance": "End balance",
-      "estimatedIncomeTotal": "Estimated income total",
+      "estimatedIncomeTotal": "Estimated net inflow",
       "incomeTotal": "Income total",
       "outcomeTotal": "Outcome total",
       "rangeNet": "Range net",
@@ -137,6 +290,8 @@
   },
   "title": "Balance History",
   "trend": {
+    "archive": "Archive",
+    "archiveRate": "Only archived amounts are converted to CNY at each account’s current exchange rate.",
     "chartTypes": {
       "bar": "Bar",
       "line": "Line"
@@ -146,18 +301,24 @@
       "scope": "View"
     },
     "emptyMetric": "No {{metric}} data in this range.",
+    "gapBridge": "No records",
+    "independentScales": "Separate scales. Amounts are not added.",
+    "leftArchive": "Left · Converted snapshots ({{unit}})",
+    "noRecordForDay": "No record that day",
+    "rightWallet": "Right · Wallet balance ({{unit}})",
     "scopes": {
       "accounts": "By account",
       "total": "Total"
     },
+    "sharedScale": "Same scale. Amounts are not added.",
     "subtitle": "Per-account series with gaps for missing days.",
     "subtitleTotal": "Total (sum) across selected accounts; values may be underestimated on days with incomplete coverage.",
-    "title": "Trend"
+    "title": "Trend",
+    "wallet": "Wallet"
   },
   "warnings": {
     "cashflowDisabled": {
-      "description": "Today's cashflow fetching is disabled and end-of-day capture is disabled. Enable either \"Show today cashflow\" or \"End-of-day capture\" to record income/outcome values.",
-      "title": "Income/outcome history will be empty"
+      "description": "Balances are still recorded. To record cash flow, turn on “Show Today's Cashflow” or “Automatic end-of-day refresh”."
     }
   }
 }

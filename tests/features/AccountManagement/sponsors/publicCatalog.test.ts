@@ -2,7 +2,7 @@ import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
-import { PORTUGUESE_BRAZIL_LANG } from "~/constants/i18n"
+import { PORTUGUESE_BRAZIL_LANG, RUSSIAN_LANG } from "~/constants/i18n"
 import { SITE_TYPES } from "~/constants/siteType"
 import { bundledSponsorCatalog } from "~/features/AccountManagement/sponsors/bundledCatalog"
 import { normalizeSponsorCatalog } from "~/features/AccountManagement/sponsors/catalog"
@@ -11,7 +11,10 @@ import {
   SPONSOR_CATALOG_SCHEMA_VERSION,
   SPONSOR_REMOTE_CATALOG_V5_URL,
 } from "~/features/AccountManagement/sponsors/constants"
-import { SPONSOR_CATALOG_SOURCES } from "~/features/AccountManagement/sponsors/types"
+import {
+  SPONSOR_CATALOG_SOURCES,
+  type SponsorCatalogNormalizationResult,
+} from "~/features/AccountManagement/sponsors/types"
 import { AuthTypeEnum } from "~/types"
 import legacySponsorCatalog from "~~/public/sponsor-catalog.json"
 import publicSponsorCatalogV4 from "~~/public/sponsor-catalog.v4.json"
@@ -30,30 +33,50 @@ function expectHttpsUrl(value: unknown) {
   expect(url.protocol).toBe("https:")
 }
 
+function expectOneCampaignPerSponsor(
+  result: SponsorCatalogNormalizationResult,
+) {
+  const ids = new Set(publicSponsorCatalogV5.items.map((item) => item.id))
+  expect(result.items.map((item) => item.id).sort()).toEqual([...ids].sort())
+
+  // Mutually exclusive campaigns report visibility skips and exhausted locale fallbacks.
+  for (const error of result.errors) {
+    expect(error).toMatch(
+      /^item [\w-]+ (?:locale [\w-]+ is outside its visibility constraints|has no valid localized campaign for [\w-]+)$/,
+    )
+  }
+}
+
 describe("public sponsor catalog artifacts", () => {
-  it("localizes every production sponsor for Brazilian Portuguese", () => {
-    publicSponsorCatalogs.forEach((catalog) => {
-      catalog.items.forEach((item) => {
-        expect(item.locales).toHaveProperty(PORTUGUESE_BRAZIL_LANG)
+  it.each([PORTUGUESE_BRAZIL_LANG, RUSSIAN_LANG])(
+    "localizes every production sponsor for %s",
+    (locale) => {
+      publicSponsorCatalogs.forEach((catalog) => {
+        catalog.items.forEach((item) => {
+          expect(item.locales).toHaveProperty(locale)
+        })
       })
-    })
-  })
+    },
+  )
 
-  it("selects Brazilian Portuguese campaigns from the runtime catalog", () => {
-    const result = normalizeSponsorCatalog(publicSponsorCatalogV5, {
-      locale: PORTUGUESE_BRAZIL_LANG,
-      now,
-      source: SPONSOR_CATALOG_SOURCES.Bundled,
-      currentVersion: "3.52.0",
-      browserFamily: "chromium",
-    })
+  it.each([PORTUGUESE_BRAZIL_LANG, RUSSIAN_LANG])(
+    "selects %s campaigns from the runtime catalog",
+    (locale) => {
+      const result = normalizeSponsorCatalog(publicSponsorCatalogV5, {
+        locale,
+        now,
+        source: SPONSOR_CATALOG_SOURCES.Bundled,
+        currentVersion: "3.52.0",
+        browserFamily: "chromium",
+      })
 
-    expect(result.errors).toEqual([])
-    expect(result.ok).toBe(true)
-    result.items.forEach((item) => {
-      expect(item.selectedLocale).toBe(PORTUGUESE_BRAZIL_LANG)
-    })
-  })
+      expect(result.ok).toBe(true)
+      expectOneCampaignPerSponsor(result)
+      result.items.forEach((item) => {
+        expect(item.selectedLocale).toBe(locale)
+      })
+    },
+  )
 
   it("keeps the V3 public catalog as a legacy artifact for old clients", () => {
     expect(legacySponsorCatalog.schemaVersion).toBe(3)
@@ -85,13 +108,12 @@ describe("public sponsor catalog artifacts", () => {
       locale: "zh-CN",
       now,
       source: SPONSOR_CATALOG_SOURCES.Remote,
-      currentVersion: "3.52.0",
+      currentVersion: "4.17.0",
       browserFamily: "chromium",
     })
 
-    expect(productionResult.errors).toEqual([])
     expect(productionResult.ok).toBe(true)
-    expect(productionResult.items.length).toBeGreaterThan(0)
+    expectOneCampaignPerSponsor(productionResult)
     productionResult.items.forEach((item) => {
       expect(item.schemaVersion).toBe(SPONSOR_CATALOG_SCHEMA_VERSION)
       expect(item.source).toBe(SPONSOR_CATALOG_SOURCES.Remote)

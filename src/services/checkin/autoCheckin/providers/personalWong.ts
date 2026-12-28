@@ -13,6 +13,7 @@ import {
 import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
 import { newApiFamilyRequests } from "~/services/apiService/newApiFamily/request"
 import type { WongCheckinStatusData } from "~/services/apiService/wong"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import type {
   AutoCheckinProvider,
   AutoCheckinProviderContext,
@@ -117,6 +118,7 @@ const getStatus: NonNullable<AutoCheckinProvider["getStatus"]> = async ({
     request ??
     (account
       ? {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: account.site_url,
           accountId: account.id,
           cookieAuthSessionCookie: account.cookieAuth?.sessionCookie,

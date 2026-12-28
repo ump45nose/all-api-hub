@@ -14,7 +14,27 @@ export function openNativeKeyEditor(
   },
 ): Promise<Locator>
 
+export function setNativeKeyEditorDateTime(
+  page: Page,
+  trigger: Locator,
+  value: string,
+): Promise<void>
+
 export function submitNativeKeyEditor(
   page: Page,
   options?: { timeoutMs?: number; waitForClose?: boolean },
+): Promise<void>
+
+export function selectNativeKeyMultiSelectValues(
+  editor: Locator,
+  options: {
+    field: string | RegExp
+    values: readonly string[]
+    timeoutMs?: number
+  },
+): Promise<void>
+
+export function clearNativeKeyMultiSelect(
+  editor: Locator,
+  options: { field: string | RegExp },
 ): Promise<void>

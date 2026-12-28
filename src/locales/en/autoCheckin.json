@@ -2,7 +2,10 @@
   "description": "Check in eligible accounts on a schedule, review completed runs and retry failed tasks.",
   "execution": {
     "actions": {
+      "checkOnSite": "Check on site",
+      "continueOnPage": "Continue on check-in page",
       "devModeHint": "Dev mode: action buttons are always shown for testing.",
+      "openAccountCheckInPage": "Open account check-in page",
       "openExternal": "External check-in",
       "openFailedManual": "Open check-in pages for all accounts with failed auto check-ins",
       "openManual": "Manual sign-in",
@@ -10,6 +13,29 @@
       "retryAccount": "Retry",
       "verifyStatus": "Verify status"
     },
+    "awards": {
+      "amountUnknown": "Amount unknown · {{asset}}",
+      "credited": "Credited",
+      "details": "Award details",
+      "entitlement": "Entitlement award",
+      "exchangedFrom": "Exchanged from {{event}}",
+      "fulfillmentUnknown": "Fulfillment unknown",
+      "giftCredit": "Gift credit",
+      "noExpiry": "No expiry",
+      "observedAt": "Observed {{date}}",
+      "pendingRedemption": "Pending redemption",
+      "redeemed": "Redeemed",
+      "restrictions": {
+        "eligibleGroupsOnly": "Eligible groups only",
+        "nonTransferable": "Cannot be transferred",
+        "nonWithdrawable": "Cannot be withdrawn"
+      },
+      "targetUnknown": "Award destination unknown",
+      "title": "Confirmed awards",
+      "unknownAsset": "Unknown asset",
+      "wallet": "Wallet award"
+    },
+    "browserSessionReconnect": "The browser session could not be verified. To reconnect, edit this account and select “{{action}}”. {{message}}",
     "debug": {
       "evaluateUiOpenPretrigger": "Dev: Evaluate if 'Pre-trigger today's check-in when UI opens' conditions are met",
       "resetLastDailyRunDay": "Dev: Clear 'Daily check-in already run today' flag",
@@ -62,13 +88,16 @@
       "uncertain": "Pending confirmation"
     },
     "hints": {
+      "authorizationVerification": "Select Retry, then complete verification in the {{provider}} window to continue check-in.",
       "invalidAccessToken": "Solution: The Access Token may have expired. Please log in to the site again, then in 'Account Management → Edit Account', automatically re-identify/refresh the Access Token. If this issue still occurs after automatic identification, please manually obtain and modify the Access Token.",
-      "manualVerificationRequired": "Try clicking \"Open site\" first, then complete login, Turnstile, PoW, or other basic verification on the site so the browser has a valid session before retrying auto check-in. If it still fails repeatedly after verification, the current auto check-in flow may not support this site yet, so use manual sign-in for now.",
+      "manualVerificationRequired": "Open the site and let automatic checks finish. Complete any manual challenge yourself. If you’ve already checked in today, don’t submit again.",
       "noTabWithId": "Tip: Don't close any tab/window opened automatically by the extension. The extension will close them after a short time. If you must close them manually, wait at least 1 minute before closing.",
+      "oauthVerification": "Next time you check in, complete verification in the {{provider}} window.",
       "openExternalCheckIn": "Open unchecked external check-ins by default. Ctrl/Cmd opens all; Shift opens in a new window.",
       "openFailedManualNewWindow": "Open the site check-in page for every account whose latest auto check-in failed. Shift-click to open them in a new window.",
       "siteTypeCheckinUnsupported": "Solution: in 'Account Management → Edit Account', confirm the site type matches the real site. A page title can be a generic shell (New API, for example) while the deployment itself runs a different backend, so auto-detection can pick the wrong type. If the type was auto-detected, log back into the target site and detect again, or pick the correct type yourself, then run once more. If the type is right and check-in still fails, the site likely does not support automatic check-in yet — use 'Open site' or 'Manual sign-in' instead.",
-      "siteTypeMismatch": "This site matches {{suggestedType}}, which differs from the selected Site Type {{storedType}}. Set the Site Type in 'Edit Account' to {{suggestedType}}, then run again."
+      "siteTypeMismatch": "This site matches {{suggestedType}}, which differs from the selected Site Type {{storedType}}. Set the Site Type in 'Edit Account' to {{suggestedType}}, then run again.",
+      "uncertainReconciliationUnavailable": "The request was sent, confirmation is unavailable, and no retry was performed. Check the site before trying again."
     },
     "manualTitle": "Batch Check-in",
     "pagination": {
@@ -77,10 +106,7 @@
       "rowsPerPage": "Rows per page",
       "summary": "Showing {{start}}–{{end}} of {{total}}"
     },
-    "refresh": "Refresh",
-    "reward": {
-      "title": "Reward for this check-in"
-    },
+    "retryStatusLoad": "Retry loading results",
     "runNow": "Run now",
     "statistics": {
       "result": "Result"
@@ -92,6 +118,7 @@
       "success": "Checked in this run",
       "uncertain": "Pending confirmation"
     },
+    "statusLoadError": "Could not load check-in results. Retry to refresh; any results still shown are from the last successful load.",
     "table": {
       "accountName": "Account Name",
       "actions": "Actions",
@@ -99,7 +126,9 @@
       "status": "Status",
       "time": "Time"
     },
-    "title": "Auto Check-in"
+    "title": "Auto Check-in",
+    "uncertainUnavailable": "Request sent, but confirmation is unavailable. No retry was performed to avoid a duplicate.",
+    "uncertainUnknown": "Request sent, but the result is still uncertain. Verify the status or open the site before trying again."
   },
   "manualDescription": "Manually check in eligible accounts in batches, review completed runs and retry failed tasks.",
   "messages": {
@@ -121,6 +150,7 @@
       "retryFailed": "Retry failed: {{error}}",
       "runFailed": "Failed to run auto check-in: {{error}}",
       "statusVerificationFailed": "We couldn't verify the selected check-in status. Try again or open the account site.",
+      "statusVerificationMethodChanged": "The check-in method has changed. This result belongs to the previous method.",
       "statusVerificationNotSaved": "The check-in status was read but could not be saved",
       "statusVerificationUnsupported": "This check-in method cannot read today's status",
       "uiOpenPretriggerDidNotStart": "UI-open pre-trigger did not start: {{reason}}",
@@ -152,6 +182,119 @@
       "settingsSaved": "Auto check-in settings have been saved.",
       "statusVerified": "The selected check-in status was verified.",
       "uiOpenPretriggerEligible": "UI-open pre-trigger is eligible."
+    },
+    "warning": {
+      "quickWebsiteCheckIn": "Check in on the website. In {{page}} → {{results}}, choose {{more}} → {{verify}} on this account’s row.",
+      "runCompletedPendingConfirmation": "Some check-ins are pending confirmation. See the results for details.",
+      "runCompletedWithFailures": "Auto check-in finished with failures. See the results for details.",
+      "websiteCheckInPending": "No check-in recorded for today."
+    }
+  },
+  "methods": {
+    "a6ApiFreeToken": {
+      "description": "Claims the Free Tokens daily check-in that unlocks today’s free models. The site’s slider verification is solved automatically and the result is confirmed by reading the site status.",
+      "name": "{{source}} Free Tokens daily check-in"
+    },
+    "bizDecipherFreeGift": {
+      "description": "Only claims the daily free gift. Draws that cost points or balance are available on the site.",
+      "name": "{{source}} daily free gift"
+    },
+    "daily": {
+      "description": "This method uses the third-party {{source}} check-in protocol and only works on deployments that support it.",
+      "name": "{{source}} daily check-in"
+    },
+    "freeGgAllowance": {
+      "description": "Claims the daily allowance, resetting at midnight UTC+8. Visiting the site or refreshing the account can also claim it. The ledger is checked first to avoid claiming again.",
+      "name": "Daily allowance from {{source}}"
+    },
+    "generic": {
+      "name": "Daily check-in"
+    },
+    "hanhegufei": {
+      "hold": "Your previous check-in is under review. Try again once the site confirms it.",
+      "ineligible": "This account is currently ineligible for check-in. Contact the site administrator for details.",
+      "migration": "Check-in will open after the site finishes migrating previous records."
+    },
+    "infistar": {
+      "blocked": "This account cannot claim this reward.",
+      "checked": "The last check found a completed daily check-in.",
+      "description": "The extension reads the Rewards Center status and claims an eligible daily reward automatically. After saving, the check-in icon in the account list opens the Rewards Center by default. A custom check-in page takes priority.",
+      "exhausted": "The monthly rewards pool is empty. It resets on the first of next month.",
+      "manual": "Daily check-in is available.",
+      "paymentRequired": "The Rewards Center requires a qualifying payment on the official site. Redeem codes and promotional credits do not count."
+    },
+    "kakouAi": {
+      "assistanceOff": "Check in on the rewards page or choose “Wait for me to verify” for this account.",
+      "description": "Sign in to Kakou AI in this browser. With web assistance on, the extension clicks the check-in button on the rewards page. A web claim uses today’s opportunity. The desktop app may offer more."
+    },
+    "login": {
+      "description": "Sign in to {{source}} and verify the check-in result.",
+      "name": "{{source}} login check-in"
+    },
+    "sources": {
+      "a6Api": "A6API",
+      "agentRouter": "Agent Router",
+      "aiRouter": "AI-ROUTER",
+      "apiKeyCasa": "ApiKey Casa",
+      "baiApi": "Bai API",
+      "bizDecipher": "BizDecipher",
+      "chatflows": "ChatflowsAI",
+      "clawhud": "Clawhud",
+      "daigua": "DaiGua",
+      "denxio": "Denxio",
+      "freeApi": "Luna",
+      "freeGg": "FreeGG",
+      "geniusProgrammer": "Genius Programmer Relay",
+      "gogogo": "Qingxiang AI",
+      "guguga": "GuGuGa API",
+      "hanhegufei": "Hanhegufei",
+      "hiyo": "Hiyo Free",
+      "hqb": "Huaqiangbei AI",
+      "hubway": "HUBWAY",
+      "huihui": "Huihui Cloud",
+      "infistar": "Infistar",
+      "jarvisAi": "JarvisAI",
+      "kakouAi": "Kakou AI",
+      "linxi": "100xLabs",
+      "loxo": "Loxo",
+      "nbapi": "NBAPI",
+      "nexavlinks": "NexaVlinks",
+      "omniAi": "OmniAi",
+      "openMinds": "OpenMinds",
+      "sidrune": "Sidrune",
+      "sub2apiPro": "Sub2API Pro",
+      "suixiang": "Suixiang",
+      "tokenFuture": "TokenFuture",
+      "toolcode": "ToolCode",
+      "vc": "VC",
+      "wuxiankeneng": "Wuxiankeneng",
+      "xiaobaiCode": "Xiaobai Code",
+      "xingchi": "Xingchi",
+      "xingya": "Xingya",
+      "xishuApi": "Xishu API",
+      "xmiaom": "Xmiaom",
+      "ybo": "YBO",
+      "zdxjl": "ZDXJL"
+    },
+    "stellaisle": {
+      "monthlyRecharge": "This site requires a top-up of any amount this month to unlock daily check-in."
+    },
+    "vcGift": {
+      "description": "Rewards go to the gift wallet for eligible groups only. They cannot be withdrawn or transferred. If security verification is required, check in on the site dashboard."
+    },
+    "websiteCheckIn": {
+      "description": "The extension checks your status. Check in yourself on {{source}}."
+    },
+    "wuxiankeneng": {
+      "alreadyCheckedOn": "Attempted on {{day}}. The site reported an existing check-in.",
+      "completed": "All 7 daily rewards have been claimed.",
+      "creditLabel": "{{source}} credit (CNY)",
+      "creditUnit": "CNY credit",
+      "description": "The first check-in starts a 7-day campaign, available once per account. Missing a day ends it. Choose an automatic check-in window that does not cross Beijing midnight, when the day resets.",
+      "ended": "This campaign has ended. Automatic check-in will not run for this account.",
+      "missed": "A missed day ended this check-in campaign.",
+      "unconfirmed": "{{reason}} Today's check-in could not be confirmed.",
+      "unconfirmedOn": "{{reason}} The check-in for {{day}} could not be confirmed."
     }
   },
   "personalGroup": {
@@ -170,16 +313,36 @@
   },
   "providerFallback": {
     "alreadyCheckedToday": "Already checked in today",
+    "authorizationVerification": "{{provider}} verification blocked sign-in to AgentRouter.",
+    "checkinAppRequired": "The site declined check-in. Check your eligibility in the official app.",
     "checkinFailed": "Check-in failed and the site did not say why. Try again later, or check in manually.",
+    "checkinRulesConfirmation": "Review the check-in rules on the site. If you agree, confirm and check in there, then refresh your account in the extension. {{checkInUrl}}",
+    "checkinSessionUnconfirmed": "Check-in unconfirmed. Sign in to the site with this account and check the record for the attempted date before retrying.",
     "checkinSuccessful": "Check-in successful",
-    "endpointNotSupported": "This site has no check-in method the extension can use, which usually means the account's Site Type does not match the real site.",
+    "checkinVerificationLimited": "The site temporarily limited verification attempts{{cooldown}}. Try again later on the check-in page. {{checkInUrl}}",
+    "checkinVerificationMinutes": " ({{cooldown}} min)",
+    "checkinVerificationRequired": "Complete verification on the check-in page. Check today’s record, then refresh the account in the extension. {{checkInUrl}}",
+    "checkinVerificationSeconds": " ({{cooldown}} s)",
+    "creditDelayed": "Check-in succeeded. Credits will arrive later.",
+    "dailyLoginCookie": "Sign in to the site again today with this account. In Edit account, import the current session. Save and retry check-in.",
+    "dailyLoginRequired": "Sign in to the site again today with this account. In Edit account, import the current session for Cookie authentication or set up login for token authentication. Save and retry check-in.",
+    "dailyLoginToken": "Sign in to the site again today with this account. In Edit account, set up a login method. Save and retry check-in.",
+    "dashboardSessionRequired": "Check-in requires a website session for this account. Edit the account to use Cookie Authentication or set up login.",
+    "endpointNotSupported": "A request made during check-in reached an unavailable or unsupported endpoint. Open the site to check its login and check-in flow; include a fresh execution report if the problem persists.",
+    "linuxDoLogin": "AgentRouter sign-in stopped at the Linux DO login page. Sign in to Linux DO in this browser, then retry.",
+    "linuxDoTimeout": "AgentRouter did not confirm sign-in via Linux DO in time. Check your Linux DO session and today’s check-in before retrying.",
     "loginProviderRequired": "Account login not configured. Edit the account to configure login for check-in.",
+    "nativePageClickUnconfirmed": "The extension could not confirm whether it clicked the check-in button. Check today’s record on the check-in page to avoid submitting twice. {{checkInUrl}}",
     "nativePageIdentityMismatch": "The check-in page opened for this site was signed in as a different account, not the account you are checking in. Sign in to this site with that account, then retry: {{checkInUrl}}",
     "nativePageIdentityMissing": "The extension opened this site's check-in page but could not tell which account was signed in. Sign in to this site with the account you are checking in, then retry; if this keeps happening, re-detect the account in its Edit dialog: {{checkInUrl}}",
     "nativePageStatusUnconfirmed": "Check-in is not confirmed. The extension clicked check-in, but could not find a record for today. Open the check-in page to check; if you are still not checked in, complete check-in there: {{checkInUrl}}",
     "nativePageTargetNotFound": "No check-in button was found on this site's check-in page (the page may still be loading, or the site has changed). Open that page and check in manually: {{checkInUrl}}",
     "nativePageTriggerFailed": "The extension could not click the check-in button on this site's check-in page (the page may be slow, or the action was temporarily limited). Open that page and check in manually: {{checkInUrl}}",
-    "nativePageVerificationRequired": "Human verification blocked check-in and was not detected as completed before the wait ended. Open the check-in page, finish the captcha, and confirm today’s check-in. If the extension still shows the old status, retry: {{checkInUrl}}",
+    "nativePageVerificationRequired": "Human verification blocked check-in. The wait ended before verification was confirmed. Continue on the check-in page and confirm today’s check-in there. {{checkInUrl}}",
+    "oauthPreparationFailed": "Check-in stopped before third-party sign-in could start. Try again later, or open the site and check in manually.",
+    "oauthVerification": "Sign-in was blocked by human verification in the {{provider}} window.",
+    "openMindsFull": "The daily balance was full at check-in.",
+    "openMindsFullHint": "Your daily balance is full. Use some and claim again later today.",
     "relayForBenefits": "Benefits received: {{details}}",
     "relayForMakeup": "Today has no claim available. Choose makeup dates on the official calendar: {{url}}",
     "relayForPartial": "Claimed {{completed}} of {{total}} campaigns. Remaining result: {{error}}",
@@ -189,7 +352,14 @@
     "turnstileBrowserRelayUnavailable": "Automatic Turnstile verification needs the local Browser Relay service, which is unavailable. This check-in is unconfirmed: {{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "Another account is already signed in to this site, so the extension needs an Incognito window to open this account's check-in page, but it is not allowed to run in Incognito. Allow the extension in Incognito from your browser's extension settings and retry, or complete the verification on the check-in page yourself: {{checkInUrl}}",
     "turnstileManualRequired": "The extension attempted Cloudflare Turnstile in the signed-in page, but the site returned no valid verification result. This check-in is unconfirmed: {{checkInUrl}}",
-    "unknownError": "Something went wrong. Try again later."
+    "unknownError": "Something went wrong. Try again later.",
+    "verificationAssistanceDisabled": "Human verification is required. Open the check-in page to complete it: {{checkInUrl}}"
+  },
+  "providerJarvisAi": {
+    "capped": "Checked in. You reached the check-in credit limit. Your streak continues.",
+    "disabled": "JarvisAI has disabled this account.",
+    "noCredit": "No credit added",
+    "partial": "Checked in. You received partial credit up to the limit. Your streak continues."
   },
   "providerWong": {
     "checkinDisabled": "Check-in feature is disabled"
@@ -199,8 +369,8 @@
     "label": "Automatic check-in risk notice"
   },
   "settings": {
-    "continueWhenVerificationRequired": "Try check-in on the page when verification blocks it",
-    "continueWhenVerificationRequiredDesc": "Off by default. When enabled, this only tries opening the page and clicking check-in. You will usually still need to complete a CAPTCHA yourself; success is not guaranteed. Enable reminders under “Website verification assistance → When verification needs you”. When off, this check-in attempt ends without opening the page. Each account can override this setting.",
+    "continueWhenVerificationRequired": "Continue check-in when manual verification is needed",
+    "continueWhenVerificationRequiredDesc": "Off by default. You can override this per account. When on, the extension opens or keeps the check-in page open while you verify. Automatic verification is still attempted when off.",
     "deterministicTimeDesc": "Pick the exact time (HH:mm) to start check-in when deterministic mode is enabled.",
     "deterministicTimeTitle": "Deterministic time",
     "enable": "Enable auto check-in",
@@ -242,18 +412,23 @@
     "checkin_unconfirmed": "Check-in not confirmed; check today’s record on the site.",
     "credentials_missing": "Sign-in credentials are missing. Update or re-detect the account in its Edit dialog.",
     "detection_disabled": "Check-in detection is off for this account.",
+    "device_claimed_today": "This device has already claimed today’s reward. This account has not checked in.",
+    "endpoint_unavailable": "Check-in request endpoint unavailable",
     "execution_context_invalid": "This run could not get a usable signed-in session. Start the check-in again.",
     "login_provider_in_use": "This login method is already used by another AgentRouter account. Pick another or adjust that account.",
     "login_provider_required": "Account login not configured. Edit the account to configure login for check-in.",
+    "manual_checkin_required": "Check in on the website, then choose More → Verify status.",
     "manual_verification_required": "Human verification needs your action on the site.",
     "method_disabled": "This site currently has check-in turned off.",
     "method_not_matched": "The check-in method no longer matches this site. Re-detect it.",
     "method_unavailable": "The selected check-in method is unavailable. Re-detect it.",
     "method_unsupported": "This site does not support the selected check-in method. Re-detect or pick another.",
+    "mutation_outcome_unknown": "Check-in unconfirmed. Check the record for the attempted date before retrying.",
     "network_error": "The network connection failed and check-in did not finish. Check your connection and retry.",
     "no_available_method": "No built-in check-in method available. Use an external check-in URL or request support.",
     "no_provider": "This account's site type does not support auto check-in yet.",
     "no_selected_method": "No check-in method is selected. Re-detect or select one in the account's Edit dialog.",
+    "origin_rejected": "The site rejected the origin of this check-in request. Check today’s status on the site and check in manually if needed.",
     "permission_denied": "The site refused the check-in. Sign in to the site again and retry.",
     "session_busy": "Another login is already in progress. Try again later.",
     "site_ineligible": "The site’s check-in eligibility requirements are unmet",
@@ -271,7 +446,8 @@
       "methodSelected": "Selected",
       "pending": "Pending",
       "providerAvailable": "Available",
-      "providerUnavailable": "Unavailable"
+      "providerUnavailable": "Unavailable",
+      "statusOnly": "Status check only"
     },
     "description": "Shows the account readiness recorded by the latest run. Pending accounts join check-in when you click \"Run now\" or when the scheduled time arrives.",
     "filters": {
@@ -292,6 +468,7 @@
       "statusAll": "All latest statuses",
       "statusLabel": "Filter by latest status"
     },
+    "manualRewardUnconfirmed": "Reward eligibility is unconfirmed. Detect the check-in method again.",
     "table": {
       "autoCheckin": "Auto check-in",
       "lastResult": "Updated",
@@ -326,7 +503,6 @@
     }
   },
   "uiOpenPretrigger": {
-    "close": "Close",
     "completedToast": "Auto check-in: {{success}} checked in · {{alreadyChecked}} already checked in · {{skipped}} skipped.",
     "dialogDescription": "Today's scheduled daily run was triggered early when the UI opened.",
     "dialogTitle": "Auto check-in finished",

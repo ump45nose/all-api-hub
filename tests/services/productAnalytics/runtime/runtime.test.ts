@@ -256,6 +256,38 @@ describe("product analytics runtime", () => {
     expect(stateMocks.setLastSettingsSnapshotAt).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ProductAnalyticsMessageTypes.TrackSettingsSnapshot,
+    ProductAnalyticsMessageTypes.TrackSiteEcosystemSnapshot,
+  ])(
+    "bounds concurrent and restarted %s captures during a local write outage",
+    async (type) => {
+      stateMocks.setLastSettingsSnapshotAt.mockResolvedValue(false)
+      stateMocks.setLastSiteEcosystemSnapshotAt.mockResolvedValue(false)
+      const responses = await Promise.all(
+        Array.from({ length: 10 }, () =>
+          handleProductAnalyticsMessage(type, {}),
+        ),
+      )
+      expect(responses.filter((response) => response.success)).toHaveLength(1)
+      expect(captureMock).toHaveBeenCalledTimes(1)
+
+      vi.resetModules()
+      const restarted =
+        await import("~/services/productAnalytics/runtime/runtime")
+      await expect(
+        restarted.handleProductAnalyticsMessage(type, {}),
+      ).resolves.toEqual({ success: false })
+      expect(captureMock).toHaveBeenCalledTimes(1)
+
+      vi.advanceTimersByTime(3 * 24 * 60 * 60 * 1000)
+      await expect(
+        restarted.handleProductAnalyticsMessage(type, {}),
+      ).resolves.toEqual({ success: true })
+      expect(captureMock).toHaveBeenCalledTimes(2)
+    },
+  )
+
   it("captures only one auto check-in config snapshot for concurrent requests", async () => {
     let capturedAt: number | undefined
     stateMocks.getState.mockImplementation(async () => ({
@@ -347,9 +379,8 @@ describe("product analytics runtime", () => {
     ).resolves.toEqual({ success: true })
 
     vi.resetModules()
-    const restartedRuntime = await import(
-      "~/services/productAnalytics/runtime/runtime"
-    )
+    const restartedRuntime =
+      await import("~/services/productAnalytics/runtime/runtime")
     await expect(
       restartedRuntime.handleProductAnalyticsMessage(
         ProductAnalyticsMessageTypes.TrackAutoCheckinConfigSnapshot,
@@ -668,15 +699,24 @@ describe("product analytics runtime", () => {
 
     expect(captureMock).toHaveBeenCalledTimes(2)
     expect(stateMocks.setLastSiteEcosystemSnapshotAt).not.toHaveBeenCalled()
+    vi.resetModules()
+    const restarted =
+      await import("~/services/productAnalytics/runtime/runtime")
+    await expect(
+      restarted.handleProductAnalyticsMessage(
+        ProductAnalyticsMessageTypes.TrackSiteEcosystemSnapshot,
+        {},
+      ),
+    ).resolves.toEqual({ success: false })
+    expect(captureMock).toHaveBeenCalledTimes(2)
   })
 
   it("logs startup site ecosystem snapshot failures in dev builds", async () => {
     getAllAccountsMock.mockRejectedValueOnce(new Error("accounts unavailable"))
     mockIsDevBuild.mockReturnValue(true)
 
-    const { triggerStartupSiteEcosystemSnapshot } = await import(
-      "~/services/productAnalytics/runtime/runtime"
-    )
+    const { triggerStartupSiteEcosystemSnapshot } =
+      await import("~/services/productAnalytics/runtime/runtime")
 
     triggerStartupSiteEcosystemSnapshot()
     await vi.runAllTimersAsync()
@@ -691,9 +731,8 @@ describe("product analytics runtime", () => {
     stateMocks.getState.mockRejectedValueOnce(new Error("state unavailable"))
     mockIsDevBuild.mockReturnValue(true)
 
-    const { triggerStartupSettingsSnapshot } = await import(
-      "~/services/productAnalytics/runtime/runtime"
-    )
+    const { triggerStartupSettingsSnapshot } =
+      await import("~/services/productAnalytics/runtime/runtime")
 
     triggerStartupSettingsSnapshot()
     await vi.runAllTimersAsync()
@@ -704,24 +743,28 @@ describe("product analytics runtime", () => {
     )
   })
 
-  it("logs startup shield bypass summary failures in dev builds", async () => {
-    mockIsDevBuild.mockReturnValue(true)
-    stateMocks.getShieldBypassSummaryState.mockRejectedValueOnce(
-      new Error("shield summary unavailable"),
-    )
+  it.each([false, true])(
+    "contains startup shield bypass summary failures (dev: %s)",
+    async (dev) => {
+      mockIsDevBuild.mockReturnValue(dev)
+      stateMocks.getShieldBypassSummaryState.mockRejectedValueOnce(
+        new Error("shield summary unavailable"),
+      )
 
-    const { triggerStartupShieldBypassDailySummary } = await import(
-      "~/services/productAnalytics/runtime/runtime"
-    )
+      const { triggerStartupShieldBypassDailySummary } =
+        await import("~/services/productAnalytics/runtime/runtime")
 
-    triggerStartupShieldBypassDailySummary()
-    await vi.runAllTimersAsync()
+      triggerStartupShieldBypassDailySummary()
+      await vi.runAllTimersAsync()
 
-    expect(mockLoggerDebug).toHaveBeenCalledWith(
-      "Product analytics shield bypass summary failed",
-      expect.any(Error),
-    )
-  })
+      if (dev)
+        expect(mockLoggerDebug).toHaveBeenCalledWith(
+          "Product analytics shield bypass summary failed",
+          expect.any(Error),
+        )
+      else expect(mockLoggerDebug).not.toHaveBeenCalled()
+    },
+  )
 
   it("logs startup sponsor recommendations summary failures in dev builds", async () => {
     mockIsDevBuild.mockReturnValue(true)
@@ -729,9 +772,8 @@ describe("product analytics runtime", () => {
       new Error("sponsor summary unavailable"),
     )
 
-    const { triggerStartupSponsorRecommendationsDailySummary } = await import(
-      "~/services/productAnalytics/runtime/runtime"
-    )
+    const { triggerStartupSponsorRecommendationsDailySummary } =
+      await import("~/services/productAnalytics/runtime/runtime")
 
     triggerStartupSponsorRecommendationsDailySummary()
     await vi.runAllTimersAsync()
@@ -740,6 +782,57 @@ describe("product analytics runtime", () => {
       "Product analytics sponsor recommendations summary failed",
       expect.any(Error),
     )
+  })
+
+  it("restarts account observation independently of the preference listener", async () => {
+    const addListener = vi.spyOn(fakeBrowser.storage.onChanged, "addListener")
+    const cleanupAccount = setupProductAnalyticsAccountChangeListener()
+    const cleanupPreferences = setupProductAnalyticsPreferencesChangeListener()
+    const oldAccountHandler = atIndex(addListener.mock.calls, 0)[0]
+    const preferencesHandler = atIndex(addListener.mock.calls, 1)[0]
+    oldAccountHandler({ site_accounts: {} }, "local")
+    preferencesHandler({ user_preferences: {} }, "local")
+    cleanupAccount()
+    const cleanupRestartedAccount = setupProductAnalyticsAccountChangeListener()
+    const restartedHandler = atIndex(addListener.mock.calls, 2)[0]
+    cleanupAccount()
+    expect(setupProductAnalyticsAccountChangeListener()).toBe(
+      cleanupRestartedAccount,
+    )
+    expect(addListener).toHaveBeenCalledTimes(3)
+    oldAccountHandler({ site_accounts: {} }, "local")
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(captureMock).toHaveBeenCalledTimes(1)
+    expect(captureMock).toHaveBeenCalledWith(
+      PRODUCT_ANALYTICS_EVENTS.SettingsSnapshotCaptured,
+      expect.any(Object),
+    )
+    restartedHandler({ site_accounts: {} }, "local")
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(captureMock).toHaveBeenCalledTimes(2)
+    expect(captureMock).toHaveBeenLastCalledWith(
+      PRODUCT_ANALYTICS_EVENTS.SiteEcosystemSnapshot,
+      expect.any(Object),
+    )
+    cleanupPreferences()
+    cleanupRestartedAccount()
+  })
+
+  it("can start observing accounts after the storage event API becomes available", () => {
+    const addListener = vi.spyOn(fakeBrowser.storage.onChanged, "addListener")
+    ;(globalThis as any).browser = { storage: {} }
+    const cleanupUnavailable = setupProductAnalyticsAccountChangeListener()
+    expect(addListener).not.toHaveBeenCalled()
+
+    ;(globalThis as any).browser = originalBrowser
+    const cleanup = setupProductAnalyticsAccountChangeListener()
+    try {
+      cleanupUnavailable()
+      expect(addListener).toHaveBeenCalledOnce()
+      expect(setupProductAnalyticsAccountChangeListener()).toBe(cleanup)
+    } finally {
+      cleanup()
+    }
   })
 
   it("debounces local account storage changes and cleanup removes the listener", async () => {

@@ -2,7 +2,10 @@
   "description": "依排程為符合條件的帳號簽到，查看已執行紀錄並重試失敗任務。",
   "execution": {
     "actions": {
+      "checkOnSite": "Check on site",
+      "continueOnPage": "在簽到頁面繼續",
       "devModeHint": "開發模式：為便於測試，操作按鈕將始終顯示。",
+      "openAccountCheckInPage": "開啟帳號簽到頁",
       "openExternal": "外部簽到",
       "openFailedManual": "開啟全部失敗帳號的簽到頁",
       "openManual": "手動簽到",
@@ -10,6 +13,29 @@
       "retryAccount": "重新嘗試",
       "verifyStatus": "驗證狀態"
     },
+    "awards": {
+      "amountUnknown": "金額未知 · {{asset}}",
+      "credited": "已入帳",
+      "details": "獎勵詳情",
+      "entitlement": "權益獎勵",
+      "exchangedFrom": "兌換來源：{{event}}",
+      "fulfillmentUnknown": "兌現狀態未知",
+      "giftCredit": "贈金",
+      "noExpiry": "無到期時間",
+      "observedAt": "觀測於 {{date}}",
+      "pendingRedemption": "待兌換",
+      "redeemed": "已兌換",
+      "restrictions": {
+        "eligibleGroupsOnly": "僅限符合條件的群組使用",
+        "nonTransferable": "不可轉贈",
+        "nonWithdrawable": "不可提領"
+      },
+      "targetUnknown": "獎勵去向未知",
+      "title": "已確認獎勵",
+      "unknownAsset": "未知資產",
+      "wallet": "錢包獎勵"
+    },
+    "browserSessionReconnect": "無法確認瀏覽器工作階段是否有效。如需重新連線，請編輯帳號並選取「{{action}}」。{{message}}",
     "debug": {
       "evaluateUiOpenPretrigger": "開發：解釋“開啟介面時提前觸發今日簽到”是否滿足條件",
       "resetLastDailyRunDay": "開發：清除“今天已執行過每日簽到”標記",
@@ -60,13 +86,16 @@
       "uncertain": "待確認"
     },
     "hints": {
+      "authorizationVerification": "請點選「重新嘗試」，在 {{provider}} 授權視窗完成人機驗證，擴充功能會繼續簽到。",
       "invalidAccessToken": "解決方案：Access Token 可能已失效。請重新登入該站點，然後在「帳號管理 → 編輯帳號」中重新自動識別/重新整理 Access Token；如自動識別後仍出現此問題，請手動獲取並修改 Access Token。",
-      "manualVerificationRequired": "建議先點擊「開啟網站」，在站點頁面完成登入、Turnstile/PoW 等基礎驗證，讓瀏覽器建立有效工作階段後再重試自動簽到。如果完成驗證後仍多次失敗，可能是目前自動簽到流程尚未適配該站點，請暫時改用手動簽到。",
+      "manualVerificationRequired": "開啟網站等候自動驗證。如需手動驗證，請本人操作。已簽到請勿重複送出。",
       "noTabWithId": "提示：請不要關閉擴充套件自動建立的標籤頁/視窗，擴充套件會在一段時間後自動關閉。如需手動關閉，請至少等待 1 分鐘後再關閉。",
+      "oauthVerification": "下次簽到時，請在 {{provider}} 授權視窗中完成人機驗證。",
       "openExternalCheckIn": "預設僅開啟今日未開啟過的外部簽到；Ctrl/Cmd 開啟全部；Shift 在新視窗開啟。",
       "openFailedManualNewWindow": "開啟最近一次自動簽到失敗的全部帳號所對應的站點簽到頁。按住 Shift 點擊可在新視窗中開啟。",
       "siteTypeCheckinUnsupported": "解決方案：先到「帳號管理 → 編輯帳號」確認「站點型別」與實際站點一致。站點頁面的標題可能只是通用的外殼（例如都寫著 New API），而站點自身宣告的名稱與協定並不相同，因此自動識別有可能選錯型別。若先前是自動識別的結果，可在目標站點重新登入後再重新識別，或直接選正確型別，再執行一次。若確認站點型別正確但仍失敗，表示該站點目前可能尚未適配自動簽到，請改用「開啟網站」或「手動簽到」處理。",
-      "siteTypeMismatch": "該站點本身對應「{{suggestedType}}」，而帳號目前是「{{storedType}}」。請在「編輯帳號」把站點型別改為「{{suggestedType}}」後重試。"
+      "siteTypeMismatch": "該站點本身對應「{{suggestedType}}」，而帳號目前是「{{storedType}}」。請在「編輯帳號」把站點型別改為「{{suggestedType}}」後重試。",
+      "uncertainReconciliationUnavailable": "The request was sent, confirmation is unavailable, and no retry was performed. Check the site before trying again."
     },
     "manualTitle": "批量簽到",
     "pagination": {
@@ -75,10 +104,7 @@
       "rowsPerPage": "每頁顯示",
       "summary": "顯示第 {{start}}–{{end}} 筆，共 {{total}} 筆"
     },
-    "refresh": "重新整理",
-    "reward": {
-      "title": "本次簽到獎勵"
-    },
+    "retryStatusLoad": "重新讀取結果",
     "runNow": "立即執行",
     "statistics": {
       "result": "執行結果"
@@ -90,6 +116,7 @@
       "success": "本次簽到成功",
       "uncertain": "待確認"
     },
+    "statusLoadError": "無法讀取簽到結果。請重試重新整理；仍顯示的結果來自上次成功讀取。",
     "table": {
       "accountName": "帳號名稱",
       "actions": "操作",
@@ -97,7 +124,9 @@
       "status": "狀態",
       "time": "時間"
     },
-    "title": "自動簽到"
+    "title": "自動簽到",
+    "uncertainUnavailable": "Request sent, but confirmation is unavailable. No retry was performed to avoid a duplicate.",
+    "uncertainUnknown": "Request sent, but the result is still uncertain. Verify the status or open the site before trying again."
   },
   "manualDescription": "手動為符合條件的帳號批次簽到，查看已執行紀錄並重試失敗任務。",
   "messages": {
@@ -119,6 +148,7 @@
       "retryFailed": "重新嘗試失敗：{{error}}",
       "runFailed": "執行自動簽到失敗：{{error}}",
       "statusVerificationFailed": "無法驗證所選簽到狀態。請重試或開啟帳號網站。",
+      "statusVerificationMethodChanged": "簽到方式已變更，這筆記錄僅適用於原來的方式。",
       "statusVerificationNotSaved": "簽到狀態已讀取，但沒有保存",
       "statusVerificationUnsupported": "這個簽到方式不能讀取當天狀態",
       "uiOpenPretriggerDidNotStart": "介面開啟預觸發未啟動：{{reason}}",
@@ -148,6 +178,119 @@
       "settingsSaved": "自動簽到設定已儲存。",
       "statusVerified": "已驗證所選簽到狀態。",
       "uiOpenPretriggerEligible": "介面開啟預觸發條件滿足。"
+    },
+    "warning": {
+      "quickWebsiteCheckIn": "請在官網簽到。完成後前往「{{page}} → {{results}}」，在該帳號列選擇「{{more}} → {{verify}}」。",
+      "runCompletedPendingConfirmation": "這輪有帳號的簽到結果待確認，請查看執行結果。",
+      "runCompletedWithFailures": "這輪自動簽到有失敗的帳號，請查看執行結果。",
+      "websiteCheckInPending": "尚未查到今天的簽到記錄。"
+    }
+  },
+  "methods": {
+    "a6ApiFreeToken": {
+      "description": "領取 Free Tokens 每日簽到，解鎖今日免費模型。擴充功能會自動完成站點滑塊驗證，並透過讀取站點狀態確認簽到結果。",
+      "name": "{{source}} Free Tokens 每日簽到"
+    },
+    "bizDecipherFreeGift": {
+      "description": "僅領取每日免費禮物。消耗點數或餘額的抽獎需在站內手動參加。",
+      "name": "{{source}} 每日免費禮物"
+    },
+    "daily": {
+      "description": "此方式使用 {{source}} 的第三方簽到協定，僅適用於支援該協定的部署。",
+      "name": "{{source}} 簽到"
+    },
+    "freeGgAllowance": {
+      "description": "領取每日額度，每天 UTC+8 零點重設。造訪站點或重新整理帳號也可能觸發領取；執行前會先檢查額度紀錄，已領取則略過。",
+      "name": "{{source}} 每日額度"
+    },
+    "generic": {
+      "name": "每日簽到"
+    },
+    "hanhegufei": {
+      "hold": "原簽到記錄待核對，請在站點確認後重試。",
+      "ineligible": "目前帳號暫不符合簽到條件，詳情請聯絡站點管理員。",
+      "migration": "站點正在移轉原簽到記錄，移轉完成後才能簽到。"
+    },
+    "infistar": {
+      "blocked": "目前帳號暫時無法領取這項獎勵。",
+      "checked": "上次查詢時，當天已簽到。",
+      "description": "擴充功能會讀取獎勵中心狀態，並在符合條件時自動領取每日獎勵。儲存後，帳號清單的簽到圖示預設開啟獎勵中心。若已設定簽到頁面路徑，則優先使用該路徑。",
+      "exhausted": "本月獎池已用完，下月 1 日恢復。",
+      "manual": "可以領取每日簽到獎勵。",
+      "paymentRequired": "獎勵中心需要官網有效付費紀錄，兌換碼和活動贈送不計入。"
+    },
+    "kakouAi": {
+      "assistanceOff": "請在福利頁手動簽到，或在此帳號中選擇「等我完成驗證」。",
+      "description": "請在同一瀏覽器登入卡扣 AI。開啟網頁輔助後，擴充功能會點擊福利頁的簽到按鈕。網頁簽到會用掉當天的領取機會，用戶端獎勵可能更高。"
+    },
+    "login": {
+      "description": "登入 {{source}} 並確認本次簽到結果。",
+      "name": "{{source}} 登入簽到"
+    },
+    "sources": {
+      "a6Api": "A6API",
+      "agentRouter": "Agent Router",
+      "aiRouter": "AI-ROUTER",
+      "apiKeyCasa": "ApiKey Casa",
+      "baiApi": "柏API",
+      "bizDecipher": "BizDecipher",
+      "chatflows": "ChatflowsAI",
+      "clawhud": "詞元公益站",
+      "daigua": "DaiGua",
+      "denxio": "登仙公益站",
+      "freeApi": "露娜",
+      "freeGg": "FreeGG",
+      "geniusProgrammer": "天才程式設計師中轉站",
+      "gogogo": "輕享AI",
+      "guguga": "咕咕嘎 API",
+      "hanhegufei": "寒鶴的小破站",
+      "hiyo": "Hiyo Free",
+      "hqb": "華強北AI",
+      "hubway": "HUBWAY",
+      "huihui": "慧慧雲",
+      "infistar": "Infistar",
+      "jarvisAi": "賈維斯公益站",
+      "kakouAi": "卡扣 AI",
+      "linxi": "100xLabs",
+      "loxo": "Loxo",
+      "nbapi": "NBAPI",
+      "nexavlinks": "NexaVlinks",
+      "omniAi": "OmniAi",
+      "openMinds": "OpenMinds",
+      "sidrune": "Sidrune",
+      "sub2apiPro": "Sub2API Pro",
+      "suixiang": "隨想",
+      "tokenFuture": "TokenFuture",
+      "toolcode": "ToolCode",
+      "vc": "VC",
+      "wuxiankeneng": "無限可能",
+      "xiaobaiCode": "小白Code",
+      "xingchi": "星馳",
+      "xingya": "星芽",
+      "xishuApi": "熙數API",
+      "xmiaom": "小喵",
+      "ybo": "YBO",
+      "zdxjl": "綠蘿中轉站"
+    },
+    "stellaisle": {
+      "monthlyRecharge": "此站點要求本月儲值任意金額後才能每日簽到。"
+    },
+    "vcGift": {
+      "description": "獎勵存入贈金帳戶，僅可用於允許贈金的群組，不可提領或轉贈。需要安全驗證時，請前往站點儀表板簽到。"
+    },
+    "websiteCheckIn": {
+      "description": "擴充功能只查詢簽到狀態，請在 {{source}} 官網自行簽到。"
+    },
+    "wuxiankeneng": {
+      "alreadyCheckedOn": "{{day}} 嘗試簽到，網站回覆已簽到。",
+      "completed": "已領完 7 天的簽到獎勵。",
+      "creditLabel": "{{source}}額度（元）",
+      "creditUnit": "元額度",
+      "description": "首次簽到即開始，每個帳號限一次，需連續簽到 7 天。以北京時間午夜換日，漏簽即結束。請將自動簽到時段設在北京時間的同一天內，避免跨午夜漏簽。",
+      "ended": "活動已結束，此帳號不會再自動簽到。",
+      "missed": "已中斷連續簽到，本次活動已結束。",
+      "unconfirmed": "{{reason}}無法確認今天是否簽到成功。",
+      "unconfirmedOn": "{{reason}}無法確認 {{day}} 是否簽到成功。"
     }
   },
   "personalGroup": {
@@ -166,16 +309,36 @@
   },
   "providerFallback": {
     "alreadyCheckedToday": "今日已簽到",
+    "authorizationVerification": "登入 AgentRouter 時，未完成 {{provider}} 的人機驗證。",
+    "checkinAppRequired": "站點拒絕了簽到請求，請在官方用戶端查看領取資格。",
     "checkinFailed": "簽到失敗，站點沒有回報具體原因。可稍後重試，或手動簽到。",
+    "checkinRulesConfirmation": "請開啟簽到頁閱讀規則。如果同意，請在網站確認並簽到，再回到擴充功能重新整理帳號。{{checkInUrl}}",
+    "checkinSessionUnconfirmed": "無法確認簽到結果。請用此帳號登入網站，核對本次簽到日期的紀錄後再決定是否重試。",
     "checkinSuccessful": "簽到成功",
-    "endpointNotSupported": "該站點沒有擴充套件可用的簽到方式，通常是帳號的「站點型別」與實際站點不符。",
+    "checkinVerificationLimited": "站點暫時限制了驗證次數{{cooldown}}。請稍後在簽到頁重試。{{checkInUrl}}",
+    "checkinVerificationMinutes": "（{{cooldown}} 分鐘）",
+    "checkinVerificationRequired": "請在簽到頁完成驗證，核對今日簽到記錄，再回到擴充功能重新整理帳號。{{checkInUrl}}",
+    "checkinVerificationSeconds": "（{{cooldown}} 秒）",
+    "creditDelayed": "簽到成功，點數將延遲入帳。",
+    "dailyLoginCookie": "請今天用同一帳號重新登入網站，在「編輯帳號」中匯入目前的登入資訊。儲存後重試簽到。",
+    "dailyLoginRequired": "請今天用同一帳號重新登入網站。編輯帳號時，Cookie 驗證請匯入目前的登入資訊，權杖驗證請設定登入方式。儲存後重試簽到。",
+    "dailyLoginToken": "請今天用同一帳號重新登入網站，在「編輯帳號」中設定登入方式。儲存後重試簽到。",
+    "dashboardSessionRequired": "簽到需要與此帳號一致的官網登入工作階段。請編輯帳號，改用 Cookie 認證或設定登入。",
+    "endpointNotSupported": "簽到過程中請求的介面無法使用或不受支援。請開啟網站確認登入和簽到流程；如仍失敗，請提供新的執行回饋。",
+    "linuxDoLogin": "登入 AgentRouter 時停在 Linux DO 登入頁。請先在此瀏覽器登入 Linux DO，再重試簽到。",
+    "linuxDoTimeout": "透過 Linux DO 登入 AgentRouter 逾時，無法確認登入狀態。請檢查 Linux DO 登入狀態和今日簽到結果，再決定是否重試。",
     "loginProviderRequired": "尚未設定帳號登入。請編輯帳號並完成「帳號登入」設定。",
+    "nativePageClickUnconfirmed": "無法確認是否已點擊簽到按鈕。請先開啟簽到頁面核對今日紀錄，避免重複簽到。 {{checkInUrl}}",
     "nativePageIdentityMismatch": "擴充套件開啟該站點的簽到頁面時，頁面上登入的是另一個帳號，不是你要簽到的這個帳號。請先用這個帳號登入該站點，再重試：{{checkInUrl}}",
     "nativePageIdentityMissing": "擴充套件開啟該站點的簽到頁面後，沒能確認頁面上登入的是哪個帳號。請先用這個帳號登入該站點再重試；如果持續出現，請在「編輯帳號」中重新識別該帳號：{{checkInUrl}}",
     "nativePageStatusUnconfirmed": "尚未確認簽到成功。擴充套件已點擊簽到，但查不到今日簽到紀錄。請開啟簽到頁面查看；若仍未簽到，請在頁面上完成簽到：{{checkInUrl}}",
     "nativePageTargetNotFound": "該站點的簽到頁面上沒有找到簽到按鈕（可能頁面還沒載入完，或站點改版了）。請開啟該頁面手動簽到：{{checkInUrl}}",
     "nativePageTriggerFailed": "擴充套件沒能點到該站點簽到頁面上的簽到按鈕（可能頁面回應慢，或操作被暫時限制）。請開啟該頁面手動簽到：{{checkInUrl}}",
-    "nativePageVerificationRequired": "簽到被人機驗證阻擋，等候期間未偵測到驗證完成。請開啟簽到頁面完成驗證碼，並確認今日已簽到；若擴充套件狀態未更新，再點擊「重新嘗試」：{{checkInUrl}}",
+    "nativePageVerificationRequired": "等候期間未偵測到人機驗證完成。請開啟網頁繼續簽到，並在網站確認今日簽到結果。{{checkInUrl}}",
+    "oauthPreparationFailed": "簽到在第三方授權開始前失敗。可稍後重試，或開啟站點手動簽到。",
+    "oauthVerification": "登入時未完成 {{provider}} 授權視窗中的人機驗證。",
+    "openMindsFull": "簽到時每日額度已滿。",
+    "openMindsFullHint": "每日額度已滿。用掉一些後，今天還可以領取。",
     "relayForBenefits": "已領取權益：{{details}}",
     "relayForMakeup": "今日沒有可領取獎勵。補簽請前往官網日曆主動選擇日期：{{url}}",
     "relayForPartial": "已領取 {{completed}} / {{total}} 個活動，剩餘結果：{{error}}",
@@ -185,7 +348,14 @@
     "turnstileBrowserRelayUnavailable": "自動驗證需要本機 Browser Relay，目前無法連線，未完成 Turnstile 驗證：{{checkInUrl}}",
     "turnstileIncognitoAccessRequired": "該站點有其他帳號已登入，擴充套件需要用無痕視窗單獨開啟這個帳號的簽到頁面，但目前未獲准在無痕模式執行。請在瀏覽器擴充套件管理頁開啟「允許在無痕模式執行」後重試，或自行開啟簽到頁面完成驗證：{{checkInUrl}}",
     "turnstileManualRequired": "擴充套件已在登入頁面嘗試 Cloudflare Turnstile 自動驗證，但站點未回傳有效驗證結果，本次簽到未確認：{{checkInUrl}}",
-    "unknownError": "發生未知錯誤。可稍後重試。"
+    "unknownError": "發生未知錯誤。可稍後重試。",
+    "verificationAssistanceDisabled": "需要進行人機驗證。請開啟簽到頁面完成驗證：{{checkInUrl}}"
+  },
+  "providerJarvisAi": {
+    "capped": "簽到成功，簽到額度已達上限，連續簽到天數照常累計。",
+    "disabled": "賈維斯公益站已停用此帳號。",
+    "noCredit": "本次未增加額度",
+    "partial": "簽到成功，因額度達到上限，僅部分獎勵入帳，連續簽到天數照常累計。"
   },
   "providerWong": {
     "checkinDisabled": "該站點未開啟簽到功能"
@@ -195,8 +365,8 @@
     "label": "自動簽到風險提示"
   },
   "settings": {
-    "continueWhenVerificationRequired": "被人機驗證擋住後，開啟網頁嘗試簽到",
-    "continueWhenVerificationRequiredDesc": "預設關閉。開啟後，僅嘗試開啟網頁並點擊簽到，通常仍需你手動完成驗證碼，不能保證成功。建議在「網站驗證輔助 → 需要手動驗證時」開啟提醒。關閉時直接結束本次簽到，不再開啟網頁。各帳號可單獨設定。",
+    "continueWhenVerificationRequired": "需要手動驗證時繼續簽到",
+    "continueWhenVerificationRequiredDesc": "預設關閉，可為個別帳號設定。開啟後，擴充功能會開啟或保留簽到頁，等你完成驗證。關閉後，仍會嘗試可自動通過的驗證。",
     "deterministicTimeDesc": "啟用固定模式時，選擇開始簽到的具體時間（HH:mm）。",
     "deterministicTimeTitle": "固定時間",
     "enable": "啟用自動簽到",
@@ -238,18 +408,23 @@
     "checkin_unconfirmed": "簽到結果尚未確認，請先到站點核對。",
     "credentials_missing": "登入憑證缺失，請在「編輯帳號」中更新或重新識別。",
     "detection_disabled": "該帳號的簽到檢測已關閉。",
+    "device_claimed_today": "這台裝置今天已領取獎勵，目前帳號尚未簽到。",
+    "endpoint_unavailable": "簽到請求介面無法使用",
     "execution_context_invalid": "這次沒能取得可用的登入工作階段，請重新發起簽到。",
     "login_provider_in_use": "該登入方式已被另一個 AgentRouter 帳號佔用，請改選或調整。",
     "login_provider_required": "尚未設定帳號登入。請編輯帳號並完成「帳號登入」設定。",
+    "manual_checkin_required": "請在官網簽到，完成後選擇「更多 → 驗證狀態」。",
     "manual_verification_required": "人機驗證未完成，需要你到站點處理。",
     "method_disabled": "該站點目前未開啟簽到功能。",
     "method_not_matched": "簽到方式與站點已不相符，請重新偵測。",
     "method_unavailable": "已選簽到方式無法使用，請重新偵測。",
     "method_unsupported": "站點不支援已選的簽到方式，請重新偵測或改選。",
+    "mutation_outcome_unknown": "簽到結果未確認。重試前請核對本次簽到日期的紀錄。",
     "network_error": "網路連線失敗，簽到未完成，請檢查網路後重試。",
     "no_available_method": "未偵測到可用的內建簽到方式，可設定外部簽到網址或申請支援。",
     "no_provider": "該帳號的站點型別暫不支援自動簽到。",
     "no_selected_method": "尚未選擇簽到方式，請在「編輯帳號」中重新偵測或選擇。",
+    "origin_rejected": "站點拒絕了本次簽到請求的來源。請開啟站點簽到頁查看今日狀態，如未簽到再手動簽到。",
     "permission_denied": "站點拒絕了簽到請求，請重新登入該站點後重試。",
     "session_busy": "另一個登入流程正在進行中，請稍後重試。",
     "site_ineligible": "未達到站點簽到條件",
@@ -267,7 +442,8 @@
       "methodSelected": "已選擇",
       "pending": "待執行",
       "providerAvailable": "可用",
-      "providerUnavailable": "不可用"
+      "providerUnavailable": "不可用",
+      "statusOnly": "僅可查詢狀態"
     },
     "description": "顯示最近一次執行記錄的帳號準備狀態。處於待執行狀態的帳號會在點擊「立即執行」或到達計劃時間後參與簽到。",
     "filters": {
@@ -288,6 +464,7 @@
       "statusAll": "全部最近狀態",
       "statusLabel": "依最近狀態篩選"
     },
+    "manualRewardUnconfirmed": "領取資格尚未確認，請重新偵測簽到方式。",
     "table": {
       "autoCheckin": "自動簽到",
       "lastResult": "更新時間",
@@ -322,7 +499,6 @@
     }
   },
   "uiOpenPretrigger": {
-    "close": "關閉",
     "completedToast": "自動簽到完成：本次簽到 {{success}} · 已簽到 {{alreadyChecked}} · 未執行 {{skipped}}。",
     "dialogDescription": "開啟擴充套件介面時觸發了今日計劃的自動簽到。",
     "dialogTitle": "自動簽到已完成",

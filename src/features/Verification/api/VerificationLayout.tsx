@@ -1,159 +1,227 @@
-import { Info } from "lucide-react"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
-import { ExternalUrlText, Heading5 } from "~/components/ui"
-import { VerificationHistorySummary } from "~/features/Verification/api/VerificationHistorySummary"
-import type { ApiVerificationHistorySummary } from "~/services/verification/verificationResultHistory"
-import { formatFullTime, formatRelativeTime } from "~/utils/core/formatters"
+import { Alert, Button, Heading6 } from "~/components/ui"
+import { FloatingLayerProvider } from "~/components/ui/floating-layer"
+import { useVerificationWorkspace } from "~/features/Verification/api/useVerificationWorkspace"
+import {
+  VerificationModelContext,
+  type VerificationModelContextValue,
+} from "~/features/Verification/api/VerificationModelContext"
+import { VerificationSelectionContext } from "~/features/Verification/api/VerificationSelectionContext"
+import type { useVerificationConcurrency } from "~/hooks/verification/useVerificationConcurrency"
+import { cn } from "~/lib/utils"
 
-/** Shared source identity for account, credential and CLI verification headers. */
-export function VerificationSourceSubtitle({
-  baseUrl,
-  name,
-}: {
-  baseUrl: string
-  name: string
-}) {
-  return (
-    <>
-      <ExternalUrlText value={baseUrl} className="font-mono break-all" />
-      <span aria-hidden="true" className="text-muted-foreground/50">
-        ·
-      </span>
-      <span className="text-foreground/80 font-medium">{name}</span>
-    </>
-  )
-}
+import { VERIFICATION_SIDEBAR_SIDES } from "./types"
+import { VerificationConcurrencyControl } from "./VerificationConcurrencyControl"
+import { VerificationSidebarPanel } from "./VerificationSidebarPanel"
+import { VerificationWorkspaceToolbar } from "./VerificationWorkspaceToolbar"
 
-/** Groups the request fields without coupling the entry points' form state. */
-export function VerificationConfigSection({
+/** One persistent test tree: split panes, or a full list/detail view on narrow screens. */
+export function VerificationTestSection({
   children,
+  tools,
+  configuration,
+  supplementary,
+  concurrency,
+  running,
+  initialSettingsOpen = false,
+  source,
+  preparing = false,
+  model,
+  configurationWarning,
 }: {
   children: ReactNode
+  tools: ReactNode
+  configuration?: ReactNode
+  supplementary?: ReactNode
+  concurrency?: ReturnType<typeof useVerificationConcurrency>
+  running?: boolean
+  initialSettingsOpen?: boolean
+  source?: ReactNode
+  preparing?: boolean
+  model?: VerificationModelContextValue
+  configurationWarning?: ReactNode
 }) {
   const { t } = useTranslation("aiApiVerification")
+  const hasSettings = configuration !== undefined
+  const workspace = useVerificationWorkspace({ preparing, initialSettingsOpen })
+  const {
+    frameRef,
+    isWide,
+    selectedId,
+    selection,
+    manualListCollapsed,
+    listCollapsed,
+    setListCollapsed,
+    listToggleRef,
+    listId,
+    mobileTestSwitcher,
+    settingsOpen,
+    settingsId,
+    toggleRef,
+    settingsRef,
+    closeSettings,
+    toggleSettings,
+    onSettingsKeyDown,
+    setSettingsTarget,
+    attachDetails,
+  } = workspace
   return (
-    <section
-      aria-label={t("verifyDialog.meta.configuration")}
-      data-testid="verification-config"
-      className="min-w-0"
-    >
-      {children}
-    </section>
-  )
-}
-
-/** Owns test separators and spacing; the dialog body owns the final inset. */
-export function VerificationTestSection({ children }: { children: ReactNode }) {
-  return (
-    <div className="border-border pt-density-6 border-t">
-      <div className="divide-border-subtle [&>*]:py-density-4 divide-y [&>:first-child]:pt-0 [&>:last-child]:pb-0">
-        {children}
-      </div>
-    </div>
-  )
-}
-
-/** Explains the scope of a probe; this is context, not a warning state. */
-function VerificationTestNotice() {
-  const { t } = useTranslation("aiApiVerification")
-  return (
-    <p
-      role="note"
-      className="text-muted-foreground/80 flex items-center gap-1.5 text-xs leading-normal"
-    >
-      <Info
-        className="text-muted-foreground/70 size-3.5 shrink-0"
-        aria-hidden="true"
-      />
-      <span>{t("verifyDialog.warning")}</span>
-    </p>
-  )
-}
-
-export type VerificationDialogHeaderProps = {
-  title?: ReactNode
-  subtitle?: ReactNode
-  historySummary?: ApiVerificationHistorySummary | null
-  summary?: ReactNode
-  children?: ReactNode
-}
-
-/** Keeps test interpretation and existing history with the dialog identity. */
-export function VerificationDialogHeader({
-  title,
-  subtitle,
-  historySummary,
-  summary,
-  children,
-}: VerificationDialogHeaderProps) {
-  const { t } = useTranslation("aiApiVerification")
-
-  const resolvedSummary =
-    historySummary !== undefined ? (
-      <VerificationHistorySummary summary={historySummary} hideTimestamp />
-    ) : (
-      summary
-    )
-
-  const date =
-    historySummary?.verifiedAt != null
-      ? new Date(historySummary.verifiedAt)
-      : undefined
-  const verificationTimestamp = date ? formatRelativeTime(date) : null
-  const verificationTimestampIso = date ? date.toISOString() : undefined
-  const fullTimestamp = date ? formatFullTime(date) : undefined
-
-  return (
-    <div className="space-y-density-1-5 w-full min-w-0 pr-8 sm:pr-10">
-      {title ? (
-        <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-            {typeof title === "string" ? (
-              <Heading5 className="text-foreground truncate font-semibold">
-                {title}
-              </Heading5>
-            ) : (
-              title
-            )}
-            {resolvedSummary ? (
-              <div className="flex shrink-0 items-center">
-                {resolvedSummary}
-              </div>
+    <VerificationModelContext.Provider value={model ?? null}>
+      <FloatingLayerProvider layer="modal-contained">
+        <VerificationSelectionContext.Provider value={selection}>
+          <div
+            className="verification-workspace @container"
+            data-testid="verification-workspace"
+            data-list-collapsed={listCollapsed}
+            data-mobile-test-switcher={mobileTestSwitcher}
+            data-layout={isWide ? "split" : "stacked"}
+            data-preparing={preparing}
+          >
+            {source ? <div data-verification-source>{source}</div> : null}
+            {hasSettings ? (
+              <VerificationWorkspaceToolbar
+                workspace={workspace}
+                preparing={preparing}
+                running={running}
+              />
             ) : null}
-          </div>
-          {subtitle || verificationTimestamp ? (
-            <div className="text-muted-foreground flex flex-wrap items-center gap-1.5 text-xs">
-              {subtitle}
-              {verificationTimestamp ? (
-                <>
-                  {subtitle ? (
-                    <span className="text-muted-foreground/50">·</span>
+            {configurationWarning ? (
+              <Alert variant="warning" className="mx-4 my-3 w-auto">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <div className="min-w-0 flex-1">{configurationWarning}</div>
+                  {hasSettings && !settingsOpen ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={toggleSettings}
+                    >
+                      {t("verifyDialog.workspace.expandSettings")}
+                    </Button>
                   ) : null}
-                  <time
-                    dateTime={verificationTimestampIso}
-                    title={
-                      fullTimestamp ?? t("verifyDialog.history.lastVerified")
-                    }
-                    className="text-muted-foreground cursor-default"
+                </div>
+              </Alert>
+            ) : null}
+            <div
+              ref={frameRef}
+              data-settings-open={hasSettings && settingsOpen}
+              data-sidebars={hasSettings}
+              className="verification-workspace-frame relative min-w-0"
+            >
+              <div
+                ref={attachDetails}
+                hidden={preparing}
+                className="contents"
+              />
+              <VerificationSidebarPanel
+                side={VERIFICATION_SIDEBAR_SIDES.Left}
+                animate={manualListCollapsed !== undefined}
+                title={t("verifyDialog.workspace.tests")}
+                id={listId}
+                open={!listCollapsed && selectedId !== null && !settingsOpen}
+                isWide={isWide}
+                preparing={preparing}
+                onClose={() => setListCollapsed(true)}
+                toggleRef={listToggleRef}
+                restoreFocus={!settingsOpen}
+              >
+                <div
+                  id={`${listId}-items`}
+                  data-verification-list
+                  hidden={preparing}
+                  inert={!isWide && settingsOpen}
+                  aria-hidden={!isWide && settingsOpen ? true : undefined}
+                  className="overscroll-y-contain [@container(min-width:52rem)]:h-full [@container(min-width:52rem)]:w-(--verification-list-width) [@container(min-width:52rem)]:overflow-y-auto [@container(min-width:52rem)]:border-r [@container(min-width:52rem)]:border-border [@container(min-width:52rem)]:bg-surface-subtle [@container(min-width:52rem)]:p-4"
+                >
+                  <div
+                    data-verification-list-content
+                    className="space-y-3 [@container(min-width:52rem)]:space-y-4"
                   >
-                    {verificationTimestamp}
-                  </time>
-                </>
+                    <section
+                      aria-label={t("verifyDialog.sections.routine")}
+                      className="min-w-0 space-y-1 [@container(min-width:52rem)]:space-y-2"
+                    >
+                      <Heading6
+                        hidden={listCollapsed}
+                        className="text-xs font-medium text-muted-foreground"
+                      >
+                        {t("verifyDialog.sections.routine")}
+                      </Heading6>
+                      <div className="[@container(min-width:52rem)]:space-y-1">
+                        {children}
+                      </div>
+                    </section>
+                    <section
+                      aria-label={t("verifyDialog.sections.onDemand")}
+                      className={cn(
+                        "min-w-0 border-t border-border",
+                        listCollapsed
+                          ? "my-2 pt-2"
+                          : "space-y-1 pt-2 [@container(min-width:52rem)]:space-y-2 [@container(min-width:52rem)]:pt-4",
+                      )}
+                    >
+                      <Heading6
+                        hidden={listCollapsed}
+                        className="text-xs font-medium text-muted-foreground"
+                      >
+                        {t("verifyDialog.sections.onDemand")}
+                      </Heading6>
+                      <div className="[@container(min-width:52rem)]:space-y-1">
+                        {tools}
+                      </div>
+                    </section>
+                  </div>
+                </div>
+              </VerificationSidebarPanel>
+              {hasSettings ? (
+                <VerificationSidebarPanel
+                  side={VERIFICATION_SIDEBAR_SIDES.Right}
+                  title={t("verifyDialog.workspace.settings")}
+                  id={settingsId}
+                  open={settingsOpen}
+                  isWide={isWide}
+                  preparing={preparing}
+                  onClose={closeSettings}
+                  toggleRef={toggleRef}
+                  panelRef={settingsRef}
+                  restoreFocus={listCollapsed}
+                  onKeyDown={onSettingsKeyDown}
+                >
+                  <div
+                    data-verification-settings-scroll
+                    className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4"
+                  >
+                    <div
+                      ref={setSettingsTarget}
+                      hidden={preparing}
+                      className="verification-workspace-test-settings"
+                    />
+                    {configuration}
+                    {supplementary ? (
+                      <div data-verification-supplementary>{supplementary}</div>
+                    ) : null}
+                  </div>
+                  {concurrency && !preparing ? (
+                    <div
+                      data-verification-execution
+                      className="shrink-0 border-t border-border px-4 py-3"
+                      role="group"
+                      aria-label={t("verifyDialog.workspace.execution")}
+                    >
+                      <VerificationConcurrencyControl
+                        controller={concurrency}
+                        disabled={running}
+                      />
+                    </div>
+                  ) : null}
+                </VerificationSidebarPanel>
               ) : null}
             </div>
-          ) : null}
-        </div>
-      ) : (
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0 flex-1">{children}</div>
-          {resolvedSummary ? (
-            <div className="flex shrink-0 items-center">{resolvedSummary}</div>
-          ) : null}
-        </div>
-      )}
-      <VerificationTestNotice />
-    </div>
+          </div>
+        </VerificationSelectionContext.Provider>
+      </FloatingLayerProvider>
+    </VerificationModelContext.Provider>
   )
 }

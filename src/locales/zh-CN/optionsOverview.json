@@ -19,6 +19,7 @@
       "addAccount": "添加账号",
       "addProfile": "添加 API 凭据",
       "editAccount": "编辑账号",
+      "filterUnknown": "筛选未识别账号",
       "fixAccount": "修复账号",
       "handleCheckIn": "处理签到",
       "manageAccounts": "管理账号",
@@ -76,8 +77,12 @@
       "title": "{{name}} 的站点类型可能不正确"
     },
     "siteTypeUnknown": {
-      "description": "自动签到暂时无法确定该站点的协议。请编辑账号并选择正确的站点类型，或重新自动识别。",
-      "title": "{{name}} 的站点类型未知"
+      "description": "自动签到已开启，但无法确定站点协议，其他功能也可能受限。请重新识别或手动选择类型。",
+      "info": "已按兼容模式保存，密钥管理和模型列表可能不可用。可重新识别或手动指定类型。",
+      "title": "{{name}} 的站点类型未识别"
+    },
+    "siteTypeUnknownGroup": {
+      "title": "{{count}} 个账号的站点类型未识别"
     },
     "sortHint": "按影响程度排序",
     "summary": "{{count}} 项待处理",
@@ -301,15 +306,6 @@
     }
   },
   "title": "总览",
-  "todayMetricAvailability": {
-    "coverage": "完整 {{complete}} · 部分 {{partial}} · 符合条件 {{eligible}}",
-    "coverageWithRefresh": "完整 {{complete}} · 部分 {{partial}} · 待刷新 {{refresh}} · 符合条件 {{eligible}}",
-    "includesPendingRefresh": "含待刷新",
-    "partial": "部分日级统计",
-    "pendingRefresh": "待刷新",
-    "pendingRefreshHelp": "今日统计状态尚未确认。请前往账号列表刷新相关账号。",
-    "unavailable": "不可用"
-  },
   "unifiedApiGuidance": {
     "actions": {
       "addAccount": "添加账号",
@@ -379,14 +375,43 @@
   },
   "usage": {
     "activityMix": "近期趋势",
+    "allSitesNoUsage": "{{count}} 个站点暂无用量，查看明细",
     "empty": {
       "description": "发起一次请求或完成用量历史同步后，这里会自动汇总今日请求、Token、消耗和近 7 日趋势。",
       "title": "还没有用量记录"
     },
+    "hideAllSites": "收起站点明细",
+    "hotspot": {
+      "details": "{{count}} 个站点",
+      "leader": "主力",
+      "noUsage": "今日暂无用量",
+      "noUsageWithExceptions": "{{count}} 个站点没有用量",
+      "pendingRefresh": "待刷新 {{number}}",
+      "requestFailed": "获取失败 {{number}}"
+    },
     "noRecentActivity": "暂无近期用量记录。",
+    "noSiteDayUsage": "暂无站点日用量",
+    "noSiteSearchResults": "没有匹配的站点",
+    "providerReportingDay": "服务商统计日",
+    "referenceCostExplanation": "按参考币种估算，可能与服务商报告的费用不同。",
     "requestShare": "请求占比",
+    "searchSites": "搜索站点或账号",
     "sevenDayRequests": "近 7 日请求",
     "sevenDayTokens": "近 7 日 Token",
+    "showAllSites": "查看全部 {{count}} 个站点",
+    "showZeroSites": "查看零用量站点（{{count}}）",
+    "siteDay": "按站点统计日的用量",
+    "siteDayFocus": "重点站点用量",
+    "siteGroups": {
+      "active": "有用量 {{number}}",
+      "activeHeading": "有使用量的站点",
+      "all": "全部 {{number}}",
+      "label": "站点分组",
+      "unknown": "无数据 {{number}}",
+      "unknownHeading": "无可用数据",
+      "zero": "零用量 {{number}}",
+      "zeroHeading": "无用量"
+    },
     "todayCost": "今日消耗",
     "todayRequests": "今日请求",
     "todayShare": "今日在近 7 日中的占比",

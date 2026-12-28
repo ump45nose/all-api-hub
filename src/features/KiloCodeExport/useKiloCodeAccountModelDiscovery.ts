@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import {
   PROVIDER_MODEL_DISCOVERY_STATUSES,
@@ -121,6 +121,7 @@ export function useKiloCodeAccountModelDiscovery({
           cacheKey: sourceFingerprintById.get(selection.selectionId)!,
           baseUrl: selection.runtimeKey.baseUrl,
           resolveApiKey: selection.credential.resolveApiKey,
+          requestHeaders: selection.runtimeKey.requestHeaders,
         })),
     [selections, sourceFingerprintById],
   )
@@ -129,14 +130,19 @@ export function useKiloCodeAccountModelDiscovery({
     sources: modelDiscoverySources,
   })
 
+  const previousSources = useRef(sourceFingerprintById)
   useEffect(() => {
+    const previous = previousSources.current
+    previousSources.current = sourceFingerprintById
     const nextIds = new Set(
       selections.map((selection) => selection.selectionId),
     )
 
     const prune = <T>(values: Record<string, T>) => {
-      const entries = Object.entries(values).filter(([selectionId]) =>
-        nextIds.has(selectionId),
+      const entries = Object.entries(values).filter(
+        ([selectionId]) =>
+          nextIds.has(selectionId) &&
+          previous.get(selectionId) === sourceFingerprintById.get(selectionId),
       )
       return entries.length === Object.keys(values).length
         ? values
@@ -157,7 +163,7 @@ export function useKiloCodeAccountModelDiscovery({
         ? current
         : next
     })
-  }, [selections])
+  }, [selections, sourceFingerprintById])
 
   useEffect(() => {
     if (isOpen) return
@@ -173,7 +179,10 @@ export function useKiloCodeAccountModelDiscovery({
       Object.fromEntries(
         selections.map((selection) => [
           selection.selectionId,
-          getInventory(selection.selectionId).modelIds,
+          getInventory(selection.selectionId).cacheKey ===
+          selection.credential.cacheKey
+            ? getInventory(selection.selectionId).modelIds
+            : [],
         ]),
       ),
     [getInventory, selections],
@@ -218,6 +227,7 @@ export function useKiloCodeAccountModelDiscovery({
     () =>
       selections.map((selection) => ({
         ...selection.runtimeKey,
+        siteName: selection.legacySiteName ?? selection.runtimeKey.siteName,
         selectionId: selection.selectionId,
         legacyModelId:
           legacyModelIdByToken[selection.selectionId]?.trim() || undefined,
@@ -240,12 +250,18 @@ export function useKiloCodeAccountModelDiscovery({
   )
 
   useEffect(() => {
-    setV7DefaultModel((current) =>
-      preparedV7.catalog
-        ? reconcileKiloCodeV7DefaultSelection(preparedV7.catalog, current)
-        : undefined,
-    )
-  }, [preparedV7.catalog])
+    // A different provider can temporarily lack models. Keep the user's choice
+    // while it is still selected, but expose only a validated default above.
+    setV7DefaultModel((current) => {
+      if (preparedV7.catalog) {
+        return reconcileKiloCodeV7DefaultSelection(preparedV7.catalog, current)
+      }
+      return current &&
+        selections.some((item) => item.selectionId === current.selectionId)
+        ? current
+        : undefined
+    })
+  }, [preparedV7.catalog, selections])
 
   const selectV7DefaultProvider = useCallback(
     (selectionId: string) => {

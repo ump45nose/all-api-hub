@@ -1,10 +1,8 @@
 import { http, HttpResponse } from "msw"
 import { describe, expect, it } from "vitest"
 
-import {
-  runApiVerificationProbe,
-  type ApiVerificationApiType,
-} from "~/services/verification/aiApiVerification"
+import { type ApiVerificationApiType } from "~/services/verification/aiApiVerification"
+import { runApiVerificationProbe } from "~/services/verification/aiApiVerification/apiVerificationService"
 import { server } from "~~/tests/msw/server"
 import { runApiVerificationTestSuite } from "~~/tests/test-utils/apiVerificationSuite"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
@@ -243,6 +241,31 @@ describe.each(fixtures)("$apiType verification mode", (fixture) => {
 })
 
 describe("verification mode boundaries", () => {
+  it("fails an OpenAI stream that ends with partial text but no completion event", async () => {
+    const fixture = atIndex(
+      fixtures.filter(({ apiType }) => apiType === "openai"),
+      0,
+    )
+    const requests = mockGeneration({
+      ...fixture,
+      events: fixture.events.slice(0, -1),
+    })
+
+    const result = await runApiVerificationProbe({
+      baseUrl,
+      apiKey: "sk-synthetic",
+      apiType: "openai",
+      modelId: "mode-test",
+      probeId: "text-generation",
+    })
+
+    expect(requests).toEqual([{ path: fixture.path, streaming: true }])
+    expect(result, result.summary).toMatchObject({
+      status: "fail",
+      mode: "streaming",
+    })
+  })
+
   it.each([
     {
       mode: "non-streaming" as const,

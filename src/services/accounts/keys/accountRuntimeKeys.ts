@@ -9,16 +9,32 @@ import {
   formatOptionalSkPrefixSiteTokenAuthKey,
   formatOptionalSkPrefixSiteTokenComparableKey,
   hasOptionalSkPrefixSiteTokenSemantics,
+  hasUsableApiTokenKey,
 } from "~/services/accountTokens/apiTokenKey"
 import type { KeyMaskEvidence } from "~/services/accountTokens/keyMaskEvidence"
 import {
   ACCOUNT_KEY_RESOURCE_STATUSES,
   type AccountKeyResourceFacts,
   type AccountKeyResourceRef,
+  type ResourceFailure,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
 import type { AccountServiceCredential } from "~/services/apiAdapters/contracts/serviceCredential"
 import { DEFAULT_MODEL_GROUP } from "~/services/models/constants"
 import type { DisplaySiteData } from "~/types"
+
+/** Carries a controlled recovery hint without forwarding a provider's response body. */
+export class AccountRuntimeKeySecretUnavailableError extends Error {
+  readonly code = "ACCOUNT_RUNTIME_KEY_SECRET_UNAVAILABLE"
+
+  constructor(
+    readonly reason: string,
+    readonly recoveryHint?: ResourceFailure["recoveryHint"],
+    readonly rateLimited = false,
+  ) {
+    super(`account_runtime_key_secret_unavailable:${reason}`)
+    this.name = "AccountRuntimeKeySecretUnavailableError"
+  }
+}
 
 export const ACCOUNT_RUNTIME_KEY_SOURCES = {
   AccountToken: "account_token",
@@ -182,14 +198,17 @@ export type ServiceCredentialRuntimeKey = AccountRuntimeKeyBase & {
 export type AccountKeyResourceRuntimeKey = AccountRuntimeKeyBase & {
   source: typeof ACCOUNT_RUNTIME_KEY_SOURCES.AccountKeyResource
   resourceRef: AccountKeyResourceRef
+  /** A row-level denial survives capability enrichment and forces local resolution. */
+  providerSecretAvailable?: false
+  /** Non-secret snapshot used to bind export and discovery to the same profile. */
+  linkedProfile?: { baseUrl: string; cacheKey: string }
   legacyTokenId?: number
   /** True when this resource is the credential the account itself uses. */
   accountCredential?: boolean
 }
 
 export type AccountRuntimeKey =
-  | AccountKeyResourceRuntimeKey
-  | ServiceCredentialRuntimeKey
+  AccountKeyResourceRuntimeKey | ServiceCredentialRuntimeKey
 
 /** Projects a runtime key into its provider-neutral persisted identity. */
 export const getAccountRuntimeKeyLocator = (
@@ -271,7 +290,7 @@ export const hasUsableAccountRuntimeKeySecret = (
   runtimeKey.status === ACCOUNT_RUNTIME_KEY_STATUSES.Active &&
   runtimeKey.secret.trim().length > 0
 
-const isActiveAccountRuntimeKey = (
+export const isActiveAccountRuntimeKey = (
   runtimeKey: Pick<AccountRuntimeKey, "status">,
 ) => runtimeKey.status === ACCOUNT_RUNTIME_KEY_STATUSES.Active
 
@@ -284,10 +303,15 @@ export const isInferenceCapableAccountRuntimeKey = (runtimeKey: {
   capabilities?: Partial<Pick<AccountRuntimeKeyCapabilities, "inference">>
 }) => runtimeKey.capabilities?.inference !== false
 
-/** Apply the owner-projected model policy to every runtime credential. */
+export const MODEL_KEY_ACTIONS = { Copy: "copy", Verify: "verify" } as const
+
+type ModelKeyAction = (typeof MODEL_KEY_ACTIONS)[keyof typeof MODEL_KEY_ACTIONS]
+type RuntimeKeyModel = { id: string; enableGroups?: readonly string[] | null }
+
+/** Scope only, including provisioning coverage even when disclosure is unavailable. */
 export const isAccountRuntimeKeyCompatibleWithModel = (
   runtimeKey: AccountRuntimeKey,
-  model: { id: string; enableGroups?: readonly string[] | null },
+  model: RuntimeKeyModel,
 ): boolean => {
   const modelId = model.id.trim()
   if (
@@ -306,7 +330,42 @@ export const isAccountRuntimeKeyCompatibleWithModel = (
     )
     if (!groups.some((group) => enabledGroups.has(group))) return false
   }
-  return allowedModelIds === null || allowedModelIds.includes(modelId)
+  return allowedModelIds === null || allowedModelIds?.includes(modelId) === true
+}
+
+/**
+ * Scope and action readiness are independent. Derive the reason from the same
+ * candidates as selection, after any source identity constraint has been applied.
+ * An account-only verification dialog keeps its existing inactive-row fallback.
+ */
+export function selectRuntimeKeysForModelAction(
+  keys: readonly AccountRuntimeKey[],
+  model: RuntimeKeyModel | null,
+  action: ModelKeyAction,
+) {
+  const compatibleRuntimeKeys: AccountRuntimeKey[] = []
+  let unreadable = false
+  for (const key of keys) {
+    if (
+      model
+        ? !isAccountRuntimeKeyCompatibleWithModel(key, model)
+        : !isSelectableAccountRuntimeKey(key)
+    )
+      continue
+    if (key.capabilities[action] !== false) compatibleRuntimeKeys.push(key)
+    else if (
+      isAccountKeyResourceRuntimeKey(key) &&
+      isActiveAccountRuntimeKey(key)
+    )
+      unreadable = true
+  }
+  return {
+    compatibleRuntimeKeys,
+    hasUnreadableMatch: !compatibleRuntimeKeys.length && unreadable,
+    defaultRuntimeKey: model
+      ? (compatibleRuntimeKeys[0] ?? null)
+      : findDefaultSelectableAccountRuntimeKey(compatibleRuntimeKeys, action),
+  }
 }
 
 export const sortAccountRuntimeKeysActiveFirst = <
@@ -322,17 +381,20 @@ export const sortAccountRuntimeKeysActiveFirst = <
 
 export const findDefaultSelectableAccountRuntimeKey = (
   runtimeKeys: AccountRuntimeKey[],
+  action: ModelKeyAction = MODEL_KEY_ACTIONS.Verify,
 ) =>
   // Inference capability gates every branch: a management key must never be
   // proposed as the default inference credential, even when it is the only one.
   runtimeKeys.find(
     (runtimeKey) =>
       isActiveAccountRuntimeKey(runtimeKey) &&
+      runtimeKey.capabilities[action] !== false &&
       isInferenceCapableAccountRuntimeKey(runtimeKey) &&
       isSelectableAccountRuntimeKey(runtimeKey),
   ) ??
   runtimeKeys.find(
     (runtimeKey) =>
+      runtimeKey.capabilities[action] !== false &&
       isInferenceCapableAccountRuntimeKey(runtimeKey) &&
       isAccountKeyResourceRuntimeKey(runtimeKey),
   ) ??
@@ -363,11 +425,24 @@ const getAccountRuntimeKeyBase = (
   baseUrl: fields.baseUrl || account.baseUrl,
 })
 
+/** A local secret restores credential actions, never upstream management rights. */
+export const resourceSecretActions = (available: boolean) => ({
+  copy: available,
+  verify: available,
+  fetchRuntimeModels: available,
+  export: available,
+})
+
+/** Preserve existing local profiles. A denied provider key needs real replacement bytes. */
+export const hasLinkedRuntimeKeySecret = (
+  secret: string | undefined,
+  secretAvailable?: boolean,
+) =>
+  !!secret?.trim() &&
+  (secretAvailable !== false || hasUsableApiTokenKey(secret))
+
 const ACCOUNT_RUNTIME_KEY_BASE_CAPABILITIES = {
-  copy: true,
-  export: true,
-  verify: true,
-  fetchRuntimeModels: true,
+  ...resourceSecretActions(true),
   inference: true,
 } as const
 
@@ -406,6 +481,7 @@ export const buildAccountKeyResourceRuntimeKey = (
     createdAt?: number
     notes?: string
     legacyTokenId?: number
+    secretAvailable?: boolean
     /** Provider-declared inference eligibility; omitted keeps the base default. */
     inference?: boolean
     /** True when this resource is the credential the account itself stores. */
@@ -413,6 +489,11 @@ export const buildAccountKeyResourceRuntimeKey = (
   },
 ): AccountKeyResourceRuntimeKey => {
   const runtimeKeyAccount = buildAccountRuntimeKeyAccount(account)
+  const status =
+    resource.status ??
+    (resource.secret.trim()
+      ? ACCOUNT_RUNTIME_KEY_STATUSES.Active
+      : ACCOUNT_RUNTIME_KEY_STATUSES.Inactive)
   return {
     ...getAccountRuntimeKeyBase(runtimeKeyAccount, {
       id: buildAccountKeyResourceRuntimeKeyId(resource.ref),
@@ -423,13 +504,15 @@ export const buildAccountKeyResourceRuntimeKey = (
       modelAccess: resource.modelAccess,
       createdAt: resource.createdAt,
       notes: resource.notes,
-      status:
-        resource.status ??
-        (resource.secret.trim()
-          ? ACCOUNT_RUNTIME_KEY_STATUSES.Active
-          : ACCOUNT_RUNTIME_KEY_STATUSES.Inactive),
+      status,
       capabilities: {
         ...ACCOUNT_RUNTIME_KEY_BASE_CAPABILITIES,
+        ...(resource.secretAvailable === false
+          ? resourceSecretActions(
+              status === ACCOUNT_RUNTIME_KEY_STATUSES.Active &&
+                hasUsableApiTokenKey(resource.secret),
+            )
+          : {}),
         ...(resource.inference === undefined
           ? {}
           : { inference: resource.inference }),
@@ -440,6 +523,9 @@ export const buildAccountKeyResourceRuntimeKey = (
     }),
     source: ACCOUNT_RUNTIME_KEY_SOURCES.AccountKeyResource,
     resourceRef: resource.ref,
+    ...(resource.secretAvailable === false
+      ? { providerSecretAvailable: false as const }
+      : {}),
     legacyTokenId: resource.legacyTokenId,
     ...(resource.accountCredential ? { accountCredential: true } : {}),
   }

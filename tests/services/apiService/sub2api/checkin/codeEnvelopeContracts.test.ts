@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest"
 
 import { parseClawhudDailyCheckInStatusResponse } from "~/services/apiService/sub2api/checkin/clawhudCheckIn"
 import { parseFreeApiDailyCheckInStatusResponse } from "~/services/apiService/sub2api/checkin/freeApiCheckIn"
+import { parseXingchiDailyCheckInStatusResponse } from "~/services/apiService/sub2api/checkin/xingchiCheckIn"
 import { API_ERROR_CODES } from "~/services/apiTransport/errors"
 import type { ApiTransportResponse } from "~/services/apiTransport/type"
 
 describe.each([
+  ["Xingchi", "/api/v1/user/checkin", parseXingchiDailyCheckInStatusResponse],
   ["FreeAPI", "/api/v1/user/checkin", parseFreeApiDailyCheckInStatusResponse],
   [
     "Clawhud",
@@ -42,6 +44,18 @@ describe.each([
       )
     }
   })
+
+  it.each([401, 403, 404, 405, 429, 500])(
+    "keeps an unrecognized JSON status envelope inconclusive on HTTP %s",
+    (status) => {
+      expect(() => parse(response({}, status))).toThrow(
+        expect.objectContaining({
+          code: API_ERROR_CODES.JSON_PARSE_ERROR,
+          endpoint,
+        }),
+      )
+    },
+  )
 
   it.each([
     ["CHECKIN_DISABLED", "CHECKIN_DISABLED"],

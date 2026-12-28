@@ -1,3 +1,4 @@
+import { parse } from "node:path"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
@@ -10,30 +11,30 @@ import {
 
 describe("SponsorBrandIcon component", () => {
   it("renders local brand icon for known sponsorId", () => {
-    render(<SponsorBrandIcon sponsorId="qiniu-cloud-ai" name="七牛云AI" />)
+    render(<SponsorBrandIcon sponsorId="packycode" name="PackyCode" />)
 
     const img = screen.getByTestId("sponsor-brand-image")
     expect(img).toBeInTheDocument()
     expect(img).toHaveAttribute("src")
-    expect(img.getAttribute("src")).toContain("qiniu-cloud-ai")
+    expect(img.getAttribute("src")).toContain("packycode")
   })
 
   it("resolves all bundled sponsor icons properly", () => {
-    const sponsorIds = [
-      "qiniu-cloud-ai",
-      "fenno-ai",
-      "packycode",
-      "xingchen-ai",
-      "suixiang",
-      "volcengine-coding-plan",
-      "88api",
-    ]
+    const icons = import.meta.glob<string>(
+      "/resources/partners/icons/*.{png,jpg}",
+      {
+        eager: true,
+        import: "default",
+      },
+    )
+    expect(Object.values(icons)).toContain(DEFAULT_SPONSOR_ICON)
 
-    for (const id of sponsorIds) {
+    for (const [path, src] of Object.entries(icons)) {
+      if (src === DEFAULT_SPONSOR_ICON) continue
+      const id = parse(path).name
       const { unmount } = render(<SponsorBrandIcon sponsorId={id} name={id} />)
       const img = screen.getByTestId("sponsor-brand-image")
-      expect(img).toBeInTheDocument()
-      expect(img.getAttribute("src")).toBeTruthy()
+      expect(img).toHaveAttribute("src", src)
       unmount()
     }
   })
@@ -41,24 +42,24 @@ describe("SponsorBrandIcon component", () => {
   it("prioritizes explicit iconUrl when provided", () => {
     render(
       <SponsorBrandIcon
-        sponsorId="qiniu-cloud-ai"
-        name="七牛云AI"
-        iconUrl="https://cdn.example.com/custom-qiniu.png"
+        sponsorId="packycode"
+        name="PackyCode"
+        iconUrl="https://cdn.example.com/custom-packycode.png"
       />,
     )
 
     const img = screen.getByTestId("sponsor-brand-image")
     expect(img).toHaveAttribute(
       "src",
-      "https://cdn.example.com/custom-qiniu.png",
+      "https://cdn.example.com/custom-packycode.png",
     )
   })
 
   it("falls back from failing explicit iconUrl to local bundled icon", () => {
     render(
       <SponsorBrandIcon
-        sponsorId="qiniu-cloud-ai"
-        name="七牛云AI"
+        sponsorId="packycode"
+        name="PackyCode"
         iconUrl="https://cdn.example.com/broken-custom.png"
       />,
     )
@@ -71,7 +72,7 @@ describe("SponsorBrandIcon component", () => {
 
     fireEvent.error(img)
 
-    expect(img.getAttribute("src")).toContain("qiniu-cloud-ai")
+    expect(img.getAttribute("src")).toContain("packycode")
   })
 
   it("attempts remote convention URLs (.png then .jpg) for unbundled sponsorId before default fallback", () => {
@@ -100,7 +101,7 @@ describe("SponsorBrandIcon component", () => {
   })
 
   it("falls back to local default icon when sponsorId is omitted", () => {
-    render(<SponsorBrandIcon name="星辰AI" />)
+    render(<SponsorBrandIcon name="Test" />)
 
     const img = screen.getByTestId("sponsor-brand-image")
     expect(img).toBeInTheDocument()
@@ -108,10 +109,10 @@ describe("SponsorBrandIcon component", () => {
   })
 
   it("falls back to default icon when primary local image fails to load", () => {
-    render(<SponsorBrandIcon sponsorId="qiniu-cloud-ai" name="七牛云AI" />)
+    render(<SponsorBrandIcon sponsorId="packycode" name="PackyCode" />)
 
     const img = screen.getByTestId("sponsor-brand-image")
-    expect(img.getAttribute("src")).toContain("qiniu-cloud-ai")
+    expect(img.getAttribute("src")).toContain("packycode")
 
     fireEvent.error(img)
 
@@ -121,8 +122,8 @@ describe("SponsorBrandIcon component", () => {
   it("resets candidate fallback index when sponsorId or iconUrl prop changes", () => {
     const { rerender } = render(
       <SponsorBrandIcon
-        sponsorId="qiniu-cloud-ai"
-        name="七牛云AI"
+        sponsorId="packycode"
+        name="PackyCode"
         iconUrl="https://cdn.example.com/broken-custom.png"
       />,
     )
@@ -134,7 +135,7 @@ describe("SponsorBrandIcon component", () => {
     )
 
     fireEvent.error(img)
-    expect(img.getAttribute("src")).toContain("qiniu-cloud-ai")
+    expect(img.getAttribute("src")).toContain("packycode")
 
     rerender(
       <SponsorBrandIcon

@@ -1,7 +1,7 @@
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
-import { executeAuthenticatedSub2ApiRequest } from "~/services/apiService/sub2api/auth/authLifecycle"
+import { NATIVE_RESOURCE_MUTATION_CERTAINTIES } from "~/services/apiAdapters/contracts/resourceNative"
 import { createCheckInCodeEnvelopeParser } from "~/services/apiService/sub2api/checkin/codeEnvelope"
-import { ForeignCheckInContractError } from "~/services/apiService/sub2api/checkin/foreignCheckInContract"
+import { postSub2ApiCheckIn } from "~/services/apiService/sub2api/checkin/mutationRequest"
 import {
   executeSub2ApiCheckInWithRecovery,
   type Sub2ApiCheckInRecoveryOptions,
@@ -17,12 +17,13 @@ import type {
   ApiTransportResponse,
 } from "~/services/apiTransport/type"
 
+import { assertCompatibleSiblingStatusDto } from "./siblingStatusContracts"
 import {
-  classifySiblingStatusDto,
-  SIBLING_DTO_VERDICTS,
-} from "./siblingStatusContracts"
+  readAuthenticatedCheckInStatus,
+  type Sub2ApiCheckInStatusAuth,
+} from "./statusAuthentication"
 
-const CLAWHUD_DAILY_CHECK_IN_ENDPOINT = "/api/v1/user/checkin"
+export const CLAWHUD_DAILY_CHECK_IN_ENDPOINT = "/api/v1/user/checkin"
 
 /** Upstream reason carried by the duplicate-mutation error envelope. */
 export const CLAWHUD_DAILY_CHECK_IN_ERROR_CODES = {
@@ -30,7 +31,7 @@ export const CLAWHUD_DAILY_CHECK_IN_ERROR_CODES = {
 } as const
 
 export const CLAWHUD_DAILY_CHECK_IN_RESULT_KINDS = {
-  Applied: "applied",
+  Applied: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
 } as const
 
 /**
@@ -53,21 +54,11 @@ export function parseClawhudDailyCheckInStatusResponse(
   response: ApiTransportResponse<unknown>,
 ) {
   const data = parseEnvelopeData(response, USER_CHECK_IN_STATUS_ENDPOINT)
-  if (
-    Object.hasOwn(data, "checked_in_today") &&
-    Object.hasOwn(data, "today_checked_in")
-  ) {
-    throw invalidResponse(USER_CHECK_IN_STATUS_ENDPOINT)
-  }
-  if (
-    !Object.hasOwn(data, "checked_in_today") &&
-    classifySiblingStatusDto(
-      AUTO_CHECKIN_METHOD_IDS.ClawhudDailyCheckIn,
-      data,
-    ) === SIBLING_DTO_VERDICTS.Foreign
-  ) {
-    throw new ForeignCheckInContractError(USER_CHECK_IN_STATUS_ENDPOINT, data)
-  }
+  assertCompatibleSiblingStatusDto(
+    AUTO_CHECKIN_METHOD_IDS.ClawhudDailyCheckIn,
+    data,
+    invalidResponse,
+  )
   if (
     typeof data.enabled !== "boolean" ||
     typeof data.checked_in_today !== "boolean"
@@ -100,16 +91,23 @@ export function parseClawhudDailyCheckInMutationResponse(
   }
   return {
     kind: CLAWHUD_DAILY_CHECK_IN_RESULT_KINDS.Applied,
-    data: { rewardAmount: data.today_amount },
+    data: {
+      rewardAmount: data.today_amount,
+      ...(typeof data.today === "string" ? { checkinDate: data.today } : {}),
+      ...(typeof data.checked_in_at === "string"
+        ? { checkedInAt: data.checked_in_at }
+        : {}),
+    },
   }
 }
 
 /** Reads deployment status with the same timezone query as its dashboard. */
 export async function fetchClawhudDailyCheckInStatus(
   request: ApiServiceRequest,
+  auth?: Sub2ApiCheckInStatusAuth,
 ) {
   const endpoint = createUserCheckInStatusEndpoint(resolveUserCheckInTimezone())
-  return executeAuthenticatedSub2ApiRequest(
+  return readAuthenticatedCheckInStatus(
     request,
     USER_CHECK_IN_STATUS_ENDPOINT,
     async (authenticatedRequest) => {
@@ -119,11 +117,7 @@ export async function fetchClawhudDailyCheckInStatus(
       })
       return parseClawhudDailyCheckInStatusResponse(response)
     },
-    {
-      proactiveRefresh: false,
-      recoverMissingAccessToken: false,
-      recoverUnauthorized: false,
-    },
+    auth,
   )
 }
 
@@ -141,10 +135,10 @@ export async function performClawhudDailyCheckIn(
     request,
     CLAWHUD_DAILY_CHECK_IN_ENDPOINT,
     async (authenticatedRequest) => {
-      const response = await fetchApiResponse<unknown>(authenticatedRequest, {
-        endpoint: CLAWHUD_DAILY_CHECK_IN_ENDPOINT,
-        options: { method: "POST", cache: "no-store" },
-      })
+      const response = await postSub2ApiCheckIn(
+        authenticatedRequest,
+        CLAWHUD_DAILY_CHECK_IN_ENDPOINT,
+      )
       return parseClawhudDailyCheckInMutationResponse(response)
     },
     fetchClawhudDailyCheckInStatus,

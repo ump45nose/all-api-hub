@@ -2,6 +2,7 @@ import { http, HttpResponse } from "msw"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { dayaCapabilities } from "~/services/apiAdapters/daya"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 import { server } from "~~/tests/msw/server"
 import { installCookieTransport } from "~~/tests/test-utils/cookieTransport"
@@ -24,6 +25,7 @@ const model = {
   max_output_tokens: 128000,
 }
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: origin,
   auth: { authType: AuthTypeEnum.Cookie, userId: "615" },
 }
@@ -36,6 +38,25 @@ describe("Daya model pricing", () => {
         HttpResponse.json(envelope({ id: 615, username: "test", balance: 4 })),
       ),
     )
+  })
+  it("observes pricing reads without reporting writes", async () => {
+    server.use(
+      http.get(`${origin}/api/v1/catalog/models`, () =>
+        HttpResponse.json(envelope([model])),
+      ),
+    )
+    const observer = { onDispatch: vi.fn(), onResponse: vi.fn() }
+    const fetchObserver = { onDispatch: vi.fn(), onSettled: vi.fn() }
+    await dayaCapabilities.account!.modelPricing!.fetchPricing({
+      ...request,
+      observer,
+      fetchObserver,
+    })
+    // Identity and catalog.
+    expect(fetchObserver.onDispatch).toHaveBeenCalledTimes(2)
+    expect(fetchObserver.onSettled).toHaveBeenCalledTimes(2)
+    expect(observer.onDispatch).not.toHaveBeenCalled()
+    expect(observer.onResponse).not.toHaveBeenCalled()
   })
   it("loads provider-wide published prices without applying the discount twice", async () => {
     server.use(
@@ -108,7 +129,7 @@ describe("Daya model pricing", () => {
     expect(snapshot.data[0]?.token_price_usd_per_million).toBeUndefined()
     expect(snapshot.data[0]?.price_metadata).toMatchObject({
       precision: "unavailable",
-      unavailable_reason: "pricing-source-unavailable",
+      unavailable_reason: "no-fixed-unit-price",
       billing_mode_known: false,
     })
   })

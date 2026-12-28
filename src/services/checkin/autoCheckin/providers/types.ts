@@ -1,7 +1,10 @@
+import type { ConfirmedAward } from "~/services/amounts/awards"
+import type { CheckInConfirmation } from "~/services/checkin/autoCheckin/confirmation"
 import {
   type AutoCheckinSkipReason,
   type CHECKIN_RESULT_STATUS,
   type CheckinReconciliationOutcome,
+  type CheckinRequestFailure,
   type CheckinResultStatus,
   type CheckInReward,
 } from "~/types/autoCheckin"
@@ -15,7 +18,7 @@ import {
  *
  * There is deliberately no `retryable` field: whether an outcome may be retried
  * the same day belongs to the retry policy, which derives it from the reason
- * code, and a provider-side flag was ignored at every call site.
+ * code.
  */
 export interface AutoCheckinProviderResult<
   TData = unknown,
@@ -29,14 +32,17 @@ export interface AutoCheckinProviderResult<
   messageParams?: TMessageParams
   /** A human-readable backend message when the site provided one. */
   rawMessage?: string
+  requestFailure?: CheckinRequestFailure
   reconciliation?: CheckinReconciliationOutcome
   /**
-   * The award the site itself reported for this check-in, already normalized to
-   * internal monetary quota or an explicitly identified native asset. Only
-   * methods whose response carries an authoritative amount set it; otherwise the UI
-   * shows no amount instead of a guessed or zeroed value.
+   * Read-only compatibility for previously persisted execution receipts.
+   * Current providers publish source-aware awards instead.
    */
   reward?: CheckInReward
+  /** Confirmed grants survive a later failure in a multi-activity operation. */
+  awards?: ConfirmedAward[]
+  /** Receipt day, independent of status readback. Null rules out timestamp inference. */
+  grantDay?: string | null
   data?: TData
 }
 
@@ -53,16 +59,18 @@ export type AutoCheckinProviderOutcome<
   TMessageParams extends Record<string, unknown> = Record<string, unknown>,
 > =
   | (AutoCheckinProviderResult<TData, TMessageParams> & {
+      confirmation?: CheckInConfirmation
       status:
         | typeof CHECKIN_RESULT_STATUS.SUCCESS
         | typeof CHECKIN_RESULT_STATUS.ALREADY_CHECKED
     })
   | (AutoCheckinProviderResult<TData, TMessageParams> & {
+      confirmation?: CheckInConfirmation
       status:
         | typeof CHECKIN_RESULT_STATUS.FAILED
         | typeof CHECKIN_RESULT_STATUS.UNCERTAIN
         | typeof CHECKIN_RESULT_STATUS.SKIPPED
       reasonCode: AutoCheckinSkipReason
-      /** Only a success can carry an award the site confirmed. */
+      /** The legacy shape only allowed rewards on successful outcomes. */
       reward?: never
     })

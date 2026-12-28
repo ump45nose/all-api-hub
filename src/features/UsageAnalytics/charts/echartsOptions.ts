@@ -1,10 +1,41 @@
 import { CHART_COLORS } from "~/components/charts/chartColors"
 import type { EChartsOption } from "~/components/charts/echarts"
-import { USAGE_HISTORY_LATENCY_BUCKET_UPPER_BOUNDS_SECONDS } from "~/services/history/usageHistory/core"
-import type {
-  UsageHistoryAggregate,
-  UsageHistoryLatencyAggregate,
-} from "~/types/usageHistory"
+import { assetIdentity, type Asset } from "~/services/amounts/assets"
+import { sumDecimals } from "~/services/amounts/decimal"
+import { type ASSET_KINDS } from "~/services/amounts/financialConstants"
+import {
+  isSettledCharge,
+  type FinancialConsumptionFact,
+} from "~/services/amounts/usage"
+import {
+  USAGE_HISTORY_LATENCY_BUCKET_UPPER_BOUNDS_SECONDS,
+  USAGE_HISTORY_SLOW_THRESHOLD_SECONDS,
+} from "~/services/history/usageHistory/core"
+import type { UsageHistoryLatencyAggregate } from "~/types/usageHistory"
+
+export const REFERENCE_COST_KEY = "reference"
+
+/** Group actual charges by asset identity, preserving zero and excluding unknown fees. */
+export function settledCostTotals(facts: FinancialConsumptionFact[]) {
+  const byAsset = new Map<
+    string,
+    {
+      asset: Exclude<Asset, { kind: typeof ASSET_KINDS.Unknown }>
+      values: string[]
+    }
+  >()
+  for (const fact of facts) {
+    if (!isSettledCharge(fact)) continue
+    const key = assetIdentity(fact.asset)
+    const group = byAsset.get(key) ?? { asset: fact.asset, values: [] }
+    group.values.push(fact.amount.value)
+    byAsset.set(key, group)
+  }
+  return Array.from(byAsset, ([key, { asset, values }]) => ({
+    key,
+    amount: { asset, value: sumDecimals(values) },
+  })).sort((a, b) => a.key.localeCompare(b.key))
+}
 
 /**
  * Create human-readable bucket labels aligned with `USAGE_HISTORY_LATENCY_BUCKET_UPPER_BOUNDS_SECONDS`.
@@ -22,208 +53,74 @@ export function getLatencyBucketLabels(): string[] {
   return labels
 }
 
-/**
- * Build the combined daily overview chart option (requests + token counts + quota).
- *
- * `dayKeys` is assumed to be a dense, ordered domain; any missing aggregate buckets are treated as 0.
- */
-export function buildDailyOverviewOption(params: {
-  dayKeys: string[]
-  daily: Record<string, UsageHistoryAggregate>
-  requestsAxisLabel: string
-  tokensAxisLabel: string
-  requestsSeriesLabel: string
-  promptTokensSeriesLabel: string
-  completionTokensSeriesLabel: string
-  totalTokensSeriesLabel: string
-  quotaSeriesLabel: string
-  legendSelected?: Record<string, boolean>
+/** Render the chosen metric on one axis with an optional requests comparison. */
+export function buildUsageTrend({
+  days,
+  label,
+  values,
+  requestLabel,
+  requests,
+}: {
+  days: string[]
+  label: string
+  values: (number | null)[]
+  requestLabel: string
+  requests?: number[]
 }): EChartsOption {
-  const {
-    dayKeys,
-    daily,
-    requestsAxisLabel,
-    tokensAxisLabel,
-    requestsSeriesLabel,
-    promptTokensSeriesLabel,
-    completionTokensSeriesLabel,
-    totalTokensSeriesLabel,
-    quotaSeriesLabel,
-    legendSelected,
-  } = params
-
-  const requests = dayKeys.map((dayKey) => daily[dayKey]?.requests ?? 0)
-  const promptTokens = dayKeys.map((dayKey) => daily[dayKey]?.promptTokens ?? 0)
-  const completionTokens = dayKeys.map(
-    (dayKey) => daily[dayKey]?.completionTokens ?? 0,
-  )
-  const totalTokens = dayKeys.map((dayKey) => daily[dayKey]?.totalTokens ?? 0)
-  const quotaConsumed = dayKeys.map(
-    (dayKey) => daily[dayKey]?.quotaConsumed ?? 0,
-  )
-
-  return {
-    backgroundColor: "transparent",
-    tooltip: { trigger: "axis" },
-    legend: { top: 0, ...(legendSelected ? { selected: legendSelected } : {}) },
-    toolbox: {
-      feature: {
-        restore: {},
-        saveAsImage: {},
-      },
-    },
-    grid: { left: "10%", right: "10%" },
-    xAxis: {
-      type: "category",
-      data: dayKeys,
-      axisLabel: { color: CHART_COLORS.axis },
-      axisLine: { lineStyle: { color: CHART_COLORS.border } },
-    },
-    yAxis: [
-      {
-        type: "value",
-        name: requestsAxisLabel,
-        axisLabel: { color: CHART_COLORS.axis },
-        splitLine: { lineStyle: { color: CHART_COLORS.grid } },
-      },
-      {
-        type: "value",
-        name: tokensAxisLabel,
-        axisLabel: { color: CHART_COLORS.axis },
-        splitLine: { show: false },
-      },
-    ],
-    dataZoom: [
-      { type: "inside", xAxisIndex: 0 },
-      { type: "slider", xAxisIndex: 0, bottom: 8, height: 20 },
-    ],
-    series: [
-      {
-        name: requestsSeriesLabel,
-        type: "line",
-        yAxisIndex: 0,
-        data: requests,
-        showSymbol: false,
-        smooth: true,
-      },
-      {
-        name: promptTokensSeriesLabel,
-        type: "line",
-        yAxisIndex: 1,
-        data: promptTokens,
-        showSymbol: false,
-        smooth: true,
-        areaStyle: { opacity: 0.2 },
-        stack: "tokens",
-      },
-      {
-        name: completionTokensSeriesLabel,
-        type: "line",
-        yAxisIndex: 1,
-        data: completionTokens,
-        showSymbol: false,
-        smooth: true,
-        areaStyle: { opacity: 0.2 },
-        stack: "tokens",
-      },
-      {
-        name: totalTokensSeriesLabel,
-        type: "line",
-        yAxisIndex: 1,
-        data: totalTokens,
-        showSymbol: false,
-        smooth: true,
-      },
-      {
-        name: quotaSeriesLabel,
-        type: "line",
-        yAxisIndex: 1,
-        data: quotaConsumed,
-        showSymbol: false,
-        smooth: true,
-        lineStyle: { type: "dashed" },
-      },
-    ],
+  const axis = {
+    type: "value" as const,
+    axisLabel: { color: CHART_COLORS.axis },
+    splitLine: { lineStyle: { color: CHART_COLORS.grid } },
   }
-}
-
-/**
- * Build a simple horizontal bar chart option (used for Top-N tables and breakdown views).
- */
-export function buildHorizontalBarOption(params: {
-  categories: string[]
-  values: number[]
-  valueLabel?: string
-  inverse?: boolean
-}): EChartsOption {
-  const { categories, values, valueLabel, inverse = true } = params
-
   return {
-    backgroundColor: "transparent",
-    tooltip: { trigger: "item" },
-    grid: { left: 16, right: 16, top: 16, bottom: 16, containLabel: true },
-    xAxis: {
-      type: "value",
-      axisLabel: { color: CHART_COLORS.axis },
-      splitLine: { lineStyle: { color: CHART_COLORS.grid } },
+    animation: false,
+    tooltip: { trigger: "axis", confine: true },
+    legend: requests
+      ? { top: 0, selectedMode: false, textStyle: { color: CHART_COLORS.axis } }
+      : undefined,
+    grid: {
+      left: 8,
+      right: 16,
+      top: requests ? 40 : 20,
+      bottom: 12,
+      containLabel: true,
     },
-    yAxis: {
+    xAxis: {
       type: "category",
-      data: categories,
-      inverse,
-      axisLabel: { color: CHART_COLORS.axis },
+      data: days,
+      axisLabel: {
+        color: CHART_COLORS.axis,
+        hideOverlap: true,
+        formatter: (value: string) => value.slice(5, 10),
+      },
       axisLine: { lineStyle: { color: CHART_COLORS.border } },
     },
+    yAxis: requests ? [axis, { ...axis, splitLine: { show: false } }] : [axis],
     series: [
       {
-        name: valueLabel ?? "",
-        type: "bar",
+        type: "line",
+        name: label,
         data: values,
+        z: 4,
+        symbolSize: 7,
+        showSymbol:
+          values.length < 15 || values.some((value) => value === null),
+        smooth: 0.2,
+        areaStyle: { opacity: 0.09 },
+        lineStyle: { width: 2.5 },
       },
-    ],
-  }
-}
-
-/**
- * Build a basic pie chart option for distribution-style breakdown views.
- *
- * Notes:
- * - Uses a donut-style radius to leave room for labels/legend.
- * - Keeps labels hidden by default to avoid clutter; they show on hover/emphasis.
- */
-export function buildPieOption(params: {
-  categories: string[]
-  values: number[]
-  valueLabel?: string
-}): EChartsOption {
-  const { categories, values, valueLabel } = params
-  const data = categories.map((name, index) => ({
-    name,
-    value: values[index] ?? 0,
-  }))
-
-  return {
-    backgroundColor: "transparent",
-    tooltip: { trigger: "item" },
-    legend: {
-      type: "scroll",
-      bottom: 0,
-      textStyle: { color: CHART_COLORS.axis },
-    },
-    series: [
-      {
-        name: valueLabel ?? "",
-        type: "pie",
-        radius: ["35%", "70%"],
-        center: ["50%", "44%"],
-        avoidLabelOverlap: true,
-        label: { show: false, position: "center" },
-        emphasis: {
-          label: { show: true, fontSize: 12, fontWeight: "bold" },
-        },
-        labelLine: { show: false },
-        data,
-      },
+      ...(requests
+        ? [
+            {
+              type: "line" as const,
+              name: requestLabel,
+              data: requests,
+              yAxisIndex: 1,
+              lineStyle: { type: "dashed" as const, width: 1.5, opacity: 0.8 },
+              showSymbol: false,
+            },
+          ]
+        : []),
     ],
   }
 }
@@ -257,24 +154,44 @@ export function buildHeatmapOption(params: {
 
   return {
     backgroundColor: "transparent",
-    tooltip: { position: "top" },
-    grid: { left: 16, right: 24, top: 16, bottom: 24, containLabel: true },
+    animation: false,
+    tooltip: {
+      confine: true,
+      renderMode: "richText",
+      formatter: (param) => {
+        const data = Array.isArray(param) ? param[0]?.data : param.data
+        return Array.isArray(data)
+          ? [
+              modelNames[Number(data[1])],
+              dayKeys[Number(data[0])],
+              seriesLabel + " " + Number(data[2]).toLocaleString(),
+            ].join("\n")
+          : ""
+      },
+    },
+    // The calculable scale includes handles and numeric labels above its bar.
+    grid: { left: 16, right: 24, top: 16, bottom: 88, containLabel: true },
     xAxis: {
       type: "category",
       data: dayKeys,
-      axisLabel: { color: CHART_COLORS.axis },
+      axisLabel: {
+        color: CHART_COLORS.axis,
+        hideOverlap: true,
+        formatter: (v: string) => (v.length >= 10 ? v.slice(5, 10) : v),
+      },
       axisLine: { lineStyle: { color: CHART_COLORS.border } },
     },
     yAxis: {
       type: "category",
       data: modelNames,
-      axisLabel: { color: CHART_COLORS.axis },
+      axisLabel: { color: CHART_COLORS.axis, width: 90, overflow: "truncate" },
       axisLine: { lineStyle: { color: CHART_COLORS.border } },
     },
     visualMap: {
       inRange: { color: [CHART_COLORS.heatmapLow, CHART_COLORS.heatmapHigh] },
       min: 0,
       max: Math.max(1, maxValue),
+      formatter: (value) => Number(value).toLocaleString(),
       calculable: true,
       orient: "horizontal",
       left: "center",
@@ -308,7 +225,14 @@ export function buildLatencyHistogramOption(params: {
 }): EChartsOption {
   const { latency, seriesLabel } = params
   const labels = getLatencyBucketLabels()
-  const counts = labels.map((_, index) => latency.buckets[index] ?? 0)
+  const counts = labels.map((_, index) => {
+    const value = latency.buckets[index] ?? 0
+    const lower =
+      USAGE_HISTORY_LATENCY_BUCKET_UPPER_BOUNDS_SECONDS[index - 1] ?? 0
+    return lower >= USAGE_HISTORY_SLOW_THRESHOLD_SECONDS
+      ? { value, itemStyle: { color: CHART_COLORS.warning } }
+      : value
+  })
 
   return {
     backgroundColor: "transparent",
@@ -317,7 +241,16 @@ export function buildLatencyHistogramOption(params: {
     xAxis: {
       type: "category",
       data: labels,
-      axisLabel: { color: CHART_COLORS.axis, rotate: 30 },
+      axisLabel: {
+        color: CHART_COLORS.axis,
+        rotate: 42,
+        margin: 16,
+        // The shared left-aligned minimum would rotate up into the first bar.
+        alignMinLabel: "right",
+        align: "right",
+        fontSize: 11,
+        interval: 0,
+      },
       axisLine: { lineStyle: { color: CHART_COLORS.border } },
     },
     yAxis: {
@@ -331,84 +264,6 @@ export function buildLatencyHistogramOption(params: {
         type: "bar",
         data: counts,
       },
-    ],
-  }
-}
-
-/**
- * Build the latency trend chart option (avg/max seconds + slow count).
- *
- * `dailyLatency` is treated as sparse; missing days are rendered as 0.
- */
-export function buildLatencyTrendOption(params: {
-  dayKeys: string[]
-  dailyLatency: Record<string, UsageHistoryLatencyAggregate>
-  avgSeriesLabel: string
-  maxSeriesLabel: string
-  slowSeriesLabel: string
-  secondsAxisLabel: string
-  slowCountAxisLabel: string
-}): EChartsOption {
-  const {
-    dayKeys,
-    dailyLatency,
-    avgSeriesLabel,
-    maxSeriesLabel,
-    slowSeriesLabel,
-    secondsAxisLabel,
-    slowCountAxisLabel,
-  } = params
-
-  const avg = dayKeys.map((dayKey) => {
-    const item = dailyLatency[dayKey]
-    if (!item || item.count <= 0) return 0
-    return item.sum / Math.max(1, item.count)
-  })
-
-  const max = dayKeys.map((dayKey) => dailyLatency[dayKey]?.max ?? 0)
-  const slow = dayKeys.map((dayKey) => dailyLatency[dayKey]?.slowCount ?? 0)
-
-  return {
-    backgroundColor: "transparent",
-    tooltip: { trigger: "axis" },
-    legend: { top: 0 },
-    grid: { left: 16, right: 16, top: 44, bottom: 24, containLabel: true },
-    xAxis: {
-      type: "category",
-      data: dayKeys,
-      axisLabel: { color: CHART_COLORS.axis },
-      axisLine: { lineStyle: { color: CHART_COLORS.border } },
-    },
-    yAxis: [
-      {
-        type: "value",
-        name: secondsAxisLabel,
-        axisLabel: { color: CHART_COLORS.axis },
-        splitLine: { lineStyle: { color: CHART_COLORS.grid } },
-      },
-      {
-        type: "value",
-        name: slowCountAxisLabel,
-        axisLabel: { color: CHART_COLORS.axis },
-        splitLine: { show: false },
-      },
-    ],
-    series: [
-      {
-        name: avgSeriesLabel,
-        type: "line",
-        data: avg,
-        showSymbol: false,
-        smooth: true,
-      },
-      {
-        name: maxSeriesLabel,
-        type: "line",
-        data: max,
-        showSymbol: false,
-        smooth: true,
-      },
-      { name: slowSeriesLabel, type: "bar", yAxisIndex: 1, data: slow },
     ],
   }
 }

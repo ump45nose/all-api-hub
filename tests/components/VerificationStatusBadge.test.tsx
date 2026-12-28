@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 
 import { ProbeStatusBadge } from "~/features/Verification/api/ProbeStatusBadge"
 import { VerificationStatusBadge } from "~/features/Verification/api/VerificationStatusBadge"
+import { REQUEST_TIMEOUT_SUMMARY_KEY } from "~/services/verification/aiApiVerification/types"
 
 vi.mock("react-i18next", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-i18next")>()
@@ -16,7 +17,8 @@ vi.mock("react-i18next", async (importOriginal) => {
   }
 })
 
-vi.mock("lucide-react", () => ({
+vi.mock("lucide-react", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("lucide-react")>()),
   CircleCheck: (props: React.SVGProps<SVGSVGElement>) => (
     <svg data-testid="check-circle-icon" {...props} />
   ),
@@ -58,14 +60,18 @@ describe("VerificationStatusBadge", () => {
     render(<VerificationStatusBadge status="pass" latencyMs={1200} />)
 
     expect(screen.getByText("1.2s")).toBeInTheDocument()
-    expect(screen.getByText("verifyDialog.status.pass")).toHaveClass("sr-only")
+    expect(screen.getByText("verifyDialog.status.pass")).not.toHaveClass(
+      "sr-only",
+    )
   })
 
   it("formats sub-second latency in milliseconds", () => {
     render(<VerificationStatusBadge status="pass" latencyMs={350} />)
 
     expect(screen.getByText("350ms")).toBeInTheDocument()
-    expect(screen.getByText("verifyDialog.status.pass")).toHaveClass("sr-only")
+    expect(screen.getByText("verifyDialog.status.pass")).not.toHaveClass(
+      "sr-only",
+    )
   })
 
   it.each([
@@ -97,9 +103,52 @@ describe("VerificationStatusBadge", () => {
       "destructive",
     )
   })
+
+  it("renders historical latency and mode inside the history badge", () => {
+    render(
+      <VerificationStatusBadge
+        historyKind="probe"
+        status="pass"
+        latencyMs={1200}
+        mode="streaming"
+      />,
+    )
+
+    const badge = screen.getByText("1.2s").closest("[data-variant]")
+    expect(badge).toHaveAttribute("data-variant", "secondary")
+    expect(badge).toHaveTextContent("verifyDialog.history.previousResult")
+    expect(badge).toHaveTextContent("1.2s")
+    expect(badge).toHaveTextContent(
+      "aiApiVerification:verifyDialog.modes.streaming",
+    )
+  })
 })
 
 describe("ProbeStatusBadge", () => {
+  it.each([
+    [
+      "verifyDialog.summaries.stopped",
+      "verifyDialog.status.stopped",
+      "unsupported",
+    ],
+    [REQUEST_TIMEOUT_SUMMARY_KEY, "verifyDialog.status.timeout", "fail"],
+  ] as const)(
+    "shows the specific result for %s",
+    (summaryKey, label, status) => {
+      render(
+        <ProbeStatusBadge
+          result={{
+            id: "text-generation",
+            status,
+            latencyMs: 0,
+            summary: "diagnostic",
+            summaryKey,
+          }}
+        />,
+      )
+      expect(screen.getByText(label)).toBeVisible()
+    },
+  )
   it.each(["streaming", "non-streaming"] as const)(
     "keeps the recorded %s mode inside the result badge",
     (mode) => {

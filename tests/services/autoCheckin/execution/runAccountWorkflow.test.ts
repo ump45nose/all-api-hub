@@ -3,20 +3,40 @@ import "~~/tests/services/autoCheckin/schedulerTestHarness"
 
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
-import { SITE_TYPES } from "~/constants/siteType"
 import {
-  ACCOUNT_CHECKIN_BATCH_CONCURRENCY,
-  accountCheckinRunWorkflow,
-} from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
+  AUTO_CHECKIN_METHOD_IDS,
+  CHECK_IN_METHOD_EXECUTION_RESULT_KINDS,
+  CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES,
+  CHECK_IN_METHOD_STATUS_OUTCOMES,
+} from "~/constants/checkIn"
+import { SITE_TYPES } from "~/constants/siteType"
+import type { ConfirmedAward } from "~/services/amounts/awards"
+import {
+  ASSET_KINDS,
+  AWARD_FULFILLMENT,
+  AWARD_TARGETS,
+  BALANCE_VALIDITY_KINDS,
+  EVIDENCE_KINDS,
+  FINANCIAL_SUBJECT_KINDS,
+  OBSERVATION_STATUSES,
+  SCOPE_SELECTION_KINDS,
+} from "~/services/amounts/financialConstants"
+import {
+  CHECK_IN_CONFIRMATION_KINDS,
+  type CheckInConfirmation,
+} from "~/services/checkin/autoCheckin/confirmation"
+import { accountCheckinRunWorkflow } from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
+import { selectCurrentRunResults } from "~/services/checkin/autoCheckin/execution/runResults"
 import { autoCheckinAlarmSchedule } from "~/services/checkin/autoCheckin/scheduling/alarmSchedule"
+import { mergeRetryRunOutcomes } from "~/services/checkin/autoCheckin/scheduling/retryQueue"
 import {
   AUTO_CHECKIN_SKIP_REASON,
+  CHECKIN_RECONCILIATION_OUTCOME,
   CHECKIN_RESULT_STATUS,
 } from "~/types/autoCheckin"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
+import { formatLocalDayKey } from "~/utils/core/dayKey"
 import {
-  createDeferred,
   expectRecordedRetryDecision,
   mockedAccountStorage,
   mockedMethods,
@@ -25,11 +45,375 @@ import {
   runnableCheckIn,
   SCHEDULED_EXECUTION,
 } from "~~/tests/services/autoCheckin/schedulerTestHarness"
+import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
+import { buildSiteAccount } from "~~/tests/test-utils/factories"
 
 describe("execution/runAccountWorkflow", () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
+
+  it.each(["success", "already_checked", "failed", "uncertain"] as const)(
+    "retains confirmed native awards when selected execution returns %s",
+    async (status) => {
+      const awards: ConfirmedAward[] = [
+        {
+          id: "first-campaign",
+          asset: { kind: ASSET_KINDS.Currency, code: "CNY" },
+          amount: {
+            status: OBSERVATION_STATUSES.Known,
+            value: "0",
+            observedAt: 1234,
+            source: {
+              adapter: "campaigns",
+              operation: "claim",
+              contractVersion: "1",
+              kind: EVIDENCE_KINDS.Reported,
+              inputs: ["reward"],
+            },
+          },
+          scope: {
+            subject: {
+              kind: FINANCIAL_SUBJECT_KINDS.Account,
+              accountId: "awarded-account",
+            },
+            authority: "https://example.test",
+            models: { kind: SCOPE_SELECTION_KINDS.Unknown },
+            keys: { kind: SCOPE_SELECTION_KINDS.Unknown },
+            groups: {
+              kind: SCOPE_SELECTION_KINDS.Restricted,
+              ids: ["premium"],
+            },
+            projects: { kind: SCOPE_SELECTION_KINDS.Unknown },
+          },
+          validity: { kind: BALANCE_VALIDITY_KINDS.Expires, at: 5678 },
+          target: AWARD_TARGETS.Entitlement,
+          fulfillment: AWARD_FULFILLMENT.PendingRedemption,
+          event: { namespace: "checkin", id: "event-1" },
+        },
+      ]
+      mockedMethods.executeSelectedCheckIn.mockResolvedValueOnce({
+        kind: "executed",
+        methodId: "new-api:daily-checkin",
+        completedAt: 2345,
+        executionReceiptId: "completed-receipt",
+        reused: true,
+        retryable: false,
+        result: { status, awards },
+      })
+      const outcome = await accountCheckinRunWorkflow.runAccountCheckin(
+        {
+          id: "awarded-account",
+          site_name: "Awarded Account",
+          site_type: SITE_TYPES.NEW_API,
+          disabled: false,
+          account_info: {},
+          checkIn: runnableCheckIn(true, SITE_TYPES.NEW_API),
+        } as any,
+        "Awarded Account",
+        TEMP_WINDOW_REQUEST_SOURCES.Background,
+        SCHEDULED_EXECUTION,
+      )
+      expect(outcome).toMatchObject({
+        reused: true,
+        result: {
+          status,
+          awards,
+          timestamp: 2345,
+          executionReceiptId: "completed-receipt",
+        },
+      })
+      expect(mockedMethods.executeSelectedCheckIn).toHaveBeenCalledTimes(1)
+      if (status === "failed" || status === "uncertain") {
+        expect(
+          mockedAccountStorage.markAccountAsSiteCheckedIn,
+        ).not.toHaveBeenCalled()
+        expect(outcome.result).toMatchObject({ retryable: false })
+      }
+    },
+  )
+  it.each([false, true])(
+    "orders and persists a same-day dated grant by observation (reused=%s)",
+    async (reused) => {
+      const observedAt = new Date(2026, 0, 2, 12).getTime()
+      const completedAt = observedAt - 2_000
+      const account = buildSiteAccount({
+        checkIn: runnableCheckIn(true, SITE_TYPES.NEW_API),
+      })
+      mockedMethods.executeSelectedCheckIn.mockResolvedValueOnce({
+        kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed,
+        methodId: AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+        result: {
+          status: CHECKIN_RESULT_STATUS.SUCCESS,
+          reward: { quota: 50_000 },
+        },
+        retryable: false,
+        completedAt,
+        confirmation: {
+          kind: CHECK_IN_CONFIRMATION_KINDS.Response,
+          accountId: account.id,
+          siteUrl: account.site_url,
+          userId: String(account.account_info.id),
+          observedAt,
+          completedAt,
+        },
+        ...(reused ? { reused: true } : {}),
+      })
+      const outcome = await accountCheckinRunWorkflow.runAccountCheckin(
+        account,
+        account.site_name,
+        TEMP_WINDOW_REQUEST_SOURCES.Background,
+        SCHEDULED_EXECUTION,
+      )
+      expect(outcome.result.timestamp).toBe(observedAt)
+      expect(
+        mockedAccountStorage.markAccountAsSiteCheckedIn,
+      ).toHaveBeenCalledWith(account.id, observedAt, {
+        account,
+        methodId: AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+      })
+      const selected = selectCurrentRunResults(
+        {
+          [account.id]: {
+            accountId: account.id,
+            accountName: account.site_name,
+            status: CHECKIN_RESULT_STATUS.UNCERTAIN,
+            timestamp: observedAt - 1_000,
+            reconciliation: CHECKIN_RECONCILIATION_OUTCOME.UNAVAILABLE,
+            retryable: true,
+          },
+        },
+        { [account.id]: outcome.result },
+      )
+      expect(selected[account.id]).toMatchObject({
+        status: CHECKIN_RESULT_STATUS.SUCCESS,
+        reward: { quota: 50_000 },
+        timestamp: observedAt,
+      })
+      const retry = mergeRetryRunOutcomes({
+        today: formatLocalDayKey(),
+        maxAttempts: 3,
+        current: {
+          day: formatLocalDayKey(),
+          pendingAccountIds: [account.id],
+          attemptsByAccount: { [account.id]: 1 },
+        },
+        attemptedAccountIds: [account.id],
+        results: selected,
+      })
+      expect(retry?.pendingAccountIds ?? []).toEqual([])
+    },
+  )
+  it("keeps the native grant day when the receipt arrives after the reset", async () => {
+    const completedAt = Date.parse("2026-11-29T15:59:59Z")
+    const observedAt = Date.parse("2026-11-29T16:00:01Z")
+    const account = buildSiteAccount({ site_type: SITE_TYPES.SUB2API })
+    mockedMethods.executeSelectedCheckIn.mockResolvedValueOnce({
+      kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed,
+      methodId: AUTO_CHECKIN_METHOD_IDS.VcDailyCheckIn,
+      result: { status: CHECKIN_RESULT_STATUS.SUCCESS },
+      retryable: false,
+      completedAt,
+      confirmation: {
+        kind: CHECK_IN_CONFIRMATION_KINDS.Response,
+        accountId: account.id,
+        siteUrl: account.site_url,
+        userId: String(account.account_info.id),
+        observedAt,
+        completedAt,
+        resetTimeZone: "Asia/Shanghai",
+      },
+    })
+    const outcome = await accountCheckinRunWorkflow.runAccountCheckin(
+      account,
+      account.site_name,
+      TEMP_WINDOW_REQUEST_SOURCES.Background,
+      SCHEDULED_EXECUTION,
+    )
+    expect(outcome.result).toMatchObject({
+      timestamp: observedAt,
+      siteDay: "2026-11-29",
+    })
+  })
+
+  it("keeps a Chatflows grant in the status-proved period across Beijing noon", async () => {
+    vi.useFakeTimers()
+    try {
+      const completedAt = Date.parse("2026-11-24T03:59:59.000Z")
+      const observedAt = Date.parse("2026-11-24T04:00:01.000Z")
+      vi.setSystemTime(observedAt)
+      const methodId = AUTO_CHECKIN_METHOD_IDS.ChatflowsDailyCheckIn
+      const account = buildSiteAccount({
+        site_url: "https://ai.chatflowsai.com",
+        site_type: SITE_TYPES.SUB2API,
+        checkIn: buildCheckInConfig({
+          automaticExecutionEnabled: true,
+          selection: { mode: "manual", methodId },
+        }),
+      })
+      mockedMethods.executeSelectedCheckIn.mockResolvedValueOnce({
+        kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed,
+        methodId,
+        result: { status: CHECKIN_RESULT_STATUS.SUCCESS },
+        retryable: false,
+        completedAt,
+        confirmation: {
+          kind: CHECK_IN_CONFIRMATION_KINDS.Response,
+          accountId: account.id,
+          siteUrl: account.site_url,
+          userId: String(account.account_info.id),
+          observedAt,
+          completedAt,
+        },
+      })
+
+      const outcome = await accountCheckinRunWorkflow.runAccountCheckin(
+        account,
+        account.site_name,
+        TEMP_WINDOW_REQUEST_SOURCES.Background,
+        SCHEDULED_EXECUTION,
+      )
+
+      expect(outcome.result).toMatchObject({
+        timestamp: observedAt,
+      })
+      expect(
+        mockedAccountStorage.markAccountAsSiteCheckedIn,
+      ).toHaveBeenCalledWith(account.id, completedAt, { account, methodId })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it.each([
+    { previousAt: "2026-11-29T16:00:00Z", retain: true },
+    { previousAt: "2026-11-28T23:59:00Z", retain: false },
+  ])(
+    "compares upgraded awards with the observed reset calendar (retained=$retain)",
+    async ({ previousAt, retain }) => {
+      const observedAt = Date.parse("2026-11-29T16:01:00Z")
+      const account = buildSiteAccount({ site_type: SITE_TYPES.SUB2API })
+      mockedMethods.executeSelectedCheckIn.mockResolvedValueOnce({
+        kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed,
+        methodId: AUTO_CHECKIN_METHOD_IDS.LinxiDailyCheckIn,
+        result: { status: CHECKIN_RESULT_STATUS.ALREADY_CHECKED },
+        retryable: false,
+        confirmation: {
+          kind: CHECK_IN_CONFIRMATION_KINDS.Observed,
+          accountId: account.id,
+          siteUrl: account.site_url,
+          userId: String(account.account_info.id),
+          observedAt,
+          status: {
+            outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+            availability: "enabled",
+            today: "checked",
+            resetTimeZone: "Etc/UTC",
+            evidence: { source: "probe", observedAt },
+          },
+        },
+      })
+      const { result } = await accountCheckinRunWorkflow.runAccountCheckin(
+        account,
+        account.site_name,
+        TEMP_WINDOW_REQUEST_SOURCES.Background,
+        SCHEDULED_EXECUTION,
+      )
+      const selected = selectCurrentRunResults(
+        {
+          [account.id]: {
+            accountId: account.id,
+            accountName: account.site_name,
+            methodId: AUTO_CHECKIN_METHOD_IDS.LinxiDailyCheckIn,
+            status: CHECKIN_RESULT_STATUS.SUCCESS,
+            timestamp: Date.parse(previousAt),
+            reward: { quota: 50_000 },
+          },
+        },
+        { [account.id]: result },
+      )[account.id]
+      expect(selected?.awards?.[0]?.amount).toEqual(
+        retain
+          ? expect.objectContaining({ status: "known", value: "50000" })
+          : undefined,
+      )
+      expect(selected).toMatchObject({
+        siteDay: "2026-11-29",
+        resetTimeZone: "Etc/UTC",
+      })
+    },
+  )
+  it.each([
+    {
+      name: "undated response",
+      evidence: { kind: CHECK_IN_CONFIRMATION_KINDS.Response },
+      expectedDay: "2026-11-30",
+    },
+    {
+      name: "observed status with its own calendar",
+      evidence: {
+        kind: CHECK_IN_CONFIRMATION_KINDS.Observed,
+        status: {
+          outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+          resetTimeZone: "Etc/UTC",
+          evidence: {
+            source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.Probe,
+            observedAt: Date.parse("2026-11-29T16:00:00Z"),
+          },
+        },
+      },
+      expectedDay: "2026-11-29",
+    },
+    {
+      name: "legacy observation without a timestamp",
+      evidence: {
+        kind: CHECK_IN_CONFIRMATION_KINDS.Observed,
+        status: {
+          outcome: CHECK_IN_METHOD_STATUS_OUTCOMES.Known,
+          resetTimeZone: "Etc/UTC",
+          evidence: {
+            source: CHECK_IN_METHOD_STATUS_EVIDENCE_SOURCES.LegacyMigration,
+          },
+        },
+      },
+      expectedDay: "2026-11-29",
+    },
+    {
+      name: "unavailable confirmation using the method calendar",
+      evidence: { kind: CHECK_IN_CONFIRMATION_KINDS.Unavailable },
+      expectedDay: "2026-11-30",
+    },
+  ] as const)(
+    "preserves day attribution for $name",
+    async ({ evidence, expectedDay }) => {
+      const observedAt = Date.parse("2026-11-29T16:00:01Z")
+      const account = buildSiteAccount({ site_type: SITE_TYPES.SUB2API })
+      const confirmation: CheckInConfirmation = {
+        accountId: account.id,
+        siteUrl: account.site_url,
+        userId: String(account.account_info.id),
+        observedAt,
+        ...evidence,
+      }
+      mockedMethods.executeSelectedCheckIn.mockResolvedValueOnce({
+        kind: CHECK_IN_METHOD_EXECUTION_RESULT_KINDS.Executed,
+        methodId: AUTO_CHECKIN_METHOD_IDS.VcDailyCheckIn,
+        result: { status: CHECKIN_RESULT_STATUS.FAILED },
+        retryable: false,
+        completedAt: observedAt - 2000,
+        confirmation,
+      })
+      const { result } = await accountCheckinRunWorkflow.runAccountCheckin(
+        account,
+        account.site_name,
+        TEMP_WINDOW_REQUEST_SOURCES.Background,
+        SCHEDULED_EXECUTION,
+      )
+      expect(result).toMatchObject({
+        timestamp: observedAt,
+        siteDay: expectedDay,
+      })
+    },
+  )
   it("reuses only valid daily alarms for the current schedule plan", () => {
     const triggerTime = new Date("2026-01-23T08:30:00")
 
@@ -598,106 +982,23 @@ describe("execution/runAccountWorkflow", () => {
 
     expect(
       mockedAccountStorage.markAccountAsSiteCheckedIn,
-    ).toHaveBeenNthCalledWith(1, "success-account")
+    ).toHaveBeenNthCalledWith(
+      1,
+      "success-account",
+      expect.any(Number),
+      expect.objectContaining({
+        methodId: AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+      }),
+    )
     expect(
       mockedAccountStorage.markAccountAsSiteCheckedIn,
-    ).toHaveBeenNthCalledWith(2, "already-checked-account")
-  })
-
-  it("bounds batch check-in concurrency while preserving order and isolating errors", async () => {
-    const accounts = Array.from(
-      { length: ACCOUNT_CHECKIN_BATCH_CONCURRENCY + 3 },
-      (_, index) =>
-        ({
-          id: `bounded-${index}`,
-          site_name: `Bounded ${index}`,
-          site_type: SITE_TYPES.NEW_API,
-          site_url: `https://site-${index}.example.invalid`,
-          disabled: false,
-          account_info: {},
-          checkIn: runnableCheckIn(true, SITE_TYPES.NEW_API),
-        }) as any,
+    ).toHaveBeenNthCalledWith(
+      2,
+      "already-checked-account",
+      expect.any(Number),
+      expect.objectContaining({
+        methodId: AUTO_CHECKIN_METHOD_IDS.NewApiDailyCheckIn,
+      }),
     )
-    const deferreds = accounts.map(() =>
-      createDeferred<{ result: { accountId: string; status: string } }>(),
-    )
-    let active = 0
-    let maxActive = 0
-    const started: string[] = []
-    const runAccountCheckin = vi
-      .spyOn(accountCheckinRunWorkflow, "runAccountCheckin")
-      .mockImplementation((account) => {
-        const index = accounts.findIndex((item) => item.id === account.id)
-        started.push(account.id)
-        active += 1
-        maxActive = Math.max(maxActive, active)
-        return deferreds[index]!.promise.finally(() => {
-          active -= 1
-        }) as any
-      })
-
-    try {
-      const batchPromise = accountCheckinRunWorkflow.runAccountCheckins({
-        accounts,
-        accountDisplayNameById: new Map(
-          accounts.map((account) => [account.id, account.site_name]),
-        ),
-        tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Background,
-        protectionBypassExecution: SCHEDULED_EXECUTION,
-        loginProviderOwners: new Map(),
-      })
-
-      await vi.waitFor(() => {
-        expect(started).toHaveLength(ACCOUNT_CHECKIN_BATCH_CONCURRENCY)
-      })
-      expect(maxActive).toBe(ACCOUNT_CHECKIN_BATCH_CONCURRENCY)
-
-      deferreds[0]!.resolve({
-        result: {
-          accountId: "bounded-0",
-          status: CHECKIN_RESULT_STATUS.SUCCESS,
-        },
-      })
-      deferreds[1]!.reject(new TypeError("Failed to fetch"))
-      deferreds[2]!.resolve({
-        result: {
-          accountId: "bounded-2",
-          status: CHECKIN_RESULT_STATUS.SUCCESS,
-        },
-      })
-      deferreds[3]!.resolve({
-        result: {
-          accountId: "bounded-3",
-          status: CHECKIN_RESULT_STATUS.SUCCESS,
-        },
-      })
-
-      await vi.waitFor(() => {
-        expect(started).toHaveLength(accounts.length)
-      })
-      expect(maxActive).toBe(ACCOUNT_CHECKIN_BATCH_CONCURRENCY)
-
-      for (let i = 4; i < accounts.length; i++) {
-        deferreds[i]!.resolve({
-          result: {
-            accountId: `bounded-${i}`,
-            status: CHECKIN_RESULT_STATUS.SUCCESS,
-          },
-        })
-      }
-
-      const outcomes = await batchPromise
-      expect(outcomes.map((item) => item.result.accountId)).toEqual(
-        accounts.map((account) => account.id),
-      )
-      expect(outcomes[1]!.result).toMatchObject({
-        accountId: "bounded-1",
-        status: CHECKIN_RESULT_STATUS.FAILED,
-        reasonCode: AUTO_CHECKIN_SKIP_REASON.NETWORK_ERROR,
-        retryable: true,
-      })
-    } finally {
-      runAccountCheckin.mockRestore()
-    }
   })
 })

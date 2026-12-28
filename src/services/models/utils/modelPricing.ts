@@ -1,9 +1,11 @@
+import { CURRENCIES } from "~/constants/money"
 /**
  * 模型定价计算工具
  */
 
 import {
   isModelPriceUnavailable,
+  MODEL_PRICE_SOURCE_KINDS,
   type ModelPricing,
   type ModelUnavailablePriceReason,
   type PerCallPrice,
@@ -16,9 +18,11 @@ import {
   PRICING_USAGE_MODES,
   TOKENS_PER_MILLION,
 } from "~/services/modelPricing/pricingConstants"
-import type {
-  PriceMeter,
-  QuoteResult,
+import {
+  CACHE_TOKEN_METERS,
+  FLAT_TOKEN_METERS,
+  type PriceMeter,
+  type QuoteResult,
 } from "~/services/modelPricing/pricingPlan"
 import type { PublishedPricing } from "~/services/modelPricing/publishedPricing"
 import type { QuotaQuote } from "~/services/modelPricing/quotaPricing"
@@ -26,31 +30,26 @@ import type { CurrencyType } from "~/types"
 import { t } from "~/utils/i18n/core"
 
 export type CalculatedPrice = (
-  | CalculatedTokenPrice
-  | CalculatedPerCallPrice
-  | UnavailableCalculatedPrice
+  CalculatedTokenPrice | CalculatedPerCallPrice | UnavailableCalculatedPrice
 ) & {
   publishedPricing?: PublishedPricing
   quote?: QuoteResult
   quotaQuote?: QuotaQuote
   isComparisonActive?: boolean
+  /** Ranking uses the cheapest tier of a small, single-axis schedule. */
+  isStartingTier?: boolean
   /** Independently published rates; absent meters stay absent, never zero. */
   perMillionTokens?: Partial<TokenPricesByCurrency>
 }
 
-export interface TokenPricesUSD {
-  input: number
-  output: number
-  cacheRead?: number
-  cacheWrite?: number
-}
+type FlatTokenMeter = (typeof FLAT_TOKEN_METERS)[number]
+
+export type TokenPricesUSD = Record<"input" | "output", number> &
+  Partial<Record<FlatTokenMeter, number>>
 
 /** The plan's published per-million-Token prices, inside the rate currency. */
 export type TokenPricesByCurrency = {
-  input: { amount: number; currency: CurrencyType }
-  output: { amount: number; currency: CurrencyType }
-  cacheRead?: { amount: number; currency: CurrencyType }
-  cacheWrite?: { amount: number; currency: CurrencyType }
+  [Meter in keyof TokenPricesUSD]: { amount: number; currency: CurrencyType }
 }
 
 export interface CalculatedTokenPrice {
@@ -81,7 +80,7 @@ type PartialTokenPricesUSD = Partial<TokenPricesUSD>
  * Returns true when the provider supplied a finite direct USD price value.
  */
 const isFiniteTokenPrice = (value: number | undefined): value is number =>
-  typeof value === "number" && Number.isFinite(value)
+  typeof value === "number" && Number.isFinite(value) && value >= 0
 
 const isFiniteNonnegativeCachePrice = (
   value: number | undefined,
@@ -166,24 +165,15 @@ const publishedTokenRates = (
     return undefined
   // Complete USD rates use the canonical field. Partial rates and other
   // currencies stay here without inventing prices for absent meters.
-  if (input?.currency === "USD" && output?.currency === "USD") return undefined
-  if (
-    !input &&
-    !output &&
-    !rate(PRICING_METERS.CACHE_READ) &&
-    !rate(PRICING_METERS.CACHE_WRITE)
-  )
+  if (input?.currency === CURRENCIES.USD && output?.currency === CURRENCIES.USD)
     return undefined
-  return {
-    ...(input ? { input } : {}),
-    ...(output ? { output } : {}),
-    ...(rate(PRICING_METERS.CACHE_READ) === undefined
-      ? {}
-      : { cacheRead: rate(PRICING_METERS.CACHE_READ)! }),
-    ...(rate(PRICING_METERS.CACHE_WRITE) === undefined
-      ? {}
-      : { cacheWrite: rate(PRICING_METERS.CACHE_WRITE)! }),
-  }
+  const rates = Object.fromEntries(
+    FLAT_TOKEN_METERS.flatMap((meter) => {
+      const value = rate(meter)
+      return value ? [[meter, value]] : []
+    }),
+  )
+  return Object.keys(rates).length ? rates : undefined
 }
 
 /**
@@ -201,7 +191,7 @@ export const calculateModelPrice = (
   const effectiveGroupMultiplier =
     Number.isFinite(groupMultiplier) && groupMultiplier >= 0
       ? groupMultiplier
-      : 1
+      : NaN
 
   // Browse the same independent base prices used by the scenario evaluator.
   const plan = model.pricingPlan
@@ -226,7 +216,7 @@ export const calculateModelPrice = (
     return { kind: CALCULATED_PRICE_KINDS.UNAVAILABLE, billingMode: "per-call" }
   const basePrice = (meter: PriceMeter) => {
     const rate = plan?.rates[meter]
-    if (!rate || rate.currency !== "USD") return undefined
+    if (!rate || rate.currency !== CURRENCIES.USD) return undefined
     const amount =
       (rate.amount / rate.per) *
       (rate.unit === PRICE_RATE_UNITS.TOKEN ? TOKENS_PER_MILLION : 1) *
@@ -242,17 +232,15 @@ export const calculateModelPrice = (
     planInput !== undefined &&
     planOutput !== undefined
   ) {
-    const cacheRead = basePrice(PRICING_METERS.CACHE_READ),
-      cacheWrite = basePrice(PRICING_METERS.CACHE_WRITE)
-    return {
-      kind: CALCULATED_PRICE_KINDS.TOKEN,
-      usdPerMillionTokens: {
-        input: planInput,
-        output: planOutput,
-        ...(cacheRead !== undefined ? { cacheRead } : {}),
-        ...(cacheWrite !== undefined ? { cacheWrite } : {}),
-      },
+    const usdPerMillionTokens: TokenPricesUSD = {
+      input: planInput,
+      output: planOutput,
     }
+    for (const meter of CACHE_TOKEN_METERS) {
+      const amount = basePrice(meter)
+      if (amount !== undefined) usdPerMillionTokens[meter] = amount
+    }
+    return { kind: CALCULATED_PRICE_KINDS.TOKEN, usdPerMillionTokens }
   }
   const planRequest = basePrice(PRICING_METERS.REQUEST)
   if (!isTokenBillingType(model.quota_type) && planRequest !== undefined)
@@ -276,7 +264,15 @@ export const calculateModelPrice = (
       effectiveGroupMultiplier,
     )
     const directPrice = resolveDirectTokenPriceUSD(model)
-    const input = directPrice.input ?? ratioPrice.input
+    const isIndependentCatalogue =
+      model.price_metadata?.source ===
+        MODEL_PRICE_SOURCE_KINDS.PROVIDER_CATALOG ||
+      model.price_metadata?.source ===
+        MODEL_PRICE_SOURCE_KINDS.OFFICIAL_RATE_ESTIMATE
+    const input =
+      directPrice.input ?? (isIndependentCatalogue ? NaN : ratioPrice.input)
+    const output =
+      directPrice.output ?? (isIndependentCatalogue ? NaN : ratioPrice.output)
     const cacheRead = resolveOptionalCachePrice(
       model.token_price_usd_per_million?.cache_read,
       model.token_price_ratios_to_input?.cache_read,
@@ -288,21 +284,52 @@ export const calculateModelPrice = (
       input,
     )
 
-    return {
-      kind: CALCULATED_PRICE_KINDS.TOKEN,
-      usdPerMillionTokens: {
-        input,
-        output: directPrice.output ?? ratioPrice.output,
-        ...(cacheRead !== undefined ? { cacheRead } : {}),
-        ...(cacheWrite !== undefined ? { cacheWrite } : {}),
-      },
+    const cacheRates = {
+      cacheRead,
+      cacheWrite,
+      cacheWrite1h: model.token_price_usd_per_million?.cache_write_1h,
+      cacheWrite12h: model.token_price_usd_per_million?.cache_write_12h,
     }
+    if (!isFiniteTokenPrice(input) || !isFiniteTokenPrice(output)) {
+      const rates = { input, output, ...cacheRates }
+      const perMillionTokens = Object.fromEntries(
+        Object.entries(rates).flatMap(([meter, amount]) =>
+          isFiniteTokenPrice(amount)
+            ? [[meter, { amount, currency: CURRENCIES.USD }]]
+            : [],
+        ),
+      )
+      return {
+        kind: CALCULATED_PRICE_KINDS.UNAVAILABLE,
+        billingMode,
+        ...(Object.keys(perMillionTokens).length ? { perMillionTokens } : {}),
+      }
+    }
+
+    const usdPerMillionTokens: TokenPricesUSD = { input, output }
+    for (const meter of CACHE_TOKEN_METERS) {
+      const amount = cacheRates[meter]
+      if (isFiniteTokenPrice(amount)) usdPerMillionTokens[meter] = amount
+    }
+    return { kind: CALCULATED_PRICE_KINDS.TOKEN, usdPerMillionTokens }
   } else {
     // 按次计费
+    if (model.publishedUnitPrices?.length && model.model_price === 0)
+      return { kind: CALCULATED_PRICE_KINDS.UNAVAILABLE, billingMode }
+
     const perCallPrice = calculateModelPerCallPrice(
       model.model_price,
       effectiveGroupMultiplier,
     )
+
+    if (
+      !(
+        typeof perCallPrice === "number"
+          ? [perCallPrice]
+          : [perCallPrice.input, perCallPrice.output]
+      ).every(isFiniteTokenPrice)
+    )
+      return { kind: CALCULATED_PRICE_KINDS.UNAVAILABLE, billingMode }
 
     return {
       kind: CALCULATED_PRICE_KINDS.PER_CALL,
@@ -316,7 +343,7 @@ export const resolvePriceAmount = (
   usdAmount: number,
   currency: CurrencyType,
   cnyPerUsd: number,
-): number => (currency === "CNY" ? usdAmount * cnyPerUsd : usdAmount)
+): number => (currency === CURRENCIES.CNY ? usdAmount * cnyPerUsd : usdAmount)
 
 /**
  * Projects one currency-stamped per-million rate set onto the display shape.
@@ -327,17 +354,18 @@ export const resolvePriceAmount = (
 export const projectTokenPrices = (
   rates: Partial<TokenPricesByCurrency>,
 ): { prices: Partial<TokenPricesUSD>; currency: CurrencyType } | undefined => {
-  const first =
-    rates.input ?? rates.output ?? rates.cacheRead ?? rates.cacheWrite
+  const first = Object.values(rates).find((rate) => rate !== undefined)
   if (!first) return undefined
+  // A single-currency row cannot represent a mixed published schedule.
+  if (Object.values(rates).some((rate) => rate?.currency !== first.currency))
+    return undefined
   return {
     currency: first.currency,
-    prices: {
-      ...(rates.input ? { input: rates.input.amount } : {}),
-      ...(rates.output ? { output: rates.output.amount } : {}),
-      ...(rates.cacheRead ? { cacheRead: rates.cacheRead.amount } : {}),
-      ...(rates.cacheWrite ? { cacheWrite: rates.cacheWrite.amount } : {}),
-    },
+    prices: Object.fromEntries(
+      Object.entries(rates).flatMap(([meter, rate]) =>
+        rate ? [[meter, rate.amount]] : [],
+      ),
+    ),
   }
 }
 // todo: 考虑其他站点的计算方式
@@ -371,10 +399,10 @@ const calculateModelPerCallPrice = (
  */
 export const formatPrice = (
   price: number,
-  currency: CurrencyType = "USD",
+  currency: CurrencyType = CURRENCIES.USD,
   precision: number = 4,
 ): string => {
-  const symbol = currency === "USD" ? "$" : "¥"
+  const symbol = currency === CURRENCIES.USD ? "$" : "¥"
 
   if (price === 0) return `${symbol}0`
 
@@ -385,6 +413,13 @@ export const formatPrice = (
   return `${symbol}${price.toFixed(precision)}`
 }
 
+/** Formats comparison amounts to six places without zero-only decimal tails. */
+export const formatPriceTrimmed = (
+  price: number,
+  currency: CurrencyType = CURRENCIES.USD,
+): string =>
+  formatPrice(price, currency, 6).replace(/(\.\d*?[1-9])0+$|\.0+$/, "$1")
+
 /**
  * 格式化价格显示 - 简洁格式
  * @param price 需要展示的价格
@@ -392,14 +427,17 @@ export const formatPrice = (
  */
 export const formatPriceCompact = (
   price: number,
-  currency: CurrencyType = "USD",
+  currency: CurrencyType = CURRENCIES.USD,
 ): string => {
-  const symbol = currency === "USD" ? "$" : "¥"
+  const symbol = currency === CURRENCIES.USD ? "$" : "¥"
 
   if (price === 0) return `${symbol}0`
 
   if (price < 0.01) {
-    return `${symbol}${price.toFixed(6)}`
+    const fixed = price.toFixed(6)
+    return price > 0 && Number(fixed) === 0
+      ? formatPrice(price, currency)
+      : symbol + fixed
   } else if (price < 1) {
     return `${symbol}${price.toFixed(4)}`
   } else {

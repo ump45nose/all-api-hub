@@ -4,6 +4,7 @@ import { sanitizeSensitiveErrorText } from "~/utils/core/sanitizeSensitiveErrorT
 import {
   API_VERIFICATION_PROBE_IDS,
   API_VERIFICATION_PROBE_STATUSES,
+  REQUEST_TIMEOUT_SUMMARY_KEY,
   type ApiVerificationMode,
   type ApiVerificationProbeId,
   type ApiVerificationProbeResult,
@@ -78,7 +79,23 @@ export function summaryKeyFromHttpStatus(
   if (status === 401) return "verifyDialog.summaries.unauthorized"
   if (status === 403) return "verifyDialog.summaries.forbidden"
   if (status === 404) return "verifyDialog.summaries.endpointNotFound"
+  if (status === 408 || status === 504) return REQUEST_TIMEOUT_SUMMARY_KEY
   return undefined
+}
+
+/** Recognize timeout evidence without inferring it from arbitrary backend text. */
+export function isRequestTimeoutError(error: unknown): boolean {
+  const record = readObjectRecord(error)
+  return (
+    record?.name === "TimeoutError" ||
+    record?.code === "ETIMEDOUT" ||
+    [408, 504].includes(inferStructuredHttpStatus(error) ?? 0) ||
+    Boolean(
+      record?.cause &&
+      record.cause !== error &&
+      isRequestTimeoutError(record.cause),
+    )
+  )
 }
 
 /**
@@ -96,11 +113,13 @@ export function buildSafeProbeFailureDiagnostics(
   const analyticsStatus = inferStructuredHttpStatus(error)
 
   return {
-    summaryKey: summaryKeyFromHttpStatus(displayStatus),
+    summaryKey: isRequestTimeoutError(error)
+      ? REQUEST_TIMEOUT_SUMMARY_KEY
+      : summaryKeyFromHttpStatus(displayStatus),
     summaryParams:
       typeof displayStatus === "number" ? { status: displayStatus } : undefined,
     output:
-      typeof analyticsStatus === "number"
+      typeof analyticsStatus === "number" && analyticsStatus !== 200
         ? { inferredHttpStatus: analyticsStatus }
         : undefined,
   }

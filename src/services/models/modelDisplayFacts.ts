@@ -1,3 +1,5 @@
+import type { PricingPlan } from "~/services/modelPricing/pricingPlan"
+
 /** Supported provider-neutral fact renderers. */
 export const MODEL_DISPLAY_FACT_TYPES = {
   Text: "text",
@@ -9,7 +11,13 @@ export const MODEL_DISPLAY_FACT_TYPES = {
   Link: "link",
   CurrencyPrice: "currency-price",
   PriceOverrides: "price-overrides",
+  PriceTable: "price-table",
   BenchmarkList: "benchmark-list",
+} as const
+
+export const MODEL_DISPLAY_NUMBER_UNITS = {
+  Millisecond: "millisecond",
+  Percent: "percent",
 } as const
 
 /** Meter units supported by the shared currency-price renderer. */
@@ -76,6 +84,15 @@ export const MODEL_DISPLAY_FACT_LABELS = {
     "displayFacts.outputModalities",
     "Output modalities",
   ),
+  NativeRequestPrice: createModelDisplayLabel(
+    "displayFacts.nativeRequestPrice",
+    "Request price",
+  ),
+  /** Flat price charged once per call, published beside token rates. */
+  RequestPrice: createModelDisplayLabel(
+    "displayFacts.requestPrice",
+    "Request price (per-request groups only)",
+  ),
 } as const
 
 /** Canonical section labels shared by provider presentation facts. */
@@ -93,13 +110,19 @@ export interface ModelDisplayPrice {
   unit: ModelDisplayPriceUnit
 }
 
+/** Discriminants shared by display facts, admission and formatting. */
+export const MODEL_DISPLAY_PRICE_CONDITION_TYPES = {
+  MinimumPromptTokens: "minimum-prompt-tokens",
+  UtcWindow: "utc-window",
+} as const
+
 export type ModelDisplayPriceCondition =
   | {
-      type: "minimum-prompt-tokens"
+      type: typeof MODEL_DISPLAY_PRICE_CONDITION_TYPES.MinimumPromptTokens
       value: number
     }
   | {
-      type: "utc-window"
+      type: typeof MODEL_DISPLAY_PRICE_CONDITION_TYPES.UtcWindow
       start: number
       end: number
     }
@@ -120,9 +143,19 @@ export interface ModelDisplayBenchmarkEntry {
 /** A typed, provider-neutral fact rendered in a model detail view. */
 export type ModelDisplayFact =
   | {
+      type: typeof MODEL_DISPLAY_FACT_TYPES.PriceTable
+      label: ModelDisplayLabel
+      entries: {
+        label: ModelDisplayLabel
+        rates: PricingPlan["rates"]
+        rulesUnavailable?: boolean
+      }[]
+    }
+  | {
       type: typeof MODEL_DISPLAY_FACT_TYPES.Text
       label: ModelDisplayLabel
       value: string | ModelDisplayLabel
+      unit?: typeof MODEL_DISPLAY_PRICE_UNITS.Request
     }
   | {
       type: typeof MODEL_DISPLAY_FACT_TYPES.TokenQuantity
@@ -133,6 +166,8 @@ export type ModelDisplayFact =
       type: typeof MODEL_DISPLAY_FACT_TYPES.StringList
       label: ModelDisplayLabel
       values: string[]
+      /** Highlight a selected/current value without changing list order or membership. */
+      currentValue?: string
     }
   | {
       type: typeof MODEL_DISPLAY_FACT_TYPES.Boolean
@@ -141,6 +176,7 @@ export type ModelDisplayFact =
     }
   | {
       type: typeof MODEL_DISPLAY_FACT_TYPES.Number
+      unit?: (typeof MODEL_DISPLAY_NUMBER_UNITS)[keyof typeof MODEL_DISPLAY_NUMBER_UNITS]
       label: ModelDisplayLabel
       value: number
     }
@@ -177,8 +213,26 @@ export interface ModelDisplaySection {
   facts: ModelDisplayFact[]
 }
 
+export const MODEL_PRESENTATION_SUMMARY_LAYOUTS = { Inline: "inline" } as const
+
 /** Provider-neutral model presentation data exposed to shared React code. */
 export interface ModelPresentation {
+  descriptionInDetails?: boolean
+  /** Compact labelled facts spanning the model row, instead of a specification grid. */
+  summaryLayout?: (typeof MODEL_PRESENTATION_SUMMARY_LAYOUTS)[keyof typeof MODEL_PRESENTATION_SUMMARY_LAYOUTS]
   summaryFacts?: ModelDisplayFact[]
   sections?: ModelDisplaySection[]
+}
+
+/** A native per-call charge can be published in points without a fiat quote. */
+export function hasNativeRequestPrice(presentation?: ModelPresentation) {
+  return (
+    presentation?.summaryLayout === MODEL_PRESENTATION_SUMMARY_LAYOUTS.Inline &&
+    presentation.summaryFacts?.some(
+      (fact) =>
+        fact.type === MODEL_DISPLAY_FACT_TYPES.Text &&
+        fact.label.translationKey ===
+          MODEL_DISPLAY_FACT_LABELS.NativeRequestPrice.translationKey,
+    )
+  )
 }

@@ -9,8 +9,23 @@ import {
 } from "vitest"
 
 import { RuntimeActionIds } from "~/constants/runtimeActions"
+import { SITE_TYPES } from "~/constants/siteType"
+import {
+  API_DIRECT_REQUEST_REASONS,
+  API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES,
+  API_TRANSPORT_FETCH_CONTEXT_KINDS,
+} from "~/services/apiTransport/type"
 import { createTempContextTurnstileAssist } from "~/services/browsingContext/tempPage/turnstileAssist"
 import { TURNSTILE_ASSIST_PRESENTATIONS } from "~/services/checkin/turnstile/assistPresentation"
+import { AuthTypeEnum } from "~/types/auth"
+import { TEMP_WINDOW_TURNSTILE_STATUSES } from "~/types/tempWindowFetch"
+import {
+  PAGE_VERIFICATION_PROVIDERS,
+  TURNSTILE_PRE_TRIGGER_KINDS,
+} from "~/types/turnstile"
+
+import { advanceTempWindowTimersUntil } from "./advanceTempWindowTimers"
+import { createTempPageTabFixture } from "./tempPageTabFixture"
 
 const originalBrowser = (globalThis as any).browser
 
@@ -187,7 +202,7 @@ describe("tempWindowPool Turnstile assist turns", () => {
         "X-Auth-Mode": mode,
       }))
     applyTempWindowCookieRuleMock.mockReset().mockResolvedValue(null)
-    removeTempWindowCookieRuleMock.mockReset().mockResolvedValue(undefined)
+    removeTempWindowCookieRuleMock.mockReset().mockResolvedValue(true)
     applyTempWindowDownloadBlockRuleMock.mockReset().mockResolvedValue(null)
     removeTempWindowDownloadBlockRuleMock
       .mockReset()
@@ -261,6 +276,7 @@ describe("tempWindowPool Turnstile assist turns", () => {
           case RuntimeActionIds.ContentShowShieldBypassUi:
             return undefined
           case RuntimeActionIds.ContentCheckCapGuard:
+          case RuntimeActionIds.ContentCheckAliyunGuard:
           case RuntimeActionIds.ContentCheckCloudflareGuard:
             return { success: true, passed: true }
           case RuntimeActionIds.ContentWaitForTurnstileToken: {
@@ -296,10 +312,12 @@ describe("tempWindowPool Turnstile assist turns", () => {
         ]),
       },
       tabs: {
-        get: tabsGetMock,
+        ...createTempPageTabFixture(
+          tabsGetMock,
+          tabsUpdateMock,
+          sendMessageMock,
+        ),
         query: tabsQueryMock,
-        update: tabsUpdateMock,
-        sendMessage: sendMessageMock,
       },
       windows: {
         get: vi.fn(),
@@ -401,7 +419,525 @@ describe("tempWindowPool Turnstile assist turns", () => {
       .map(([windowId]) => windowId)
   }
 
+  async function startCapReplay(
+    beforeFetchDispatch: () => Promise<void>,
+    token: string | null = "fixture",
+    fallback?: "same tab" | "regular tab",
+  ) {
+    const origin = "https://example.invalid"
+    const respond = vi.fn()
+    const pending = fetchFromPool(
+      {
+        originUrl: origin,
+        pageUrl: origin + "/console/personal",
+        fetchUrl: origin + "/api/user/checkin",
+        fetchOptions: { method: "POST" },
+        authType: AuthTypeEnum.AccessToken,
+        requestId: "cap-replay",
+        allowSignInCap: fallback !== "regular tab",
+        afterSignInCap: fallback === "regular tab",
+        turnstilePreTrigger: { kind: TURNSTILE_PRE_TRIGGER_KINDS.None },
+      },
+      respond,
+      { beforeFetchDispatch },
+    )
+    await settleTempContextReadiness()
+    const { tabId } = createdContexts[0]!
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      tabId,
+      expect.objectContaining({
+        action: RuntimeActionIds.ContentWaitForTurnstileToken,
+        ...(fallback !== "regular tab" ? { signInCapOrigin: origin } : {}),
+      }),
+    )
+    contentWaits.get(tabId)!.resolve({
+      success: true,
+      provider: fallback ? undefined : PAGE_VERIFICATION_PROVIDERS.Cap,
+      ...(fallback === "same tab" ? { afterSignInCap: true } : {}),
+      status: token
+        ? TEMP_WINDOW_TURNSTILE_STATUSES.TokenObtained
+        : TEMP_WINDOW_TURNSTILE_STATUSES.Timeout,
+      token,
+      detection: { hasTurnstile: false },
+    })
+    return { pending, respond }
+  }
+
+  it("reports no upstream dispatch when sign-in Cap times out without proof", async () => {
+    const beforeFetchDispatch = vi.fn()
+    const { pending, respond } = await startCapReplay(beforeFetchDispatch, null)
+    await pending
+    expect(beforeFetchDispatch).not.toHaveBeenCalled()
+    expect(respond).toHaveBeenCalledWith(
+      expect.objectContaining({
+        success: false,
+        turnstile: expect.objectContaining({
+          provider: "cap",
+          status: "timeout",
+        }),
+        transportLifecycle: {
+          upstreamRequestDispatched: false,
+          upstreamResponseReceived: false,
+        },
+      }),
+    )
+  })
+
+  it.each(["same tab", "regular tab"] as const)(
+    "retains dispatch time for a lost Turnstile reply after Cap in the %s",
+    async (fallback) => {
+      const original = sendMessageMock.getMockImplementation()!
+      sendMessageMock.mockImplementation(async (tabId, message) => {
+        if (message.action === RuntimeActionIds.ContentPerformTempWindowFetch)
+          throw new Error("tab vanished")
+        return original(tabId, message)
+      })
+      const { pending, respond } = await startCapReplay(
+        vi.fn(),
+        "turnstile",
+        fallback,
+      )
+      await pending
+      expect(respond).toHaveBeenCalledWith(
+        expect.objectContaining({
+          success: false,
+          turnstile: expect.objectContaining({
+            replayDispatchedAt: expect.any(Number),
+          }),
+        }),
+      )
+    },
+  )
+
+  it.each([true, false])(
+    "binds Cap to the admitted replay time even if the tab reply is lost (reply=%s)",
+    async (reply) => {
+      const original = sendMessageMock.getMockImplementation()!
+      const midnight = new Date(2026, 11, 24).getTime()
+      vi.setSystemTime(midnight - 5000)
+      const beforeFetchDispatch = vi.fn(async () => {
+        vi.setSystemTime(midnight + 100)
+      })
+      sendMessageMock.mockImplementation(async (tabId, message) => {
+        if (message.action === RuntimeActionIds.ContentPerformTempWindowFetch) {
+          vi.setSystemTime(midnight + 500)
+          if (!reply) throw new Error("tab vanished")
+        }
+        return original(tabId, message)
+      })
+      const { pending, respond } = await startCapReplay(beforeFetchDispatch)
+      await pending
+      expect(beforeFetchDispatch).toHaveBeenCalledOnce()
+      expect(respond).toHaveBeenCalledWith(
+        expect.objectContaining({
+          success: reply,
+          turnstile: expect.objectContaining({
+            provider: "cap",
+            replayDispatchedAt: midnight + 100,
+          }),
+        }),
+      )
+    },
+  )
+
+  it.each([
+    "account changed",
+    "receiver ready",
+    "receiver never ready",
+  ] as const)(
+    "keeps an unavailable Cap receiver separate from a lost reply (%s)",
+    async (scenario) => {
+      const original = sendMessageMock.getMockImplementation()!
+      const blocked = new Error("account unavailable")
+      const admit = vi.fn(async () => {
+        if (scenario === "account changed" && admit.mock.calls.length > 1)
+          throw blocked
+      })
+      const deliveries: number[] = []
+      sendMessageMock.mockImplementation(async (tabId, message) => {
+        if (message.action === RuntimeActionIds.ContentPerformTempWindowFetch) {
+          deliveries.push(Date.now())
+          if (deliveries.length === 1 || scenario === "receiver never ready")
+            throw new Error("Receiving end does not exist")
+        }
+        return original(tabId, message)
+      })
+      const { pending, respond } = await startCapReplay(admit)
+      const result = pending.catch((error: unknown) => error)
+      await vi.advanceTimersByTimeAsync(7000)
+      if (scenario === "receiver ready") {
+        expect(deliveries).toHaveLength(2)
+        expect(respond).toHaveBeenCalledWith(
+          expect.objectContaining({
+            success: true,
+            turnstile: expect.objectContaining({
+              replayDispatchedAt: deliveries[1],
+            }),
+          }),
+        )
+      } else {
+        if (scenario === "account changed") {
+          expect(await result).toBe(blocked)
+          expect(deliveries).toHaveLength(1)
+        } else {
+          expect(await result).toEqual(
+            new Error("Receiving end does not exist"),
+          )
+        }
+        expect(respond).not.toHaveBeenCalled()
+      }
+    },
+  )
+
+  it.each([
+    {
+      authType: AuthTypeEnum.Cookie,
+      page: "https://example.invalid",
+      api: "https://example.invalid",
+    },
+    {
+      authType: AuthTypeEnum.AccessToken,
+      page: "https://other.invalid",
+      api: "https://example.invalid",
+    },
+    {
+      authType: AuthTypeEnum.AccessToken,
+      page: "https://example.invalid",
+      api: "https://other.invalid",
+    },
+  ])(
+    "withholds sign-in Cap outside the saved token origin ($authType, $page, $api)",
+    async ({ authType, page, api }) => {
+      const respond = vi.fn()
+      const pending = fetchFromPool(
+        {
+          originUrl: "https://example.invalid",
+          pageUrl: page + "/console/personal",
+          fetchUrl: api + "/api/user/checkin",
+          authType,
+          requestId: "cap-boundary",
+          allowSignInCap: true,
+        },
+        respond,
+      )
+      await settleTempContextReadiness()
+      const { tabId } = createdContexts[0]!
+      const wait = sendMessageMock.mock.calls.find(
+        ([, message]) =>
+          message.action === RuntimeActionIds.ContentWaitForTurnstileToken,
+      )
+      expect(wait?.[1]).toBeDefined()
+      expect(wait?.[1]).not.toHaveProperty("signInCapOrigin")
+      contentWaits.get(tabId)!.resolve({
+        success: true,
+        status: TEMP_WINDOW_TURNSTILE_STATUSES.NotPresent,
+      })
+      await pending
+      expect(respond).toHaveBeenCalledWith(
+        expect.objectContaining({ success: false }),
+      )
+    },
+  )
+
+  it("checks admission after receiving the token before sending to the verification tab", async () => {
+    const blocked = new Error("account unavailable")
+    const beforeFetchDispatch = vi.fn().mockRejectedValue(blocked)
+    const sendResponse = vi.fn()
+    const pending = fetchFromPool(
+      {
+        originUrl: "https://luna-ai.shop",
+        pageUrl: "https://luna-ai.shop/points",
+        fetchUrl: "https://luna-ai.shop/api/v1/user/points/check-in",
+        fetchOptions: { method: "POST" },
+        requestId: "guarded-checkin",
+      },
+      sendResponse,
+      { beforeFetchDispatch },
+    )
+    await settleTempContextReadiness()
+    expect(beforeFetchDispatch).not.toHaveBeenCalled()
+    contentWaits.get(createdContexts[0]!.tabId)!.resolve({
+      success: true,
+      status: TEMP_WINDOW_TURNSTILE_STATUSES.TokenObtained,
+      token: "verified",
+      detection: { hasTurnstile: true, reasons: [], score: 1 },
+    })
+    await expect(pending).rejects.toBe(blocked)
+    expect(beforeFetchDispatch).toHaveBeenCalledOnce()
+    expect(sendResponse).not.toHaveBeenCalled()
+    expect(
+      sendMessageMock.mock.calls.some(
+        ([, message]) =>
+          message.action === RuntimeActionIds.ContentPerformTempWindowFetch,
+      ),
+    ).toBe(false)
+  })
+
+  it.each([
+    "success",
+    "uncertain",
+    "wrong endpoint",
+    "wrong origin",
+    "wrong account",
+    "wrong method",
+    "wrong field",
+    "wrong cookie store",
+    "challenge document",
+  ])(
+    "returns the bound document outcome without posting in the verification tab (%s)",
+    async (outcome) => {
+      const sendResponse = vi.fn()
+      const error = new Error("unconfirmed write")
+      const origin = "https://luna-ai.shop"
+      const fetchContext = {
+        kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.CURRENT_TAB,
+        origin,
+        tabId: 42,
+        browserSession: { id: "lease", userId: "7" },
+      } as const
+      const resume = vi
+        .spyOn(
+          await import("~/services/apiService/sub2api/auth/browserSessionClient"),
+          "resumeSub2ApiCheckInSession",
+        )
+        .mockResolvedValue(fetchContext)
+      const post = vi
+        .spyOn(
+          await import("~/services/apiService/sub2api/checkin/lunaAiCheckIn"),
+          "postLunaAiCheckIn",
+        )
+        .mockImplementation(async () => {
+          if (outcome === "uncertain") throw error
+          return { ok: true, status: 200, headers: {}, body: { awarded: true } }
+        })
+      const boundCheckIn = {
+        request: {
+          accountId: "saved",
+          baseUrl: origin,
+          siteType: SITE_TYPES.SUB2API,
+          auth: { authType: AuthTypeEnum.Cookie, userId: "7" },
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
+          currentTabFallback: API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES.Forbid,
+          fetchContext: { ...fetchContext, tabId: 42 },
+        },
+        beforeResume: vi.fn(),
+        prepareDispatch: vi.fn().mockResolvedValue(vi.fn()),
+      }
+      const pending = fetchFromPool(
+        {
+          originUrl: origin,
+          pageUrl:
+            outcome === "wrong origin"
+              ? "https://other.example/points"
+              : origin + "/points",
+          fetchUrl:
+            origin +
+            (outcome === "wrong endpoint"
+              ? "/api/v1/keys"
+              : "/api/v1/user/points/check-in"),
+          fetchOptions: {
+            method: outcome === "wrong method" ? "GET" : "POST",
+            body: "{}",
+            credentials: "omit",
+          },
+          requestId: "bound-checkin",
+          cookieStoreId:
+            outcome === "wrong cookie store" ? "other-store" : undefined,
+          authType: AuthTypeEnum.Cookie,
+          accountId: outcome === "wrong account" ? "other" : "saved",
+          siteType: SITE_TYPES.SUB2API,
+          turnstileTokenPlacement: "json-body",
+          turnstileParamName:
+            outcome === "wrong field" ? "other" : "turnstile_token",
+        },
+        sendResponse,
+        { boundCheckIn },
+      )
+      await settleTempContextReadiness()
+      const context = createdContexts[0]!
+      if (outcome === "challenge document")
+        boundCheckIn.request.fetchContext.tabId = context.tabId
+      contentWaits.get(context.tabId)!.resolve({
+        success: true,
+        status: TEMP_WINDOW_TURNSTILE_STATUSES.TokenObtained,
+        token: "verified",
+        detection: { hasTurnstile: true, reasons: [], score: 1 },
+      })
+      if (outcome !== "success" && outcome !== "uncertain") {
+        await expect(pending).rejects.toThrow("Invalid bound check-in task")
+        expect(resume).not.toHaveBeenCalled()
+        expect(post).not.toHaveBeenCalled()
+        expect(sendResponse).not.toHaveBeenCalled()
+        return
+      }
+      if (outcome === "uncertain") {
+        await expect(pending).rejects.toBe(error)
+        expect(sendResponse).not.toHaveBeenCalled()
+      } else {
+        await pending
+        expect(sendResponse).toHaveBeenCalledWith(
+          expect.objectContaining({ success: true, data: { awarded: true } }),
+        )
+      }
+      expect(post).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ fetchContext }),
+        "verified",
+        expect.any(Function),
+      )
+      expect(
+        sendMessageMock.mock.calls.some(
+          ([, message]) =>
+            message.action === RuntimeActionIds.ContentPerformTempWindowFetch,
+        ),
+      ).toBe(false)
+    },
+  )
+
   /** Starts one in-flight Turnstile fetch for a distinct origin. */
+  it("keeps a usable default verification page without exploring its links", async () => {
+    const original = sendMessageMock.getMockImplementation()!
+    sendMessageMock.mockImplementation(async (tabId, message) =>
+      message.action === RuntimeActionIds.ContentInspectCheckinPage
+        ? { success: true, hasTarget: true, candidates: ["/daily"] }
+        : original(tabId, message),
+    )
+    const response = vi.fn()
+    const request = fetchFromPool(
+      {
+        originUrl: "https://example.invalid",
+        pageUrl: "https://example.invalid/checkin",
+        fetchUrl: "https://example.invalid/api/checkin",
+        fetchOptions: { method: "POST" },
+        requestId: "widget-default",
+        discoverCheckInPage: true,
+        turnstilePreTrigger: {
+          kind: TURNSTILE_PRE_TRIGGER_KINDS.CheckinButton,
+        },
+      },
+      response,
+    )
+    await settleTempContextReadiness()
+    const context = createdContexts[0]!
+    contentWaits.get(context.tabId)!.resolve({
+      success: true,
+      status: "found",
+      token: "token-default",
+      detection: { hasTurnstile: true, reasons: [], score: 1 },
+    })
+    await request
+    expect(response).toHaveBeenCalledWith(
+      expect.objectContaining({ success: true }),
+    )
+    expect(
+      tabsUpdateMock.mock.calls.some(
+        ([, options]) => options?.url === "https://example.invalid/daily",
+      ),
+    ).toBe(false)
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      context.tabId,
+      expect.objectContaining({
+        action: RuntimeActionIds.ContentInspectCheckinPage,
+        acceptVerificationWidget: true,
+      }),
+    )
+  })
+
+  it("stops before verification when no candidate exposes a usable check-in control", async () => {
+    const original = sendMessageMock.getMockImplementation()!
+    sendMessageMock.mockImplementation(async (tabId, message) =>
+      message.action === RuntimeActionIds.ContentInspectCheckinPage
+        ? { success: true, hasTarget: false, candidates: [] }
+        : original(tabId, message),
+    )
+    const reply = vi.fn()
+    const pending = fetchFromPool(
+      {
+        originUrl: "https://example.invalid",
+        pageUrl: "https://example.invalid/checkin",
+        fetchUrl: "https://example.invalid/api/checkin",
+        fetchOptions: { method: "POST" },
+        requestId: "no-checkin-widget",
+        discoverCheckInPage: true,
+        turnstilePreTrigger: {
+          kind: TURNSTILE_PRE_TRIGGER_KINDS.CheckinButton,
+        },
+      },
+      reply,
+    )
+    // Stop at the response without draining the pool's delayed cleanup timer.
+    await advanceTempWindowTimersUntil(
+      () => reply.mock.calls.length > 0,
+      10_000,
+    )
+    expect(reply).toHaveBeenCalled()
+    await pending
+    expect(reply).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        success: false,
+        turnstile: expect.objectContaining({ status: "not_present" }),
+      }),
+    )
+    expect(contentWaits.size).toBe(0)
+    expect(sendMessageMock).not.toHaveBeenCalledWith(
+      expect.any(Number),
+      expect.objectContaining({
+        action: RuntimeActionIds.ContentPerformTempWindowFetch,
+      }),
+    )
+  })
+
+  it("returns the discovered page for manual recovery when verification yields no token", async () => {
+    const original = sendMessageMock.getMockImplementation()!
+    let inspections = 0
+    sendMessageMock.mockImplementation(async (tabId, message) =>
+      message.action === RuntimeActionIds.ContentInspectCheckinPage
+        ? {
+            success: true,
+            hasTarget: ++inspections > 1,
+            candidates: ["/rewards?tab=daily"],
+          }
+        : original(tabId, message),
+    )
+    const reply = vi.fn()
+    const pending = fetchFromPool(
+      {
+        originUrl: "https://example.invalid",
+        pageUrl: "https://example.invalid/checkin",
+        fetchUrl: "https://example.invalid/api/checkin",
+        fetchOptions: { method: "POST" },
+        requestId: "recover-discovered-page",
+        discoverCheckInPage: true,
+        turnstilePreTrigger: {
+          kind: TURNSTILE_PRE_TRIGGER_KINDS.CheckinButton,
+        },
+      },
+      reply,
+    )
+    // Advance discovery only until the content wait is registered. This test
+    // still controls the verification timeout response below.
+    await advanceTempWindowTimersUntil(() => contentWaits.size > 0, 10_000)
+    expect(contentWaits.size).toBe(1)
+    contentWaits.get(createdContexts[0]!.tabId)!.resolve({
+      success: true,
+      status: "timeout",
+      detection: { hasTurnstile: true, reasons: [], score: 1 },
+    })
+    await pending
+    expect(reply).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        success: false,
+        pageUrl: "https://example.invalid/rewards?tab=daily",
+        turnstile: expect.objectContaining({ status: "timeout" }),
+      }),
+    )
+    expect(sendMessageMock).not.toHaveBeenCalledWith(
+      expect.any(Number),
+      expect.objectContaining({
+        action: RuntimeActionIds.ContentPerformTempWindowFetch,
+      }),
+    )
+  })
+
   async function startTurnstileFetch(requestId: string, origin: string) {
     const sendResponse = vi.fn()
     const request = fetchFromPool(
@@ -459,7 +995,10 @@ describe("tempWindowPool Turnstile assist turns", () => {
     })
     expect(notificationCreateMock).toHaveBeenCalledWith(
       "all-api-hub:turnstile-assist:req-both",
-      expect.objectContaining({ isClickable: true }),
+      expect.objectContaining({
+        iconUrl: "chrome-extension://test/icons/128.png",
+        isClickable: true,
+      }),
     )
     expect(focusedWindowIds()).toEqual([])
     await finish(task)
@@ -507,9 +1046,8 @@ describe("tempWindowPool Turnstile assist turns", () => {
       focused: false,
     })
     expect(focusedWindowIds()).toEqual([])
-    const { setupTempWindowListeners } = await import(
-      "./tempWindowPoolTestAdapter"
-    )
+    const { setupTempWindowListeners } =
+      await import("./tempWindowPoolTestAdapter")
     setupTempWindowListeners()
     notificationClickListeners.forEach((listener) =>
       listener("all-api-hub:turnstile-assist:req-click"),
@@ -556,6 +1094,391 @@ describe("tempWindowPool Turnstile assist turns", () => {
     await finish(task)
   })
 
+  it.each([
+    "available",
+    "unavailable",
+    "quiet",
+    "disabled",
+    "expired",
+    "expired during sleep",
+    "removed",
+  ])(
+    "retries an undelivered authorization reminder once while live (%s)",
+    async (mode) => {
+      const { createTempContextTurnstileAssist } =
+        await import("~/services/browsingContext/tempPage/turnstileAssist")
+      const login = {
+        tabId: 304,
+        authorization: {
+          site: "Gateway",
+          account: "member",
+          checkIn: true,
+          provider: "GitHub",
+          deadline: Date.now() + (mode === "expired" ? 2_000 : 25_000),
+        },
+      }
+      let live = true
+      const assist = createTempContextTurnstileAssist({
+        getRequestContext: () => (live ? login : undefined),
+        hasTab: () => true,
+      })
+      if (mode === "quiet") turnstileAssistPresentation = "quiet"
+      const send = vi.fn().mockResolvedValue({ presented: false })
+      Object.assign(globalThis.browser.runtime, { sendMessage: send })
+      const delivery = assist.present("auth")
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(send).toHaveBeenCalledTimes(mode === "quiet" ? 0 : 1)
+      if (mode === "available") send.mockResolvedValue({ presented: true })
+      if (mode === "disabled") turnstileAssistPresentation = "quiet"
+      if (mode === "removed") live = false
+      if (mode === "expired during sleep")
+        vi.setSystemTime(login.authorization.deadline)
+      await vi.advanceTimersByTimeAsync(9_000)
+      await expect(delivery).resolves.toMatchObject({
+        presented: mode === "available",
+      })
+      expect(send).toHaveBeenCalledTimes(
+        mode === "quiet"
+          ? 0
+          : ["available", "unavailable"].includes(mode)
+            ? 2
+            : 1,
+      )
+      expect(notificationCreateMock).not.toHaveBeenCalled()
+      expect(windowsUpdateMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(["expired", "context", "authorization"])(
+    "rejects a stale notification after delivery without clearing a replacement (%s)",
+    async (mode) => {
+      const { createTempContextTurnstileAssist } =
+        await import("~/services/browsingContext/tempPage/turnstileAssist")
+      turnstileAssistPresentation = "notify"
+      const authorization = {
+        site: "Gateway",
+        account: "member",
+        checkIn: true,
+        provider: "GitHub",
+        deadline: Date.now() + 1_000,
+      }
+      let login = { tabId: 304, authorization }
+      const assist = createTempContextTurnstileAssist({
+        getRequestContext: () => login,
+        hasTab: () => true,
+      })
+      const pending = createDeferred<string>()
+      notificationCreateMock.mockReturnValueOnce(pending.promise)
+      const delivery = assist.present("auth")
+      await flushAssistWork()
+      expect(notificationCreateMock).toHaveBeenCalledOnce()
+      if (mode === "context") login = { ...login }
+      if (mode === "authorization") login.authorization = { ...authorization }
+      vi.setSystemTime(authorization.deadline)
+      const id = "all-api-hub:turnstile-assist:auth"
+      pending.resolve(id)
+      await expect(delivery).resolves.toEqual({
+        presented: false,
+        reason: "missing_context",
+      })
+      if (mode === "expired")
+        expect(notificationClearMock).toHaveBeenCalledWith(id)
+      else expect(notificationClearMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it("rejects a late provider notice without removing the next reminder for the same login", async () => {
+    const { setupTempWindowListeners } =
+      await import("./tempWindowPoolTestAdapter")
+    const {
+      clearAuthorizationNotice,
+      registerLoginVerificationContext,
+      requestLoginVerificationAssist,
+    } = await import("~/services/browserLogin/verificationContexts")
+    setupTempWindowListeners()
+    const handler = runtimeMessageListeners.at(-1)!
+    const login = {
+      tabId: 304,
+      ownerWindowId: 999,
+      reserveManualWait: vi.fn(),
+      authorization: {
+        site: "Gateway",
+        account: "member",
+        checkIn: false,
+        provider: "GitHub",
+        deadline: Date.now() + 45_000,
+      },
+    }
+    const dispose = registerLoginVerificationContext("login", login)
+    const delivery = createDeferred<{ presented: boolean }>()
+    const send = vi
+      .fn()
+      .mockReturnValueOnce(delivery.promise)
+      .mockResolvedValue({ presented: true })
+    Object.assign(globalThis.browser.runtime, { sendMessage: send })
+    const first = requestLoginVerificationAssist("login")
+    await flushAssistWork()
+    const firstId = send.mock.calls[0]![0].requestId
+    const authorization = login.authorization
+    clearAuthorizationNotice("login")
+    login.authorization = { ...authorization, provider: "Linux DO" }
+    await expect(requestLoginVerificationAssist("login")).resolves.toBe(true)
+    const nextId = send.mock.calls.at(-1)![0].requestId
+    delivery.resolve({ presented: true })
+    await expect(first).resolves.toBe(false)
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: firstId, dismiss: true }),
+    )
+    const open = async (requestId: string) => {
+      const reply = vi.fn()
+      handler(
+        { action: RuntimeActionIds.TurnstileAssistOpen, requestId },
+        {},
+        reply,
+      )
+      await flushAssistWork()
+      return reply.mock.calls[0]![0].presented
+    }
+    expect(await open(firstId)).toBe(false)
+    expect(windowsUpdateMock).not.toHaveBeenCalled()
+    expect(login.reserveManualWait).not.toHaveBeenCalled()
+    windowsUpdateMock.mockRejectedValueOnce(new Error("focus refused"))
+    expect(await open(nextId)).toBe(false)
+    const retryId = send.mock.calls.at(-1)![0].requestId
+    expect(retryId).not.toBe(nextId)
+    expect(await open(nextId)).toBe(false)
+    expect(await open(retryId)).toBe(true)
+    expect(login.reserveManualWait).toHaveBeenCalledTimes(2)
+    dispose()
+  })
+
+  it.each(["before", "lookup", "window", "tab"])(
+    "stops focusing as soon as authorization ends (%s)",
+    async (phase) => {
+      const reserveManualWait = vi.fn(() => Date.now() + 45_000)
+      const login = {
+        tabId: 304,
+        ownerWindowId: phase === "lookup" ? undefined : 999,
+        reserveManualWait,
+        authorization: {
+          site: "Site",
+          account: "member",
+          checkIn: false,
+          provider: "GitHub",
+          deadline: Date.now() + 10,
+        },
+      }
+      const assist = createTempContextTurnstileAssist({
+        getRequestContext: () => login,
+        hasTab: () => true,
+      })
+      const focus = createDeferred<void>()
+      if (phase === "before") await vi.advanceTimersByTimeAsync(11)
+      if (phase === "lookup")
+        tabsGetMock.mockReturnValueOnce(
+          focus.promise.then(() => ({ windowId: 999 })),
+        )
+      if (phase === "window")
+        windowsUpdateMock.mockReturnValueOnce(focus.promise)
+      if (phase === "tab") tabsUpdateMock.mockReturnValueOnce(focus.promise)
+      const result = assist.present("login", { forceFocus: true })
+      await vi.advanceTimersByTimeAsync(45_001)
+      focus.resolve()
+      await expect(result).resolves.toMatchObject({
+        presented: false,
+        reason: "missing_context",
+      })
+      expect(windowsUpdateMock).toHaveBeenCalledTimes(
+        phase === "before" || phase === "lookup" ? 0 : 1,
+      )
+      expect(tabsUpdateMock).toHaveBeenCalledTimes(phase === "tab" ? 1 : 0)
+      expect(reserveManualWait).toHaveBeenCalledTimes(
+        phase === "before" ? 0 : 1,
+      )
+    },
+  )
+
+  it.each(["provider", "removed", "replaced"])(
+    "stops a pending site Open when the context changes (%s)",
+    async (phase) => {
+      const reserveManualWait = vi.fn()
+      const login = { tabId: 304, ownerWindowId: 999, reserveManualWait }
+      let current: typeof login | undefined = login
+      const assist = createTempContextTurnstileAssist({
+        getRequestContext: () => current,
+        hasTab: () => true,
+      })
+      windowsUpdateMock.mockImplementationOnce(async () => {
+        if (phase === "provider")
+          Object.assign(login, {
+            authorization: { deadline: Date.now() + 45_000 },
+          })
+        else current = phase === "removed" ? undefined : { ...login }
+      })
+      await expect(
+        assist.present("login", { forceFocus: true }),
+      ).resolves.toMatchObject({ presented: false })
+      expect(tabsUpdateMock).not.toHaveBeenCalled()
+      expect(reserveManualWait).not.toHaveBeenCalled()
+    },
+  )
+
+  it("activates the waiting tab when no owning window is available", async () => {
+    const tab = { tabId: 304 }
+    const assist = createTempContextTurnstileAssist({
+      getRequestContext: () => tab,
+      hasTab: () => true,
+    })
+    await expect(
+      assist.present("tab-only", { forceFocus: true }),
+    ).resolves.toMatchObject({ presented: true })
+    expect(windowsUpdateMock).not.toHaveBeenCalled()
+    expect(tabsUpdateMock).toHaveBeenCalledWith(304, { active: true })
+  })
+
+  it.each([
+    "disconnect",
+    "accepted",
+    "refused",
+    "expired",
+    "loading",
+    "failed",
+    "unloaded",
+    "closed",
+  ])(
+    "isolates page-owned OAuth labels and waits for the login owner (%s)",
+    async (mode) => {
+      const addListener = vi.fn()
+      const runtime = globalThis.browser.runtime
+      Object.assign(runtime, { onConnect: { addListener } })
+      const { setupTempWindowListeners } =
+        await import("./tempWindowPoolTestAdapter")
+      const { LOGIN_NOTICE_PORT, hasLoginVerificationTab } =
+        await import("~/services/browserLogin/verificationContexts")
+      setupTempWindowListeners()
+      const connect = addListener.mock.calls[0]![0]
+      const port = {
+        name: LOGIN_NOTICE_PORT,
+        disconnect: vi.fn(),
+        postMessage: vi.fn(),
+        onDisconnect: { addListener: vi.fn() },
+        onMessage: { addListener: vi.fn() },
+      }
+      connect({ ...port, name: "another-port" })
+      expect(port.disconnect).not.toHaveBeenCalled()
+      connect({ ...port, sender: { url: "https://external.invalid/" } })
+      expect(port.disconnect).toHaveBeenCalledOnce()
+      expect(port.onMessage.addListener).not.toHaveBeenCalled()
+      connect({
+        ...port,
+        sender: { url: "chrome-extension://test/options.html" },
+      })
+      tabsQueryMock.mockResolvedValue([{ id: 999 }])
+      sendMessageMock.mockResolvedValue({ presented: true })
+      const authorization = {
+        site: "Gateway",
+        account: "member",
+        checkIn: false,
+        provider: "GitHub",
+        deadline: Date.now() + 45_000,
+      }
+      const receive = port.onMessage.addListener.mock.calls[0]![0]
+      const disconnect = port.onDisconnect.addListener.mock.calls[0]![0]
+      receive({ tabId: 304 })
+      if (mode === "unloaded") {
+        disconnect()
+        expect(runtime.sendMessage).not.toHaveBeenCalled()
+        return
+      }
+      if (mode === "failed")
+        getPreferencesMock.mockRejectedValueOnce(new Error("unavailable"))
+      receive({
+        tabId: 304,
+        ownerWindowId: 999,
+        authorization,
+      })
+      expect(hasLoginVerificationTab(304)).toBe(false)
+      if (mode === "loading") {
+        disconnect()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(port.postMessage).not.toHaveBeenCalled()
+        return
+      }
+      const probe = vi.fn()
+      runtimeMessageListeners.at(-1)!(
+        { action: RuntimeActionIds.TurnstileReadPageApi },
+        { tab: { id: 304 } },
+        probe,
+      )
+      await vi.advanceTimersByTimeAsync(0)
+      expect(probe).toHaveBeenCalledWith({
+        success: false,
+        token: null,
+        hasApi: false,
+      })
+      if (mode === "failed") {
+        expect(port.postMessage).toHaveBeenCalledWith({ presented: false })
+        disconnect()
+        return
+      }
+      receive({ keepAlive: true })
+      expect(port.postMessage).toHaveBeenCalledWith({ presented: true })
+      expect(runtime.sendMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ authorization }),
+      )
+      const [tabId, message] = sendMessageMock.mock.calls[0]!
+      expect(tabId).toBe(999)
+      expect(message).toEqual({
+        action: RuntimeActionIds.TurnstileAssistPageNotice,
+        reason: "login",
+        requestId: expect.any(String),
+      })
+      if (mode === "closed") {
+        port.postMessage.mockImplementationOnce(() => {
+          throw new Error("page closed")
+        })
+        await expect(
+          presentAssist(message.requestId, { forceFocus: true }),
+        ).resolves.toMatchObject({ presented: false })
+        disconnect()
+      } else if (mode === "disconnect") disconnect()
+      else {
+        // A system notification and a page action may be clicked together.
+        const opened = Promise.all([
+          presentAssist(message.requestId, { forceFocus: true }),
+          presentAssist(message.requestId, { forceFocus: true }),
+        ])
+        await vi.advanceTimersByTimeAsync(0)
+        expect(windowsUpdateMock).not.toHaveBeenCalled()
+        expect(tabsUpdateMock).not.toHaveBeenCalled()
+        expect(port.postMessage).toHaveBeenCalledWith({ open: true })
+        expect(port.postMessage).toHaveBeenCalledTimes(2)
+        if (mode === "accepted") receive({ accepted: true })
+        else if (mode === "refused") receive({ accepted: false })
+        else disconnect()
+        if (mode === "refused")
+          await expect(opened).resolves.toMatchObject([
+            { reason: "focus_failed" },
+            { reason: "focus_failed" },
+          ])
+        await expect(opened).resolves.toMatchObject([
+          { presented: mode === "accepted" },
+          { presented: mode === "accepted" },
+        ])
+      }
+      expect(
+        sendMessageMock.mock.calls.some(
+          ([, notice]) =>
+            notice.dismiss && notice.requestId === message.requestId,
+        ),
+      ).toBe(true)
+      await expect(presentAssist(message.requestId)).resolves.toMatchObject({
+        presented: false,
+        reason: "missing_context",
+      })
+    },
+  )
+
   it("falls back to focused window and active tab when runtime message is not presented", async () => {
     turnstileAssistPresentation = "page"
     ;(globalThis as any).browser.runtime.sendMessage.mockResolvedValue({
@@ -586,6 +1509,7 @@ describe("tempWindowPool Turnstile assist turns", () => {
           case RuntimeActionIds.ContentShowShieldBypassUi:
             return undefined
           case RuntimeActionIds.ContentCheckCapGuard:
+          case RuntimeActionIds.ContentCheckAliyunGuard:
           case RuntimeActionIds.ContentCheckCloudflareGuard:
             return { success: true, passed: true }
           case RuntimeActionIds.ContentWaitForTurnstileToken: {
@@ -632,9 +1556,8 @@ describe("tempWindowPool Turnstile assist turns", () => {
   })
 
   it("handles turnstile assist runtime messages for assist requests, probe api, and user click open", async () => {
-    const { setupTempWindowListeners } = await import(
-      "./tempWindowPoolTestAdapter"
-    )
+    const { setupTempWindowListeners } =
+      await import("./tempWindowPoolTestAdapter")
     setupTempWindowListeners()
     const handler = runtimeMessageListeners[0]!
 
@@ -679,6 +1602,31 @@ describe("tempWindowPool Turnstile assist turns", () => {
       hasApi: true,
     })
 
+    // Status-only reads never return the page token to the extension.
+    ;(globalThis as any).browser.scripting.executeScript.mockResolvedValueOnce([
+      { result: { hasApi: true, hasToken: true, executed: false } },
+    ])
+    const replyStatusOnly = vi.fn()
+    expect(
+      handler(
+        {
+          action: RuntimeActionIds.TurnstileReadPageApi,
+          allowExecute: true,
+          statusOnly: true,
+        },
+        { tab: { id: 201 } },
+        replyStatusOnly,
+      ),
+    ).toBe(true)
+    await flushAssistWork()
+    expect(replyStatusOnly).toHaveBeenCalledWith({
+      success: true,
+      hasApi: true,
+      hasToken: true,
+      executed: false,
+    })
+    expect(replyStatusOnly.mock.calls[0]?.[0]).not.toHaveProperty("token")
+
     // Probe missing tab
     const replyProbeMissing = vi.fn()
     expect(
@@ -693,6 +1641,21 @@ describe("tempWindowPool Turnstile assist turns", () => {
       success: false,
       token: null,
       hasApi: false,
+    })
+
+    const missingStatus = vi.fn()
+    expect(
+      handler(
+        { action: RuntimeActionIds.TurnstileReadPageApi, statusOnly: true },
+        { tab: { id: 999 } },
+        missingStatus,
+      ),
+    ).toBe(true)
+    await flushAssistWork()
+    expect(missingStatus).toHaveBeenCalledWith({
+      success: false,
+      hasApi: false,
+      hasToken: false,
     })
 
     // 3. TurnstileAssistOpen - missing notice
@@ -770,9 +1733,8 @@ describe("tempWindowPool Turnstile assist turns", () => {
   })
 
   it("ignores notification clicks with unrelated notification IDs", async () => {
-    const { setupTempWindowListeners } = await import(
-      "./tempWindowPoolTestAdapter"
-    )
+    const { setupTempWindowListeners } =
+      await import("./tempWindowPoolTestAdapter")
     setupTempWindowListeners()
     notificationClickListeners.forEach((listener) =>
       listener("unrelated-notification-id"),
@@ -870,9 +1832,8 @@ describe("tempWindowPool Turnstile assist turns", () => {
     "delivers the matching native login reminder for %s",
     async (reason) => {
       turnstileAssistPresentation = TURNSTILE_ASSIST_PRESENTATIONS.Notify
-      const { createTempContextTurnstileAssist: createAssist } = await import(
-        "~/services/browsingContext/tempPage/turnstileAssist"
-      )
+      const { createTempContextTurnstileAssist: createAssist } =
+        await import("~/services/browsingContext/tempPage/turnstileAssist")
       const assist = createAssist({
         getRequestContext: () => ({ tabId: 304, ownerWindowId: 999, reason }),
         hasTab: () => true,

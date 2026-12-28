@@ -1,8 +1,9 @@
 import type { AccountSiteType } from "~/constants/siteType"
+import { createCookieRecoverySessionRequest } from "~/services/accountCredentialRecovery/sessionRequest"
 import type { AccountKeyResourcePage } from "~/services/apiAdapters/accountKeyResources/definition"
 import { defineAccountKeyResourceCapability } from "~/services/apiAdapters/accountKeyResources/factory"
 import { mapAccountKeyResourceFailure as mapFailure } from "~/services/apiAdapters/accountKeyResources/failure"
-import { type AccountKeyScope } from "~/services/apiAdapters/contracts/accountKeyResource"
+import { accountKeyDefaultScopes } from "~/services/apiAdapters/accountKeyResources/scopeInventory"
 import { INVENTORY_SECRET_AVAILABILITIES } from "~/services/apiAdapters/contracts/inventorySecret"
 import { resourceValuesEqual } from "~/services/apiAdapters/nativeResources/editableChanges"
 import { toFacts } from "~/services/apiAdapters/newApi/keys/accountKeyDisplayFacts"
@@ -28,36 +29,53 @@ import {
   renameProvisionedResource,
 } from "~/services/apiAdapters/newApi/keys/accountKeyProvisioning"
 import { createNewApiKeyEditor } from "~/services/apiAdapters/newApi/keys/keyResourceEditor"
-import { resolveNewApiKeyVariant } from "~/services/apiAdapters/newApi/keys/keyVariant"
+import {
+  resolveNewApiKeyVariant,
+  type NewApiKeyVariant,
+} from "~/services/apiAdapters/newApi/keys/keyVariant"
 import type { NewApiToken } from "~/services/apiService/newApiFamily/tokenTypes"
+import { AuthTypeEnum } from "~/types"
 
 /** Creates the New API-family native account-token resource capability. */
-export const createNewApiAccountKeyResources = (siteType: AccountSiteType) => {
-  const variant = resolveNewApiKeyVariant(siteType)
+export const createNewApiAccountKeyResources = (
+  siteType: AccountSiteType,
+  variant: NewApiKeyVariant = resolveNewApiKeyVariant(siteType),
+) => {
+  const declaredOperations = variant.operations?.({
+    authType: AuthTypeEnum.Cookie,
+  })
+  const projectActions = (facts: ReturnType<typeof toFacts>) =>
+    declaredOperations
+      ? {
+          ...facts,
+          actions: {
+            ...facts.actions,
+            canUpdate: declaredOperations.update,
+            canDelete: declaredOperations.delete,
+          },
+        }
+      : facts
   return defineAccountKeyResourceCapability({
     siteType,
     requiresFreshUpdateDetail: (command) =>
       !resourceValuesEqual(command.baseline, command.values),
+    operations: variant.operations,
     inventorySecretAvailability: INVENTORY_SECRET_AVAILABILITIES.Recoverable,
     defaultCreation: variant.defaultCreation,
     openConfig: async (input) => ({
       account: input.account,
-      request: input.request,
+      request: createCookieRecoverySessionRequest(input.request),
       transport: variant.transport,
       variant,
     }),
-    listScopes: async (config): Promise<readonly AccountKeyScope[]> => [
-      {
-        scopeKey: ACCOUNT_SCOPE_KEY,
-        routeKey: ACCOUNT_SCOPE_KEY,
-        displayName: config.account.name?.trim() || config.request.baseUrl,
-        isDefault: true,
-      },
-    ],
+    listScopes: async (config) =>
+      accountKeyDefaultScopes(ACCOUNT_SCOPE_KEY, config),
     provisioning: {
       inspect: inspectProvisioning,
       provision: provisionRequirement,
-      rename: renameProvisionedResource,
+      ...(declaredOperations?.update === false
+        ? {}
+        : { rename: renameProvisionedResource }),
     },
     runtimeKey: { resolve: resolveRuntimeKey },
     defaultScopeKey: () => ACCOUNT_SCOPE_KEY,
@@ -81,12 +99,26 @@ export const createNewApiAccountKeyResources = (siteType: AccountSiteType) => {
       if (!token) throw new Error("token_not_found")
       return readEditableToken(config, token, options)
     },
-    toListFacts: toFacts,
-    toDetailFacts: toFacts,
+    toListFacts: (token, ref, context) =>
+      projectActions(toFacts(token, ref, context)),
+    toDetailFacts: (token, ref, context) =>
+      projectActions(toFacts(token, ref, context)),
     createEditor: async (config, _scope, _options, _inventory, intent) =>
-      createNewApiKeyEditor(config.variant, config.request, undefined, intent),
+      createNewApiKeyEditor(
+        config.variant,
+        config.request,
+        undefined,
+        intent,
+        siteType,
+      ),
     editEditor: (config, _scope, detail) =>
-      createNewApiKeyEditor(config.variant, config.request, detail),
+      createNewApiKeyEditor(
+        config.variant,
+        config.request,
+        detail,
+        undefined,
+        siteType,
+      ),
     create: createNewApiAccountToken,
     update: updateNewApiAccountToken,
     delete: deleteNewApiAccountToken,

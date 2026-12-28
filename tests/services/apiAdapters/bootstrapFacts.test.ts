@@ -8,6 +8,7 @@ import { createNewApiAccountCompletion } from "~/services/apiAdapters/newApi/acc
 import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import { sub2ApiAccountBootstrap } from "~/services/apiAdapters/sub2api/account/accountBootstrap"
 import { voApiV2AccountBootstrap } from "~/services/apiAdapters/voapiV2/accountBootstrap"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 
 import { createAccountCompletionHelpersMock } from "./checkInFixtures"
@@ -28,6 +29,7 @@ vi.mock("~/services/apiService/newApiFamily/request", () => ({
 }))
 
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://bootstrap.example.com",
   auth: { authType: AuthTypeEnum.None },
 }
@@ -51,6 +53,7 @@ describe("provider-neutral bootstrap facts", () => {
         }),
       ).resolves.toMatchObject({ username: "owner", access_token: "" })
       expect(requestData).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+        credentialRecovery: "read",
         endpoint: "/api/user/self",
       })
       expect(requestEnvelope).not.toHaveBeenCalled()
@@ -99,6 +102,7 @@ describe("provider-neutral bootstrap facts", () => {
       const bootstrapRequest =
         siteType === SITE_TYPES.XIAOEN
           ? {
+              directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
               baseUrl: "https://free.supxh.xin",
               auth: {
                 authType: AuthTypeEnum.Cookie,
@@ -106,7 +110,22 @@ describe("provider-neutral bootstrap facts", () => {
                 userId: "xiaoen-fixture-user",
               },
             }
-          : request
+          : siteType === SITE_TYPES.PMPLAN
+            ? {
+                ...request,
+                auth: {
+                  authType: AuthTypeEnum.Cookie,
+                  cookie: "pmplan_session=bootstrap-fixture",
+                  userId: "42",
+                },
+              }
+            : request
+      if (siteType === SITE_TYPES.QULINK) {
+        requestData.mockResolvedValue({
+          name: "Qulink",
+          announcement: "Private notice",
+        })
+      }
       if (siteType === SITE_TYPES.XIAOEN) {
         fetchApi.mockResolvedValue({
           success: true,
@@ -129,8 +148,27 @@ describe("provider-neutral bootstrap facts", () => {
           },
         })
       }
+      if (siteType === SITE_TYPES.PMPLAN) {
+        fetchApi.mockResolvedValue({
+          user: { id: 42, username: "owner", private_field: "ignored" },
+          checkin: {
+            checked_in_today: false,
+            can_checkin: true,
+            today: "2026-11-28",
+            streak: 0,
+          },
+        })
+      }
       const bootstrap = getSiteTypeCapabilities(siteType).account!.bootstrap!
       const facts = await bootstrap.loadBootstrapFacts(bootstrapRequest)
+      if (siteType === SITE_TYPES.QULINK) {
+        expect(facts).toEqual({ displayName: "Qulink" })
+        expect(
+          await getSiteTypeCapabilities(siteType).site!.notice!.fetch(
+            bootstrapRequest,
+          ),
+        ).toBe("Private notice")
+      }
       if (siteType === SITE_TYPES.XIAOEN) {
         expect(facts).toEqual({
           displayName: "肖恩 AI",
@@ -144,6 +182,22 @@ describe("provider-neutral bootstrap facts", () => {
             }),
           }),
           expect.objectContaining({ endpoint: "/api/auth/me" }),
+          false,
+        )
+      }
+      if (siteType === SITE_TYPES.PMPLAN) {
+        expect(facts).toEqual({
+          displayName: "PM-Plan",
+          checkInSupported: true,
+        })
+        expect(fetchApi).toHaveBeenCalledWith(
+          expect.objectContaining({
+            baseUrl: bootstrapRequest.baseUrl,
+            cookieSession: expect.objectContaining({
+              cookieHeader: "pmplan_session=bootstrap-fixture",
+            }),
+          }),
+          expect.objectContaining({ endpoint: "/api/me" }),
           false,
         )
       }

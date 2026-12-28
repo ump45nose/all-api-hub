@@ -15,24 +15,12 @@
     "checkingApiKeys": "Checking API key...",
     "tokenNotFound": "Failed to create or find an API token"
   },
-  "aihubmix": {
-    "oneTimeKeyPromptCancelled": "Account saved. You can create an AIHubMix API key manually in Key Management later.",
-    "oneTimeKeyUnavailableAfterCreate": "Account saved, but the full AIHubMix API key could not be retrieved. AIHubMix keys are shown only once after creation; create a new key in Key Management and save the full key immediately."
-  },
   "aimlapi": {
     "credentialInvalid": "The AI/ML API key is invalid or has expired.",
     "credentialScopeDenied": "This AI/ML API credential cannot perform that action. Key management needs a management key; balance and billing need a regular API key.",
     "malformedResponse": "AI/ML API returned a response this app cannot read.",
     "managementKeyRequired": "AI/ML API needs a management key. Create one under \"Management keys\" and paste it here.",
     "networkFallback": "Could not reach AI/ML API. Check the network and retry."
-  },
-  "aiToolbox": {
-    "attemptingRedirect": "Attempting to redirect to AI Toolbox",
-    "invalidApp": "Unsupported AI Toolbox target app",
-    "invalidBaseUrl": "Invalid or missing API base URL",
-    "invalidHomepage": "Invalid or missing homepage URL",
-    "missingCredentials": "Missing required account or key information",
-    "unableToOpen": "Unable to open AI Toolbox, please ensure it is installed"
   },
   "autodetect": {
     "currentTabNeedsReload": "The extension cannot connect to this page's detection script. Reload the page and retry auto-detect. If it still fails, check that the extension has access to this site.",
@@ -42,13 +30,13 @@
     "networkError": "Network connection failed, please check your network connection and try again",
     "notFound": "Could not auto-detect this site. Check that the address is correct, or log in to the target site and try again.",
     "notLoggedIn": "You are not logged in to the current site, or the login information has expired. Cannot auto-add. Please check the help documentation or click to login first",
+    "rateLimited": "Too many requests. Please try again later.",
     "serverError": "Server error. Please try again later",
     "timeout": "Auto-detection timeout, please try adding manually",
     "unexpectedData": "Auto-detection failed, site returned unexpected data. Please enter information manually or ensure you are logged in to the target site"
   },
   "axonhub": {
-    "configMissing": "Please configure AxonHub address, admin email, and password in basic settings first",
-    "noChannelsToSync": "No channels to sync"
+    "configMissing": "Please configure AxonHub address, admin email, and password in basic settings first"
   },
   "background": {
     "cannotCreateWindowOrTab": "Unable to create window or get tab",
@@ -59,29 +47,9 @@
     "windowCreationUnavailable": "This flow needs the browser to open a temporary window, but window creation is unavailable. Allow extension-created windows or retry in a browser that supports them.",
     "windowNotFound": "Window or tab not found"
   },
-  "ccswitch": {
-    "attemptingRedirect": "Attempting to redirect to CC Switch",
-    "invalidApp": "Unsupported CC Switch target app",
-    "invalidEndpoint": "Invalid or missing API endpoint",
-    "invalidHomepage": "Invalid or missing homepage URL",
-    "missingCredentials": "Missing required account or key information",
-    "unableToOpen": "Unable to open CC Switch, please ensure it is installed"
-  },
-  "cherryStudio": {
-    "attemptingRedirect": "Attempting to redirect to Cherry Studio",
-    "missingCredentials": "Missing required account or key information",
-    "unableToOpen": "Unable to open, please ensure Cherry Studio is installed"
-  },
   "claudecodehub": {
     "configMissing": "Please configure Claude Code Hub address and admin token in basic settings first",
     "noChannelsToSync": "No providers to sync"
-  },
-  "claudeCodeRouter": {
-    "configMissing": "Please configure Claude Code Router base URL in settings first",
-    "importFailed": "Failed to import provider to Claude Code Router",
-    "importSuccess": "Successfully imported provider {{name}} to Claude Code Router",
-    "modelsMissing": "Please provide at least one model",
-    "updateSuccess": "Successfully updated Claude Code Router provider {{name}}"
   },
   "cliProxyApi": {
     "managementApiForbidden": "CLIProxyAPI rejected the request. Check whether the management key has been entered incorrectly too many times or whether access is restricted on the server.",
@@ -101,15 +69,21 @@
     "sessionUnavailable": "The login session is unavailable. Sign into the same account again; if using an imported Cookie, import it again."
   },
   "donehub": {
-    "configMissing": "Please configure Done Hub address, admin token, and user ID in basic settings first",
-    "noChannelsToSync": "No channels to sync"
+    "configMissing": "Please configure Done Hub address, admin token, and user ID in basic settings first"
   },
   "errors": {
     "api": {
+      "browserBackgroundVerificationFailed": "The site verification could not finish in the background. Retry; if it still fails, report this site for compatibility investigation.",
+      "browserLoginCleanupUnconfirmed": "The extension could not confirm cleanup of the new login session. Check active sessions on the site before retrying.",
+      "browserProofLoginRequired": "The extension could not sign this request with the current website session. Sign in on the site before retrying, or configure account login.",
+      "browserProofRejected": "The site rejected the request signature. Retry; if it still fails, report this site for compatibility investigation.",
+      "browserProofSecondFactorRequired": "This account requires a second verification step that this site does not yet support in extension login.",
       "invalidResponseFormat": "Invalid response format",
+      "missingRecoveryPolicy": "The extension could not prepare this request. Update the extension or report the issue.",
       "nonJsonContent": "returned {{contentType}} instead of JSON (HTTP {{status}})",
       "onlyJsonSupported": "Only JSON responses are supported",
-      "requestFailed": "Request failed: {{status}}"
+      "requestFailed": "Request failed: {{status}}",
+      "verificationRequired": "The site returned a verification page. Open the site to complete verification, then retry."
     },
     "dayaRedemptionUnconfirmed": "The redemption result needs review in the official console. Check delivery or finish applying the discount there before trying again.",
     "operation": {
@@ -124,38 +98,28 @@
       "bookmarkNameRequired": "Bookmark name cannot be empty",
       "bookmarkUrlRequired": "Bookmark URL cannot be empty",
       "incompleteAccountInfo": "Please fill in all account information",
-      "loginProviderInUse": "The {{provider}} login method is already used by the AgentRouter account {{account}} with automatic check-in enabled. Choose the other method, disable automatic check-in on that account, or clear this selection.",
+      "loginProviderInUse": "The {{provider}} login method is already used for automatic login by {{account}} on this site or a verified mirror. Choose another method, disable automatic check-in and login recovery for that account, or clear this selection.",
       "updateAccountFailed": "Failed to update account {{error}}",
       "urlRequired": "Site URL cannot be empty",
       "userIdNumeric": "User ID must be a number"
     }
   },
   "gptLoad": {
-    "configMissing": "Configure the gpt-load deployment address and management key in settings first",
-    "noChannelsToSync": "No channels to sync"
+    "configMissing": "Configure the gpt-load deployment address and management key in settings first"
   },
   "grsai": {
     "openApiTokenRejected": "This is the Token shown on the Grsai user-info page. It is meant for the platform's open APIs, and the console does not accept it. Use Auto-detect to read the signed-in console session, or paste the console session token instead.",
     "sessionExpired": "The saved Grsai console session has expired (a console session lasts about 30 days). Sign in to the Grsai console again, then add the account with Auto-detect."
   },
-  "kelivo": {
-    "copied": "Kelivo mobile import code copied. Paste it in Kelivo mobile's provider import.",
-    "copyFailed": "Unable to copy the Kelivo import code. Check clipboard permission and try again.",
-    "customGoogleEndpointUnsupported": "Kelivo import codes cannot preserve custom Google API addresses.",
-    "invalidBaseUrl": "The Base URL must be a valid HTTP or HTTPS address.",
-    "missingCredentials": "A provider name and complete API key are required.",
-    "unsupportedApiType": "This API protocol cannot be exported to Kelivo."
-  },
   "magpie": {
-    "configMissing": "Configure the Magpie Web address and Web management key in settings first.",
-    "noChannelsToSync": "No channels to sync"
+    "configMissing": "Configure the Magpie Web address and Web management key in settings first."
   },
   "managedSite": {
+    "noChannelsToSync": "No channels to sync",
     "unsupportedModelSync": "{{siteName}} does not support managed-site model sync in this version"
   },
   "newapi": {
-    "configMissing": "Please configure New API address, admin token, and user ID in basic settings first",
-    "noChannelsToSync": "No channels to sync"
+    "configMissing": "Please configure New API address, admin token, and user ID in basic settings first"
   },
   "novita": {
     "apiKeyRequired": "Enter a full Novita API key or sign in to the same account to acquire a console credential. Both credentials can be saved together.",
@@ -168,12 +132,10 @@
   },
   "octopus": {
     "configMissing": "Please configure Octopus address, username, and password in basic settings first",
-    "corsError": "This may be caused by CORS configuration. Please check the CORS whitelist setting in Octopus settings.",
-    "noChannelsToSync": "No channels to sync"
+    "corsError": "This may be caused by CORS configuration. Please check the CORS whitelist setting in Octopus settings."
   },
   "omniroute": {
-    "configMissing": "Configure the OmniRoute deployment address and access token in settings first",
-    "noChannelsToSync": "No channels to sync"
+    "configMissing": "Configure the OmniRoute deployment address and access token in settings first"
   },
   "openrouter": {
     "bootstrap": {
@@ -195,6 +157,7 @@
   },
   "operations": {
     "detection": {
+      "cookieSessionRejected": "The site rejected the cookie session. Sign in again and retry.",
       "failed": "Auto-detection failed, please enter information manually or ensure you are logged in to the target site",
       "getAccessTokenFailedDetailed": "The account was detected, but no access token could be retrieved. Confirm the account can create or view API tokens, or enter the token manually.",
       "getInfoFailed": "Failure to get username or access token",
@@ -212,12 +175,12 @@
   "sub2api": {
     "authPersistenceFailed": "The refreshed Sub2API sign-in could not be saved to this account. Refresh or re-import the account, then try again.",
     "configMissing": "Please configure the Sub2API Base URL and Admin API Key in basic settings first.",
-    "loginRequired": "Please log in to the Sub2API dashboard first (so the extension can read auth_token/auth_user from localStorage) and try again.",
-    "refreshTokenInvalid": "Sub2API refresh token is invalid/rotated. Re-import the session from the dashboard (recommended: incognito/private window) or paste an updated refresh_token, then try again."
+    "independentSessionRequired": "The signing key for this independent Sub2API session is unavailable. Use “Re-sign in” or “Get session” in the account editor to replace it.",
+    "loginRequired": "Sign in to the Sub2API website and try again, or configure Account Login to obtain an independent session.",
+    "refreshTokenInvalid": "This Sub2API refresh token can no longer renew the session. Use “Re-sign in” or “Get session” with Account Login, or re-import or paste an updated refresh token if the site allows it."
   },
   "toast": {
     "error": {
-      "copyFailed": "Copy failed",
       "duplicateCleanupFailed": "Failed to delete duplicate accounts: {{error}}",
       "externalCheckInNonePending": "There are no external check-in stations that haven't been opened today.",
       "externalCheckInPartialFailed_one": "{{failedCount}} of {{totalCount}} external check-in failed.",
@@ -229,6 +192,9 @@
       "saveFailed": "Save failed",
       "shareSnapshotAccountDisabled": "This account is disabled",
       "shareSnapshotNoEnabledAccounts": "No enabled accounts to share"
+    },
+    "info": {
+      "siteTypeResolved": "The site type for {{name}} is now {{siteType}}."
     },
     "loading": {
       "refreshingAccount": "Refreshing {{accountName}}..."
@@ -271,13 +237,14 @@
     "selectGroupTitle": "Choose a key group"
   },
   "veloera": {
-    "configMissing": "Please configure Veloera address, admin token, and user ID in basic settings first",
-    "noChannelsToSync": "No channels to sync"
+    "configMissing": "Please configure Veloera address, admin token, and user ID in basic settings first"
   },
   "vercelAiGateway": {
     "accessTokenRequired": "Vercel AI Gateway requires a Vercel access token for the team that owns the gateway."
   },
   "warnings": {
+    "accountSavedUnknown": "Saved {{name}}. The site type is unrecognized, so some features may be unavailable.",
+    "accountSavedUnknownWithoutData": "Saved {{name}}. The site type is unrecognized and balance, quota and usage data are unavailable. Refresh later or edit the account.",
     "accountSavedWithoutDataRefresh": "Account saved, but the latest balance, quota, and today's usage could not be fetched. The current values may be placeholders. Refresh this account later from the account list.",
     "accountUpdatedWithoutDataRefresh": "Account settings saved, but the latest balance, quota, and today's usage could not be refreshed. The current values may still be stale. Refresh this account later from the account list."
   },

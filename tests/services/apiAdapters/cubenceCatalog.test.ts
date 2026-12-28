@@ -1,14 +1,23 @@
 import { http, HttpResponse } from "msw"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { CURRENCIES } from "~/constants/money"
+import { createAccountSource } from "~/features/ModelList/catalog/modelManagementSources"
+import { projectModelListMetadata } from "~/features/ModelList/catalog/modelMetadataProjection"
+import { prepareModelListSource } from "~/features/ModelList/catalog/sourcePreparation"
+import { createModelMetadataIndex } from "~/features/ModelList/filtering/modelCapabilityFilters"
+import { calculateModelListPrices } from "~/features/ModelList/pricing/priceEvaluation"
 import {
   buildCubenceCatalog,
   cubenceModelCatalog,
 } from "~/services/apiAdapters/cubence/modelCatalog"
 import { fetchAnnouncements } from "~/services/apiService/cubence/announcements"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
 import { AuthTypeEnum } from "~/types"
 import { server } from "~~/tests/msw/server"
 import { installCookieTransport } from "~~/tests/test-utils/cookieTransport"
+import { buildModelListAccountFixture } from "~~/tests/test-utils/modelListSource"
 
 const group = {
   id: 72,
@@ -33,6 +42,40 @@ const model = {
 }
 
 describe("Cubence catalog and announcements", () => {
+  it.each([false, true])(
+    "applies the selected group multiplier exactly once (expanded=%s)",
+    (expandGroups) => {
+      const pricing = buildCubenceCatalog([model], [group])
+      const prepared = prepareModelListSource({
+        source: createAccountSource(buildModelListAccountFixture("cubence")),
+        pricing,
+      })
+      const rows = calculateModelListPrices({
+        rawItems: projectModelListMetadata(
+          prepared.items,
+          createModelMetadataIndex([]),
+        ),
+        expandGroups,
+        getGroupCandidates: () => ["72"],
+        isPriceComparisonActive: true,
+        comparisonCurrency: CURRENCIES.USD,
+        priceComparisonWeights: {
+          input: 1,
+          output: 0,
+          cacheRead: 0,
+          cacheWrite: 0,
+        },
+      })
+      expect(rows[0]?.calculatedPrice.quote).toMatchObject({
+        status: "complete",
+        amount: 1.6,
+      })
+      expect(rows[0]?.calculatedPrice).toMatchObject({
+        usdPerMillionTokens: { input: 1.6, output: 6.4, cacheWrite: 2 },
+      })
+    },
+  )
+
   beforeEach(() => {
     installCookieTransport()
   })
@@ -77,10 +120,12 @@ describe("Cubence catalog and announcements", () => {
       }),
     )
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://api.cubence.com",
       auth: { authType: AuthTypeEnum.AccessToken, apiKey: "sk-example" },
     }
     const accountRequest = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://cubence.com",
       auth: { authType: AuthTypeEnum.Cookie, userId: 7 },
     }
@@ -98,7 +143,10 @@ describe("Cubence catalog and announcements", () => {
     expect(buildCubenceCatalog([model], [group])).toMatchObject({
       success: true,
       groupRatios: { "72": 0.8 },
-      groupAccess: { kind: "authoritative", usableGroups: ["72"] },
+      groupAccess: {
+        kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+        usableGroups: ["72"],
+      },
       data: [
         {
           model_name: "example-model",
@@ -175,6 +223,7 @@ describe("Cubence catalog and announcements", () => {
       }),
     )
     const result = await fetchAnnouncements({
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://cubence.com",
       auth: { authType: AuthTypeEnum.Cookie },
     })

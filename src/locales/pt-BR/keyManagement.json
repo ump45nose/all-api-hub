@@ -33,8 +33,8 @@
     "saveToApiProfiles": "Salvar e associar à credencial de API",
     "showKey": "Mostrar chave",
     "useInCherry": "Usar no Cherry Studio",
-    "verifyApi": "Verificar API",
-    "verifyCliSupport": "Verificar compatibilidade com CLI"
+    "verifyApi": "Testar API",
+    "verifyCliSupport": "Teste de compatibilidade com CLI"
   },
   "actionToolbar": {
     "apiCredential": "Credencial de API",
@@ -100,7 +100,7 @@
       "groups": "Grupos",
       "models": "Modelos"
     },
-    "gatewayDescription": "Isso importa chaves de contas como canais de um gateway de IA auto-hospedado. Após a importação, os clientes poderão usar várias chaves por meio de uma única API de IA.",
+    "gatewayDescription": "Isso importa chaves de API como canais de um gateway de IA auto-hospedado. Após a importação, os clientes poderão usar várias chaves por meio de uma única API de IA.",
     "importMode": {
       "appendTo": "Adicionar ao canal existente: {{name}}",
       "chooseTarget": "Escolha um canal para estas chaves",
@@ -160,7 +160,7 @@
     "selection": {
       "accountGroup": "Selecionar as chaves visíveis da conta {{name}}",
       "rowLabel": "Selecionar {{name}} para importação em lote",
-      "visible": "Seleção visível: {{selected}}/{{total}}"
+      "visible": "{{selected}}/{{total}} chaves elegíveis selecionadas"
     },
     "status": {
       "blocked": "Bloqueado",
@@ -186,6 +186,41 @@
     "eligibilityHint": "As ações em lote selecionam apenas chaves de inferência exportáveis. Chaves de gerenciamento e chaves cujo valor completo não está disponível são excluídas.",
     "helpLabel": "Sobre a seleção em lote",
     "unavailableReason": "Esta chave não é compatível com ações em lote."
+  },
+  "clearAccountFilter": "Limpar filtro da conta",
+  "clearFilters": "Limpar filtros",
+  "clearSearch": "Limpar pesquisa",
+  "copyKeyDialog": {
+    "copied": "Copiado",
+    "copy": "Copiar",
+    "copyFailedManual": "Falha na cópia, copie manualmente",
+    "createCustomKey": "Criar chave personalizada",
+    "createFailed": "Falha ao criar chave: {{error}}",
+    "createKey": "Criar chave padrão",
+    "createNotSupported": "Esta conta não oferece suporte à criação de chaves nesta caixa de diálogo.",
+    "createSuccess": "Chave criada",
+    "creatingKey": "Criando chave padrão...",
+    "defaultGroup": "Grupo padrão",
+    "details": {
+      "allowedModels": "Modelos permitidos",
+      "excludedModels": "Modelos excluídos",
+      "groups": "Grupos de modelos",
+      "notes": "Observações"
+    },
+    "getFailed": "Falha ao obter",
+    "keyCopied": "Chave copiada para a área de transferência",
+    "loadFailed": "Falha ao carregar lista de chaves: {{error}}",
+    "loading": "Carregando lista de chaves...",
+    "managementConfigurationRequired": "É necessário um token de gerenciamento para carregar e gerenciar a lista de chaves do site. As chaves de API salvas ainda podem ser usadas de forma independente.",
+    "noKeyFoundAfterCreate": "Nenhuma chave foi encontrada após a criação de uma. Por favor, tente novamente.",
+    "noKeys": "Ainda não há chaves",
+    "noKeysDescription": "Crie uma chave padrão rapidamente ou crie uma chave personalizada com configurações avançadas.",
+    "searchPlaceholderCompact": "Buscar chaves",
+    "serviceCredentialGroup": "Credencial de serviço",
+    "title": "Lista de chaves",
+    "totalKeys_one": "{{count}} chave no total",
+    "totalKeys_many": "{{count}} chaves no total",
+    "totalKeys_other": "{{count}} chaves no total"
   },
   "createdKey": {
     "subtitle": "{{name}} foi criada. Você pode copiá-la agora ou exibi-la novamente mais tarde.",
@@ -227,6 +262,7 @@
     "groupLabel": "Grupo",
     "ipLimits": "Limites de IP",
     "ipPlaceholder": "Deixe em branco para não limitar; separe vários IPs com vírgulas",
+    "lifecycle": "Ciclo de vida",
     "modelLimits": "Limites de modelos",
     "novitaConsoleRequired": "Criar chaves exige autorização do console. Edite esta conta para obter uma credencial do console da mesma conta Novita ou crie a chave no console da Novita.",
     "quotaPlaceholder": "Insira o valor da cota (USD)",
@@ -249,25 +285,61 @@
       "gateways": "Gateways e ferramentas de roteamento"
     }
   },
+  "financial": {
+    "alertOnly": "Apenas alerta",
+    "allocation": "Saldo alocado",
+    "budget": "Orçamento de consumo",
+    "disabled": "Orçamento inativo",
+    "excludesByok": "Exclui BYOK",
+    "hardLimit": "Limite rígido",
+    "includesByok": "Inclui BYOK",
+    "inherited": "Orçamento da conta herdado",
+    "lifetime": "Todo o período",
+    "limit": "Limite",
+    "nativeQuota": "Cota nativa",
+    "partial": "Parcial",
+    "period": {
+      "5h": "5 horas",
+      "day": "Diário",
+      "month": "Mensal",
+      "week": "Semanal",
+      "year": "Anual"
+    },
+    "remaining": "Restante",
+    "reserved": "Reservado",
+    "reset": "Redefine",
+    "rolling": "Móvel",
+    "stale": "Desatualizado",
+    "unconfigured": "Sem orçamento configurado",
+    "unknownEnforcement": "Não se sabe o que acontece ao atingir o limite",
+    "unknownWindow": "Período desconhecido",
+    "used": "Usado"
+  },
   "keyDetails": {
     "channels": "Canais",
     "createResponseOnlySecret": "Este site mostra a chave completa somente na criação. Se você não a salvou, abra o Gerenciamento de Chaves e crie uma chave substituta.",
     "createTime": "Criada em:",
     "defaultChannels": "Canais padrão do site",
     "expireTime": "Expira em:",
+    "fixedProvider": "Provedor fixo",
     "followsAccountGroup": "Usa o grupo da conta",
     "group": "Grupo:",
     "ipLimits": "Limites de IP:",
     "key": "Chave:",
     "lastUsedTime": "Último uso:",
+    "modelCount_one": "{{count}} modelo",
+    "modelCount_many": "{{count}} modelos",
+    "modelCount_other": "{{count}} modelos",
     "models": "Restrições de modelos:",
     "neverExpires": "Nunca expira",
     "note": "Observação:",
-    "remainingQuota": "Cota restante:",
+    "owner": "Proprietário",
+    "priceFirst": "Priorizar preço",
+    "requestCount": "Solicitações utilizadas",
+    "secretUnavailable": "O Qulink não pode exibir a chave completa.",
+    "stabilityFirst": "Priorizar taxa de sucesso",
     "tools": "Ferramentas permitidas",
-    "totalQuota": "Cota total:",
     "ungrouped": "Sem grupo",
-    "usedQuota": "Cota usada:",
     "websiteVerificationSecret": "A API de gerenciamento não fornece chaves completas. Acesse a página API do NanoGPT e conclua a verificação de login exigida para visualizar ou copiar uma chave existente novamente."
   },
   "knownTotalKeys_one": "{{count}} chave lida",
@@ -283,9 +355,9 @@
     "retryDescription": "As limpezas incompletas são salvas. A limpeza só continua após confirmar a exclusão da chave de origem."
   },
   "loadError": {
-    "description": "A extensão não conseguiu carregar as chaves desta conta. A sessão pode ter expirado, as permissões podem ser insuficientes ou o site pode estar temporariamente indisponível. Entre novamente no site e tente de novo.\n\nErro: {{error}}",
+    "description": "Não foi possível carregar as chaves. Confira o acesso desta conta e tente novamente ou abra o site para verificar o estado da conta.",
     "openSite": "Abrir site",
-    "title": "Falha ao carregar as chaves"
+    "title": "As chaves estão temporariamente indisponíveis"
   },
   "managedSiteSetupRecovery": {
     "configureManagedSite": "Configurar gateway de IA auto-hospedado",
@@ -312,6 +384,7 @@
     "descriptions": {
       "backendSearchFailed": "Não foi possível concluir as verificações do site gerenciado.",
       "baseUrlSearchUnsupported": "Este recurso não é compatível com o site gerenciado atual, pois ele não permite buscar canais pela URL base.",
+      "cachedSource": "A comparação usou a chave de origem em cache. Se você trocou a chave no site, recarregue esta página para verificar novamente.",
       "configMissingOptional": "As verificações opcionais dos canais do site gerenciado ainda não estão ativadas. Você ainda pode ver, copiar e criar chaves.",
       "inputPreparationFailed": "A verificação não conseguiu preparar dados de canal comparáveis.",
       "newApiRetrieveKeyHint": "No New API, a comparação completa depende da chave do canal. Como visualizar essa chave exige verificação em duas etapas (2FA), a comparação completa não está disponível no momento."
@@ -362,14 +435,14 @@
     "batchSavedToApiProfilesNeedsConfirmation": "As chaves selecionadas foram salvas. Revise as associações destacadas na biblioteca de credenciais de API.",
     "batchSaveToApiProfilesFailed": "Falha ao salvar as chaves selecionadas na biblioteca de credenciais de API",
     "batchSaveToApiProfilesPartialFailed": "{{savedCount}} de {{totalCount}} chaves selecionadas foram salvas. Não foi possível salvar {{failedCount}}.",
-    "copyFailed": "Falha ao copiar",
     "keyCopied": "Chave {{name}} copiada para a área de transferência",
     "keyDeleted": "Chave {{name}} excluída",
     "keyDeletedSimple": "Chave excluída",
+    "keyRevealPermission": "Para ver ou copiar a chave completa, use um token de acesso com a permissão api_key:reveal.",
     "keySiteTypeMismatch": "Este site corresponde a {{suggestedType}}, mas a conta está definida como {{storedType}}. Altere o Tipo de site para {{suggestedType}} em “Editar conta” e tente novamente.",
     "keyUpdated": "Chave {{name}} atualizada",
     "keyUpdatedSimple": "Chave atualizada",
-    "loadFailed": "Falha ao carregar a lista de chaves",
+    "loadFailed": "Não foi possível carregar as chaves. Confira o acesso da conta e tente novamente.",
     "revealFailed": "Falha ao revelar a chave",
     "savedToApiProfiles": "{{name}} foi salva na biblioteca de credenciais de API",
     "savedToApiProfilesNeedsConfirmation": "A credencial foi salva. Revise a associação da chave na biblioteca de credenciais de API.",
@@ -377,8 +450,8 @@
     "serviceCredentialCopied": "Chave de serviço copiada para a área de transferência",
     "serviceCredentialRotated": "Chave de serviço redefinida",
     "serviceCredentialRotateFailed": "Falha ao redefinir a chave de serviço",
-    "verifyApiFailed": "Falha ao abrir a verificação da API",
-    "verifyCliSupportFailed": "Falha ao abrir a verificação de compatibilidade com CLI"
+    "verifyApiFailed": "Não foi possível abrir os testes de API",
+    "verifyCliSupportFailed": "Não foi possível abrir o teste de compatibilidade com CLI"
   },
   "native": {
     "actions": {
@@ -419,9 +492,10 @@
     "detailsLoadFailed": "Não foi possível carregar os detalhes da chave.",
     "editor": {
       "actions": {
-        "cancel": "Cancelar",
         "save": "Salvar chave"
       },
+      "adminPermission": "Permissão de administrador",
+      "adminPermissionHelp": "Permite que esta chave use endpoints de administração, como a opção «Admin Permission» do console. Fica desativada por padrão; ative apenas se esta chave precisar desses controles.",
       "aimlapi": {
         "allowedModels": "Modelos permitidos",
         "allowedModelsHelp": "Pesquise modelos por nome ou ID. Deixe vazio para permitir todos.",
@@ -459,14 +533,34 @@
       "allowlistHelp": "Separe por vírgulas ou quebras de linha. Vazio significa sem restrições.",
       "allowWallet": "Permitir uso do saldo",
       "allowWalletHelp": "Mantém esta chave funcionando com o saldo da conta depois que a cota do plano acabar.",
+      "apione": {
+        "awaitingUse_one": "Após o primeiro uso, expira depois de {{count}} dia de inatividade",
+        "awaitingUse_many": "Após o primeiro uso, expira depois de {{count}} dias de inatividade",
+        "awaitingUse_other": "Após o primeiro uso, expira depois de {{count}} dias de inatividade",
+        "expiryHelp": "Uma data fixa tem prioridade sobre o período de inatividade.",
+        "idleDays": "Dias de inatividade até expirar (0 para nunca)",
+        "lockedGroup": "A APIONE bloqueou o grupo de preços desta chave.",
+        "noFixedExpiry": "Sem data fixa de expiração"
+      },
+      "bananarouter": {
+        "amountLimit": "Limite de crédito (CNY)",
+        "amountLimitHelp": "Crédito armazenado que esta chave pode gastar. 0 significa ilimitado. O valor é o crédito em CNY do site, não um orçamento em USD.",
+        "expiryWeek": "Uma semana",
+        "groupOrderHelp": "A chave tenta os grupos nesta ordem. Arraste para reordenar ou use as setas; pelo menos um grupo é obrigatório.",
+        "maxRetries": "Tentativas máximas",
+        "maxRetriesHelp": "Quantas vezes o gateway repete uma requisição antes de falhar.",
+        "quotaMode": "Modo de cota",
+        "quotaModeAmount": "Por crédito",
+        "quotaModeCount": "Por requisições bem-sucedidas",
+        "quotaModeHelp": "O modo de requisições conta chamadas bem-sucedidas; o modo de crédito limita o crédito em CNY que esta chave pode gastar.",
+        "requestLimit": "Limite de requisições",
+        "requestLimitHelp": "Chamadas bem-sucedidas que esta chave pode fazer. 0 significa ilimitado; requisições com falha não consomem cota."
+      },
       "budget5h": "Orçamento de 5 horas (USD)",
       "budgetDay": "Orçamento diário (USD)",
       "budgetMonth": "Orçamento mensal (USD)",
-      "budgetNextReset": "Redefine {{time}} (UTC+8)",
       "budgetResetHelp": "0 significa ilimitado. O orçamento de 5 horas é móvel; os demais são reiniciados no horário de Pequim. A semana começa na segunda-feira.",
-      "budgetRolling": "Janela móvel",
       "budgetsAndLimits": "Orçamentos e limites de acesso",
-      "budgetUsage": "Usado ${{used}} / ${{limit}} · restante ${{remaining}} · reservado ${{reserved}}",
       "budgetWeek": "Orçamento semanal (USD)",
       "channel": "Canal",
       "dahl": {
@@ -515,7 +609,7 @@
       },
       "description": "Descrição (opcional)",
       "emrank": {
-        "expiration": "Expiração",
+        "expiration": "Opção de expiração",
         "expirationOptions": {
           "custom": "Data e hora personalizadas",
           "day": "Um dia",
@@ -535,6 +629,8 @@
         "authenticationFailed": "Entre novamente ou atualize as credenciais desta conta e tente outra vez.",
         "error": "Siga os detalhes do erro e tente novamente.",
         "permissionDenied": "Use credenciais com permissão para visualizar e gerenciar chaves e tente novamente.",
+        "rateLimited": "O site está limitando as solicitações. Tente novamente mais tarde.",
+        "rateLimitedUncertain": "O site limitou esta solicitação, mas a alteração pode ter sido aplicada. Atualize e verifique o estado antes de tentar novamente.",
         "title": "Não foi possível salvar a chave",
         "unavailable": "O serviço está temporariamente indisponível. Tente novamente em instantes.",
         "uncertain": "O serviço pode ter aplicado esta alteração. Atualize as chaves para confirmar o estado atual antes de decidir se deve tentar novamente.",
@@ -591,6 +687,20 @@
         "retryOn": "Ativado",
         "validDuration": "Validade após ativação (dias)"
       },
+      "midcode": {
+        "groupOrderHelp": "Em cada provedor, os grupos são usados em ordem: primeiro o principal, depois as alternativas.",
+        "inactiveGroup": "Este grupo está inativo. Os vínculos existentes podem ser removidos, mas ele não pode ser adicionado.",
+        "inconsistentDiscount": "Desconto variável",
+        "modelCount_one": "{{count}} modelo",
+        "modelCount_many": "{{count}} modelos",
+        "modelCount_other": "{{count}} modelos",
+        "noOfficialPrice": "Sem preço oficial",
+        "officialPriceRatio": "{{percent}}% do preço oficial",
+        "todayConsumed": "Consumo de hoje",
+        "totalConsumed": "Consumo acumulado",
+        "unassignedProvider": "Provedor não atribuído",
+        "unavailableGroup": "Este grupo não pode ser alterado. Os vínculos existentes são preservados."
+      },
       "modelAllowlist": "Lista de modelos permitidos",
       "nanogpt": {
         "anonymized": "Roteamento anonimizado",
@@ -610,6 +720,10 @@
         "weeklyTokens": "Limite semanal de tokens de entrada",
         "zdr": "Sem retenção de dados",
         "zdrPolicy": "Roteamento de privacidade"
+      },
+      "nofxone": {
+        "createUnavailable": "O All API Hub pode ler as chaves da NofxOne, mas não pode criá-las aqui. Gerencie as chaves no console da NofxOne.",
+        "pointsQuota": "Limite de pontos"
       },
       "novita": {
         "allEnabled": "Todos os modelos habilitados",
@@ -636,15 +750,40 @@
         "rpm": "Requisições por minuto",
         "rpmHelp": "Máximo de requisições por minuto para este token; 0 significa ilimitado."
       },
+      "pmplan": {
+        "customExpiryHelp": "Informe uma data e hora de expiração futura no seu fuso horário local.",
+        "modelsHelp": "Deixe vazio para permitir todos os modelos disponíveis para a conta agora e no futuro. As chaves compartilham os limites de uso móveis da conta."
+      },
+      "qulinkCap": "Limite total (pontos)",
+      "qulinkMarketplace": "Todos os provedores de pontos (roteamento automático)",
+      "qulinkRoute": "Provedor de pontos",
       "quotaCredits": "Créditos restantes",
       "quotaCreditsHelp": "A chave para de funcionar quando esses créditos acabam.",
       "quotaUsd": "Cota (USD)",
+      "refable": {
+        "allowedModels": "Modelos permitidos",
+        "allowedModelsHelp": "Deixe vazio para permitir todos os modelos do grupo selecionado.",
+        "concurrency": "Requisições simultâneas",
+        "expiry": {
+          "days30": "Em 30 dias",
+          "days7": "Em 7 dias",
+          "days90": "Em 90 dias",
+          "keep": "Manter o vencimento atual",
+          "never": "Nunca expira"
+        },
+        "ipWhitelist": "Lista de IPs permitidos",
+        "rpm": "Requisições por minuto"
+      },
       "remainingCount": "Chamadas restantes",
       "remainingCountPlaceholder": "Quantas chamadas esta chave ainda permite",
       "requestyManagePermission": "Permissão de gerenciamento",
       "requestyManagePermissionHelp": "Esta chave pode chamar endpoints de gerenciamento e gerenciar outras chaves.",
       "requestyMonthlyLimit": "Limite mensal (USD)",
       "requestyMonthlyLimitPlaceholder": "0 ou vazio significa ilimitado",
+      "routerpark": {
+        "quotaHelp": "No máximo $100 por chave. 0 é rejeitado; deixe a cota ilimitada ativada para não ter limite.",
+        "quotaUsd": "Cota (USD)"
+      },
       "storageLocation": "Local de armazenamento",
       "storageLocationGlobal": "Nó global",
       "storageLocationHelp": "Onde ficam as mídias geradas por esta chave.",
@@ -671,13 +810,9 @@
         "budgetAlerts": "Enviar e-mail ao criador da chave nestes limites",
         "budgetEnabled": "Orçamento de gastos",
         "budgetHelp": "Defina um limite em USD. Ao desativar, vale o orçamento padrão da equipe, se houver. Novos orçamentos excluem gastos de BYOK.",
-        "budgetInactive": "Orçamento inativo",
         "budgetLimit": "Limite de gastos (USD, mínimo $1)",
         "budgetPeriod": "Renovação do orçamento",
-        "budgetUnavailable": "Não foi possível ler o orçamento. Tente novamente antes de editar.",
         "consoleFailed": "Não foi possível abrir o console da equipe. Confira o token de acesso e tente novamente.",
-        "inheritedBudget": "Orçamento padrão da equipe",
-        "noBudget": "Sem orçamento próprio da chave",
         "openConsole": "Abrir console Vercel",
         "period": {
           "daily": "Diária",
@@ -688,6 +823,10 @@
         "spendAttribution": "Atribuição dos gastos",
         "spendAttributionHelp": "Escolha qual orçamento recebe os gastos desta chave. Somente proprietários da equipe e administradores de orçamento do AI Gateway podem alterar."
       }
+    },
+    "groupFilter": {
+      "all": "Todos os grupos",
+      "label": "Grupo de chaves"
     },
     "heading": "Chaves de API",
     "lifecycle": {
@@ -704,6 +843,8 @@
       "manageNotGranted": "Somente inferência"
     },
     "revoke": {
+      "accountCredentialWarningDescription": "Revogar esta chave pode interromper os recursos da conta que a utilizam. Atualize primeiro a credencial da conta; esta chave não pode ser restaurada aqui.",
+      "accountCredentialWarningTitle": "Revogar a credencial da própria conta",
       "description": "Revogar “{{name}}”? A chave será desativada permanentemente. O registro permanecerá até ser excluído.",
       "feedback": {
         "error": "Não foi possível revogar esta chave. Atualize e tente novamente."
@@ -714,8 +855,8 @@
     },
     "scope": {
       "empty": "Nenhum escopo disponível",
-      "error": "Não foi possível carregar os escopos",
-      "errorHelp": "Verifique o acesso à conta e tente novamente.",
+      "error": "Os escopos estão temporariamente indisponíveis",
+      "errorHelp": "Confirme se esta conta pode visualizar os escopos e tente novamente.",
       "fallback": "O escopo solicitado está indisponível. O escopo padrão está sendo exibido.",
       "heading": "Escopo",
       "label": "Selecionar um escopo",
@@ -723,7 +864,7 @@
       "nanoGptManagementOptional": "O token de gerenciamento é opcional. Você pode copiar, exportar e verificar sua chave API de inferência salva. Para listar ou gerenciar chaves remotas, adicione um token de gerenciamento em Editar conta.",
       "partial": "Alguns escopos não puderam ser carregados. Os escopos disponíveis ainda podem ser usados.",
       "placeholder": "Escolha um escopo",
-      "retry": "Recarregar escopos"
+      "retry": "Tentar novamente"
     },
     "status": {
       "all": "Todas",
@@ -739,8 +880,12 @@
   "noAccountsSupportKeyCreation": "Nenhuma conta nesta visualização permite criar chaves de API. Selecione outra conta ou adicione uma conta compatível.",
   "noKeys": "Ainda não há dados de chaves",
   "noMatchingKeys": "Nenhuma chave correspondente encontrada",
+  "noMatchingKeysAccountDescription": "Nenhuma chave corresponde às contas selecionadas.",
+  "noMatchingKeysAccountFilter": "Conta",
+  "noMatchingKeysFilters": "Filtros",
+  "noMatchingKeysSearchDescription": "Tente o nome da chave, a chave completa ou parte dela. Confira também os filtros ativos.",
+  "noMatchingKeysStatusDescription": "Nenhuma chave corresponde ao status selecionado.",
   "oneTimeKey": {
-    "close": "Fechar",
     "closeConfirm": {
       "cancel": "Voltar para a chave",
       "confirm": "Fechar mesmo assim",
@@ -827,7 +972,6 @@
       "sections": {
         "advanced": "Avançado",
         "basic": "Básico",
-        "lifecycle": "Ciclo de vida",
         "spending": "Gastos"
       },
       "summary": "Configurações da chave de API",
@@ -875,21 +1019,20 @@
       "values": {
         "missing": "Indisponível",
         "no": "Não",
-        "unlimited": "Ilimitado",
         "yes": "Sim"
       }
     },
     "workspace": {
       "empty": "Não há espaços de trabalho disponíveis para esta conta.",
-      "error": "Não foi possível carregar os espaços de trabalho",
-      "errorHelp": "Verifique o acesso à sua conta e tente novamente.",
+      "error": "Os espaços de trabalho estão temporariamente indisponíveis",
+      "errorHelp": "Confirme se esta conta pode visualizar os espaços de trabalho e tente novamente.",
       "fallback": "O espaço de trabalho solicitado não está disponível; o espaço padrão é exibido.",
       "heading": "Espaço de trabalho",
       "label": "Espaço de trabalho",
       "loading": "Carregando espaços de trabalho...",
       "partial": "Não foi possível carregar alguns espaços de trabalho.",
       "placeholder": "Selecione um espaço de trabalho",
-      "retry": "Tentar carregar os espaços de trabalho novamente"
+      "retry": "Tentar novamente"
     }
   },
   "pleaseAddAccount": "Adicione uma conta primeiro",
@@ -925,9 +1068,13 @@
     "action": "Verificar e reparar",
     "actions": {
       "cancel": "Cancelar verificação",
-      "rerun": "Verificar novamente",
+      "rerun": "Verificar seleção ({{total}})",
+      "resume": "Retomar pendentes e falhas ({{total}})",
+      "retryFailed": "Tentar falhas novamente ({{total}})",
       "start": "Iniciar verificação e preencher lacunas"
     },
+    "activeSites": "Sites ativos: {{total}}",
+    "activity": "Tempo decorrido {{elapsed}} · Ignorados {{skipped}}",
     "deleteConfirm": {
       "confirm": "Excluir chaves selecionadas",
       "description": "Essas chaves também serão excluídas dos sites correspondentes e não poderão ser restauradas pela extensão. Confirme que não são mais necessárias.",
@@ -952,8 +1099,8 @@
       "upstreamRejected": "O site rejeitou a solicitação. Corrija o problema descrito na resposta e tente novamente.",
       "validationFailed": "Revise as configurações de chave obrigatórias, corrija-as e tente novamente."
     },
-    "historyNote": "Este é o resultado da verificação anterior. Nenhuma tarefa está em execução no momento, e você pode iniciar a verificação novamente.",
     "initialNotice": "Verifique as contas selecionadas grupo por grupo e crie as chaves ausentes quando houver suporte. Grupos que já possuem chaves utilizáveis são ignorados.",
+    "interrupted": "Verificação em segundo plano interrompida",
     "invalidKeys": {
       "badge": "Inválida",
       "deleteFailed": "Falha ao excluir as chaves inválidas",
@@ -1032,8 +1179,11 @@
       "title": "Resultado da verificação anterior disponível",
       "view": "Ver resultado anterior"
     },
+    "processed": "Processadas",
     "progressChecked": "Verificadas",
     "progressLabel": "Progresso",
+    "rateLimited": "Muitas solicitações. Tente novamente mais tarde.",
+    "readTimeout": "O tempo para ler as chaves se esgotou. Verifique o site ou o proxy e tente novamente.",
     "remoteWriteNotice": "Esta ação pode criar novas chaves nos sites correspondentes. Nenhuma chave será excluída automaticamente.",
     "renameOption": {
       "helper": "Aplica-se somente às chaves criadas automaticamente pela extensão. Durante a verificação, os nomes delas acompanharão o grupo atual.",
@@ -1065,6 +1215,7 @@
     "runningNote": "Esta tarefa é executada em segundo plano. Você pode fechar esta caixa de diálogo e voltar mais tarde ou cancelá-la no cartão de progresso.",
     "scope": {
       "allSelected": "Todas as contas selecionadas",
+      "edit": "Contas e opções ({{total}})",
       "label": "Contas a verificar"
     },
     "searchLabel": "Pesquisar",
@@ -1078,19 +1229,30 @@
       "completed": "Concluído",
       "needsAttention": "Ação necessária"
     },
+    "stopped": "A verificação foi interrompida. As alterações enviadas ainda podem ser aplicadas. Atualize a lista de chaves antes de tentar novamente.",
+    "stoppedEmpty": "A verificação parou antes do primeiro resultado.",
     "summary": {
       "completedNeedsAttention": "A verificação foi concluída, mas alguns resultados precisam de atenção. Veja os detalhes abaixo.",
       "completedWithSkipped": "A verificação foi concluída. Algumas contas não puderam ser processadas automaticamente; veja os motivos abaixo.",
       "healthy": "A verificação foi concluída. Nenhum problema precisa de atenção."
     },
+    "timeoutGuidance": "Tempo de gravação esgotado. As alterações podem ter sido aplicadas. Atualize a lista de chaves antes de tentar novamente.",
+    "timeoutTotal": "Tempo esgotado {{total}}",
     "title": "Verificar chaves das contas",
     "views": {
       "accountCoverage": "Resultados por conta",
       "invalidKeys": "Chaves inválidas",
       "label": "Visualização dos resultados"
-    }
+    },
+    "waiting": "Aguardando o primeiro resultado…"
   },
-  "searchPlaceholder": "Pesquisar nome da chave...",
+  "resetStatusFilter": "Redefinir filtro de status",
+  "searchAllKeys": "Pesquisar em todas as chaves",
+  "searchAllKeysDescription": "Obtenha do site as chaves ainda não verificadas nos filtros atuais e pesquise qualquer trecho localmente.",
+  "searchChecking": "Obtendo as chaves completas do site para comparação local…",
+  "searchIncomplete": "Não foi possível verificar algumas chaves. Os resultados podem incluir correspondências apenas com as partes visíveis das chaves.",
+  "searchPlaceholder": "Pesquisar nomes, chaves completas ou trechos…",
+  "searchRetryUnchecked": "Tentar novamente com as chaves não verificadas",
   "selectAccount": "Selecionar conta",
   "selectAccountToContinue": "Selecione uma conta acima antes de visualizar ou criar chaves.",
   "serviceCredential": {

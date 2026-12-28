@@ -2,19 +2,17 @@ import type { TFunction } from "i18next"
 
 import { TOKEN_PROVISIONING_TEST_IDS } from "~/features/TokenProvisioning/testIds"
 import toast from "~/lib/notify"
+import { resolveAccountKeyForUserCommand } from "~/services/accounts/keys/accountKeyCommands"
 import {
   collectAccountRuntimeKeySecrets,
   getAccountRuntimeKeyLocator,
   type AccountRuntimeKey,
   type AccountRuntimeKeyLocator,
 } from "~/services/accounts/keys/accountRuntimeKeys"
-import {
-  getCreatedRuntimeSecretLocator,
-  type CreatedRuntimeSecret,
-} from "~/services/accounts/keys/createdRuntimeSecret"
-import { resolveDisplayAccountRuntimeKeySecret } from "~/services/accounts/utils/apiServiceRequest"
+import { type CreatedRuntimeSecret } from "~/services/accounts/keys/createdRuntimeSecret"
 import {
   captureProfileFromAccountToken,
+  creationProfileInput,
   type ApiCredentialProfileLinkedBy,
 } from "~/services/apiCredentialProfiles/accountImport/accountTokenImport"
 import { API_CREDENTIAL_PROFILE_CAPTURE_STATUSES } from "~/services/apiCredentialProfiles/links/contracts"
@@ -126,17 +124,7 @@ export function buildOneTimeApiKeyProfileSaveAction(
   const { t, logger, source } = params
   const oneTimeResult =
     "result" in params
-      ? {
-          accountName: params.result.credential.accountName,
-          fallbackAccountName: params.result.credential.fallbackAccountName,
-          baseUrl: params.result.credential.baseUrl,
-          siteType: params.result.credential.siteType,
-          tagIds: [...params.result.credential.tagIds],
-          apiType: params.result.credential.apiType,
-          locator: getCreatedRuntimeSecretLocator(params.result),
-          linkedBy: API_CREDENTIAL_PROFILE_LINK_SOURCES.CreationResponse,
-          token: { name: params.result.displayName, key: params.result.secret },
-        }
+      ? creationProfileInput(params.result)
       : {
           ...params,
           linkedBy: API_CREDENTIAL_PROFILE_LINK_SOURCES.CreationResponse,
@@ -198,6 +186,7 @@ async function saveOneTimeApiKeyToProfile({
       message: sanitizedMessage,
     })
     toast.error(t("keyManagement:messages.saveToApiProfilesFailed"))
+    // eslint-disable-next-line preserve-caught-error -- The raw cause can retain the one-time key; only the redacted message may escape.
     throw new Error(sanitizedMessage)
   }
 }
@@ -210,7 +199,7 @@ export async function saveAccountRuntimeKeysToApiCredentialProfiles({
   t,
   logger,
   source,
-  resolveRuntimeKeySecret = resolveDisplayAccountRuntimeKeySecret,
+  resolveRuntimeKeySecret = resolveAccountKeyForUserCommand,
 }: SaveAccountRuntimeKeysToApiCredentialProfilesParams): Promise<{
   savedCount: number
 }> {
@@ -242,7 +231,7 @@ export async function saveAccountRuntimeKeysToApiCredentialProfiles({
 
     toast.success(
       (toastInstance) => (
-        <div className="gap-y-density-2 flex min-w-0 items-center gap-x-2">
+        <div className="flex min-w-0 items-center gap-x-2 gap-y-density-2">
           <span className="min-w-0 truncate">
             {t(
               associationConflictCount > 0
@@ -253,7 +242,7 @@ export async function saveAccountRuntimeKeysToApiCredentialProfiles({
           <button
             type="button"
             data-testid={TOKEN_PROVISIONING_TEST_IDS.openApiProfilesToastButton}
-            className="bg-primary text-primary-foreground hover:bg-primary/90 py-density-1 min-h-(--density-control-xs) shrink-0 rounded-md px-2 text-xs font-medium"
+            className="min-h-(--density-control-xs) shrink-0 rounded-md bg-primary px-2 py-density-1 text-xs font-medium text-primary-foreground hover:bg-primary/90"
             onClick={() => {
               openApiCredentialProfilesPage()
               toast.dismiss(toastInstance.id)

@@ -2,12 +2,25 @@ import { useEffect, useState } from "react"
 
 import type { AuthConfig } from "~/services/apiTransport/type"
 import { listCheckInRoutePaths } from "~/services/checkin/autoCheckin/configuration/routeOverrides"
+import { collectCheckInEvidenceInBrowser } from "~/services/checkin/discovery/evidence/scanClient"
+import {
+  FEEDBACK_SCAN_STATUSES,
+  type FeedbackScanStatus,
+} from "~/services/checkin/discovery/evidence/scanTypes"
 import {
   getFeedbackOrigin,
   type CheckInFeedbackSnapshot,
 } from "~/services/checkin/feedback/report"
 import { formatCheckInFeedbackClues } from "~/services/checkin/feedback/scan"
-import { collectFeedbackCluesInBrowser } from "~/services/checkin/feedback/scanClient"
+
+const FEEDBACK_COLLECTION_STATUSES = {
+  Idle: "idle",
+  Running: "running",
+} as const
+
+export type FeedbackCollectionStatus =
+  | FeedbackScanStatus
+  | (typeof FEEDBACK_COLLECTION_STATUSES)[keyof typeof FEEDBACK_COLLECTION_STATUSES]
 
 /** Collects editable clues while the feedback session is mounted. */
 export function useFeedbackClues(
@@ -15,21 +28,22 @@ export function useFeedbackClues(
   auth?: AuthConfig,
 ) {
   const [clues, setClues] = useState("")
-  const [scanStatus, setScanStatus] = useState<
-    "idle" | "running" | "completed" | "partial" | "empty"
-  >("idle")
+  const [scanStatus, setScanStatus] = useState<FeedbackCollectionStatus>(
+    FEEDBACK_COLLECTION_STATUSES.Idle,
+  )
   const [authUnavailable, setAuthUnavailable] = useState(false)
+  const [sessionQuerySkipped, setSessionQuerySkipped] = useState(false)
   const origin = getFeedbackOrigin(snapshot.baseUrl)
   useEffect(() => {
     if (!origin) {
-      setScanStatus("empty")
+      setScanStatus(FEEDBACK_SCAN_STATUSES.Empty)
       return
     }
     const run = new AbortController()
-    setScanStatus("running")
+    setScanStatus(FEEDBACK_COLLECTION_STATUSES.Running)
     const collect = async () => {
       try {
-        const result = await collectFeedbackCluesInBrowser(
+        const result = await collectCheckInEvidenceInBrowser(
           {
             baseUrl: snapshot.baseUrl,
             siteType: snapshot.siteType,
@@ -37,6 +51,7 @@ export function useFeedbackClues(
             // A deployment's own path is what this account actually calls, so
             // the report reads it first instead of only the canonical route.
             routePaths: listCheckInRoutePaths(snapshot.checkIn),
+            nativePagePath: snapshot.checkIn.nativePagePath,
           },
           run.signal,
         )
@@ -44,8 +59,9 @@ export function useFeedbackClues(
         setClues(formatCheckInFeedbackClues(result))
         setScanStatus(result.status)
         setAuthUnavailable(result.authenticatedQueriesUnavailable)
+        setSessionQuerySkipped(!!result.sessionQuerySkipped)
       } catch {
-        if (!run.signal.aborted) setScanStatus("empty")
+        if (!run.signal.aborted) setScanStatus(FEEDBACK_SCAN_STATUSES.Empty)
       }
     }
     void collect()
@@ -56,6 +72,9 @@ export function useFeedbackClues(
     setClues,
     scanStatus,
     authUnavailable,
-    scanning: scanStatus === "running" || scanStatus === "idle",
+    sessionQuerySkipped,
+    scanning:
+      scanStatus === FEEDBACK_COLLECTION_STATUSES.Running ||
+      scanStatus === FEEDBACK_COLLECTION_STATUSES.Idle,
   }
 }

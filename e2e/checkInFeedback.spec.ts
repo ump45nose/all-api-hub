@@ -23,6 +23,7 @@ import {
   getServiceWorker,
 } from "~~/e2e/utils/extensionState"
 import { waitForExtensionRoot } from "~~/e2e/utils/lazyLoading"
+import { createUiCapture } from "~~/scripts/cdp/ui-driver.mjs"
 
 for (const { width, language } of [
   { width: 1100, language: "en" },
@@ -51,6 +52,10 @@ for (const { width, language } of [
       })
     })
     const baseUrl = "https://feedback.example.invalid"
+    const siteHost = new URL(baseUrl).host
+    const draftSiteName = "Unsaved account name"
+    const getCapturedIssueUrl = () =>
+      page.evaluate(() => sessionStorage.getItem("feedback-github-url"))
     const requests: string[] = []
     const pageNavigations: string[] = []
     await context.route(`${baseUrl}/**`, async (route) => {
@@ -122,7 +127,7 @@ for (const { width, language } of [
       })
       .click()
     let feedback = page.getByRole("dialog", {
-      name: copy.request,
+      name: copy.title,
       exact: true,
     })
     await expect(feedback.getByLabel(copy.notes)).toBeVisible()
@@ -156,18 +161,81 @@ for (const { width, language } of [
       }
     })
     await feedback.getByRole("button", { name: copy.open }).click()
-    const issueUrl = await page.evaluate(() =>
-      sessionStorage.getItem("feedback-github-url"),
+    await expect.poll(getCapturedIssueUrl).not.toBeNull()
+    const issueUrl = await getCapturedIssueUrl()
+    const issueParams = new URL(issueUrl!).searchParams
+    const browserInfo = issueParams.get("browser-info")
+    expect(browserInfo).toMatch(/^(Chrome|Chromium|Headless Chrome) \d+/)
+    expect(report).toContain(`browser</th><td>${browserInfo}</td>`)
+    expect(issueParams.get("summary")).toBe(
+      "Website check-in works; extension cannot detect it.",
     )
-    expect(new URL(issueUrl!).searchParams.get("feedback")).toBe(report)
-    await page.keyboard.press("Escape")
+    expect(issueParams.get("title")).toBe(
+      `${copy.issueTitle} ${siteHost} · Website check-in works; extension cannot detect it.`,
+    )
+    expect(issueParams.get("site-url")).toBe(baseUrl)
+    const issueFeedback = issueParams.get("feedback")!
+    expect(issueFeedback).not.toContain(
+      "Website check-in works; extension cannot detect it.",
+    )
+    expect(issueFeedback).not.toContain(`## ${copy.reportSite}`)
+    expect(issueFeedback).toContain("route hint</th><td>/custom/checkin</td>")
+    expect(report).toContain(issueFeedback)
+    const exitSample = await feedback.evaluate(async (dialog) => {
+      return new Promise<{
+        duration: number
+        opacity: number
+        connected: boolean
+      }>((resolve, reject) => {
+        const timeout = window.setTimeout(
+          () => reject(new Error("Feedback exit fade did not start")),
+          2000,
+        )
+        dialog.addEventListener("animationstart", (event) => {
+          if (
+            event.target !== dialog ||
+            (event as AnimationEvent).animationName !== "fadeOut"
+          )
+            return
+          const animation = dialog
+            .getAnimations()
+            .find(
+              (item) =>
+                item instanceof CSSAnimation &&
+                item.animationName === "fadeOut",
+            )!
+          animation.pause()
+          const duration = Number(
+            animation.effect!.getComputedTiming().duration,
+          )
+          animation.currentTime = duration / 2
+          const sample = {
+            duration,
+            opacity: Number(getComputedStyle(dialog).opacity),
+            connected: dialog.isConnected,
+          }
+          animation.play()
+          window.clearTimeout(timeout)
+          resolve(sample)
+        })
+        dialog
+          .querySelector<HTMLButtonElement>(
+            'button[aria-label="Close"], button[aria-label="关闭"]',
+          )!
+          .click()
+      })
+    })
+    expect(exitSample.duration).toBe(120)
+    expect(exitSample.connected).toBe(true)
+    expect(exitSample.opacity).toBeGreaterThan(0)
+    expect(exitSample.opacity).toBeLessThan(1)
     await expect(feedback).toBeHidden()
     await row.hover()
     await row.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.rowEditButton).click()
     const editor = page.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.accountDialog)
     await editor
       .getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.siteNameInput)
-      .fill("Unsaved account name")
+      .fill(draftSiteName)
     const section = editor.getByTestId(
       ACCOUNT_MANAGEMENT_TEST_IDS.accountFormSectionCheckIn,
     )
@@ -180,13 +248,14 @@ for (const { width, language } of [
         .getByRole("button", { name: language === "en" ? /Check-in/i : /签到/ })
         .first()
         .click()
+    await page.emulateMedia({ reducedMotion: "reduce" })
     await section.screenshot({
       path: testInfo.outputPath("checkin-settings.png"),
       animations: "disabled",
     })
     await requestButton.click()
     feedback = page.getByRole("dialog", {
-      name: copy.request,
+      name: copy.title,
       exact: true,
     })
     await expect(feedback.getByLabel(copy.notes)).toHaveValue("")
@@ -200,7 +269,39 @@ for (const { width, language } of [
       animations: "disabled",
       path: testInfo.outputPath(`feedback-${language}-${width}.png`),
     })
+    const addressSwitch = feedback.getByRole("switch", {
+      name: copy.includeAddress,
+    })
+    await addressSwitch.click()
+    await expect(addressSwitch).not.toBeChecked()
+    await expect(
+      feedback.getByText(copy.titleSiteName.replace("{{name}}", draftSiteName)),
+    ).toBeVisible()
+    const capture = createUiCapture({ page, directory: testInfo.outputDir })
+    await capture(`feedback-site-name-${language}-${width}.png`, feedback)
+    await feedback.getByRole("button", { name: copy.open }).click()
+    await expect
+      .poll(async () => {
+        const capturedUrl = await getCapturedIssueUrl()
+        if (!capturedUrl) return null
+        const params = new URL(capturedUrl).searchParams
+        return { title: params.get("title"), siteUrl: params.get("site-url") }
+      })
+      .toEqual({
+        title: `${copy.issueTitle} ${draftSiteName} · Second report`,
+        siteUrl: null,
+      })
+    await addressSwitch.click()
     await feedback.getByText(copy.preview, { exact: true }).click()
+    await expect(
+      feedback.getByText(copy.titlePreview, { exact: true }),
+    ).toBeVisible()
+    const titlePreview = feedback.getByText(
+      `${copy.issueTitle} ${siteHost} · Second report`,
+      { exact: true },
+    )
+    await expect(titlePreview).toBeVisible()
+    await titlePreview.scrollIntoViewIfNeeded()
     await page.screenshot({
       animations: "disabled",
       path: testInfo.outputPath(`feedback-preview-${language}-${width}.png`),
@@ -230,6 +331,10 @@ for (const { width, language } of [
     await renderedReport
       .getByRole("rowheader", { name: "route hint", exact: true })
       .scrollIntoViewIfNeeded()
+    await feedback.screenshot({
+      path: testInfo.outputPath(`markdown-report-${language}-${width}.png`),
+      animations: "disabled",
+    })
     await page.screenshot({
       animations: "disabled",
       path: testInfo.outputPath(`feedback-report-${language}-${width}.png`),
@@ -280,25 +385,18 @@ for (const { width, language } of [
     await expect(
       feedback.getByRole("button", { name: copy.copy, exact: true }),
     ).toHaveCount(0)
-    await expect
-      .poll(() =>
-        page.evaluate(() => sessionStorage.getItem("feedback-github-url")),
-      )
-      .not.toBeNull()
+    await expect.poll(getCapturedIssueUrl).not.toBeNull()
     await page.screenshot({
       animations: "disabled",
       path: testInfo.outputPath(`feedback-paste-${language}-${width}.png`),
     })
-    const longIssueUrl = new URL(
-      (await page.evaluate(() =>
-        sessionStorage.getItem("feedback-github-url"),
-      ))!,
-    )
+    const longIssueUrl = new URL((await getCapturedIssueUrl())!)
     expect(longIssueUrl.searchParams.get("template")).toBe(
       "checkin_adaptation.yml",
     )
     expect(longIssueUrl.searchParams.has("feedback")).toBe(false)
-    expect(longIssueUrl.searchParams.get("site-url")).toBe(baseUrl)
+    expect(longIssueUrl.searchParams.has("site-url")).toBe(false)
+    expect(longIssueUrl.searchParams.has("summary")).toBe(false)
     expect(longIssueUrl.searchParams.get("extension-version")).toBeTruthy()
     expect(
       await page.evaluate(() => sessionStorage.getItem("feedback-copy")),
@@ -307,7 +405,7 @@ for (const { width, language } of [
     await page.keyboard.press("Escape")
     await expect(
       editor.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.siteNameInput),
-    ).toHaveValue("Unsaved account name")
+    ).toHaveValue(draftSiteName)
     expect(requests.every((request) => request.startsWith("GET "))).toBe(true)
   })
 }
@@ -367,9 +465,9 @@ test("extension guidance follows its feedback tab through login, reload and dism
   expect(response.success).toBe(true)
   const github = await newPage
   await github.setViewportSize({ width: 390, height: 850 })
-  await github.waitForURL("https://github.com/login")
-  // The extension can navigate before Playwright attaches the new target.
-  // Explicitly load the controlled document once attached; subsequent navigations stay routed.
+  // Extension navigation can precede Playwright attaching routes to the new tab.
+  // Load the controlled login document immediately; do not depend on GitHub's
+  // real redirect finishing or its query parameters before applying this fallback.
   await github.goto("https://github.com/login?aah-test=1")
   await expect(
     github.getByRole("link", { name: "Continue after login" }),

@@ -13,6 +13,7 @@ import {
   type AccountKeyResourceRef,
   type ResourceFailure,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
+import type { AccountRuntimeKeySecretEvidence } from "~/services/apiCredentialProfiles/accountImport/accountRuntimeKeyEvidence"
 import type { ManagedSiteTokenChannelStatus } from "~/services/managedSites/matching/tokenChannelStatus"
 import type { DisplaySiteData } from "~/types"
 import type {
@@ -30,6 +31,14 @@ export interface TokenListProps {
   isLoading: boolean
   entries: KeyManagementEntry[]
   filteredEntries: KeyManagementEntry[]
+  searchPending?: boolean
+  onSearchAllKeys?: () => void
+  searchTerm?: string
+  onClearSearch?: () => void
+  onClearStatusFilter?: () => void
+  onClearAccountFilters?: () => void
+  statusFilterLabel?: string
+  accountFilterLabels?: string[]
   handleAddToken: () => void
   canCreateTokens?: boolean
   onAddAccount?: () => void
@@ -38,6 +47,8 @@ export interface TokenListProps {
   displayData: DisplaySiteData[]
   currentAccountLoadError?: string | null
   nativeInventoryLoadError?: string | null
+  inventoryUnavailable?: boolean
+  authenticationFailedAccountIds?: readonly string[]
   currentAccountUnsupportedKeyManagement?: boolean
   onRetryCurrentAccount?: () => void
   managedSiteTokenStatuses?: Record<
@@ -76,6 +87,7 @@ export interface TokenListProps {
   credentialProfileLinks?: readonly ApiCredentialProfileLink[]
   getCredentialProfileForLocator?: (
     locator: AccountRuntimeKeyLocator,
+    evidence?: AccountRuntimeKeySecretEvidence,
   ) => ApiCredentialProfile | undefined
   canManageCredentialAssociations?: boolean
   /** Whether at least one saved API credential can be selected for association. */

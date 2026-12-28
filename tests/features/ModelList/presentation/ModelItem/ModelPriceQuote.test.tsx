@@ -16,6 +16,7 @@ import {
   PRICING_SELECTION_AXES,
   PRICING_SOURCE_KINDS,
   PRICING_USAGE_MODES,
+  QUOTE_UNITS,
   TOKENS_PER_MILLION,
 } from "~/services/modelPricing/pricingConstants"
 import type { PricingPlan } from "~/services/modelPricing/pricingPlan"
@@ -61,6 +62,198 @@ const plan: PricingPlan = {
   source: { kind: PRICING_SOURCE_KINDS.ACCOUNT },
   issues: [],
 }
+
+it("directs an offer missing its pricing time to the time control", async () => {
+  const quote = quoteModelPrice(
+    {
+      ...plan,
+      rules: [
+        {
+          id: "clock",
+          conditions: [
+            {
+              kind: "time-window",
+              timeZone: "UTC",
+              startMinute: 540,
+              endMinute: 1020,
+            },
+          ],
+          rates: plan.rates,
+        },
+      ],
+    },
+    { purpose: PRICING_PURPOSES.TOKEN_INDEX, usage: { input: 1 } },
+  )
+  render(
+    <PricingScenarioNavigation onConfigure={vi.fn()}>
+      <ModelPriceQuote quote={quote} />
+    </PricingScenarioNavigation>,
+  )
+  expect(
+    await screen.findByRole("button", { name: /scenario.pricingTime/ }),
+  ).toBeVisible()
+})
+
+it("qualifies a subtotal and links back to weights when cache pricing is missing", async () => {
+  const configure = vi.fn()
+  const quote = quoteModelPrice(
+    { ...plan, rules: [] },
+    {
+      purpose: PRICING_PURPOSES.TOKEN_INDEX,
+      usage: { input: 4.25, output: 0.34, cacheRead: 95.41 },
+    },
+  )
+  render(
+    <PricingScenarioNavigation onConfigure={configure}>
+      <ModelPriceQuote quote={quote} />
+    </PricingScenarioNavigation>,
+  )
+  const warning = await screen.findByText(/scenario.notComparable/)
+  expect(warning).toHaveTextContent("scenario.meters.cacheRead")
+  fireEvent.click(
+    screen.getByRole("button", { name: /priceComparison.customize/ }),
+  )
+  expect(configure).toHaveBeenCalledOnce()
+})
+
+it.each([5, undefined])(
+  "keeps the declared cache write lifetime (%s minutes) in partial and complete comparisons",
+  async (cacheTtlMinutes) => {
+    const pricing: PricingPlan = {
+      ...plan,
+      rules: [],
+      rates: {
+        ...plan.rates,
+        cacheWrite: {
+          amount: 8,
+          currency: "USD",
+          unit: "token",
+          per: TOKENS_PER_MILLION,
+          cacheTtlMinutes,
+        },
+      },
+    }
+    const label = cacheTtlMinutes
+      ? "modelList:scenario.meters.cacheWrite (5 min)"
+      : "modelList:scenario.meters.cacheWrite"
+    const partial = quoteModelPrice(pricing, {
+      purpose: PRICING_PURPOSES.TOKEN_INDEX,
+      usage: { input: 4.25, output: 0.34, cacheRead: 95.41 },
+    })
+    const { rerender } = render(<ModelPriceQuote quote={partial} />)
+    expect(
+      await screen.findByText("modelList:scenario.knownPrice"),
+    ).toBeVisible()
+    expect(screen.getByText(/\$8\.000000/)).toHaveTextContent(label + ":")
+    const complete = quoteModelPrice(pricing, {
+      purpose: PRICING_PURPOSES.TOKEN_INDEX,
+      usage: { input: 60, output: 20, cacheWrite: 20 },
+    })
+    rerender(<ModelPriceQuote quote={complete} details />)
+    const table = await screen.findByRole("table")
+    expect(within(table).getByText(label)).toBeVisible()
+    expect(within(table).getByText("$1.600000")).toBeVisible()
+  },
+)
+
+it("uses the compact per-million format for the blended token price", async () => {
+  const quote = quoteModelPrice(
+    plan,
+    {
+      purpose: PRICING_PURPOSES.REQUEST,
+      inputTokens: 1_000_000,
+      outputTokens: 1_000_000,
+      usage: { input: 1_000_000, output: 1_000_000 },
+    },
+    { currency: "CNY", cnyPerUsd: 7 },
+  )
+  quote.unit = "million-selected-tokens"
+  render(<ModelPriceQuote quote={quote} />)
+
+  expect(await screen.findByText("¥35.00")).toBeVisible()
+  expect(screen.getByText("¥35.00").parentElement).toHaveTextContent("¥35.00/M")
+})
+
+it("explains the token estimate only in calculation details", async () => {
+  const quote = quoteModelPrice(
+    { ...plan, rules: [] },
+    {
+      purpose: PRICING_PURPOSES.TOKEN_INDEX,
+      usage: { input: 85, output: 15 },
+    },
+  )
+  render(<ModelPriceQuote quote={quote} />)
+  const toggle = await screen.findByRole("button", {
+    name: "modelList:scenario.calculationDetails",
+  })
+  const hint = "modelList:scenario.calculationHint"
+  expect(screen.queryByText(hint)).toBeNull()
+  fireEvent.click(toggle)
+  expect(screen.getByText(hint)).toBeVisible()
+  fireEvent.click(toggle)
+  expect(screen.queryByText(hint)).toBeNull()
+})
+
+it("keeps tiny positive per-million token prices visible", async () => {
+  const quote = quoteModelPrice(plan, {
+    purpose: PRICING_PURPOSES.REQUEST,
+    inputTokens: 1_000_000,
+    outputTokens: 1_000_000,
+    usage: { input: 1_000_000, output: 1_000_000 },
+  })
+  quote.unit = QUOTE_UNITS.MILLION_SELECTED_TOKENS
+  quote.amount = 0.0000001
+  render(<ModelPriceQuote quote={quote} />)
+
+  expect(await screen.findByText("$1.00e-7")).toBeVisible()
+  expect(screen.getByText("$1.00e-7").parentElement).toHaveTextContent("/M")
+})
+
+it("shows the compact per-second unit for a priced video quote", async () => {
+  const quote = quoteModelPrice(plan, {
+    purpose: PRICING_PURPOSES.REQUEST,
+    inputTokens: 1_000_000,
+    outputTokens: 1_000_000,
+    usage: { input: 1_000_000, output: 1_000_000 },
+  })
+  quote.unit = QUOTE_UNITS.VIDEO_SECOND
+  expect(quote.status).toBe("complete")
+  expect(quote.amount).toBe(5)
+  render(<ModelPriceQuote quote={quote} />)
+
+  const price = await screen.findByText("$5")
+  expect(price.parentElement).toHaveTextContent(
+    "$5/ modelList:scenario.compactRateUnits.second",
+  )
+})
+
+it.each(["account", "catalog"] as const)(
+  "retains the %s minimum-reference label when calculating a usage estimate",
+  async (scope) => {
+    const quote = quoteModelPrice(
+      {
+        ...plan,
+        rules: [],
+        source: {
+          kind: "estimate",
+          notes: [{ kind: "channel-minimum", scope }],
+        },
+      },
+      { purpose: "request", usage: { input: 1000000, output: 500000 } },
+    )
+    expect(quote.amount).toBe(2)
+    render(<ModelPriceQuote quote={quote} />)
+    expect(
+      await screen.findByText("modelList:minimumReferencePrice"),
+    ).toHaveAttribute(
+      "title",
+      `modelList:pricingNotes.${scope === "account" ? "accountChannelMinimum" : "catalogChannelMinimum"}`,
+    )
+    expect(
+      screen.queryByText("modelList:estimatedPrice"),
+    ).not.toBeInTheDocument()
+  },
+)
 
 it.each([
   ["exact", "catalog", null],
@@ -111,7 +304,14 @@ it("shows a named group's neutral multiplier in calculation details", async () =
     inputTokens: 1,
     usage: { input: 1 },
   })
-  render(<ModelPriceQuote quote={quote} details effectiveGroup="default" />)
+  render(
+    <ModelPriceQuote
+      quote={quote}
+      details
+      effectiveGroup="default"
+      groupMultiplier={1}
+    />,
+  )
   expect(
     await screen.findByText(/modelList:scenario.appliedMultiplier/),
   ).toBeVisible()
@@ -380,7 +580,7 @@ it("keeps one recovery action and moves source evidence into expanded details", 
   ).not.toBeInTheDocument()
   expect(
     screen.getAllByText("modelList:scenario.additionalChargesExcluded"),
-  ).toHaveLength(1)
+  ).toHaveLength(2)
   expect(screen.getAllByRole("link")).toHaveLength(1)
 })
 it("labels output-based tiers as billable output length", async () => {
@@ -421,6 +621,9 @@ it("keeps excluded billing items in the calculation details", async () => {
     { purpose: PRICING_PURPOSES.TOKEN_INDEX, usage: { input: 1 } },
   )
   render(<ModelPriceQuote quote={quote} />)
+  expect(
+    await screen.findByText("modelList:scenario.additionalChargesExcluded"),
+  ).toBeVisible()
   fireEvent.click(
     await screen.findByRole("button", {
       name: "modelList:scenario.calculationDetails",
@@ -484,6 +687,43 @@ it("explains incomplete website rules without presenting a complete price or low
     screen.queryByText("modelList:scenario.lowest"),
   ).not.toBeInTheDocument()
 })
+
+it.each([
+  [
+    "unsupported rules",
+    [{ code: PRICING_ISSUE_CODES.UNSUPPORTED_RULE }],
+    "exact",
+  ],
+  ["unavailable precision", [], "unavailable"],
+] as const)(
+  "derives the reference warning correctly for %s",
+  async (_reason, issues, precision) => {
+    const quote = quoteModelPrice(
+      { ...plan, rules: [], issues: [...issues] },
+      { purpose: PRICING_PURPOSES.TOKEN_INDEX, usage: { input: 1 } },
+    )
+    render(<ModelPriceQuote quote={quote} pricePrecision={precision} />)
+
+    await screen.findByText("modelList:scenario.calculationDetails")
+    if (!issues.length) {
+      expect(
+        screen.queryByText("modelList:referencePrice"),
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByText(
+          "modelList:unavailablePriceReasons.pricingRulesUnavailable",
+        ),
+      ).not.toBeInTheDocument()
+      return
+    }
+    expect(await screen.findByText("modelList:referencePrice")).toBeVisible()
+    expect(
+      screen.getByText(
+        "modelList:unavailablePriceReasons.pricingRulesUnavailable",
+      ),
+    ).toBeVisible()
+  },
+)
 
 it.each([
   { inputTokens: 32000, reason: "unverifiedCacheBasis" },
@@ -588,7 +828,7 @@ it("explains the active tier and rate change beside the updated request amount",
       usage: { input, output: 1000 },
     })
   const { rerender } = render(<ModelPriceQuote quote={quote(100000)} />)
-  expect(await screen.findByText("$0.102000")).toBeVisible()
+  expect(await screen.findByText("$0.102")).toBeVisible()
   expect(screen.getByText("modelList:scenario.currentBaseTier")).toBeVisible()
   rerender(<ModelPriceQuote quote={quote(100001)} />)
   expect(await screen.findByText("$0.302003")).toBeVisible()
@@ -715,4 +955,39 @@ it("explains a catalog placeholder without generic missing-price or settings adv
   expect(
     screen.queryByRole("button", { name: /scenario.configure/ }),
   ).not.toBeInTheDocument()
+})
+
+it("shows the original blended amount using the quoted rate and leaves mixed totals in the comparison currency", async () => {
+  const view = (currency: "USD" | "CNY") => {
+    const quote = quoteModelPrice(
+      {
+        ...plan,
+        rules: [],
+        rates: {
+          input: { ...plan.rates.input!, currency: "CNY" },
+          output: { ...plan.rates.output!, currency },
+        },
+      },
+      {
+        purpose: PRICING_PURPOSES.TOKEN_INDEX,
+        usage: { input: 50, output: 50 },
+      },
+      { currency: "USD", cnyPerUsd: 5 },
+    )
+    return (
+      <ModelPriceQuote
+        quote={quote}
+        priceDisplay={{ showReference: true }}
+        exchangeRate={8}
+        details
+      />
+    )
+  }
+  const { rerender, container } = render(view("CNY"))
+  expect(await screen.findByText("¥1.50")).toBeVisible()
+  expect(container).toHaveTextContent("≈ $0.3000")
+  expect(screen.getByRole("table")).toHaveTextContent("$0.300000")
+  rerender(view("USD"))
+  expect(screen.getByText("$1.10")).toBeVisible()
+  expect(container).not.toHaveTextContent("originalPrice")
 })

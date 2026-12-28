@@ -11,11 +11,24 @@ import {
 } from "~/features/ModelList/catalog/modelManagementSources"
 import { useModelListData } from "~/features/ModelList/catalog/useModelListData"
 import { MODEL_LIST_SORT_MODES } from "~/features/ModelList/filtering/sortModes"
-import { MODEL_LIST_SOURCE_KINDS } from "~/services/modelList/pricingModel"
+import { MODEL_LIST_BILLING_MODES } from "~/features/ModelList/pricing/billingModes"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
+import {
+  MODEL_LIST_SOURCE_KINDS,
+  MODEL_PRICE_PRECISION_KINDS,
+} from "~/services/modelList/pricingModel"
 import { AuthTypeEnum, SiteHealthStatus, type DisplaySiteData } from "~/types"
 import { buildCompleteTodayStatsAvailability } from "~~/tests/test-utils/accountTodayStats"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
 import { buildAIHubMixModelListSource } from "~~/tests/test-utils/modelListSource"
+
+const preferences = vi.hoisted(() => ({
+  currencyDisplay: "original" as string | undefined,
+  currencyType: "USD",
+}))
+vi.mock("~/contexts/UserPreferencesContext", () => ({
+  useUserPreferencesContext: () => preferences,
+}))
 
 const mockUseAccountData = vi.fn()
 const mockUseApiCredentialProfiles = vi.fn()
@@ -81,7 +94,10 @@ const SETTLED_PRICING_DATA = {
   data: [],
   groupRatios: {},
   success: true,
-  groupAccess: { kind: "authoritative", usableGroups: [] },
+  groupAccess: {
+    kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+    usableGroups: [],
+  },
 }
 
 const PROFILE = {
@@ -97,6 +113,39 @@ const PROFILE = {
 }
 
 describe("useModelListData", () => {
+  it("uses the legacy balance currency until a display preference is available", () => {
+    preferences.currencyDisplay = undefined
+    try {
+      const { result } = renderHook(() => useModelListData())
+      expect(result.current.currencyDisplay).toBe(preferences.currencyType)
+      expect(result.current.target).toBe("USD")
+    } finally {
+      preferences.currencyDisplay = "original"
+    }
+  })
+  it("inherits the balance currency until overridden locally and keeps references independent of comparison", () => {
+    const { result, rerender } = renderHook(() => useModelListData())
+    expect(result.current.currencyDisplay).toBe("original")
+    expect(result.current.showConvertedPrice).toBe(true)
+    expect(mockUseFilteredModels.mock.lastCall?.[0].comparisonCurrency).toBe(
+      "USD",
+    )
+    preferences.currencyDisplay = "CNY"
+    rerender()
+    expect(mockUseFilteredModels.mock.lastCall?.[0].comparisonCurrency).toBe(
+      "CNY",
+    )
+    act(() => result.current.setCurrencyDisplay("USD"))
+    act(() => result.current.setShowConvertedPrice(false))
+    expect(preferences.currencyDisplay).toBe("CNY")
+    expect(result.current.currencyDisplay).toBe("USD")
+    expect(mockUseFilteredModels.mock.lastCall?.[0].comparisonCurrency).toBe(
+      "USD",
+    )
+    preferences.currencyDisplay = "original"
+    rerender()
+    expect(result.current.currencyDisplay).toBe("USD")
+  })
   it("passes reference conditions to quotes even under default sorting", async () => {
     const { result } = renderHook(() => useModelListData())
     await waitFor(() =>
@@ -324,6 +373,27 @@ describe("useModelListData", () => {
     )
   })
 
+  it("keeps an account deep link pending while account data is unavailable", () => {
+    mockUseAccountData.mockReturnValue({ isInitialLoad: true })
+    const { result } = renderHook(() =>
+      useModelListData({ accountId: ACCOUNT.id }),
+    )
+    expect(result.current.accounts).toEqual([])
+    expect(result.current.selectedSource).toBeNull()
+  })
+
+  it("excludes balance-only accounts from sources and direct selection", () => {
+    const reader = { ...SECOND_ACCOUNT, siteType: SITE_TYPES.WORKBUDDY }
+    mockUseAccountData.mockReturnValue({
+      enabledDisplayData: [reader, ACCOUNT],
+    })
+    const { result } = renderHook(() =>
+      useModelListData({ accountId: reader.id }),
+    )
+    expect(result.current.accounts).toEqual([ACCOUNT])
+    expect(result.current.selectedSource).toBeNull()
+  })
+
   it("restores all-accounts selection from routeParams.accountId", async () => {
     const { result } = renderHook(() =>
       useModelListData({ accountId: ALL_ACCOUNTS_SOURCE_VALUE }),
@@ -529,7 +599,10 @@ describe("useModelListData", () => {
         data: [],
         groupRatios: {},
         success: true,
-        groupAccess: { kind: "authoritative", usableGroups: [] },
+        groupAccess: {
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+          usableGroups: [],
+        },
       },
       pricingContexts: [],
       isLoading: false,
@@ -595,7 +668,10 @@ describe("useModelListData", () => {
           data: [],
           groupRatios: {},
           success: true,
-          groupAccess: { kind: "authoritative", usableGroups: [] },
+          groupAccess: {
+            kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+            usableGroups: [],
+          },
           model_list_source: buildAIHubMixModelListSource(
             MODEL_LIST_SOURCE_KINDS.CATALOG_FALLBACK,
           ),
@@ -651,7 +727,10 @@ describe("useModelListData", () => {
         data: [],
         groupRatios: {},
         success: true,
-        groupAccess: { kind: "authoritative", usableGroups: [] },
+        groupAccess: {
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+          usableGroups: [],
+        },
         model_list_source: buildAIHubMixModelListSource(
           MODEL_LIST_SOURCE_KINDS.USER_SCOPED,
         ),
@@ -697,7 +776,10 @@ describe("useModelListData", () => {
         data: [],
         groupRatios: {},
         success: true,
-        groupAccess: { kind: "authoritative", usableGroups: [] },
+        groupAccess: {
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+          usableGroups: [],
+        },
         model_list_source: {
           kind: MODEL_LIST_SOURCE_KINDS.SUB2API_RUNTIME_KEY,
           provider: SITE_TYPES.SUB2API,
@@ -755,7 +837,7 @@ describe("useModelListData", () => {
         },
         success: true,
         groupAccess: {
-          kind: "authoritative",
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
           usableGroups: ["default"],
         },
         model_list_source: {
@@ -838,7 +920,7 @@ describe("useModelListData", () => {
             groupRatios: {},
             success: true,
             groupAccess: {
-              kind: "authoritative",
+              kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
               usableGroups: [],
             },
             model_list_source: buildAIHubMixModelListSource(
@@ -853,7 +935,7 @@ describe("useModelListData", () => {
             groupRatios: {},
             success: true,
             groupAccess: {
-              kind: "authoritative",
+              kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
               usableGroups: [],
             },
           },
@@ -908,7 +990,7 @@ describe("useModelListData", () => {
             groupRatios: {},
             success: true,
             groupAccess: {
-              kind: "authoritative",
+              kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
               usableGroups: [],
             },
             model_list_source: {
@@ -1026,6 +1108,149 @@ describe("useModelListData", () => {
       supportsAccountSummary: true,
       supportsBatchCredentialVerification: true,
     })
+  })
+
+  it("uses the same inactive price filters for results and filter counts while prices are missing", () => {
+    mockUseModelData.mockReturnValue({
+      pricingData: {
+        ...SETTLED_PRICING_DATA,
+        data: [
+          {
+            price_metadata: {
+              precision: MODEL_PRICE_PRECISION_KINDS.UNAVAILABLE,
+            },
+          },
+        ],
+      },
+      pricingContexts: [],
+      accountQueryStates: [],
+      isLoading: false,
+    })
+    const { result } = renderHook(() => useModelListData())
+    act(() => {
+      result.current.setSelectedSourceValue(toAccountSourceValue(ACCOUNT.id))
+      result.current.setSelectedBillingMode(MODEL_LIST_BILLING_MODES.PER_CALL)
+      result.current.setShowFreeModelsOnly(true)
+    })
+    const inactive = {
+      selectedBillingMode: MODEL_LIST_BILLING_MODES.ALL,
+      showFreeModelsOnly: false,
+    }
+    expect(mockUseFilteredModels).toHaveBeenLastCalledWith(
+      expect.objectContaining(inactive),
+    )
+    expect(result.current).toMatchObject(inactive)
+  })
+
+  it("keeps native per-call charges separate from missing and comparable prices", () => {
+    const unpriced = {
+      price_metadata: { precision: MODEL_PRICE_PRECISION_KINDS.UNAVAILABLE },
+    }
+    const points = {
+      ...unpriced,
+      presentation: {
+        summaryLayout: "inline",
+        summaryFacts: [
+          {
+            type: "text",
+            label: { translationKey: "displayFacts.nativeRequestPrice" },
+            value: "1 点/次",
+          },
+        ],
+      },
+    }
+    mockUseModelData.mockReturnValue({
+      pricingData: { ...SETTLED_PRICING_DATA, data: [points, unpriced] },
+      pricingContexts: [
+        {
+          account: ACCOUNT,
+          pricing: { ...SETTLED_PRICING_DATA, data: [points, unpriced] },
+        },
+      ],
+      accountQueryStates: [],
+      isLoading: false,
+    })
+    const { result } = renderHook(() => useModelListData())
+    for (const source of [
+      toAccountSourceValue(ACCOUNT.id),
+      ALL_ACCOUNTS_SOURCE_VALUE,
+    ]) {
+      act(() => result.current.setSelectedSourceValue(source))
+      expect(result.current).toMatchObject({
+        totalModels: 2,
+        missingPriceCount: 2,
+        nativeOnlyPriceCount: 1,
+      })
+    }
+  })
+
+  it("counts all account rows and missing prices before filtering", () => {
+    const unpriced = {
+      model_name: "shared",
+      price_metadata: { precision: MODEL_PRICE_PRECISION_KINDS.UNAVAILABLE },
+    }
+    mockUseAccountData.mockReturnValue({
+      enabledDisplayData: [ACCOUNT, SECOND_ACCOUNT],
+    })
+    mockUseModelData.mockReturnValue({
+      pricingData: null,
+      pricingContexts: [
+        {
+          account: ACCOUNT,
+          pricing: {
+            ...SETTLED_PRICING_DATA,
+            data: [unpriced, { model_name: "other" }],
+          },
+        },
+        {
+          account: SECOND_ACCOUNT,
+          pricing: { ...SETTLED_PRICING_DATA, data: [unpriced] },
+        },
+      ],
+      accountQueryStates: [],
+      isLoading: false,
+    })
+    const { result } = renderHook(() => useModelListData())
+    act(() => result.current.setSelectedSourceValue(ALL_ACCOUNTS_SOURCE_VALUE))
+    expect(result.current).toMatchObject({
+      totalModels: 3,
+      missingPriceCount: 2,
+    })
+  })
+
+  it("resets price sorting only after every account settles without prices", () => {
+    const unpriced = {
+      pricingData: null,
+      pricingContexts: [
+        {
+          account: ACCOUNT,
+          pricing: {
+            ...SETTLED_PRICING_DATA,
+            data: [
+              {
+                price_metadata: {
+                  precision: MODEL_PRICE_PRECISION_KINDS.UNAVAILABLE,
+                },
+              },
+            ],
+          },
+        },
+      ],
+      accountQueryStates: [],
+    }
+    mockUseModelData.mockReturnValue({ ...unpriced, isLoading: true })
+    const { result, rerender } = renderHook(() => useModelListData())
+    act(() => result.current.setSelectedSourceValue(ALL_ACCOUNTS_SOURCE_VALUE))
+    act(() =>
+      result.current.setSortMode(MODEL_LIST_SORT_MODES.MODEL_CHEAPEST_FIRST),
+    )
+    expect(result.current.sortMode).toBe(
+      MODEL_LIST_SORT_MODES.MODEL_CHEAPEST_FIRST,
+    )
+
+    mockUseModelData.mockReturnValue({ ...unpriced, isLoading: false })
+    rerender()
+    expect(result.current.sortMode).toBe(MODEL_LIST_SORT_MODES.DEFAULT)
   })
 
   it("resets the per-model cheapest sort when leaving the all-accounts view", async () => {
@@ -1787,7 +2012,10 @@ describe("useModelListData", () => {
         data: [],
         groupRatios: {},
         success: true,
-        groupAccess: { kind: "authoritative", usableGroups: [] },
+        groupAccess: {
+          kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+          usableGroups: [],
+        },
       },
       pricingContexts: [],
       isLoading: false,

@@ -1,3 +1,7 @@
+import { ACCOUNT_USAGE_SCOPES } from "~/constants/accountUsage"
+import { resolveDeploymentApiOrigin } from "~/constants/deploymentApiOrigins"
+import { CURRENCIES } from "~/constants/money"
+import { SITE_TYPES } from "~/constants/siteType"
 import type {
   AccountData,
   ApiServiceAccountRequest,
@@ -6,6 +10,21 @@ import type {
   TodayUsageDataWithAvailability,
 } from "~/services/accounts/accountDataModel"
 import { determineHealthStatus } from "~/services/accounts/accountHealth"
+import {
+  accountBalanceObservation,
+  accountBalanceScope,
+} from "~/services/accounts/balanceSnapshot"
+import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
+import { ACCOUNT_REFRESH_FAILURE_MODES } from "~/services/accounts/refresh/constants"
+import { balancePosition, observeAmount } from "~/services/amounts/balance"
+import {
+  ASSET_KINDS,
+  BALANCE_NATURES,
+  EVIDENCE_KINDS,
+  FINANCIAL_ENUMERATION,
+  OBSERVATION_STATUSES,
+  WALLET_BALANCE_COLLECTION_KEY,
+} from "~/services/amounts/financialConstants"
 import type {
   AccessTokenInfo,
   UserInfo,
@@ -19,9 +38,17 @@ import {
   normalizeSub2ApiJwtRequest as normalizeJwtRequest,
   normalizeSub2ApiRefreshToken as normalizeRefreshToken,
   normalizeSub2ApiTokenExpiresAt as normalizeTokenExpiresAt,
+  Sub2ApiAuthPersistenceError,
 } from "~/services/apiService/sub2api/auth/authLifecycle"
-import { getSub2ApiAuthPersistenceStatus } from "~/services/apiService/sub2api/auth/authSession"
-import { Sub2ApiTokenRefreshError } from "~/services/apiService/sub2api/auth/tokenRefresh"
+import {
+  getSub2ApiAuthPersistenceStatus,
+  SUB2API_AUTH_PERSISTENCE_STATUSES,
+} from "~/services/apiService/sub2api/auth/authSession"
+import { isSub2ApiCookieBearerRequest } from "~/services/apiService/sub2api/auth/cookieSession"
+import {
+  SUB2API_TOKEN_REFRESH_FAILURE_REASONS,
+  Sub2ApiTokenRefreshError,
+} from "~/services/apiService/sub2api/auth/tokenRefresh"
 import {
   parseSub2ApiEnvelope,
   parseSub2ApiTodayUsage,
@@ -30,13 +57,18 @@ import { getSafeErrorMessage } from "~/services/apiService/sub2api/redaction"
 import { decodeSub2ApiResponseError } from "~/services/apiService/sub2api/responseError"
 import {
   SUB2API_AUTH_ME_ENDPOINT,
+  SUB2API_PANEL_KEY_ERRORS,
   SUB2API_USAGE_STATS_ENDPOINT,
   type Sub2ApiUsageStatsData,
 } from "~/services/apiService/sub2api/type"
-import { ApiError } from "~/services/apiTransport/errors"
+import {
+  ApiError,
+  isAuthenticationRequiredError,
+} from "~/services/apiTransport/errors"
 import { fetchApi } from "~/services/apiTransport/request"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
 import {
+  ACCOUNT_AUTH_HEALTH_STATUS_CODES,
   ACCOUNT_TODAY_METRIC_REASONS,
   ACCOUNT_TODAY_METRIC_STATUSES,
   SiteHealthStatus,
@@ -52,11 +84,14 @@ import { t } from "~/utils/i18n/core"
 const logger = createLogger("ApiService.Sub2API")
 
 type Sub2ApiCurrentUser = {
-  userId: number
+  userId: number | string
   username: string
-  balanceUsd: number
-  quota: number
+  balanceUsd: unknown
+  financial: Pick<AccountData, "balance" | "balanceRefreshParts">
 }
+
+type Sub2ApiTodayObservation = TodayUsageDataWithAvailability &
+  Pick<AccountData, "usage">
 
 const createZeroTodayUsage = (
   reason: AccountTodayMetricReason,
@@ -85,9 +120,9 @@ const createSub2ApiIncomeAvailability = () =>
 const createAccountData = (
   currentUser: Sub2ApiCurrentUser,
   checkIn: CheckInConfig,
-  todayUsage: TodayUsageDataWithAvailability,
+  todayUsage: Sub2ApiTodayObservation,
 ): AccountData => ({
-  quota: currentUser.quota,
+  ...currentUser.financial,
   ...todayUsage,
   today_income: 0,
   todayStatsAvailability: {
@@ -97,14 +132,18 @@ const createAccountData = (
   checkIn,
 })
 
-const createLoginRequiredHealthStatus = () => ({
+const createLoginRequiredHealthStatus = (
+  message = t("messages:sub2api.loginRequired"),
+) => ({
   status: SiteHealthStatus.Warning,
-  message: t("messages:sub2api.loginRequired"),
+  message,
+  code: ACCOUNT_AUTH_HEALTH_STATUS_CODES.AUTHENTICATION_REQUIRED,
 })
 
 const createRefreshTokenRestoreRequiredHealthStatus = () => ({
   status: SiteHealthStatus.Warning,
   message: t("messages:sub2api.refreshTokenInvalid"),
+  code: ACCOUNT_AUTH_HEALTH_STATUS_CODES.AUTHENTICATION_REQUIRED,
 })
 
 const createAuthPersistenceFailureHealthStatus = () => ({
@@ -120,7 +159,7 @@ const createHealthyHealthStatus = () => ({
 const createRefreshSuccessResult = (
   currentUser: Sub2ApiCurrentUser,
   checkIn: CheckInConfig,
-  todayUsage: TodayUsageDataWithAvailability,
+  todayUsage: Sub2ApiTodayObservation,
   authUpdate?: RefreshAccountResult["authUpdate"],
 ): RefreshAccountResult => ({
   success: true,
@@ -133,14 +172,29 @@ const createRefreshSuccessResult = (
   },
 })
 
+/** Manual entries can retain leading zeros that /auth/me drops from numeric IDs. */
+function normalizeRefreshIdentity(value: unknown) {
+  const id = normalizeAccountIdentity(value)
+  return id && /^\d+$/.test(id) ? id.replace(/^0+(?=\d)/, "") : id
+}
+
 const fetchCurrentUserAndTodayUsage = async (
   request: ApiServiceAccountRequest,
 ): Promise<{
   currentUser: Sub2ApiCurrentUser
-  todayUsage: TodayUsageDataWithAvailability
+  todayUsage: Sub2ApiTodayObservation
 }> => {
   const currentUser = await fetchCurrentUserWithRequest(request)
-  let todayUsage = createZeroTodayUsage(
+  const expectedIdentity = normalizeRefreshIdentity(request.auth.userId)
+  if (
+    expectedIdentity &&
+    normalizeRefreshIdentity(currentUser.userId) !== expectedIdentity
+  ) {
+    throw new Sub2ApiAuthPersistenceError({
+      status: SUB2API_AUTH_PERSISTENCE_STATUSES.IDENTITY_MISMATCH,
+    })
+  }
+  let todayUsage: Sub2ApiTodayObservation = createZeroTodayUsage(
     ACCOUNT_TODAY_METRIC_REASONS.RequestFailed,
   )
 
@@ -163,14 +217,41 @@ const fetchCurrentUserAndTodayUsage = async (
 const fetchCurrentUserWithRequest = async (
   request: ApiServiceRequest,
 ): Promise<Sub2ApiCurrentUser> => {
-  const jwtRequest = normalizeJwtRequest(request)
+  const jwtRequest = isSub2ApiCookieBearerRequest(request)
+    ? request
+    : normalizeJwtRequest(request)
   const { identity } = await fetchSub2ApiAuthIdentity(jwtRequest)
+  const observedAt = Date.now()
+  const scope = accountBalanceScope(request, {
+    authority: new URL(resolveDeploymentApiOrigin(request.baseUrl)).origin,
+  })
 
   return {
     userId: identity.userId,
     username: identity.username,
     balanceUsd: identity.balanceUsd,
-    quota: identity.quota,
+    financial: accountBalanceObservation(
+      scope,
+      [
+        balancePosition({
+          id: "balance",
+          collectionKey: WALLET_BALANCE_COLLECTION_KEY,
+          scope,
+          observedAt,
+          value: identity.balanceUsd,
+          asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+          nature: BALANCE_NATURES.Prepaid,
+          source: {
+            adapter: SITE_TYPES.SUB2API,
+            operation: `${SUB2API_AUTH_ME_ENDPOINT}:balance`,
+            contractVersion: "usd/v1",
+            kind: EVIDENCE_KINDS.Reported,
+          },
+        }),
+      ],
+      observedAt,
+      FINANCIAL_ENUMERATION.Complete,
+    ),
   }
 }
 
@@ -203,7 +284,9 @@ type Sub2ApiUserInfo = {
 const fetchUserInfoWithRequest = async (
   request: ApiServiceRequest,
 ): Promise<Sub2ApiUserInfo> => {
-  const jwtRequest = normalizeJwtRequest(request)
+  const jwtRequest = isSub2ApiCookieBearerRequest(request)
+    ? request
+    : normalizeJwtRequest(request)
   const accessToken = normalizeAccessToken(jwtRequest.auth.accessToken)
   const { data, identity } = await fetchSub2ApiAuthIdentity(jwtRequest)
 
@@ -281,7 +364,7 @@ const createSub2ApiUsageStatsEndpoint = (): string =>
  */
 const fetchTodayUsageWithRequest = async (
   request: ApiServiceAccountRequest,
-): Promise<TodayUsageDataWithAvailability> => {
+): Promise<Sub2ApiTodayObservation> => {
   if (request.includeTodayCashflow === false) {
     return createZeroTodayUsage(ACCOUNT_TODAY_METRIC_REASONS.NotCollected)
   }
@@ -297,13 +380,67 @@ const fetchTodayUsageWithRequest = async (
   })
   const data = parseSub2ApiEnvelope<Sub2ApiUsageStatsData>(body, endpoint)
 
-  return parseSub2ApiTodayUsage(data, endpoint)
+  const usage = parseSub2ApiTodayUsage(data, endpoint)
+  const observedAt = Date.now()
+  const source = {
+    adapter: SITE_TYPES.SUB2API,
+    operation: `${SUB2API_USAGE_STATS_ENDPOINT}:total_actual_cost`,
+    contractVersion: "usd/v1",
+    kind: EVIDENCE_KINDS.Reported,
+  }
+  const amount = observeAmount(data.total_actual_cost, source, observedAt)
+  const unqualified = (
+    metric: (typeof usage.todayStatsAvailability)["consumption"],
+  ) =>
+    metric.status === ACCOUNT_TODAY_METRIC_STATUSES.Unavailable
+      ? metric
+      : ({
+          status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+          reason: ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod,
+        } as const)
+  return {
+    ...usage,
+    usage: {
+      scope: ACCOUNT_USAGE_SCOPES.SiteToday,
+      ...(usage.todayStatsAvailability.requests.status ===
+      ACCOUNT_TODAY_METRIC_STATUSES.Complete
+        ? { totalRequests: usage.today_requests_count }
+        : {}),
+      ...(usage.todayStatsAvailability.tokens.status ===
+      ACCOUNT_TODAY_METRIC_STATUSES.Complete
+        ? {
+            totalTokens:
+              usage.today_prompt_tokens + usage.today_completion_tokens,
+          }
+        : {}),
+      cost: {
+        asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+        amount,
+        scope: accountBalanceScope(request, {
+          authority: new URL(resolveDeploymentApiOrigin(request.baseUrl))
+            .origin,
+        }),
+      },
+    },
+    // period=today is evaluated in the server's unknown zone, not the caller's local day.
+    todayStatsAvailability: {
+      consumption: {
+        status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+        reason:
+          amount.status === OBSERVATION_STATUSES.Known
+            ? ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod
+            : ACCOUNT_TODAY_METRIC_REASONS.InvalidPayload,
+      },
+      requests: unqualified(usage.todayStatsAvailability.requests),
+      tokens: unqualified(usage.todayStatsAvailability.tokens),
+    },
+  }
 }
 
 /** Fetch today's Sub2API usage through the authenticated session lifecycle. */
 export async function fetchTodayUsage(
   request: ApiServiceAccountRequest,
-): Promise<TodayUsageDataWithAvailability> {
+): Promise<Sub2ApiTodayObservation> {
   if (request.includeTodayCashflow === false) {
     return createZeroTodayUsage(ACCOUNT_TODAY_METRIC_REASONS.NotCollected)
   }
@@ -382,13 +519,39 @@ export async function refreshAccountData(
         : undefined,
     )
   } catch (error) {
-    if (getSub2ApiAuthPersistenceStatus(error)) {
+    const persistenceStatus = getSub2ApiAuthPersistenceStatus(error)
+    if (persistenceStatus) {
       return {
+        ...(request.allowAccountCredentialRecovery &&
+        request.accountId &&
+        persistenceStatus ===
+          SUB2API_AUTH_PERSISTENCE_STATUSES.IDENTITY_MISMATCH
+          ? { failureMode: ACCOUNT_REFRESH_FAILURE_MODES.UnverifiedAccount }
+          : {}),
         success: false,
         healthStatus: createAuthPersistenceFailureHealthStatus(),
       }
     }
-    if (error instanceof ApiError && error.statusCode === 401) {
+    if (error instanceof ApiError) {
+      switch (error.upstreamCode) {
+        case SUB2API_PANEL_KEY_ERRORS.Mismatch:
+        case SUB2API_PANEL_KEY_ERRORS.WebsiteKeyMissing:
+          return {
+            success: false,
+            healthStatus: createLoginRequiredHealthStatus(
+              t("messages:errors.api.browserProofLoginRequired"),
+            ),
+          }
+        case SUB2API_PANEL_KEY_ERRORS.IndependentSessionRequired:
+          return {
+            success: false,
+            healthStatus: createLoginRequiredHealthStatus(
+              t("messages:sub2api.independentSessionRequired"),
+            ),
+          }
+      }
+    }
+    if (isAuthenticationRequiredError(error)) {
       return {
         success: false,
         healthStatus: isSub2ApiRefreshTokenInvalidError(error)
@@ -396,7 +559,11 @@ export async function refreshAccountData(
           : createLoginRequiredHealthStatus(),
       }
     }
-    if (error instanceof Sub2ApiTokenRefreshError) {
+    if (
+      error instanceof Sub2ApiTokenRefreshError &&
+      error.reason ===
+        SUB2API_TOKEN_REFRESH_FAILURE_REASONS.INVALID_REFRESH_TOKEN
+    ) {
       return {
         success: false,
         healthStatus: createRefreshTokenRestoreRequiredHealthStatus(),

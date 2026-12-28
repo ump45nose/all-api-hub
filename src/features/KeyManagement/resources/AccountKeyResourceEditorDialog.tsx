@@ -204,7 +204,7 @@ export function AccountKeyResourceEditorDialog({
         panelTestId={KEY_MANAGEMENT_TEST_IDS.nativeEditor}
         details={
           preparing ? (
-            <p role="status" className="text-muted-foreground text-sm">
+            <p role="status" className="text-sm text-muted-foreground">
               {t("common:status.loading")}
             </p>
           ) : (
@@ -366,8 +366,6 @@ function AccountKeyResourceEditorDialogSession({
     isSubmitting,
     confirmDiscard,
     setConfirmDiscard,
-    isAdvancedOpen,
-    setIsAdvancedOpen,
     controlledOptionStates,
     hasUnresolvedDependentOptions,
     updateValues,
@@ -392,14 +390,16 @@ function AccountKeyResourceEditorDialogSession({
             <ActionGroup>
               <Button
                 type="button"
+                className="hidden sm:inline-flex"
                 variant="outline"
                 disabled={isSubmitting}
                 onClick={requestClose}
               >
-                {t("keyManagement:native.editor.actions.cancel")}
+                {t("common:actions.cancel")}
               </Button>
               <Button
                 type="button"
+                className="w-full sm:w-auto"
                 loading={isSubmitting}
                 disabled={
                   hasUnresolvedDependentOptions ||
@@ -473,22 +473,6 @@ function AccountKeyResourceEditorDialogSession({
         controlledOptionStates={controlledOptionStates}
         onRetryControlledOptions={(fieldId) =>
           onLoadOptions?.(editor.editorId, fieldId, values)
-        }
-        renderSectionOverride={(section, label, children) =>
-          section === presentation.collapsibleSection?.id ? (
-            <details
-              className="space-y-density-4"
-              open={isAdvancedOpen}
-              onToggle={(event) => setIsAdvancedOpen(event.currentTarget.open)}
-              aria-label={label}
-              role="group"
-            >
-              <summary className="text-foreground cursor-pointer text-sm font-semibold">
-                {label}
-              </summary>
-              <div className="pt-density-2">{children}</div>
-            </details>
-          ) : undefined
         }
       />
     </>

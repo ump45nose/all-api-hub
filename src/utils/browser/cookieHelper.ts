@@ -1,6 +1,10 @@
 import { COOKIE_IMPORT_FAILURE_REASONS } from "~/constants/cookieImport"
 import { hasCookieInterceptorPermissions } from "~/services/permissions/permissionManager"
-import { mergeCookieHeaders } from "~/utils/browser/cookieString"
+import {
+  GENERIC_SESSION_COOKIE_NAME,
+  isSessionCookieName,
+  mergeCookieHeaders,
+} from "~/utils/browser/cookieString"
 import { containsPermissions } from "~/utils/browser/permissions"
 import { isProtectionBypassFirefoxEnv } from "~/utils/browser/protectionBypass"
 import { getErrorMessage } from "~/utils/core/error"
@@ -169,6 +173,7 @@ export async function hasCookiesForUrl(
 
 // 拦截器注册状态
 let isInterceptorRegistered = false
+let interceptedOrigins = new Set<string>()
 
 /**
  * Checks whether cookie interception should run (Firefox + permissions).
@@ -191,15 +196,88 @@ export async function checkCookieInterceptorRequirement(): Promise<boolean> {
   return false
 }
 
+type CookieHeaderOptions = {
+  includeSession?: boolean
+  storeId?: string
+  /** Reapply the operation's URL, partition and store scope before serialization. */
+  consoleScope?: boolean
+}
+
+/** Apply the same scope to snapshot login selection and per-request browser supplements. */
+export function matchesConsoleCookieScope(
+  cookie: browser.cookies.Cookie,
+  url: URL,
+  storeId?: string,
+) {
+  const domain = cookie.domain.replace(/^\./, "")
+  return (
+    !cookie.partitionKey &&
+    (!storeId || cookie.storeId === storeId) &&
+    (cookie.hostOnly
+      ? url.hostname === domain
+      : url.hostname === domain || url.hostname.endsWith(`.${domain}`)) &&
+    (!cookie.secure || url.protocol === "https:") &&
+    (!cookie.expirationDate || cookie.expirationDate > Date.now() / 1000) &&
+    (url.pathname === cookie.path ||
+      (url.pathname.startsWith(cookie.path) &&
+        (cookie.path.endsWith("/") ||
+          url.pathname[cookie.path.length] === "/")))
+  )
+}
+
 /**
  * 获取指定 URL 的 Cookie 请求头
  */
 export async function getCookieHeaderForUrl(
   url: string,
-  options: { includeSession?: boolean; storeId?: string } = {},
+  options: CookieHeaderOptions = {},
 ): Promise<string> {
   const result = await getCookieHeaderForUrlResult(url, options)
   return result.header
+}
+
+/** Numbered login cookies belong to the same browser scope as their first part. */
+export function sameCookieScope(
+  login: browser.cookies.Cookie,
+  cookie: browser.cookies.Cookie,
+) {
+  return (
+    login.domain === cookie.domain &&
+    login.path === cookie.path &&
+    login.storeId === cookie.storeId &&
+    login.firstPartyDomain === cookie.firstPartyDomain &&
+    JSON.stringify(login.partitionKey) === JSON.stringify(cookie.partitionKey)
+  )
+}
+
+/** Match the last value per name used by parseCookieHeader before scope metadata is lost. */
+function filterSessionCookies(
+  cookies: browser.cookies.Cookie[],
+  includeSession: boolean,
+) {
+  if (!includeSession)
+    return cookies.filter(({ name }) => !isSessionCookieName(name))
+
+  const logins = new Map<string, browser.cookies.Cookie>()
+  for (const cookie of cookies) {
+    if (cookie.name.toLowerCase() === GENERIC_SESSION_COOKIE_NAME)
+      logins.set(cookie.name, cookie)
+  }
+  if (!logins.size) return cookies
+
+  return cookies.filter((cookie) => {
+    if (!isSessionCookieName(cookie.name) || logins.has(cookie.name))
+      return true
+    const login = logins.get(cookie.name.slice(0, cookie.name.indexOf("_")))
+    return login && sameCookieScope(login, cookie)
+  })
+}
+
+/** Serialize already scoped browser cookies without dropping duplicate names. */
+export function serializeBrowserCookies(
+  cookies: readonly browser.cookies.Cookie[],
+) {
+  return cookies.map(({ name, value }) => `${name}=${value}`).join("; ")
 }
 
 /**
@@ -208,7 +286,7 @@ export async function getCookieHeaderForUrl(
  */
 export async function getCookieHeaderForUrlResult(
   url: string,
-  options: { includeSession?: boolean; storeId?: string } = {},
+  options: CookieHeaderOptions = {},
 ): Promise<CookieHeaderReadResult> {
   const includeSession = options.includeSession ?? true
 
@@ -217,7 +295,10 @@ export async function getCookieHeaderForUrlResult(
     const cookies = await readCookiesForUrl(url, options)
 
     // 过滤并格式化
+    const target = options.consoleScope ? new URL(url) : undefined
     const validCookies = cookies.filter((cookie) => {
+      if (target)
+        return matchesConsoleCookieScope(cookie, target, options.storeId)
       // 检查过期时间
       if (cookie.expirationDate && cookie.expirationDate < Date.now() / 1000) {
         return false
@@ -225,14 +306,9 @@ export async function getCookieHeaderForUrlResult(
       return true
     })
 
-    const filteredCookies = includeSession
-      ? validCookies
-      : validCookies.filter((cookie) => cookie.name !== "session")
+    const filteredCookies = filterSessionCookies(validCookies, includeSession)
 
-    // 格式化为 Cookie 请求头：name1=value1; name2=value2
-    const cookieHeader = filteredCookies
-      .map((c) => `${c.name}=${c.value}`)
-      .join("; ")
+    const cookieHeader = serializeBrowserCookies(filteredCookies)
 
     logger.debug("获取到 Cookie", { url, cookieCount: validCookies.length })
 
@@ -259,6 +335,9 @@ export async function getCookieHeaderForUrlResult(
 async function handleWebRequest(
   details: browser.webRequest._OnBeforeSendHeadersDetails,
 ) {
+  // Firefox match patterns cannot constrain ports. Keep the actual admission
+  // boundary at the complete origin before reading or attaching any Cookies.
+  if (!interceptedOrigins.has(new URL(details.url).origin)) return {}
   const headers = details.requestHeaders || []
 
   // 只处理带有扩展标识的请求
@@ -348,7 +427,7 @@ async function handleWebRequest(
 
 /**
  * 注册 WebRequest 拦截器
- * @param urlPatterns URL 白名单模式列表
+ * @param urlPatterns Exact origin allow-list patterns (origin/*), including ports.
  */
 export function registerWebRequestInterceptor(urlPatterns: string[]): void {
   if (!isProtectionBypassFirefoxEnv()) {
@@ -363,6 +442,7 @@ export function registerWebRequestInterceptor(urlPatterns: string[]): void {
       isInterceptorRegistered = false
       logger.debug("已注销旧拦截器")
     }
+    interceptedOrigins = new Set()
 
     // 如果没有 URL 模式，不注册
     if (!urlPatterns || urlPatterns.length === 0) {
@@ -370,10 +450,16 @@ export function registerWebRequestInterceptor(urlPatterns: string[]): void {
       return
     }
 
-    // 注册新的拦截器
+    const urls = urlPatterns.map((pattern) => new URL(pattern))
+    interceptedOrigins = new Set(urls.map((url) => url.origin))
+    // Firefox accepts a port in this filter but never matches its requests.
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Match_patterns#host
+    const browserPatterns = [
+      ...new Set(urls.map((url) => `${url.protocol}//${url.hostname}/*`)),
+    ]
     browser.webRequest.onBeforeSendHeaders.addListener(
       handleWebRequest,
-      { urls: urlPatterns },
+      { urls: browserPatterns },
       ["blocking", "requestHeaders"],
     )
 
@@ -385,6 +471,7 @@ export function registerWebRequestInterceptor(urlPatterns: string[]): void {
   } catch (error) {
     logger.error("拦截器注册失败", error)
     isInterceptorRegistered = false
+    interceptedOrigins = new Set()
   }
 }
 

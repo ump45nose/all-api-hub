@@ -1,5 +1,6 @@
 import { expect, it } from "vitest"
 
+import { CURRENCIES } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
 import { createAccountSource } from "~/features/ModelList/catalog/modelManagementSources"
 import { MODEL_GROUP_ACCESS_STATES } from "~/features/ModelList/groups/groupContext"
@@ -14,7 +15,7 @@ import { calculateModelPrice } from "~/services/models/utils/modelPricing"
 import { buildDisplaySiteData } from "~~/tests/test-utils/factories"
 import { render, screen } from "~~/tests/test-utils/render"
 
-it("shows token-based billing for native quota models alongside their native rates", async () => {
+it("shows native quota rates on the model card", async () => {
   const model: ModelPricing = {
     model_name: "example/embedding",
     quota_type: 0,
@@ -41,7 +42,7 @@ it("shows token-based billing for native quota models alongside their native rat
         buildDisplaySiteData({ siteType: SITE_TYPES.EMRANK }),
       )}
       exchangeRate={7}
-      showRealPrice={false}
+      priceDisplay={{ target: CURRENCIES.USD }}
       showEndpointTypes={false}
       groupRatios={{}}
       groupContext={{
@@ -58,7 +59,6 @@ it("shows token-based billing for native quota models alongside their native rat
     />,
   )
 
-  expect(await screen.findByText("3 M Token/M")).toBeVisible()
-  expect(screen.getByText("ui:billing.tokenBased")).toBeVisible()
-  expect(screen.getByText("0 M Token/M")).toBeVisible()
+  expect(await screen.findByText("3 M Token")).toBeVisible()
+  expect(screen.getByText("0 M Token")).toBeVisible()
 })

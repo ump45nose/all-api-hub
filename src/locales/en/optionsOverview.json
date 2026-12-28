@@ -20,6 +20,7 @@
       "addAccount": "Add account",
       "addProfile": "Add API credential",
       "editAccount": "Edit account",
+      "filterUnknown": "Filter unrecognized accounts",
       "fixAccount": "Fix account",
       "handleCheckIn": "Handle check-in",
       "manageAccounts": "Manage accounts",
@@ -82,8 +83,13 @@
       "title": "{{name}} may have the wrong site type"
     },
     "siteTypeUnknown": {
-      "description": "Automatic check-in cannot determine this site's protocol. Edit the account and choose the correct site type, or run auto-detection again.",
-      "title": "{{name}} has an unknown site type"
+      "description": "Auto check-in is on but cannot identify the protocol. Other features may be limited. Detect again or select a type.",
+      "info": "Saved in compatibility mode. Key management and model lists may be unavailable. Detect again or choose a site type.",
+      "title": "Unrecognized site type for {{name}}"
+    },
+    "siteTypeUnknownGroup": {
+      "title_one": "{{count}} account has an unrecognized site type",
+      "title_other": "{{count}} accounts have unrecognized site types"
     },
     "sortHint": "Sorted by impact",
     "summary_one": "{{count}} pending",
@@ -310,15 +316,6 @@
     }
   },
   "title": "Overview",
-  "todayMetricAvailability": {
-    "coverage": "Complete {{complete}} · Partial {{partial}} · Eligible {{eligible}}",
-    "coverageWithRefresh": "Complete {{complete}} · Partial {{partial}} · Refresh needed {{refresh}} · Eligible {{eligible}}",
-    "includesPendingRefresh": "Includes pending refresh",
-    "partial": "Partial daily statistic",
-    "pendingRefresh": "Refresh pending",
-    "pendingRefreshHelp": "Today's statistics have not been confirmed. Refresh the relevant account from the Accounts list.",
-    "unavailable": "Unavailable"
-  },
   "unifiedApiGuidance": {
     "actions": {
       "addAccount": "Add account",
@@ -388,14 +385,48 @@
   },
   "usage": {
     "activityMix": "Recent trend",
+    "allSitesNoUsage_one": "One site has no reported usage. View details",
+    "allSitesNoUsage_other": "All {{count}} sites have no reported usage. View details",
     "empty": {
       "description": "After you send a request or sync usage history, this card will summarize today's requests, tokens, cost, and the latest 7-day trend.",
       "title": "No usage recorded yet"
     },
+    "hideAllSites": "Hide site details",
+    "hotspot": {
+      "details_one": "{{count}} site",
+      "details_other": "{{count}} sites",
+      "leader": "Top",
+      "noUsage": "No reported usage",
+      "noUsageWithExceptions_one": "{{count}} site reports no usage",
+      "noUsageWithExceptions_other": "{{count}} sites report no usage",
+      "pendingRefresh": "Refresh needed {{number}}",
+      "requestFailed": "Failed {{number}}"
+    },
     "noRecentActivity": "No recent usage recorded.",
+    "noSiteDayUsage": "No site-day usage is available",
+    "noSiteSearchResults": "No matching sites",
+    "providerReportingDay": "Provider reporting day",
+    "referenceCostExplanation": "Estimated from reference-currency usage; provider-reported costs may differ.",
     "requestShare": "Request share",
+    "searchSites": "Search sites or accounts",
     "sevenDayRequests": "7-day requests",
     "sevenDayTokens": "7-day tokens",
+    "showAllSites_one": "Show {{count}} site",
+    "showAllSites_other": "Show all {{count}} sites",
+    "showZeroSites_one": "Show zero-usage site ({{count}})",
+    "showZeroSites_other": "Show zero-usage sites ({{count}})",
+    "siteDay": "Usage by site day",
+    "siteDayFocus": "Usage focus",
+    "siteGroups": {
+      "active": "Active {{number}}",
+      "activeHeading": "Active sites",
+      "all": "All {{number}}",
+      "label": "Site groups",
+      "unknown": "No data {{number}}",
+      "unknownHeading": "No usable data",
+      "zero": "Zero usage {{number}}",
+      "zeroHeading": "Zero usage"
+    },
     "todayCost": "Today cost",
     "todayRequests": "Today requests",
     "todayShare": "Today's share of the latest 7 days",

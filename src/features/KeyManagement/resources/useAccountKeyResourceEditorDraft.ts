@@ -8,8 +8,7 @@ import type {
   AccountKeyResourceEditorDialogProps,
   AccountKeyResourceEditorDialogState,
 } from "~/features/KeyManagement/resources/AccountKeyResourceEditorDialog"
-import { feedbackDescription } from "~/features/KeyManagement/resources/accountKeyResourceEditorFeedback"
-import { type ResourceEditorControlledOptionState } from "~/features/ResourceEditor/options/useLoadedResourceOptions"
+import { isDynamicOptionField } from "~/features/ResourceEditor/options/useLoadedResourceOptions"
 import type {
   EditableResourceProjection,
   ResourceFieldDescriptor,
@@ -20,32 +19,19 @@ import {
   type ResourceFieldValue,
 } from "~/services/apiAdapters/contracts/resourceNative"
 
-type DynamicOptionField = Extract<
-  ResourceFieldDescriptor,
-  {
-    type:
-      | typeof RESOURCE_FIELD_TYPES.Select
-      | typeof RESOURCE_FIELD_TYPES.MultiSelect
-  }
->
-
-const isDynamicOptionField = (
-  descriptor: ResourceFieldDescriptor,
-): descriptor is DynamicOptionField =>
-  (descriptor.type === RESOURCE_FIELD_TYPES.Select ||
-    descriptor.type === RESOURCE_FIELD_TYPES.MultiSelect) &&
-  descriptor.optionLoader !== undefined
+import { resolveAccountKeyEditorOptionState } from "./accountKeyResourceEditorOptions"
 
 const isSameProjection = (
   left: EditableResourceProjection,
   right: EditableResourceProjection,
 ) => JSON.stringify(left) === JSON.stringify(right)
 
-/** Converts adapter-owned UTC instants to the local value shape required by datetime-local. */
+/** Convert zoned instants to local minutes, leaving local picker drafts alone. */
 const toLocalDateTimeInputValue = (
   value: ResourceFieldValue,
 ): ResourceFieldValue => {
-  if (typeof value !== "string" || !value.endsWith("Z")) return value
+  if (typeof value !== "string" || !/(?:Z|[+-]\d{2}:\d{2})$/.test(value))
+    return value
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   const pad = (part: number) => String(part).padStart(2, "0")
@@ -97,9 +83,6 @@ export function useAccountKeyResourceEditorDraft({
   )
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
-  const [isAdvancedOpen, setIsAdvancedOpen] = useState(
-    presentation.collapsibleSection?.initiallyOpen(editor.values) ?? false,
-  )
   const submittingRef = useRef(false)
   const initialValuesRef = useRef<EditableResourceProjection>(
     toEditorValues(editor.initialValues, editor.fields),
@@ -183,71 +166,16 @@ export function useAccountKeyResourceEditorDraft({
     }
   }, [automaticDynamicOptionFields, editor.editorId, onLoadOptions, values])
 
-  const controlledOptionStates:
-    | Readonly<Record<string, ResourceEditorControlledOptionState>>
-    | undefined = onLoadOptions
-    ? Object.fromEntries(
-        dynamicOptionFields.map(
-          (descriptor): [string, ResourceEditorControlledOptionState] => {
-            const options = editor.optionsByField?.[descriptor.fieldId]
-            const failure = editor.optionFailuresByField?.[descriptor.fieldId]
-            const isLoading = editor.loadingFieldIds?.includes(
-              descriptor.fieldId,
-            )
-            const isManual =
-              descriptor.optionLoader?.trigger ===
-              RESOURCE_FIELD_OPTION_LOAD_TRIGGERS.Manual
-            const feedback = presentation.getOptionFeedback?.(
-              descriptor,
-              options,
-              failure,
-              t,
-            )
-            const ignoreFailure = feedback?.ignoreFailure === true
-            return [
-              descriptor.fieldId,
-              {
-                status: isLoading
-                  ? "loading"
-                  : failure
-                    ? ignoreFailure
-                      ? "ready"
-                      : "error"
-                    : options || isManual
-                      ? "ready"
-                      : "loading",
-                options: options ?? [],
-                ...(failure && !ignoreFailure
-                  ? { errorMessage: feedbackDescription(failure, t) }
-                  : {}),
-                ...(feedback?.emptyMessage
-                  ? { emptyMessage: feedback.emptyMessage }
-                  : {}),
-              },
-            ]
-          },
-        ),
-      )
-    : undefined
-  const hasUnresolvedDependentOptions = dynamicOptionFields.some(
-    (descriptor) => {
-      const state = controlledOptionStates?.[descriptor.fieldId]
-      if (!state || state.status === "ready") return false
-      const value = values[descriptor.fieldId]
-      const hasSelectedValue = Array.isArray(value)
-        ? value.length > 0
-        : value !== null && value !== undefined && value !== ""
-      if (presentation.requireFreshOptions)
-        return descriptor.required || hasSelectedValue
-      const isUnchanged =
-        JSON.stringify(value) ===
-        JSON.stringify(initialValuesRef.current[descriptor.fieldId])
-      return (
-        (descriptor.required && !hasSelectedValue) ||
-        (hasSelectedValue && !isUnchanged)
-      )
-    },
-  )
+  const { controlledOptionStates, hasUnresolvedDependentOptions } =
+    resolveAccountKeyEditorOptionState({
+      editor,
+      presentation,
+      dynamicOptionFields,
+      values,
+      initialValues: initialValuesRef.current,
+      canLoadOptions: onLoadOptions !== undefined,
+      t,
+    })
 
   const updateValues = (fieldId: string, value: ResourceFieldValue) => {
     if (fieldId === "name") nameEditedRef.current = true
@@ -256,6 +184,7 @@ export function useAccountKeyResourceEditorDraft({
       if (
         candidate.optionLoader?.trigger !==
           RESOURCE_FIELD_OPTION_LOAD_TRIGGERS.Manual &&
+        !candidate.optionLoader?.preserveSelection &&
         candidate.optionLoader?.dependsOn.includes(fieldId)
       ) {
         next[candidate.fieldId] = candidate.nullable
@@ -337,8 +266,6 @@ export function useAccountKeyResourceEditorDraft({
     isSubmitting,
     confirmDiscard,
     setConfirmDiscard,
-    isAdvancedOpen,
-    setIsAdvancedOpen,
     controlledOptionStates,
     hasUnresolvedDependentOptions,
     updateValues,

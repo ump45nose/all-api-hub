@@ -1,9 +1,22 @@
 import {
+  SELECT_FETCH_STATUSES,
+  type SelectFetchResult,
+} from "~/components/ui/SelectFetchFeedback"
+import {
+  PROVIDER_MODEL_DISCOVERY_STATUSES,
+  type ProviderModelDiscoveryInventory,
+} from "~/features/CredentialExport/useProviderModelDiscovery"
+import {
   getAccountRuntimeKeyExportId,
+  isInferenceCapableAccountRuntimeKey,
   type AccountRuntimeKey,
 } from "~/services/accounts/keys/accountRuntimeKeys"
 import { KILO_CODE_PROVIDER_PROTOCOLS } from "~/services/integrations/kiloCode/kiloCodeExport"
 import type { DisplaySiteData } from "~/types"
+
+/** A readable management credential must never reach an inference client. */
+export const canExportToKiloCode = (key: AccountRuntimeKey) =>
+  key.capabilities.export !== false && isInferenceCapableAccountRuntimeKey(key)
 
 export const KILO_CODE_INVENTORY_STATUSES = {
   Idle: "idle",
@@ -26,18 +39,38 @@ export type DefaultTokenCreateContext = {
   account: DisplaySiteData
 }
 
+/** A manual model is usable, but it did not come from the upstream request. */
+export function getKiloModelFetchResult(
+  inventory: ProviderModelDiscoveryInventory | null,
+  modelId?: string,
+): SelectFetchResult | null {
+  if (inventory?.status === PROVIDER_MODEL_DISCOVERY_STATUSES.Error) {
+    return { status: SELECT_FETCH_STATUSES.Error }
+  }
+  if (
+    inventory?.status !== PROVIDER_MODEL_DISCOVERY_STATUSES.Loaded ||
+    (modelId && !inventory.modelIds.length)
+  ) {
+    return null
+  }
+  return {
+    status: SELECT_FETCH_STATUSES.Success,
+    count: inventory.modelIds.length,
+  }
+}
+
 export const KILO_CODE_PROTOCOL_OPTIONS = [
   {
     value: KILO_CODE_PROVIDER_PROTOCOLS.OpenAICompatible,
-    label: "ui:dialog.kiloCode.protocols.openAICompatible",
+    label: "exportTools:kiloCode.protocols.openAICompatible",
   },
   {
     value: KILO_CODE_PROVIDER_PROTOCOLS.OpenAIResponses,
-    label: "ui:dialog.kiloCode.protocols.openAIResponses",
+    label: "exportTools:kiloCode.protocols.openAIResponses",
   },
   {
     value: KILO_CODE_PROVIDER_PROTOCOLS.AnthropicMessages,
-    label: "ui:dialog.kiloCode.protocols.anthropicMessages",
+    label: "exportTools:kiloCode.protocols.anthropicMessages",
   },
 ] as const
 

@@ -1,8 +1,6 @@
-import { render as rtlRender, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import type { ReactElement, ReactNode, Ref } from "react"
-import { useState } from "react"
-import { I18nextProvider } from "react-i18next"
+import type { ReactNode } from "react"
+import { memo, useState } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
@@ -16,18 +14,30 @@ import {
 } from "~/features/ModelList/groups/groupContext"
 import ModelList from "~/features/ModelList/ModelList"
 import type { CalculatedModelItem } from "~/features/ModelList/presentation/modelListItems"
+import { usePricingScenarioNavigation } from "~/features/ModelList/pricing/pricingScenarioNavigation"
 import { MODEL_LIST_TEST_IDS } from "~/features/ModelList/testIds"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
+import { MODEL_UNAVAILABLE_PRICE_REASONS } from "~/services/modelList/pricingModel"
 import { MODEL_VENDOR_FILTER_VALUES } from "~/services/models/modelVendor"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
 import { testI18n } from "~~/tests/test-utils/i18n"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
+import { screen, within } from "~~/tests/test-utils/render"
+import { renderModelList as render } from "~~/tests/test-utils/renderModelList"
 
-const { mockUseModelListData, openKeysPageMock, replaceWithinOptionsPageMock } =
-  vi.hoisted(() => ({
-    mockUseModelListData: vi.fn(),
-    openKeysPageMock: vi.fn(),
-    replaceWithinOptionsPageMock: vi.fn(),
-  }))
+const {
+  mockUseModelListData,
+  openKeysPageMock,
+  replaceWithinOptionsPageMock,
+  modelDisplayRenderSpy,
+  emptyVerificationSummaries,
+} = vi.hoisted(() => ({
+  mockUseModelListData: vi.fn(),
+  openKeysPageMock: vi.fn(),
+  replaceWithinOptionsPageMock: vi.fn(),
+  modelDisplayRenderSpy: vi.fn(),
+  emptyVerificationSummaries: {},
+}))
 
 vi.mock("~/features/ModelList/catalog/useModelListData", () => ({
   useModelListData: (...args: unknown[]) => mockUseModelListData(...args),
@@ -55,7 +65,9 @@ vi.mock(
 
     return {
       ...original,
-      useVerificationResultHistorySummaries: () => ({ summariesByKey: {} }),
+      useVerificationResultHistorySummaries: () => ({
+        summariesByKey: emptyVerificationSummaries,
+      }),
     }
   },
 )
@@ -63,17 +75,14 @@ vi.mock(
 vi.mock("~/features/ModelList/catalog/AccountSelector", () => ({
   AccountSelector: ({
     setSelectedSourceValue,
-    selectorTriggerRef,
-    selectorOpen,
+    sourceActions,
   }: {
     setSelectedSourceValue: (value: string) => void
-    selectorTriggerRef?: Ref<HTMLButtonElement>
-    selectorOpen?: boolean
+    sourceActions?: ReactNode
   }) => (
     <div data-testid="account-selector">
+      {sourceActions}
       <button
-        ref={selectorTriggerRef}
-        aria-expanded={selectorOpen}
         type="button"
         onClick={() => setSelectedSourceValue("account:account-1")}
       >
@@ -108,14 +117,29 @@ vi.mock("~/features/ModelList/verification/BatchVerifyModelsDialog", () => ({
 
 vi.mock("~/features/ModelList/filtering/ControlPanel", () => ({
   ControlPanel: ({
+    scopeChips,
     getFilteredResultCount,
+    onJumpToResults,
+    onClearFilters,
   }: {
+    scopeChips: Array<{ label: string; clear: () => void }>
     getFilteredResultCount?: (filters: {
       searchTerm?: string
       selectedVerificationResults?: string[]
     }) => number
+    onJumpToResults?: () => void
+    onClearFilters?: () => void
   }) => (
     <div>
+      {scopeChips.map(({ label, clear }) => (
+        <button key={label} onClick={clear}>
+          {label}
+        </button>
+      ))}
+      <button onClick={onClearFilters}>clear-source-filters</button>
+      <button type="button" onClick={onJumpToResults}>
+        jump-to-results
+      </button>
       <button
         type="button"
         data-testid="control-panel"
@@ -154,11 +178,14 @@ vi.mock("~/features/ModelList/catalog/ProviderTabs", async () => {
     ProviderTabs: ({
       children,
       effectiveSelectedVendor,
+      renderToolbar,
     }: {
       children: ReactNode
+      renderToolbar: (tabs: ReactNode) => ReactNode
       effectiveSelectedVendor: string
     }) => (
       <Tabs value={effectiveSelectedVendor}>
+        {renderToolbar(null)}
         <div data-testid="provider-tabs">{children}</div>
       </Tabs>
     ),
@@ -166,49 +193,78 @@ vi.mock("~/features/ModelList/catalog/ProviderTabs", async () => {
 })
 
 vi.mock("~/features/ModelList/presentation/StatusIndicator", () => ({
-  StatusIndicator: () => <div data-testid="status-indicator" />,
+  UnsupportedSourceActions: ({
+    currentAccount,
+  }: {
+    currentAccount: { name: string }
+  }) => <button>Request support for {currentAccount.name}</button>,
+  StatusIndicator: ({ accountFallback }: { accountFallback: unknown }) => (
+    <div
+      data-testid="status-indicator"
+      data-has-account-fallback={accountFallback ? "true" : "false"}
+    />
+  ),
 }))
 
 vi.mock("~/features/ModelList/presentation/ModelDisplay", () => ({
-  ModelDisplay: ({
-    models,
-    onVerifyModel,
-    onModelGroupChange,
-    modelGroupOverrides,
-  }: {
-    models?: Array<{ model: { model_name: string } }>
-    onVerifyModel?: (...args: any[]) => void
-    onModelGroupChange?: (key: string, group: string | undefined) => void
-    modelGroupOverrides?: Record<string, string>
-  }) => (
-    <div>
-      <button
-        onClick={() =>
-          onModelGroupChange?.("account:account-1:gpt-test", "vip")
-        }
-      >
-        select-model-group
-      </button>
-      <button
-        onClick={() =>
-          onModelGroupChange?.("account:account-1:gpt-test", undefined)
-        }
-      >
-        clear-model-group
-      </button>
-      <output aria-label="model group">
-        {modelGroupOverrides?.["account:account-1:gpt-test"] ?? "automatic"}
-      </output>
-      <button
-        type="button"
-        onClick={() => onVerifyModel?.(ACCOUNT_SOURCE, "gpt-test", ["vip"])}
-      >
-        open-api-verification
-        {models?.map(({ model }) => (
-          <span key={model.model_name}>{model.model_name}</span>
-        ))}
-      </button>
-    </div>
+  ModelDisplay: memo(
+    ({
+      models,
+      onVerifyModel,
+      onModelGroupChange,
+      modelGroupOverrides,
+      handleGroupClick,
+      duplicateAccountNames,
+    }: {
+      models?: Array<{ model: { model_name: string } }>
+      onVerifyModel?: (...args: any[]) => void
+      onModelGroupChange?: (key: string, group: string | undefined) => void
+      modelGroupOverrides?: Record<string, string>
+      handleGroupClick: (group: string) => void
+      duplicateAccountNames?: ReadonlySet<string>
+    }) => {
+      modelDisplayRenderSpy()
+      const navigation = usePricingScenarioNavigation()
+      return (
+        <div>
+          <output data-testid="duplicate-account-names">
+            {[...(duplicateAccountNames ?? [])].join(",")}
+          </output>
+          <button type="button" onClick={() => navigation?.configure()}>
+            configure-pricing
+          </button>
+          <button type="button" onClick={() => handleGroupClick("vip")}>
+            select-filter-group
+          </button>
+          <button
+            onClick={() =>
+              onModelGroupChange?.("account:account-1:gpt-test", "vip")
+            }
+          >
+            select-model-group
+          </button>
+          <button
+            onClick={() =>
+              onModelGroupChange?.("account:account-1:gpt-test", undefined)
+            }
+          >
+            clear-model-group
+          </button>
+          <output aria-label="model group">
+            {modelGroupOverrides?.["account:account-1:gpt-test"] ?? "automatic"}
+          </output>
+          <button
+            type="button"
+            onClick={() => onVerifyModel?.(ACCOUNT_SOURCE, "gpt-test", ["vip"])}
+          >
+            open-api-verification
+            {models?.map(({ model }) => (
+              <span key={model.model_name}>{model.model_name}</span>
+            ))}
+          </button>
+        </div>
+      )
+    },
   ),
 }))
 
@@ -264,14 +320,6 @@ vi.mock("~/features/ModelList/keySelection", () => ({
     </div>
   ),
 }))
-
-function render(ui: ReactElement) {
-  return rtlRender(ui, {
-    wrapper: ({ children }) => (
-      <I18nextProvider i18n={testI18n}>{children}</I18nextProvider>
-    ),
-  })
-}
 
 const ACCOUNT = {
   id: "account-1",
@@ -344,6 +392,7 @@ function withKnownGroupContexts<T extends object>(
 function createModelListData() {
   return {
     accounts: [ACCOUNT],
+    sortedAccounts: [ACCOUNT],
     profiles: [],
     selectedSource: ACCOUNT_SOURCE,
     currentAccount: ACCOUNT,
@@ -365,12 +414,20 @@ function createModelListData() {
     setSelectedGroups: vi.fn(),
     selectedVerificationResults: ["pass", "fail", "unverified"],
     setSelectedVerificationResults: vi.fn(),
+    selectedModelCapabilities: [],
+    setSelectedModelCapabilities: vi.fn(),
     allAccountsExcludedGroupsByAccountId: {},
     setAllAccountsExcludedGroupsByAccountId: vi.fn(),
-    showRealPrice: false,
-    setShowRealPrice: vi.fn(),
+    currencyDisplay: "original",
+    setCurrencyDisplay: vi.fn(),
+    showFreeModelsOnly: false,
+    setShowFreeModelsOnly: vi.fn(),
+    showUnavailableModels: false,
+    setShowUnavailableModels: vi.fn(),
     showEndpointTypes: false,
     setShowEndpointTypes: vi.fn(),
+    totalModels: 1,
+    missingPriceCount: 0,
     pricingData: {
       data: [
         {
@@ -385,7 +442,10 @@ function createModelListData() {
       ],
       groupRatios: { vip: 1 },
       success: true,
-      groupAccess: { kind: "authoritative", usableGroups: [] },
+      groupAccess: {
+        kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
+        usableGroups: [],
+      },
     },
     pricingContexts: [],
     isLoading: false,
@@ -412,6 +472,364 @@ function createModelListData() {
 }
 
 describe("ModelList", () => {
+  it("offers support in the header when an account cannot provide a catalog", () => {
+    mockUseModelListData.mockReturnValue({
+      ...createModelListData(),
+      pricingData: null,
+      totalModels: 0,
+      unsupportedSource: true,
+    })
+    render(<ModelList />)
+    expect(
+      within(screen.getByRole("banner")).getByRole("button", {
+        name: "Request support for Account One",
+      }),
+    ).toBeVisible()
+    expect(screen.queryByTestId(MODEL_LIST_TEST_IDS.controlPanel)).toBeNull()
+  })
+
+  it.each([{ ids: ["account-1"] }, { ids: ["account-1", "account-2"] }])(
+    "keeps the active scopes removable during loading for $ids",
+    async ({ ids }) => {
+      const fixture = createModelListData()
+      const capabilities = { ...CAPABILITIES, supportsAccountSummary: true }
+      mockUseModelListData.mockReturnValue({
+        ...fixture,
+        selectedSource: {
+          kind: MODEL_MANAGEMENT_SOURCE_KINDS.ALL_ACCOUNTS,
+          value: ALL_ACCOUNTS_SOURCE_VALUE,
+          capabilities,
+        },
+        sourceCapabilities: capabilities,
+        pricingContexts: [{ account: ACCOUNT, pricing: fixture.pricingData }],
+        allAccountsFilterAccountIds: ids,
+        allAccountsExcludedGroupsByAccountId: { [ACCOUNT.id]: ["vip"] },
+        accountQueryStates: [{ account: ACCOUNT, isLoading: true }],
+        effectiveSelectedVendor: MODEL_VENDOR_FILTER_VALUES.Unclassified,
+      })
+      render(<ModelList />)
+      const user = userEvent.setup()
+      expect(screen.getByTestId("account-summary-bar")).toBeVisible()
+      const label =
+        ids.length === 1
+          ? testI18n.t("modelList:accountSummary.only", { name: ACCOUNT.name })
+          : ACCOUNT.name
+      await user.click(screen.getByRole("button", { name: label }))
+      expect(
+        fixture.setAllAccountsFilterAccountIds.mock.calls[0]?.[0](ids),
+      ).toEqual(ids.slice(1))
+      await user.click(
+        screen.getByRole("button", {
+          name: testI18n.t("modelList:accountGroupFilter.title"),
+        }),
+      )
+      expect(
+        fixture.setAllAccountsExcludedGroupsByAccountId,
+      ).toHaveBeenCalledWith({})
+      await user.click(
+        screen.getByRole("button", {
+          name: testI18n.t("modelList:providerTabs.unclassified"),
+        }),
+      )
+      expect(fixture.setSelectedProvider).toHaveBeenCalledWith(
+        MODEL_VENDOR_FILTER_VALUES.All,
+      )
+      expect(fixture.setSearchTerm).not.toHaveBeenCalled()
+    },
+  )
+
+  it("offers account-key recovery after a plaza load failure", () => {
+    const fixture = createModelListData()
+    const plazaAccount = { ...ACCOUNT, siteType: "sub2api" }
+    Object.assign(fixture, {
+      currentAccount: plazaAccount,
+      selectedSource: { ...ACCOUNT_SOURCE, account: plazaAccount },
+      loadErrorMessage: "modelList:status.loadFailed",
+      pricingData: null,
+      totalModels: 0,
+      accountFallback: { isAvailable: true },
+    })
+    mockUseModelListData.mockReturnValue(fixture)
+
+    render(<ModelList />)
+
+    expect(screen.getByTestId("status-indicator")).toHaveAttribute(
+      "data-has-account-fallback",
+      "true",
+    )
+  })
+
+  it("keeps one-click comparison on a successfully loaded empty account", async () => {
+    const fixture = createModelListData()
+    mockUseModelListData.mockReturnValue({
+      ...fixture,
+      pricingData: { ...fixture.pricingData, data: [] },
+      totalModels: 0,
+    })
+    render(<ModelList />)
+    const header = within(screen.getByRole("banner"))
+    await userEvent.setup().click(
+      header.getByRole("button", {
+        name: testI18n.t("modelList:refreshData"),
+      }),
+    )
+    expect(fixture.loadPricingData).toHaveBeenCalledOnce()
+    expect(screen.queryByTestId(MODEL_LIST_TEST_IDS.controlPanel)).toBeNull()
+    await userEvent
+      .setup()
+      .click(
+        screen.getByTestId(MODEL_LIST_TEST_IDS.headerPriceComparisonButton),
+      )
+    expect(fixture.setSelectedSourceValue).toHaveBeenCalledWith(
+      ALL_ACCOUNTS_SOURCE_VALUE,
+    )
+    expect(fixture.setSortMode).toHaveBeenCalledWith("model-cheapest-first")
+  })
+
+  it("offers cross-account comparison when every local model lacks price data", async () => {
+    const fixture = createModelListData()
+    const model = atIndex(fixture.pricingData.data, 0)
+    Object.assign(model, {
+      price_metadata: { precision: "unavailable" },
+    })
+    mockUseModelListData.mockReturnValue({
+      ...fixture,
+      missingPriceCount: 1,
+      filteredModels: [
+        withKnownGroupContexts({ model, source: ACCOUNT_SOURCE }),
+      ],
+    })
+    render(<ModelList />)
+    const button = screen.getByTestId(
+      MODEL_LIST_TEST_IDS.headerPriceComparisonButton,
+    )
+    expect(button).toBeVisible()
+    await userEvent.setup().click(button)
+    expect(fixture.setSelectedSourceValue).toHaveBeenCalledWith(
+      ALL_ACCOUNTS_SOURCE_VALUE,
+    )
+  })
+
+  it("omits comparison for an unmatched unpriced plaza with no other account", () => {
+    const fixture = createModelListData()
+    const account = { ...ACCOUNT, siteType: "sub2api" }
+    mockUseModelListData.mockReturnValue({
+      ...fixture,
+      accounts: [account],
+      currentAccount: account,
+      selectedSource: { ...ACCOUNT_SOURCE, account },
+      searchTerm: "other-model",
+      missingPriceCount: fixture.totalModels,
+      filteredModels: [],
+    })
+    render(<ModelList />)
+    expect(
+      screen.queryByTestId(MODEL_LIST_TEST_IDS.headerPriceComparisonButton),
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps the search when comparing beyond an unpriced account with no local matches", async () => {
+    const fixture = createModelListData()
+    mockUseModelListData.mockReturnValue({
+      ...fixture,
+      accounts: [ACCOUNT, { ...ACCOUNT, id: "account-2" }],
+      searchTerm: "other-model",
+      missingPriceCount: fixture.totalModels,
+      filteredModels: [],
+    })
+    render(<ModelList />)
+    await userEvent
+      .setup()
+      .click(
+        screen.getByTestId(MODEL_LIST_TEST_IDS.headerPriceComparisonButton),
+      )
+    expect(fixture.setSelectedSourceValue).toHaveBeenCalledWith(
+      ALL_ACCOUNTS_SOURCE_VALUE,
+    )
+    expect(fixture.setSearchTerm).not.toHaveBeenCalled()
+  })
+
+  it("offers clear-filters recovery for a non-plaza source with filtered-out models", async () => {
+    const fixture = createModelListData()
+    mockUseModelListData.mockReturnValue(fixture)
+    render(<ModelList />)
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "clear-source-filters" }))
+    expect(fixture.setSearchTerm).toHaveBeenCalledWith("")
+    expect(fixture.setSelectedGroups).toHaveBeenCalledWith([])
+    expect(fixture.setAllAccountsFilterAccountIds).toHaveBeenCalledWith([])
+  })
+  it("reveals the results region and identifies duplicate account names", async () => {
+    const user = userEvent.setup()
+    mockUseModelListData.mockReturnValue({
+      ...createModelListData(),
+      accounts: [ACCOUNT, { ...ACCOUNT, id: "account-2" }],
+      sortedAccounts: [ACCOUNT, { ...ACCOUNT, id: "account-2" }],
+    })
+
+    render(<ModelList />)
+
+    expect(screen.getByTestId("duplicate-account-names")).toHaveTextContent(
+      "Account One",
+    )
+    await user.click(screen.getByRole("button", { name: "jump-to-results" }))
+    expect(screen.getByRole("region")).toHaveFocus()
+  })
+
+  it.each(["default", "verification-latency-asc"])(
+    "configures pricing from %s and preserves the latest price sort",
+    async (sortMode) => {
+      const fixture = { ...createModelListData(), sortMode }
+      mockUseModelListData.mockReturnValue(fixture)
+      const user = userEvent.setup()
+      const { rerender } = render(<ModelList />)
+
+      await user.click(
+        screen.getByRole("button", { name: "configure-pricing" }),
+      )
+      expect(fixture.setSortMode).toHaveBeenCalledWith("model-cheapest-first")
+
+      for (const priceSort of [
+        "price-asc",
+        "price-desc",
+        "model-cheapest-first",
+      ]) {
+        fixture.setSortMode.mockClear()
+        mockUseModelListData.mockReturnValue({
+          ...fixture,
+          sortMode: priceSort,
+        })
+        rerender(<ModelList />)
+        await user.click(
+          screen.getByRole("button", { name: "configure-pricing" }),
+        )
+        expect(fixture.setSortMode).not.toHaveBeenCalled()
+      }
+    },
+  )
+
+  it.each([false, true])(
+    "reuses the model display across parent and dialog updates (all accounts: %s)",
+    async (allAccounts) => {
+      const fixture = createModelListData()
+      mockUseModelListData.mockReturnValue({
+        ...fixture,
+        ...(allAccounts
+          ? {
+              selectedSource: {
+                kind: MODEL_MANAGEMENT_SOURCE_KINDS.ALL_ACCOUNTS,
+                value: ALL_ACCOUNTS_SOURCE_VALUE,
+                capabilities: CAPABILITIES,
+              },
+              pricingContexts: [
+                { account: ACCOUNT, pricing: fixture.pricingData },
+              ],
+            }
+          : {}),
+      })
+      const user = userEvent.setup()
+      const { rerender } = render(<ModelList />)
+      modelDisplayRenderSpy.mockClear()
+
+      rerender(<ModelList />)
+      expect(modelDisplayRenderSpy).not.toHaveBeenCalled()
+      await user.click(
+        screen.getByRole("button", { name: "open-api-verification" }),
+      )
+      expect(screen.getByTestId("verify-api-dialog")).toHaveTextContent(
+        "gpt-test",
+      )
+      expect(modelDisplayRenderSpy).not.toHaveBeenCalled()
+      await user.click(
+        screen.getByRole("button", { name: "select-filter-group" }),
+      )
+      expect(fixture.setSelectedGroups).toHaveBeenCalledWith(["vip"])
+    },
+  )
+
+  it("shows only the reveal action when no search or group can be reset", () => {
+    const fixture = createModelListData()
+    mockUseModelListData.mockReturnValue({
+      ...fixture,
+      selectedGroups: [],
+      filteredModels: [],
+      getFilteredModels: () => fixture.pricingData.data,
+    })
+    render(<ModelList />)
+    expect(
+      screen.getByRole("button", {
+        name: testI18n.t("modelList:showUnavailableModels"),
+      }),
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("button", {
+        name: testI18n.t("modelList:resetFilters"),
+      }),
+    ).toBeNull()
+  })
+
+  it("can reveal hidden models or clear the search and group filters", async () => {
+    const user = userEvent.setup()
+    const fixture = createModelListData()
+    const setShowUnavailableModels = vi.fn()
+    mockUseModelListData.mockReturnValue({
+      ...fixture,
+      searchTerm: "",
+      filteredModels: [],
+      getFilteredModels: ({
+        showUnavailableModels,
+      }: { showUnavailableModels?: boolean } = {}) =>
+        showUnavailableModels ? fixture.pricingData.data : [],
+      setShowUnavailableModels,
+    })
+    render(<ModelList />)
+    await user.click(
+      within(screen.getByTestId(MODEL_LIST_TEST_IDS.controlPanel)).getByRole(
+        "button",
+        { name: testI18n.t("modelList:showUnavailableModels") },
+      ),
+    )
+    expect(setShowUnavailableModels).toHaveBeenCalledWith(true)
+    await user.click(
+      within(screen.getByTestId(MODEL_LIST_TEST_IDS.controlPanel)).getByRole(
+        "button",
+        { name: testI18n.t("modelList:resetFilters") },
+      ),
+    )
+    expect(fixture.setSearchTerm).toHaveBeenCalledWith("")
+    expect(fixture.setSelectedGroups).toHaveBeenCalledWith([])
+  })
+
+  it.each(["loading", "failed", "complete"])(
+    "shows an empty all-account catalog only once all sources succeed (%s)",
+    (state) => {
+      const data = createModelListData()
+      mockUseModelListData.mockReturnValue({
+        ...data,
+        selectedSourceValue: ALL_ACCOUNTS_SOURCE_VALUE,
+        selectedSource: {
+          kind: MODEL_MANAGEMENT_SOURCE_KINDS.ALL_ACCOUNTS,
+          value: ALL_ACCOUNTS_SOURCE_VALUE,
+          capabilities: CAPABILITIES,
+        },
+        currentAccount: null,
+        pricingData: null,
+        totalModels: 0,
+        pricingContexts: [
+          { account: ACCOUNT, pricing: { ...data.pricingData, data: [] } },
+        ],
+        isLoading: state === "loading",
+        loadErrorMessage: state === "failed" ? "catalog failed" : null,
+        filteredModels: [],
+      })
+      render(<ModelList />)
+      expect(Boolean(screen.queryByTestId("status-indicator"))).toBe(
+        state !== "complete",
+      )
+    },
+  )
+
   it("selects and clears a model group in the all-account scope", async () => {
     mockUseModelListData.mockImplementation(() => {
       const [modelGroupOverrides, setModelGroupOverrides] = useState({})
@@ -439,34 +857,14 @@ describe("ModelList", () => {
     expect(screen.getByLabelText("model group")).toHaveTextContent("automatic")
   })
 
-  it("reveals and opens the source selector when models have no selected source", async () => {
-    const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView")
-    const user = userEvent.setup()
-    mockUseModelListData.mockReturnValue({
-      ...createModelListData(),
-      selectedSource: null,
-      selectedSourceValue: "",
-      currentAccount: null,
-    })
-    render(<ModelList />)
-
-    await user.click(
-      screen.getByRole("button", {
-        name: testI18n.t("modelList:selectSource"),
-      }),
-    )
-
-    expect(scrollIntoView).toHaveBeenCalledWith({
-      behavior: "auto",
-      block: "nearest",
-    })
-    expect(scrollIntoView.mock.instances).toContain(
-      screen.getByRole("button", { name: "select-account-source" }),
-    )
-    expect(
-      screen.getByRole("button", { name: "select-account-source" }),
-    ).toHaveAttribute("aria-expanded", "true")
-  })
+  const activeFallback = {
+    isActive: true,
+    statusScope: "account",
+    activeRuntimeKeyName: "Recovery key",
+    runtimeKeys: [],
+    retryPrimary: vi.fn(),
+    loadCatalog: vi.fn(),
+  }
 
   it.each([true, false])(
     "shows one notice for local route fallback with catalog-only status %s",
@@ -475,6 +873,7 @@ describe("ModelList", () => {
       mockUseModelListData.mockReturnValue({
         ...fixture,
         isFallbackCatalogActive: catalogOnly,
+        accountFallback: catalogOnly ? activeFallback : null,
         sourceCapabilities: { ...CAPABILITIES, supportsPricing: !catalogOnly },
         pricingData: {
           ...fixture.pricingData,
@@ -493,14 +892,13 @@ describe("ModelList", () => {
       expect(screen.getAllByRole("alert")).toHaveLength(1)
       if (catalogOnly) {
         expect(
-          screen.getByText(
-            testI18n.t("modelList:fallbackSourceNotice.description"),
-          ),
+          screen.getByText(testI18n.t("modelList:status.fallback.discovery")),
         ).toBeVisible()
       }
       mockUseModelListData.mockReturnValue({
         ...fixture,
         isFallbackCatalogActive: catalogOnly,
+        accountFallback: catalogOnly ? activeFallback : null,
         sourceCapabilities: { ...CAPABILITIES, supportsPricing: !catalogOnly },
       })
       view.rerender(<ModelList />)
@@ -509,7 +907,7 @@ describe("ModelList", () => {
           testI18n.t("modelList:inferenceRouteFallbackNotice.description"),
         ),
       ).not.toBeInTheDocument()
-      expect(screen.queryAllByRole("alert")).toHaveLength(catalogOnly ? 1 : 0)
+      expect(screen.queryAllByRole("alert")).toHaveLength(0)
     },
   )
 
@@ -564,22 +962,80 @@ describe("ModelList", () => {
     ).toBeInTheDocument()
   })
 
-  it("does not label a priced runtime catalog as discovery-only", () => {
+  it("offers a separate primary retry for a priced key catalog", async () => {
+    const user = userEvent.setup()
     mockUseModelListData.mockReturnValue({
       ...createModelListData(),
       isFallbackCatalogActive: true,
+      accountFallback: activeFallback,
     })
     render(<ModelList />)
     expect(
-      screen.queryByText(
-        testI18n.t("modelList:fallbackSourceNotice.description"),
-      ),
-    ).not.toBeInTheDocument()
+      await screen.findByText(testI18n.t("modelList:status.fallback.priced")),
+    ).toBeVisible()
     expect(
-      screen.queryByText(
-        testI18n.t("modelList:runtimeKeyFallbackSourceNotice.description"),
+      screen.queryByText(testI18n.t("modelList:status.fallback.discovery")),
+    ).toBeNull()
+    await user.click(
+      screen.getByRole("button", { name: /status.fallback.account/ }),
+    )
+    expect(activeFallback.retryPrimary).toHaveBeenCalledOnce()
+    expect(activeFallback.loadCatalog).not.toHaveBeenCalled()
+  })
+
+  it("explains an unresolved runtime key group and opens key management", async () => {
+    const fixture = createModelListData()
+    mockUseModelListData.mockReturnValue({
+      ...fixture,
+      isFallbackCatalogActive: true,
+      accountFallback: activeFallback,
+      sourceCapabilities: { ...CAPABILITIES, supportsPricing: false },
+      pricingData: {
+        ...fixture.pricingData,
+        data: [
+          {
+            ...fixture.pricingData.data[0],
+            price_metadata: {
+              source: "none",
+              precision: "unavailable",
+              unavailable_reason:
+                MODEL_UNAVAILABLE_PRICE_REASONS.KEY_GROUP_UNKNOWN,
+            },
+          },
+        ],
+        model_list_source: {
+          kind: "sub2api-runtime-key",
+          provider: "sub2api",
+          supportsRuntimeModelList: true,
+          supportsPricing: false,
+        },
+      },
+    })
+
+    const user = userEvent.setup()
+    render(<ModelList />)
+
+    const notice = screen.getByRole("alert")
+    expect(
+      within(notice).getByRole("heading", {
+        name: testI18n.t(
+          "modelList:unavailablePriceReasons.keyGroupUnknownTitle",
+        ),
+      }),
+    ).toBeVisible()
+    expect(
+      within(notice).getByText(
+        testI18n.t("modelList:unavailablePriceReasons.keyGroupUnknown"),
       ),
-    ).not.toBeInTheDocument()
+    ).toBeVisible()
+    expect(within(notice).queryByRole("button")).toBeNull()
+    await user.click(
+      screen.getByText(
+        testI18n.t("modelList:actions.openSelectedAccountKeys"),
+        { selector: "button" },
+      ),
+    )
+    expect(openKeysPageMock).toHaveBeenCalledWith(ACCOUNT.id)
   })
 
   it("renders the personalized catalog fallback notice with model data", () => {
@@ -600,13 +1056,13 @@ describe("ModelList", () => {
     ).toBeInTheDocument()
   })
 
-  it("opens key management for the selected account from the title action", async () => {
+  it("opens key management for the selected account beside the source selector", async () => {
     const user = userEvent.setup()
 
     render(<ModelList />)
 
     await user.click(
-      within(screen.getByTestId(MODEL_LIST_TEST_IDS.titleActions)).getByTestId(
+      within(screen.getByTestId("account-selector")).getByTestId(
         MODEL_LIST_TEST_IDS.openSelectedAccountKeysButton,
       ),
     )
@@ -670,14 +1126,15 @@ describe("ModelList", () => {
       currentAccount: null,
       pricingContexts: [],
       pricingData: null,
+      totalModels: 0,
     })
 
     render(<ModelList />)
 
     expect(
-      within(
-        screen.getByTestId(MODEL_LIST_TEST_IDS.titleActions),
-      ).queryByTestId(MODEL_LIST_TEST_IDS.openSelectedAccountKeysButton),
+      within(screen.getByTestId("account-selector")).queryByTestId(
+        MODEL_LIST_TEST_IDS.openSelectedAccountKeysButton,
+      ),
     ).not.toBeInTheDocument()
   })
 
@@ -793,6 +1250,8 @@ describe("ModelList", () => {
     expect(getFilteredResultCount).toHaveBeenCalledWith({
       searchTerm: "target",
     })
-    expect(getFilteredModels).not.toHaveBeenCalled()
+    expect(getFilteredModels).toHaveBeenCalledWith({
+      showUnavailableModels: true,
+    })
   })
 })

@@ -1,59 +1,48 @@
-import { CircleAlert, CircleCheck, Info, TriangleAlert } from "lucide-react"
 import React, { useId } from "react"
 
 import { cn } from "~/lib/utils"
 
 import { ActionGroup } from "./ActionGroup"
+import { feedbackToneStyles, type FeedbackTone } from "./feedbackTone"
 
 // General guidance follows the theme; explicit status tones keep their meaning.
-export type NoticeTone =
-  | "default"
-  | "neutral"
-  | "info"
-  | "warning"
-  | "success"
-  | "destructive"
+export type NoticeTone = FeedbackTone
 
-export type NoticeSize = "default" | "sm"
+const NOTICE_SIZES = { Default: "default", Small: "sm" } as const
+
+export type NoticeSize = (typeof NOTICE_SIZES)[keyof typeof NOTICE_SIZES]
 
 const noticeToneStyles: Record<
   NoticeTone,
   {
     surface: string
     icon: string
-    Icon: React.ComponentType<{ className?: string }>
   }
 > = {
   default: {
     surface: "border-primary-soft-border bg-primary-soft",
     icon: "bg-primary-soft-hover text-primary-soft-foreground",
-    Icon: Info,
   },
   neutral: {
     surface:
       "border-border/60 bg-muted/40 text-muted-foreground dark:border-border/40 dark:bg-muted/20",
     icon: "bg-muted text-muted-foreground",
-    Icon: Info,
   },
   info: {
     surface: "border-info-border bg-info-soft",
     icon: "bg-info-soft text-info-soft-foreground",
-    Icon: Info,
   },
   warning: {
     surface: "border-warning-border bg-warning-soft",
     icon: "bg-warning-soft text-warning-soft-foreground",
-    Icon: TriangleAlert,
   },
   success: {
     surface: "border-success-border bg-success-soft",
     icon: "bg-success-soft text-success-soft-foreground",
-    Icon: CircleCheck,
   },
   destructive: {
     surface: "border-destructive-border bg-destructive-soft",
     icon: "bg-destructive-soft text-destructive-soft-foreground",
-    Icon: CircleAlert,
   },
 }
 
@@ -62,8 +51,10 @@ export const NOTICE_ACTION_LAYOUTS = {
   Inline: "inline",
 } as const
 
-export interface NoticeProps
-  extends Omit<React.HTMLAttributes<HTMLDivElement>, "title"> {
+export interface NoticeProps extends Omit<
+  React.HTMLAttributes<HTMLDivElement>,
+  "title"
+> {
   tone?: NoticeTone
   size?: NoticeSize
   title?: React.ReactNode
@@ -71,19 +62,19 @@ export interface NoticeProps
   icon?: React.ReactNode
   iconWrapperClassName?: string
   actions?: React.ReactNode
-  /** Inline actions sit beside the copy when the notice itself has enough room. */
+  /** Inline actions center beside the icon/copy group when the notice has room. */
   actionsLayout?: (typeof NOTICE_ACTION_LAYOUTS)[keyof typeof NOTICE_ACTION_LAYOUTS]
 }
 
 /**
- * Lightweight non-blocking notice for contextual guidance and recoverable states.
+ * Bounded contextual guidance with a title, details or grouped recovery actions.
  */
 export const Notice = React.forwardRef<HTMLDivElement, NoticeProps>(
   (
     {
       className,
       tone = "default",
-      size = "default",
+      size = NOTICE_SIZES.Default,
       title,
       description,
       icon,
@@ -98,8 +89,8 @@ export const Notice = React.forwardRef<HTMLDivElement, NoticeProps>(
     const titleId = useId()
     const descriptionId = useId()
     const toneStyles = noticeToneStyles[tone]
-    const DefaultIcon = toneStyles.Icon
-    const isCompact = size === "sm"
+    const DefaultIcon = feedbackToneStyles[tone].Icon
+    const isCompact = size === NOTICE_SIZES.Small
     const resolvedIcon =
       icon === undefined ? (
         <DefaultIcon
@@ -108,6 +99,25 @@ export const Notice = React.forwardRef<HTMLDivElement, NoticeProps>(
       ) : (
         icon
       )
+
+    const inlineActions = actionsLayout === NOTICE_ACTION_LAYOUTS.Inline
+    const actionGroup = actions ? (
+      <ActionGroup
+        className={cn(
+          "max-w-full min-w-0 items-stretch justify-start [&_[data-slot=button][data-size=sm]]:text-xs",
+          inlineActions
+            ? "self-start @md/notice:self-center"
+            : isCompact
+              ? "mt-density-1"
+              : "mt-density-2",
+          inlineActions &&
+            resolvedIcon &&
+            "ms-[calc(var(--notice-icon-width)+0.625rem)] @md/notice:ms-0",
+        )}
+      >
+        {actions}
+      </ActionGroup>
+    ) : null
 
     return (
       <div
@@ -120,6 +130,9 @@ export const Notice = React.forwardRef<HTMLDivElement, NoticeProps>(
         className={cn(
           "@container/notice rounded-lg border px-3",
           isCompact
+            ? "[--notice-icon-width:1rem]"
+            : "[--notice-icon-width:1.5rem]",
+          isCompact
             ? "py-density-2 text-xs leading-normal"
             : "py-density-3 shadow-xs",
           toneStyles.surface,
@@ -129,81 +142,71 @@ export const Notice = React.forwardRef<HTMLDivElement, NoticeProps>(
       >
         <div
           className={cn(
-            "flex gap-x-2.5",
-            isCompact ? "items-start" : "gap-y-density-2-5",
+            "flex flex-col",
+            inlineActions &&
+              "gap-density-1 @md/notice:flex-row @md/notice:items-center @md/notice:gap-x-3",
           )}
         >
-          {resolvedIcon ? (
-            <div
-              aria-hidden="true"
-              className={cn(
-                "flex shrink-0 items-center justify-center",
-                title || !description
-                  ? "text-sm leading-normal"
-                  : isCompact
-                    ? "text-xs leading-normal"
-                    : "text-xs leading-[max(1.25rem,var(--font-size-xs--line-height))]",
-                // Align to the first text line, including when the title wraps
-                // or the user's text size changes.
-                isCompact
-                  ? "h-[1lh]"
-                  : cn(
-                      "mt-[calc((1lh-1.5rem)/2)] size-6 rounded-full",
-                      toneStyles.icon,
-                    ),
-                iconWrapperClassName,
-              )}
-            >
-              {resolvedIcon}
-            </div>
-          ) : null}
-          <div
-            className={cn(
-              "min-w-0 flex-1",
-              actionsLayout === NOTICE_ACTION_LAYOUTS.Inline &&
-                "gap-density-1 flex flex-col @md/notice:flex-row @md/notice:gap-x-3",
-            )}
-          >
-            <div className="min-w-0 flex-1">
-              {title ? (
-                <div
-                  id={titleId}
-                  className="text-foreground text-sm leading-normal font-medium"
-                >
-                  {title}
-                </div>
-              ) : null}
-              {description ? (
-                <p
-                  id={descriptionId}
-                  className={cn(
-                    "text-xs",
-                    isCompact
-                      ? "text-muted-foreground leading-normal"
-                      : "dark:text-secondary-foreground text-muted-foreground leading-[max(1.25rem,var(--font-size-xs--line-height))]",
-                    !isCompact && title && "mt-0.5",
-                  )}
-                >
-                  {description}
-                </p>
-              ) : null}
-              {children}
-            </div>
-            {actions ? (
-              <ActionGroup
+          {/* Center this group as a unit; keep the icon on the first text line. */}
+          <div className="flex min-w-0 flex-1 items-start gap-x-2.5">
+            {resolvedIcon ? (
+              <div
+                aria-hidden="true"
                 className={cn(
-                  "max-w-full min-w-0 items-stretch justify-start [&_[data-slot=button][data-size=sm]]:text-xs",
-                  actionsLayout === NOTICE_ACTION_LAYOUTS.Inline
-                    ? "self-start @md/notice:self-center"
-                    : isCompact
-                      ? "mt-density-1"
-                      : "mt-density-2",
+                  "flex w-(--notice-icon-width) shrink-0 items-center justify-center",
+                  title
+                    ? "text-sm leading-normal"
+                    : description
+                      ? isCompact
+                        ? "text-xs leading-normal"
+                        : "text-xs leading-[max(1.25rem,var(--font-size-xs--line-height))]"
+                      : isCompact
+                        ? undefined
+                        : "text-sm leading-normal",
+                  // Align to the first text line, including when the title wraps
+                  // or the user's text size changes.
+                  isCompact
+                    ? "h-[1lh]"
+                    : cn(
+                        "mt-[calc((1lh-1.5rem)/2)] size-6 rounded-full",
+                        toneStyles.icon,
+                      ),
+                  iconWrapperClassName,
                 )}
               >
-                {actions}
-              </ActionGroup>
+                {resolvedIcon}
+              </div>
             ) : null}
+            <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1">
+                {title ? (
+                  <div
+                    id={titleId}
+                    className="text-sm leading-normal font-medium text-foreground"
+                  >
+                    {title}
+                  </div>
+                ) : null}
+                {description ? (
+                  <p
+                    id={descriptionId}
+                    className={cn(
+                      "text-xs",
+                      isCompact
+                        ? "leading-normal text-muted-foreground"
+                        : "leading-[max(1.25rem,var(--font-size-xs--line-height))] text-muted-foreground dark:text-secondary-foreground",
+                      !isCompact && title && "mt-0.5",
+                    )}
+                  >
+                    {description}
+                  </p>
+                ) : null}
+                {children}
+              </div>
+              {!inlineActions && actionGroup}
+            </div>
           </div>
+          {inlineActions && actionGroup}
         </div>
       </div>
     )

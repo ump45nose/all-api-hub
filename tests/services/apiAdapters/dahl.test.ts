@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest"
 
 import { dahlKeyResources } from "~/services/apiAdapters/dahl/keyResources"
 import { dahlModelPricing } from "~/services/apiAdapters/dahl/modelPricing"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
 import { server } from "~~/tests/msw/server"
@@ -10,6 +11,7 @@ import { installCookieTransport } from "~~/tests/test-utils/cookieTransport"
 
 const origin = "https://inference.dahl.global"
 const request = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   accountId: "acc-dahl",
   baseUrl: origin,
   auth: {
@@ -24,7 +26,7 @@ const openSession = () =>
     request,
   })
 
-it("reports Dahl's published flat rate as a published rate instead of a group estimate", async () => {
+it("reports Dahl's native Token rate without treating purchase prices as USD billing", async () => {
   server.use(
     http.get(`${origin}/v1/models`, () =>
       HttpResponse.json({ data: [{ id: "test-model" }] }),
@@ -32,13 +34,15 @@ it("reports Dahl's published flat rate as a published rate instead of a group es
   )
   const snapshot = await dahlModelPricing.fetchPricing(request)
   expect(snapshot.data[0]).toMatchObject({
-    token_price_usd_per_million: {
-      input: 0.03,
-      output: 0.03,
-      cache_read: 0.03,
+    quotaPricing: {
+      rates: {
+        input: { amount: 1, per: 1 },
+        output: { amount: 1, per: 1 },
+      },
     },
     price_metadata: { source: "provider-catalog", precision: "exact" },
   })
+  expect(snapshot.data[0]).not.toHaveProperty("token_price_usd_per_million")
 })
 
 describe("Dahl key resources", () => {

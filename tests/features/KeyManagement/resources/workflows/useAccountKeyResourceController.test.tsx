@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { useState } from "react"
+import { StrictMode, useState } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
@@ -12,7 +12,10 @@ import {
 import { AccountKeyResourceEditorDialog } from "~/features/KeyManagement/resources/AccountKeyResourceEditorDialog"
 import { isAccountKeyResourceRouteTransitionAcknowledged } from "~/features/KeyManagement/resources/workflows/accountKeyResourceWorkflowSupport"
 import { useAccountKeyResourceController } from "~/features/KeyManagement/resources/workflows/useAccountKeyResourceController"
+import { useKeyManagementRouteCoordinator } from "~/features/KeyManagement/workspace/useKeyManagementRouteCoordinator"
 import { NATIVE_RESOURCE_EDITOR_LOADING_REVEALS } from "~/features/ResourceEditor/opening/nativeResourceEditorOpeningState"
+import { buildAccountKeyResourceRuntimeKey } from "~/services/accounts/keys/accountRuntimeKeys"
+import { accountRuntimeKeySecretCache } from "~/services/accounts/keys/accountRuntimeKeySecretCache"
 import { CREATED_RUNTIME_SECRET_CORRELATION_KINDS as correlationKinds } from "~/services/accounts/keys/createdRuntimeSecret"
 import {
   ACCOUNT_KEY_RESOURCE_FAILURE_CODES,
@@ -22,16 +25,25 @@ import {
   type ResourceFieldOption,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
 import { DAHL_KEY_RESOURCE_FIELDS as fields } from "~/services/apiAdapters/dahl/keyResourceFields"
+import { createPointsKeyEditor } from "~/services/apiAdapters/newApi/keys/qulinkEditor"
+import {
+  POINTS_KEY_FIELDS,
+  POINTS_KEY_STRATEGIES,
+} from "~/services/apiAdapters/newApi/keys/qulinkKeyFields"
 import {
   OPENROUTER_KEY_FIELD_IDS,
   OPENROUTER_KEY_LIMIT_MODES,
   OPENROUTER_KEY_LIMIT_RESETS,
 } from "~/services/apiAdapters/openrouter/keys/keyResourceFields"
+import { createPmplanKeyEditor } from "~/services/apiAdapters/pmplan/keyEditor"
+import { createRefableKeyEditor } from "~/services/apiAdapters/refable/keyEditor"
+import { REFABLE_GROUP_BILLING_MODES } from "~/services/apiService/refable/constants"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_MODE_IDS,
   PRODUCT_ANALYTICS_RESULTS,
 } from "~/services/productAnalytics/contracts"
+import { canLeaveOptionsWorkflow } from "~/utils/navigation/optionsNavigationProtection"
 import { buildDisplaySiteData } from "~~/tests/test-utils/factories"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 import { render, screen } from "~~/tests/test-utils/render"
@@ -118,13 +130,598 @@ const deferred = <T,>() => {
 }
 
 const mockNativeResourceSession = (open: ReturnType<typeof vi.fn>) => {
-  createDisplayAccountApiContextMock.mockReturnValue({
-    accountKeyResources: { open },
-    request: {},
-  })
+  createDisplayAccountApiContextMock.mockImplementation(
+    (_account, protectionBypassExecution) => ({
+      accountKeyResources: { open },
+      request: { protectionBypassExecution },
+    }),
+  )
 }
 
 describe("useAccountKeyResourceController", () => {
+  it("does not clear an association route before a pending native submission completes", async () => {
+    const submitted = deferred<any>()
+    const scope = {
+      scopeKey: "default",
+      routeKey: "default",
+      displayName: "Default",
+      isDefault: true,
+    }
+    const editor = {
+      fields: [],
+      initialValues: {},
+      validate: () => ({ valid: true }),
+      resolveDestinationScopeKey: () => scope.scopeKey,
+      submit: vi.fn(() => submitted.promise),
+    }
+    mockNativeResourceSession(
+      vi.fn().mockResolvedValue({
+        resolveDefaultScope: vi.fn().mockResolvedValue(scope),
+        listScopes: vi.fn().mockResolvedValue([scope]),
+        openCollection: vi.fn().mockResolvedValue({
+          list: vi.fn().mockResolvedValue({ items: [] }),
+        }),
+        openCreateEditor: vi.fn().mockResolvedValue(editor),
+      }),
+    )
+    window.history.replaceState(
+      null,
+      "",
+      "/options.html?accountId=account-example&workspace=default&associationId=missing#keys",
+    )
+    const setSearchTerm = vi.fn()
+    const setSelectedAccount = vi.fn()
+    const setAllAccountsFilterAccountIds = vi.fn()
+    const { result } = renderHook(() =>
+      useKeyManagementRouteCoordinator({
+        routeParams: {
+          accountId: "account-example",
+          workspace: "default",
+          associationId: "missing",
+        },
+        credentialProfileLinks: [],
+        inventory: {
+          displayData: [createAccount("account-example")],
+          selectedAccount: "account-example",
+          setSelectedAccount,
+          searchTerm: "",
+          setSearchTerm,
+          setAllAccountsFilterAccountIds,
+        },
+      }),
+    )
+    await waitFor(() =>
+      expect(result.current.nativeKeys.selectedScope).not.toBeNull(),
+    )
+    await act(async () => result.current.nativeKeys.openCreate())
+    let pending!: Promise<unknown>
+    act(() => {
+      pending = result.current.nativeKeys.submitEditor(
+        result.current.nativeKeys.editor!.editorId,
+        {},
+      )
+    })
+    const protectedUrl = window.location.href
+    act(() => result.current.clearAssociationTarget())
+    expect(window.location.href).toBe(protectedUrl)
+    act(() => result.current.handleSearchTermChange("other key"))
+    expect(setSearchTerm).not.toHaveBeenCalled()
+    act(() => result.current.handleSelectedAccountChange("other-account"))
+    act(() => result.current.handleAccountSummaryClick("other-account"))
+    act(() => result.current.handleClearAccountSummaryFilters())
+    expect(setSelectedAccount).not.toHaveBeenCalled()
+    expect(setAllAccountsFilterAccountIds).not.toHaveBeenCalled()
+    expect(window.location.href).toBe(protectedUrl)
+    await act(async () => {
+      submitted.reject(
+        new AccountKeyResourceError({
+          code: ACCOUNT_KEY_RESOURCE_FAILURE_CODES.Unavailable,
+        }),
+      )
+      await pending
+    })
+    act(() => result.current.clearAssociationTarget())
+    expect(
+      new URL(window.location.href).searchParams.has("associationId"),
+    ).toBe(false)
+    act(() => result.current.handleSelectedAccountChange("other-account"))
+    expect(setSelectedAccount).toHaveBeenCalledWith("other-account")
+    act(() => result.current.handleAccountSummaryClick("other-account"))
+    expect(setAllAccountsFilterAccountIds).toHaveBeenCalledTimes(1)
+    act(() => result.current.handleClearAccountSummaryFilters())
+    expect(setAllAccountsFilterAccountIds).toHaveBeenLastCalledWith([])
+  })
+
+  it.each([false, true])(
+    "clears account filters with no selected account (association: %s)",
+    (hasAssociation) => {
+      const originalUrl = hasAssociation
+        ? "/options.html?associationId=missing#keys"
+        : "/options.html#keys"
+      window.history.replaceState(null, "", originalUrl)
+      const setAllAccountsFilterAccountIds = vi.fn()
+      const { result } = renderHook(() =>
+        useKeyManagementRouteCoordinator({
+          routeParams: hasAssociation
+            ? { associationId: "missing" }
+            : undefined,
+          credentialProfileLinks: [],
+          inventory: {
+            displayData: [],
+            selectedAccount: "",
+            setSelectedAccount: vi.fn(),
+            searchTerm: "",
+            setSearchTerm: vi.fn(),
+            setAllAccountsFilterAccountIds,
+          },
+        }),
+      )
+
+      act(() => result.current.handleClearAccountSummaryFilters())
+
+      expect(setAllAccountsFilterAccountIds).toHaveBeenCalledWith([])
+      expect(
+        new URL(window.location.href).searchParams.has("associationId"),
+      ).toBe(false)
+      expect(new URL(window.location.href).searchParams.has("accountId")).toBe(
+        false,
+      )
+    },
+  )
+
+  it.each(["secret", "no-secret", "failure"])(
+    "protects pending scope/navigation changes and releases after %s completion",
+    async (outcome) => {
+      const submitted = deferred<any>()
+      const facts = createFacts("workspace-default-id", "key-example")
+      const scopes = [
+        {
+          scopeKey: "workspace-default-id",
+          routeKey: "team",
+          displayName: "Team",
+          isDefault: true,
+        },
+        {
+          scopeKey: "workspace-other-id",
+          routeKey: "other",
+          displayName: "Other",
+        },
+      ]
+      const editor = {
+        fields: [],
+        initialValues: {},
+        validate: vi.fn().mockReturnValue({ valid: true }),
+        resolveDestinationScopeKey: () => scopes[0]!.scopeKey,
+        submit: vi.fn(() => submitted.promise),
+      }
+      mockNativeResourceSession(
+        vi.fn().mockResolvedValue({
+          resolveDefaultScope: vi.fn().mockResolvedValue(scopes[0]),
+          listScopes: vi.fn().mockResolvedValue(scopes),
+          openCollection: vi.fn().mockResolvedValue({
+            list: vi.fn().mockResolvedValue({ items: [] }),
+          }),
+          openCreateEditor: vi.fn().mockResolvedValue(editor),
+        }),
+      )
+      const replaceRoute = vi.fn()
+      const onCreated = vi.fn(() => {
+        // The owner protects plaintext before the secret dialog can commit.
+        if (outcome === "secret") expect(canLeaveOptionsWorkflow()).toBe(false)
+      })
+      const { result, unmount } = renderHook(
+        () =>
+          useAccountKeyResourceController({
+            accounts: [createAccount("account-example")],
+            selectedAccount: "account-example",
+            routeParams: { accountId: "account-example", workspace: "team" },
+            replaceRoute,
+            onCreated,
+          }),
+        { wrapper: StrictMode },
+      )
+      await waitFor(() => expect(result.current.selectedScope).not.toBeNull())
+      expect(canLeaveOptionsWorkflow()).toBe(true)
+      await act(async () => result.current.openCreate())
+      const editorId = result.current.editor!.editorId
+      let pending!: Promise<unknown>
+      act(() => {
+        pending = result.current.submitEditor(editorId, {})
+      })
+      expect(canLeaveOptionsWorkflow()).toBe(false)
+      await act(async () => {
+        expect(await result.current.refresh()).toBe(false)
+      })
+      expect(toastWarningMock).toHaveBeenCalledWith(
+        "common:status.processing",
+        {
+          id: "native-key-navigation",
+        },
+      )
+      replaceRoute.mockClear()
+      expect(result.current.selectScope(scopes[1]!.scopeKey)).toBe(false)
+      expect(replaceRoute).not.toHaveBeenCalled()
+      act(() => {
+        void result.current.submitEditor(editorId, {})
+      })
+      expect(editor.submit).toHaveBeenCalledTimes(1)
+      await act(async () => {
+        if (outcome === "failure")
+          submitted.reject(
+            new AccountKeyResourceError({
+              code: ACCOUNT_KEY_RESOURCE_FAILURE_CODES.Unavailable,
+            }),
+          )
+        else
+          submitted.resolve({
+            facts,
+            ...(outcome === "secret"
+              ? {
+                  createdSecret: {
+                    correlation: {
+                      kind: correlationKinds.AccountKeyResource,
+                      ref: facts.ref,
+                    },
+                    displayName: "Created key",
+                    secret: "synthetic-key",
+                    secretAvailability: "create-response-only",
+                    credential: {},
+                  },
+                }
+              : {}),
+          })
+        await pending
+      })
+      if (outcome === "secret") {
+        expect(result.current.createdSecret?.secret).toBe("synthetic-key")
+        expect(onCreated).toHaveBeenCalledTimes(1)
+        expect(canLeaveOptionsWorkflow()).toBe(false)
+        act(() => result.current.closeCreatedSecret())
+      }
+      expect(canLeaveOptionsWorkflow()).toBe(true)
+      await act(async () => {
+        expect(await result.current.refresh()).toBe(true)
+      })
+      expect(result.current.selectScope(scopes[1]!.scopeKey)).toBe(true)
+      expect(replaceRoute).toHaveBeenCalledWith({
+        accountId: "account-example",
+        workspace: "other",
+      })
+      unmount()
+      expect(canLeaveOptionsWorkflow()).toBe(true)
+    },
+  )
+
+  it.each(["rotate", "delete"] as const)(
+    "forgets the previous secret on %s even when the ID and mask don't change",
+    async (action) => {
+      const account = createAccount("account-example")
+      const facts = createFacts("default", `invalidate-${action}`)
+      const key = buildAccountKeyResourceRuntimeKey(account, {
+        ref: facts.ref,
+        label: facts.displayName,
+        secret: "",
+      })
+      const scope = {
+        scopeKey: "default",
+        routeKey: "default",
+        displayName: "Default",
+        isDefault: true,
+      }
+      const submit = vi.fn().mockResolvedValue({ facts })
+      const remove = vi.fn().mockResolvedValue(undefined)
+      mockNativeResourceSession(
+        vi.fn().mockResolvedValue({
+          resolveDefaultScope: async () => scope,
+          listScopes: async () => [scope],
+          openCollection: async () => ({
+            list: async () => ({ items: [facts] }),
+            delete: remove,
+            openEditEditor: async () => ({
+              action: editActions.Rotate,
+              fields: [],
+              initialValues: {},
+              validate: () => ({ valid: true }),
+              submit,
+            }),
+          }),
+        }),
+      )
+      const { result } = renderHook(() =>
+        useAccountKeyResourceController({
+          accounts: [account],
+          selectedAccount: account.id,
+          routeParams: { accountId: account.id },
+        }),
+      )
+      await waitFor(() => expect(result.current.rows).toHaveLength(1))
+      await accountRuntimeKeySecretCache.resolve(
+        account,
+        key,
+        async () => "before-change",
+      )
+      if (action === "rotate") {
+        await act(async () =>
+          result.current.openEdit(facts.ref, editActions.Rotate),
+        )
+        await act(async () =>
+          result.current.submitEditor(result.current.editor!.editorId, {}),
+        )
+        expect(submit).toHaveBeenCalledOnce()
+      } else {
+        act(() => result.current.openDelete(facts.ref))
+        await act(async () => {
+          expect(await result.current.confirmDelete()).toBe(true)
+        })
+        expect(remove).toHaveBeenCalledOnce()
+      }
+      expect(accountRuntimeKeySecretCache.peek(account, key)).toBeUndefined()
+    },
+  )
+
+  it("reports a competing lifecycle mutation and lets deletion retry after it settles", async () => {
+    const facts = createFacts("default", "key-example")
+    const scope = {
+      scopeKey: "default",
+      routeKey: "default",
+      displayName: "Default",
+      isDefault: true,
+    }
+    const pending = deferred<any>()
+    const submit = vi.fn(() => pending.promise)
+    const deleteKey = vi.fn().mockResolvedValue(undefined)
+    mockNativeResourceSession(
+      vi.fn().mockResolvedValue({
+        resolveDefaultScope: vi.fn().mockResolvedValue(scope),
+        listScopes: vi.fn().mockResolvedValue([scope]),
+        openCollection: vi.fn().mockResolvedValue({
+          list: vi.fn().mockResolvedValue({ items: [facts] }),
+          delete: deleteKey,
+          openEditEditor: vi.fn().mockResolvedValue({
+            action: "enable",
+            fields: [],
+            initialValues: {},
+            validate: () => ({ valid: true }),
+            submit,
+          }),
+        }),
+      }),
+    )
+    const { result } = renderHook(() =>
+      useAccountKeyResourceController({
+        accounts: [createAccount("account-example")],
+        selectedAccount: "account-example",
+        routeParams: { accountId: "account-example" },
+      }),
+    )
+    await waitFor(() => expect(result.current.rows).toHaveLength(1))
+    let enabling!: Promise<void>
+    act(() => {
+      enabling = result.current.openEdit(facts.ref, "enable")
+    })
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1))
+    act(() => {
+      result.current.openDelete(facts.ref)
+    })
+    let deletion!: Promise<boolean>
+    act(() => {
+      deletion = result.current.confirmDelete()
+    })
+    await act(async () => {
+      pending.resolve({ facts })
+      await enabling
+      await deletion
+    })
+    expect(deleteKey).not.toHaveBeenCalled()
+    expect(result.current.deleteState).toMatchObject({
+      isOpen: true,
+      isExecuting: false,
+      failure: { code: "unavailable" },
+    })
+    await act(async () => {
+      expect(await result.current.confirmDelete()).toBe(true)
+    })
+    expect(deleteKey).toHaveBeenCalledTimes(1)
+    expect(result.current.deleteState.isOpen).toBe(false)
+  })
+
+  it.each([true, false])(
+    "retains Refable model restrictions through a group change (compatible: %s)",
+    async (compatible) => {
+      const user = userEvent.setup()
+      const nextOptions = deferred<readonly ResourceFieldOption[]>()
+      const definition = createRefableKeyEditor({
+        detail: {
+          id: 1,
+          name: "Restricted key",
+          maskedKey: "sk-prefix",
+          secret: null,
+          status: 1,
+          groupId: 43,
+          groupName: "Original group",
+          groupMultiplier: 1,
+          groupBillingMode: REFABLE_GROUP_BILLING_MODES.Token,
+          modelIds: ["restricted-model"],
+          quotaLimitUsd: null,
+          usedAmountUsd: 0,
+          rpmLimit: 0,
+          concurrencyLimit: 0,
+          ipWhitelist: [],
+          expiresAt: null,
+          lastUsedAt: null,
+          createdAt: "2026-11-27T12:00:00Z",
+        },
+        groups: [
+          {
+            id: 43,
+            name: "Original group",
+            rateMultiplier: 1,
+            billingMode: REFABLE_GROUP_BILLING_MODES.Token,
+          },
+          {
+            id: 44,
+            name: "Next group",
+            rateMultiplier: 1,
+            billingMode: REFABLE_GROUP_BILLING_MODES.Token,
+          },
+        ],
+        models: [
+          {
+            name: "restricted-model",
+            displayName: "Restricted model",
+            providerType: "",
+          },
+          {
+            name: "replacement-model",
+            displayName: "Replacement model",
+            providerType: "",
+          },
+        ],
+        modelsByGroup: {
+          "43": ["restricted-model"],
+          "44": compatible ? ["restricted-model"] : ["replacement-model"],
+        },
+      })
+      const scope = {
+        scopeKey: "account",
+        routeKey: "account",
+        displayName: "Account",
+        isDefault: true,
+      }
+      const facts = {
+        ...createFacts("account", "key"),
+        ref: {
+          ...createFacts("account", "key").ref,
+          siteType: SITE_TYPES.REFABLE,
+        },
+      }
+      const submit = vi.fn().mockResolvedValue({ facts })
+      const loadOptions = vi.fn(async (fieldId, values) =>
+        values.groupId === "44"
+          ? nextOptions.promise
+          : definition.loadOptions!(fieldId, values),
+      )
+      const nativeEditor = {
+        ...definition,
+        initialValues: {
+          ...definition.initialValues,
+          groupId: "43",
+          modelIds: ["restricted-model"],
+        },
+        loadOptions,
+        submit,
+      }
+      mockNativeResourceSession(
+        vi.fn().mockResolvedValue({
+          resolveDefaultScope: vi.fn().mockResolvedValue(scope),
+          listScopes: vi.fn().mockResolvedValue([scope]),
+          openCollection: vi.fn().mockResolvedValue({
+            list: vi.fn().mockResolvedValue({ items: [facts] }),
+            openEditEditor: vi.fn().mockResolvedValue(nativeEditor),
+          }),
+        }),
+      )
+      const accounts = [
+        { ...createAccount("account-example"), siteType: SITE_TYPES.REFABLE },
+      ]
+      const Harness = () => {
+        const controller = useAccountKeyResourceController({
+          accounts,
+          selectedAccount: "account-example",
+          routeParams: { accountId: "account-example" },
+        })
+        return (
+          <>
+            <button
+              disabled={!controller.rows.length}
+              onClick={() => void controller.openEdit(facts.ref)}
+            >
+              Open restricted key
+            </button>
+            <AccountKeyResourceEditorDialog
+              editor={controller.editor}
+              onClose={controller.closeEditor}
+              onSubmit={controller.submitEditor}
+              onValuesChange={controller.setEditorValues}
+              onLoadOptions={controller.loadEditorOptions}
+            />
+          </>
+        )
+      }
+      render(<Harness />, {
+        withUserPreferencesProvider: false,
+        withThemeProvider: false,
+      })
+      const open = screen.getByRole("button", { name: "Open restricted key" })
+      await waitFor(() => expect(open).toBeEnabled())
+      await user.click(open)
+      const models = await screen.findByRole("combobox", {
+        name: "keyManagement:native.editor.refable.allowedModels",
+      })
+      await screen.findByText("Restricted model")
+      await user.click(
+        screen.getByRole("combobox", {
+          name: /keyManagement:dialog.groupLabel/,
+        }),
+      )
+      await user.click(screen.getByRole("option", { name: /^Next group/ }))
+      await waitFor(() =>
+        expect(loadOptions).toHaveBeenLastCalledWith(
+          "modelIds",
+          expect.objectContaining({
+            groupId: "44",
+            modelIds: ["restricted-model"],
+          }),
+          expect.anything(),
+        ),
+      )
+      await act(async () =>
+        nextOptions.resolve(
+          await definition.loadOptions!("modelIds", {
+            ...nativeEditor.initialValues,
+            groupId: "44",
+          }),
+        ),
+      )
+      const save = screen.getByRole("button", {
+        name: "keyManagement:native.editor.actions.save",
+      })
+      await user.click(save)
+      if (compatible) {
+        expect(submit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            groupId: "44",
+            modelIds: ["restricted-model"],
+          }),
+          expect.anything(),
+        )
+      } else {
+        expect(submit).not.toHaveBeenCalled()
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "keyManagement:native.editor.issues.unsupportedOption",
+        )
+        expect(screen.getByText("restricted-model")).toBeVisible()
+        // An unsupported restriction stays visible until the user clears it.
+        await user.click(
+          screen.getByRole("button", { name: "ui:multiSelect.cancelSelected" }),
+        )
+        await user.click(models)
+        await user.click(
+          screen.getByRole("option", { name: "Replacement model" }),
+        )
+        await user.keyboard("{Escape}")
+        await user.click(save)
+        expect(submit).toHaveBeenCalledWith(
+          expect.objectContaining({
+            groupId: "44",
+            modelIds: ["replacement-model"],
+          }),
+          expect.anything(),
+        )
+      }
+    },
+  )
+
   it.each(["throw", "wrong-action", "editable-fields"])(
     "rejects unsafe immediate-action preparation: %s",
     async (scenario) => {
@@ -402,6 +999,47 @@ describe("useAccountKeyResourceController", () => {
     ...overrides,
   })
 
+  it("preselects all Qulink models only when switching providers, including back to automatic routing", async () => {
+    const editor = createPointsKeyEditor(
+      {
+        maxPoints: 1250,
+        routes: [
+          { id: "a", asset: "free", public_code: "A", models: ["one", "two"] },
+          { id: "b", asset: "free", public_code: "B", models: ["three"] },
+        ],
+      },
+      { modelContext: { modelId: "one" } },
+    )
+    const { result } = renderRecoveryController(
+      recoverySession({ openCreateEditor: vi.fn().mockResolvedValue(editor) }),
+    )
+    await waitFor(() => expect(result.current.rows).toHaveLength(1))
+    await act(async () => result.current.openCreate())
+    const id = result.current.editor!.editorId
+    const change = async (pointsRoute: string, models: string[]) => {
+      const values = {
+        ...editor.initialValues,
+        [POINTS_KEY_FIELDS.Route]: pointsRoute,
+        [POINTS_KEY_FIELDS.Models]: models,
+      }
+      act(() => result.current.setEditorValues(id, values))
+      await act(async () =>
+        result.current.loadEditorOptions(id, POINTS_KEY_FIELDS.Models, values),
+      )
+      return result.current.editor?.values[POINTS_KEY_FIELDS.Models]
+    }
+    expect(await change(POINTS_KEY_STRATEGIES.Marketplace, ["one"])).toEqual([
+      "one",
+    ])
+    expect(await change("a", [])).toEqual(["one", "two"])
+    expect(await change("a", ["two"])).toEqual(["two"])
+    expect(await change(POINTS_KEY_STRATEGIES.Marketplace, [])).toEqual([
+      "one",
+      "three",
+      "two",
+    ])
+  })
+
   it("shows a validation exception without dispatching a mutation", async () => {
     const editor = {
       fields: [],
@@ -422,6 +1060,14 @@ describe("useAccountKeyResourceController", () => {
       result.current.submitEditor(result.current.editor!.editorId, {}),
     )
     expect(editor.submit).not.toHaveBeenCalled()
+    expect(result.current.editor?.feedback).toMatchObject({
+      code: "unexpected",
+    })
+    act(() =>
+      result.current.setEditorValues(result.current.editor!.editorId, {
+        name: "Changed",
+      }),
+    )
     expect(result.current.editor?.feedback).toMatchObject({
       code: "unexpected",
     })
@@ -513,6 +1159,56 @@ describe("useAccountKeyResourceController", () => {
       feedback: { code: "validation_failed", fieldIssues: issues },
     })
     expect(submit).not.toHaveBeenCalled()
+  })
+
+  it("clears corrected native field errors while preserving untouched validation errors", async () => {
+    const definition = createPmplanKeyEditor(["model-a"])
+    const invalid = {
+      expiry: "custom",
+      expiresAt: "2001-01-01T00:00",
+      models: ["invalid"],
+    }
+    const submit = vi.fn().mockResolvedValue({
+      facts: createFacts(recoveryScope.scopeKey, "key-created"),
+    })
+    const { result } = renderRecoveryController(
+      recoverySession({
+        openCreateEditor: vi.fn().mockResolvedValue({
+          ...definition,
+          initialValues: invalid,
+          resolveDestinationScopeKey: () => recoveryScope.scopeKey,
+          submit,
+        }),
+      }),
+    )
+    await waitFor(() => expect(result.current.rows).toHaveLength(1))
+    await act(async () => result.current.openCreate())
+    const editorId = result.current.editor!.editorId
+    await act(async () => result.current.submitEditor(editorId, invalid))
+    expect(result.current.editor?.feedback?.fieldIssues).toEqual([
+      { fieldId: "expiresAt", code: "invalid_value" },
+      { fieldId: "models", code: "unsupported_option" },
+    ])
+    const corrected = {
+      ...invalid,
+      expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    }
+    act(() => result.current.setEditorValues(editorId - 1, corrected))
+    expect(result.current.editor?.values).toEqual(invalid)
+    expect(result.current.editor?.feedback?.fieldIssues).toHaveLength(2)
+    act(() => result.current.setEditorValues(editorId, corrected))
+    expect(result.current.editor?.feedback?.fieldIssues).toEqual([
+      { fieldId: "models", code: "unsupported_option" },
+    ])
+    act(() =>
+      result.current.setEditorValues(editorId, { ...corrected, models: [] }),
+    )
+    expect(result.current.editor?.feedback).toBeNull()
+    expect(submit).not.toHaveBeenCalled()
+    await act(async () =>
+      result.current.submitEditor(editorId, { ...corrected, models: [] }),
+    )
+    expect(submit).toHaveBeenCalledOnce()
   })
 
   it.each(["partial", "rejected"])(
@@ -1337,8 +2033,7 @@ describe("useAccountKeyResourceController", () => {
     )
     await waitFor(() => expect(open).toHaveBeenCalledTimes(1))
     const firstSignal = open.mock.calls[0]?.[1]?.signal as
-      | AbortSignal
-      | undefined
+      AbortSignal | undefined
 
     rerender({ account: secondAccount })
 
@@ -1550,8 +2245,7 @@ describe("useAccountKeyResourceController", () => {
     await waitFor(() => expect(firstCollection.list).toHaveBeenCalledTimes(1))
     const firstSignal = (
       firstCollection.list.mock.calls[0]?.[1] as
-        | { signal?: AbortSignal }
-        | undefined
+        { signal?: AbortSignal } | undefined
     )?.signal
     rerender({ workspace: "second" })
     await waitFor(() => expect(secondCollection.list).toHaveBeenCalledTimes(1))
@@ -1681,8 +2375,7 @@ describe("useAccountKeyResourceController", () => {
     )
     const firstSignal = (
       firstEditor.loadOptions.mock.calls[0] as unknown as
-        | [unknown, unknown, { signal?: AbortSignal }]
-        | undefined
+        [unknown, unknown, { signal?: AbortSignal }] | undefined
     )?.[2]?.signal
     expect(result.current.selectScope(scopes[1]!.scopeKey)).toBe(true)
     expect(replaceRoute).toHaveBeenCalledWith({
@@ -2560,80 +3253,97 @@ describe("useAccountKeyResourceController", () => {
     },
   )
 
-  it("aborts obsolete editor option loads and ignores their late options", async () => {
-    const firstOptions = deferred<any>()
-    const secondOptions = deferred<any>()
-    const loadOptions = vi
-      .fn()
-      .mockImplementationOnce(() => firstOptions.promise)
-      .mockImplementationOnce(() => secondOptions.promise)
-    const scope = {
-      scopeKey: "workspace-default-id",
-      routeKey: "team",
-      displayName: "Team",
-      isDefault: true,
-    }
-    const session = {
-      resolveDefaultScope: vi.fn().mockResolvedValue(scope),
-      listScopes: vi.fn().mockResolvedValue([scope]),
-      openCollection: vi.fn().mockResolvedValue({
-        list: vi.fn().mockResolvedValue({ items: [] }),
-      }),
-      openCreateEditor: vi.fn().mockResolvedValue({
-        fields: [{ fieldId: "creator", type: "select", options: [] }],
-        initialValues: {},
-        validate: vi.fn().mockReturnValue({ valid: true }),
-        loadOptions,
-        submit: vi.fn(),
-      }),
-    }
-    mockNativeResourceSession(vi.fn().mockResolvedValue(session))
-    const { result } = renderHook(() =>
-      useAccountKeyResourceController({
-        accounts: [createAccount("account-example")],
-        selectedAccount: "account-example",
-        routeParams: { accountId: "account-example", workspace: "team" },
-      }),
-    )
-
-    await waitFor(() => expect(result.current.selectedScope).toEqual(scope))
-    await act(async () => {
-      await result.current.openCreate()
-    })
-    act(() => {
-      void result.current.loadEditorOptions(
-        result.current.editor!.editorId,
-        "creator",
-        {},
-      )
-    })
-    await waitFor(() => expect(loadOptions).toHaveBeenCalledTimes(1))
-    const firstSignal = (
-      loadOptions.mock.calls[0]?.[2] as {
-        signal?: AbortSignal
+  it.each(["select", "multi-select"] as const)(
+    "ignores late %s options after a dependency changes",
+    async (type) => {
+      const firstOptions = deferred<any>()
+      const secondOptions = deferred<any>()
+      const loadOptions = vi
+        .fn()
+        .mockImplementationOnce(() => firstOptions.promise)
+        .mockImplementationOnce(() => secondOptions.promise)
+      const scope = {
+        scopeKey: "workspace-default-id",
+        routeKey: "team",
+        displayName: "Team",
+        isDefault: true,
       }
-    )?.signal
-    act(() => {
-      void result.current.loadEditorOptions(
-        result.current.editor!.editorId,
-        "creator",
-        {},
+      const session = {
+        resolveDefaultScope: vi.fn().mockResolvedValue(scope),
+        listScopes: vi.fn().mockResolvedValue([scope]),
+        openCollection: vi.fn().mockResolvedValue({
+          list: vi.fn().mockResolvedValue({ items: [] }),
+        }),
+        openCreateEditor: vi.fn().mockResolvedValue({
+          fields: [
+            {
+              fieldId: "creator",
+              type,
+              options: [],
+              optionLoader: {
+                dependsOn: ["scope"],
+                selectAllOnDependencyChange: type === "multi-select",
+              },
+            },
+          ],
+          initialValues: {},
+          validate: vi.fn().mockReturnValue({ valid: true }),
+          loadOptions,
+          submit: vi.fn(),
+        }),
+      }
+      mockNativeResourceSession(vi.fn().mockResolvedValue(session))
+      const { result } = renderHook(() =>
+        useAccountKeyResourceController({
+          accounts: [createAccount("account-example")],
+          selectedAccount: "account-example",
+          routeParams: { accountId: "account-example", workspace: "team" },
+        }),
       )
-    })
-    await waitFor(() => expect(loadOptions).toHaveBeenCalledTimes(2))
-    expect(firstSignal?.aborted).toBe(true)
 
-    await act(async () => {
-      firstOptions.resolve([{ value: "late" }])
-      secondOptions.resolve([{ value: "current" }])
-    })
+      await waitFor(() => expect(result.current.selectedScope).toEqual(scope))
+      await act(async () => {
+        await result.current.openCreate()
+      })
+      act(() => {
+        void result.current.loadEditorOptions(
+          result.current.editor!.editorId,
+          "creator",
+          { scope: "first" },
+        )
+      })
+      await waitFor(() => expect(loadOptions).toHaveBeenCalledTimes(1))
+      const firstSignal = (
+        loadOptions.mock.calls[0]?.[2] as {
+          signal?: AbortSignal
+        }
+      )?.signal
+      act(() => {
+        void result.current.loadEditorOptions(
+          result.current.editor!.editorId,
+          "creator",
+          { scope: "second" },
+        )
+      })
+      await waitFor(() => expect(loadOptions).toHaveBeenCalledTimes(2))
+      expect(firstSignal?.aborted).toBe(true)
 
-    await waitFor(() =>
-      expect(result.current.editor?.optionsByField.creator).toEqual([
-        { value: "current" },
-      ]),
-    )
-  })
+      await act(async () => {
+        firstOptions.resolve([{ value: "late" }])
+        secondOptions.resolve([{ value: "current" }, { value: "second" }])
+      })
+
+      await waitFor(() =>
+        expect(result.current.editor?.optionsByField.creator).toEqual([
+          { value: "current" },
+          { value: "second" },
+        ]),
+      )
+      expect(result.current.editor?.values.creator).toEqual(
+        type === "multi-select" ? ["current", "second"] : undefined,
+      )
+    },
+  )
 
   it("does not apply late options from an editor replaced by a new session", async () => {
     const staleOptions = deferred<any>()
@@ -2690,8 +3400,7 @@ describe("useAccountKeyResourceController", () => {
     await waitFor(() => expect(firstEditor.loadOptions).toHaveBeenCalledOnce())
     const staleSignal = (
       firstEditor.loadOptions.mock.calls[0] as unknown as
-        | [unknown, unknown, { signal?: AbortSignal }]
-        | undefined
+        [unknown, unknown, { signal?: AbortSignal }] | undefined
     )?.[2]?.signal
 
     await act(async () => result.current.openCreate())
@@ -2933,8 +3642,7 @@ describe("useAccountKeyResourceController", () => {
     const signal = (
       (
         loadOptions.mock.calls[0] as unknown as
-          | [unknown, unknown, { signal?: AbortSignal }]
-          | undefined
+          [unknown, unknown, { signal?: AbortSignal }] | undefined
       )?.[2] as { signal?: AbortSignal } | undefined
     )?.signal
 
@@ -2947,9 +3655,15 @@ describe("useAccountKeyResourceController", () => {
     const openedScopes: string[] = []
     let active = 0
     let maximumActive = 0
-    const accounts = Array.from({ length: 6 }, (_, index) =>
-      createAccount(`account-${index + 1}`),
-    )
+    const accounts = Array.from({ length: 33 }, (_, index) => ({
+      ...createAccount(`account-${index + 1}`),
+      baseUrl: `https://site-${index}.example.invalid`,
+    }))
+    // A second account on the first origin must wait behind every queued site.
+    accounts.splice(1, 0, {
+      ...createAccount("repeat"),
+      baseUrl: "https://site-0.example.invalid/path",
+    })
     const openNativeResources = vi.fn((input: any) =>
       Promise.resolve({
         resolveDefaultScope: vi.fn().mockResolvedValue({
@@ -2984,11 +3698,270 @@ describe("useAccountKeyResourceController", () => {
     )
 
     await waitFor(() => expect(openedScopes).toHaveLength(accounts.length))
-    expect(openedScopes).toEqual(
-      accounts.map((account) => `scope-${account.id}`),
-    )
-    expect(maximumActive).toBeLessThanOrEqual(4)
+    expect(openedScopes).toEqual([
+      ...accounts
+        .filter((account) => account.id !== "repeat")
+        .map((account) => `scope-${account.id}`),
+      "scope-repeat",
+    ])
+    expect(maximumActive).toBe(32)
   })
+
+  function setupInventoryPages(ids: string[], deleteKey?: () => Promise<void>) {
+    const accounts = ids.map(createAccount)
+    const pages = ids.map(() =>
+      deferred<{ items: ReturnType<typeof createFacts>[] }>(),
+    )
+    mockNativeResourceSession(
+      vi.fn(async ({ account }: { account: { id: string } }) => ({
+        resolveDefaultScope: async () => ({
+          scopeKey: "default",
+          routeKey: "default",
+          displayName: "Default",
+          isDefault: true,
+        }),
+        openCollection: async () => ({
+          list: () => atIndex(pages, ids.indexOf(account.id)).promise,
+          delete: deleteKey,
+        }),
+      })),
+    )
+    const settle = async (index: number) => {
+      const facts = createFacts("default", "key")
+      facts.ref.accountId = atIndex(ids, index)
+      await act(async () => {
+        atIndex(pages, index).resolve({ items: [facts] })
+      })
+    }
+    return { accounts, pages, settle }
+  }
+
+  it("keeps a settled removal when another refresh interrupts the batch and fails", async () => {
+    const ids = ["first", "target", "last"]
+    const original = setupInventoryPages(ids)
+    const { result } = renderHook(() =>
+      useAccountKeyResourceController({
+        accounts: original.accounts,
+        selectedAccount: KEY_MANAGEMENT_ALL_ACCOUNTS_VALUE,
+      }),
+    )
+    for (const i of [0, 1, 2]) await original.settle(i)
+    const removed = atIndex(result.current.rows, 1).ref
+    vi.useFakeTimers()
+    try {
+      const refresh = setupInventoryPages(ids)
+      await act(async () => {
+        void result.current.refresh()
+      })
+      await refresh.settle(0)
+      await act(async () => atIndex(refresh.pages, 1).resolve({ items: [] }))
+      // Consumers such as a pending batch import must see the removal now.
+      expect(result.current.rows.map((row) => row.ref)).not.toContainEqual(
+        removed,
+      )
+      const next = setupInventoryPages(ids)
+      await act(async () => {
+        void result.current.refresh()
+      })
+      await next.settle(0)
+      await act(async () =>
+        atIndex(next.pages, 1).reject(new Error("Unavailable")),
+      )
+      await next.settle(2)
+      expect(result.current.isLoading).toBe(false)
+      expect(result.current.progress.error).toBe(1)
+      expect(result.current.rows.map((row) => row.ref)).not.toContainEqual(
+        removed,
+      )
+      expect(result.current.openDelete(removed)).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps a newer uncertain delete locked when an earlier inventory batch publishes", async () => {
+    const deletion = deferred<void>()
+    const deleteKey = vi.fn(() => deletion.promise)
+    const original = setupInventoryPages(["target"], deleteKey)
+    const { result, rerender } = renderHook(
+      (accounts) =>
+        useAccountKeyResourceController({
+          accounts,
+          selectedAccount: KEY_MANAGEMENT_ALL_ACCOUNTS_VALUE,
+        }),
+      { initialProps: original.accounts },
+    )
+    await original.settle(0)
+    const ref = atIndex(result.current.rows, 0).ref
+    act(() => {
+      expect(result.current.openDelete(ref)).toBe(true)
+    })
+    let pending!: Promise<unknown>
+    await act(async () => {
+      pending = result.current.confirmDelete()
+    })
+    expect(deleteKey).toHaveBeenCalledOnce()
+
+    const replacement = setupInventoryPages(["first", "target", "last"])
+    vi.useFakeTimers()
+    try {
+      rerender(replacement.accounts)
+      await replacement.settle(0)
+      await replacement.settle(1)
+      expect(result.current.settledAccountIds).toEqual(["first"])
+      await act(async () => {
+        deletion.reject(
+          new AccountKeyResourceError({
+            code: ACCOUNT_KEY_RESOURCE_FAILURE_CODES.MutationStateUncertain,
+          }),
+        )
+        await pending
+      })
+      await replacement.settle(2)
+      expect(result.current.isLoading).toBe(false)
+      expect(result.current.rows.map((row) => row.ref)).toContainEqual(ref)
+      act(() => {
+        expect(result.current.openDelete(ref)).toBe(false)
+      })
+      await act(async () => result.current.refresh())
+      act(() => {
+        expect(result.current.openDelete(ref)).toBe(true)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("skips an aborted account without reporting a failed key read", async () => {
+    const { accounts, pages, settle } = setupInventoryPages([
+      "cancelled",
+      "healthy",
+    ])
+    const { result } = renderHook(() =>
+      useAccountKeyResourceController({
+        accounts,
+        selectedAccount: KEY_MANAGEMENT_ALL_ACCOUNTS_VALUE,
+      }),
+    )
+    await act(async () =>
+      atIndex(pages, 0).reject(
+        new AccountKeyResourceError({
+          code: ACCOUNT_KEY_RESOURCE_FAILURE_CODES.Aborted,
+        }),
+      ),
+    )
+    await settle(1)
+    expect(result.current.settledAccountIds).toEqual(["healthy"])
+    expect(result.current.progress.error).toBe(0)
+    expect(result.current.isLoading).toBe(false)
+  })
+
+  it("batches early empty and failed retries but shows the first recovered key immediately", async () => {
+    const ids = ["healthy", "empty", "failed", "recovered", "last"]
+    const { accounts, pages, settle } = setupInventoryPages(ids)
+    const { result } = renderHook(() =>
+      useAccountKeyResourceController({
+        accounts,
+        selectedAccount: KEY_MANAGEMENT_ALL_ACCOUNTS_VALUE,
+      }),
+    )
+    await settle(0)
+    for (const page of pages.slice(1)) {
+      await act(async () => page.reject(new Error("Unavailable")))
+    }
+    expect(result.current.progress.error).toBe(4)
+    const retry = setupInventoryPages(ids.slice(1))
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        void result.current.retryFailed()
+      })
+      await act(async () => atIndex(retry.pages, 0).resolve({ items: [] }))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(99)
+      })
+      await act(async () =>
+        atIndex(retry.pages, 1).reject(new Error("Unavailable")),
+      )
+      expect(result.current.settledAccountIds).toEqual(["healthy"])
+      expect(result.current.progress.error).toBe(0)
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1)
+      })
+      expect(result.current.settledAccountIds).toEqual(ids.slice(0, 3))
+      expect(result.current.progress.error).toBe(1)
+      await retry.settle(2)
+      expect(result.current.rows.map((row) => row.ref.accountId)).toEqual([
+        "healthy",
+        "recovered",
+      ])
+      await retry.settle(3)
+      expect(result.current.isLoading).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([{ cancel: false }, { cancel: true }])(
+    "shows the first key promptly and coalesces burst results (cancel=$cancel)",
+    async ({ cancel }) => {
+      const { accounts, settle } = setupInventoryPages([
+        "one",
+        "two",
+        "three",
+        "four",
+        "five",
+      ])
+      vi.useFakeTimers()
+      try {
+        const { result, rerender } = renderHook(
+          (selectedAccount: string) =>
+            useAccountKeyResourceController({
+              accounts,
+              selectedAccount,
+            }),
+          { initialProps: String(KEY_MANAGEMENT_ALL_ACCOUNTS_VALUE) },
+        )
+        await settle(0)
+        expect(result.current.rows).toHaveLength(1)
+        // A slow first paint can occupy more than an entire update interval.
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(200)
+        })
+        await settle(1)
+        await settle(2)
+        expect(result.current.rows).toHaveLength(1)
+        expect(result.current.progress.loaded).toBe(1)
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(250)
+        })
+        expect(result.current.rows).toHaveLength(3)
+        expect(result.current.settledAccountIds).toEqual([
+          "one",
+          "two",
+          "three",
+        ])
+        expect(result.current.progress.loading).toBe(2)
+        await settle(3)
+        if (cancel) {
+          rerender("")
+          await settle(4)
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(250)
+          })
+          expect(result.current.rows).toEqual([])
+          expect(result.current.settledAccountIds).toEqual([])
+          expect(result.current.progress.total).toBe(0)
+          return
+        }
+        await settle(4)
+        expect(result.current.rows).toHaveLength(5)
+        expect(result.current.isLoading).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
 
   it("isolates all-account failures and reports completion progress", async () => {
     const finalList = deferred<any>()
@@ -3090,6 +4063,61 @@ describe("useAccountKeyResourceController", () => {
       "account-one",
       "account-failed",
     ])
+  })
+
+  it("does not cancel a pending native edit when retrying another account's inventory", async () => {
+    const submitted = deferred<any>()
+    const facts = createFacts("scope", "key")
+    const updatedFacts = { ...facts, displayName: "Updated key" }
+    const editor = {
+      fields: [],
+      initialValues: {},
+      validate: () => ({ valid: true }),
+      submit: vi.fn(() => submitted.promise),
+    }
+    const open = vi.fn(async (input: { account: { id: string } }) => {
+      if (input.account.id === "failed") throw new Error("Unavailable account")
+      return {
+        resolveDefaultScope: vi.fn().mockResolvedValue({
+          scopeKey: "scope",
+          routeKey: "default",
+          displayName: "Default",
+          isDefault: true,
+        }),
+        openCollection: vi.fn().mockResolvedValue({
+          list: vi.fn().mockResolvedValue({ items: [facts] }),
+          openEditEditor: vi.fn().mockResolvedValue(editor),
+        }),
+      }
+    })
+    mockNativeResourceSession(open)
+    const { result } = renderHook(() =>
+      useAccountKeyResourceController({
+        accounts: [createAccount("account-example"), createAccount("failed")],
+        selectedAccount: KEY_MANAGEMENT_ALL_ACCOUNTS_VALUE,
+      }),
+    )
+    await waitFor(() => expect(result.current.progress.error).toBe(1))
+    await act(async () => result.current.openEdit(facts.ref))
+    let pending!: Promise<unknown>
+    act(() => {
+      pending = result.current.submitEditor(result.current.editor!.editorId, {})
+    })
+    const callsWhilePending = open.mock.calls.length
+    await act(async () => {
+      expect(await result.current.retryFailed()).toBe(false)
+    })
+    expect(open).toHaveBeenCalledTimes(callsWhilePending)
+    expect(result.current.editor).not.toBeNull()
+    await act(async () => {
+      submitted.resolve({ facts: updatedFacts })
+      await pending
+    })
+    expect(result.current.rows).toEqual([updatedFacts])
+    await act(async () => result.current.retryFailed())
+    expect(open).toHaveBeenCalledTimes(callsWhilePending + 1)
+    expect(result.current.rows).toEqual([updatedFacts])
+    expect(editor.submit).toHaveBeenCalledOnce()
   })
 
   it("retries only failed accounts while retaining healthy rows and progress", async () => {
@@ -3511,10 +4539,11 @@ describe("useAccountKeyResourceController", () => {
     },
   )
 
-  it("drains cursors and applies controlled search and status filters", async () => {
+  it("drains cursors and filters the accepted inventory without reloading", async () => {
     const first = createFacts("workspace-default-id", "key-first")
     const second = {
       ...createFacts("workspace-default-id", "key-second"),
+      runtimeSecret: "sk-second-private-key-1234",
       status: "disabled" as const,
     }
     const list = vi
@@ -3563,9 +4592,10 @@ describe("useAccountKeyResourceController", () => {
     expect(result.current.rows.map((row) => row.ref.resourceId)).toEqual([
       "key-second",
     ])
-    act(() => result.current.setSearch("does-not-match"))
-    await waitFor(() => expect(list).toHaveBeenCalledTimes(3))
-    expect(list.mock.calls[2]?.[0]).toEqual({ search: "does-not-match" })
+    act(() => result.current.setSearch("second-private-key"))
+    expect(result.current.rows).toEqual([second])
+    act(() => result.current.setSearch("••••"))
+    expect(list).toHaveBeenCalledTimes(2)
     expect(result.current.rows).toEqual([])
   })
 
@@ -5365,6 +6395,16 @@ describe("useAccountKeyResourceController", () => {
       }),
     )
     await waitFor(() => expect(result.current.rows).toHaveLength(1))
+    const key = buildAccountKeyResourceRuntimeKey(account, {
+      ref: facts.ref,
+      label: facts.displayName,
+      secret: "",
+    })
+    await accountRuntimeKeySecretCache.resolve(
+      account,
+      key,
+      async () => "before-revoke",
+    )
     act(() => {
       expect(result.current.openRevoke(facts.ref)).toBe(true)
     })
@@ -5372,6 +6412,7 @@ describe("useAccountKeyResourceController", () => {
       expect(await result.current.confirmDelete()).toBe(true)
     })
     expect(collection.revoke).toHaveBeenCalledTimes(1)
+    expect(accountRuntimeKeySecretCache.peek(account, key)).toBeUndefined()
     expect(collection.delete).not.toHaveBeenCalled()
     expect(result.current.rows[0]!.status).toBe("disabled")
     expect(result.current.rows).toHaveLength(1)
@@ -5874,6 +6915,7 @@ describe("useAccountKeyResourceController", () => {
     await waitFor(() => expect(editor.submit).toHaveBeenCalledTimes(1))
     rerender({ selectedAccount: "account-two" })
     await waitFor(() => expect(result.current.createdSecret).toBeNull())
+    expect(canLeaveOptionsWorkflow()).toBe(true)
     await act(async () => {
       submitted.resolve({
         facts,
@@ -6078,10 +7120,11 @@ describe("useAccountKeyResourceController", () => {
     await waitFor(() => expect(editor.submit).toHaveBeenCalledTimes(1))
     const signal = (
       editor.submit.mock.calls[0] as unknown as
-        | [unknown, { signal?: AbortSignal }]
-        | undefined
+        [unknown, { signal?: AbortSignal }] | undefined
     )?.[1]?.signal
+    expect(canLeaveOptionsWorkflow()).toBe(false)
     unmount()
+    expect(canLeaveOptionsWorkflow()).toBe(true)
     expect(signal?.aborted).toBe(true)
     await act(async () => submitted.resolve({}))
   })
@@ -6148,7 +7191,9 @@ describe("useAccountKeyResourceController", () => {
     await waitFor(() => expect(second.result.current.isLoading).toBe(false))
     expect(second.result.current.createdSecret).toBeNull()
 
+    expect(canLeaveOptionsWorkflow()).toBe(false)
     first.unmount()
+    expect(canLeaveOptionsWorkflow()).toBe(true)
 
     expect(second.result.current.createdSecret).toBeNull()
   })
@@ -6219,9 +7264,7 @@ describe("useAccountKeyResourceController", () => {
     act(() => result.current.closeCreatedSecret())
     act(() => result.current.setSearch("different"))
     await waitFor(() => expect(result.current.search).toBe("different"))
-    await waitFor(() =>
-      expect(list.mock.calls.length).toBeGreaterThan(callsWhileSecretIsOpen),
-    )
+    expect(list).toHaveBeenCalledTimes(callsWhileSecretIsOpen)
     const callsAfterClose = list.mock.calls.length
     await act(async () => result.current.refresh())
     expect(list.mock.calls.length).toBeGreaterThan(callsAfterClose)

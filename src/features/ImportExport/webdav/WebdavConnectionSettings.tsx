@@ -2,6 +2,7 @@ import { Plug } from "lucide-react"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
+import { FieldHelpPopover } from "~/components/FieldHelpPopover"
 import { SegmentedControl } from "~/components/SegmentedControl"
 import {
   BodySmall,
@@ -14,7 +15,6 @@ import {
 } from "~/components/ui"
 import { ProductAnalyticsScope } from "~/contexts/ProductAnalyticsScopeContext"
 import { CloudSyncEncryptionSettings } from "~/features/ImportExport/cloudSync/CloudSyncEncryptionSettings"
-import { FieldHelpPopover } from "~/features/ImportExport/components/FieldHelpPopover"
 import { WEBDAV_TARGET_IDS } from "~/features/ImportExport/searchTargets"
 import type { WebdavConfigState } from "~/features/ImportExport/webdav/useWebdavConfig"
 import { webDavSettingsSurface } from "~/features/ImportExport/webdav/webDavAnalytics"
@@ -54,9 +54,9 @@ export function WebdavConnectionSettings({
   return (
     <>
       <CardHeader>
-        <div className="gap-y-density-2 flex items-center gap-x-2">
+        <div className="flex items-center gap-x-2 gap-y-density-2">
           <Plug
-            className="text-theme-600 dark:text-theme-400 size-5"
+            className="size-5 text-theme-600 dark:text-theme-400"
             aria-hidden="true"
           />
           <CardTitle className="m-0 text-base">
@@ -106,10 +106,10 @@ export function WebdavConnectionSettings({
             </div>
 
             {provider === CLOUD_SYNC_PROVIDERS.GITHUB_GIST ? (
-              <div className="gap-y-density-4 grid grid-cols-1 gap-x-4 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-x-4 gap-y-density-4 md:grid-cols-2">
                 <FormField
                   label={
-                    <span className="gap-y-density-1 inline-flex items-center gap-x-1">
+                    <span className="inline-flex items-center gap-x-1 gap-y-density-1">
                       {t("webdav.gist.token")}
                       <FieldHelpPopover
                         label={t("webdav.gist.token")}
@@ -172,7 +172,7 @@ export function WebdavConnectionSettings({
                 </FormField>
               </div>
             ) : (
-              <div className="gap-y-density-4 grid grid-cols-1 gap-x-4 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-x-4 gap-y-density-4 md:grid-cols-2">
                 <div className="md:col-span-2">
                   <FormField
                     label={t("webdav.webdavUrl")}
@@ -262,7 +262,7 @@ export function WebdavConnectionSettings({
           featureId={PRODUCT_ANALYTICS_FEATURE_IDS.WebDavSync}
           surfaceId={webDavSettingsSurface}
         >
-          <div className="border-border gap-y-density-3 pt-density-4 flex flex-wrap items-center gap-x-3 border-t">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-density-3 border-t border-border pt-density-4">
             <Button
               id={WEBDAV_TARGET_IDS.testConnection}
               onClick={handleTestConnection}
@@ -298,7 +298,7 @@ export function WebdavConnectionSettings({
                   </a>
                 </Button>
               )}
-            <div className="gap-y-density-3 flex flex-wrap gap-x-3 sm:ml-auto">
+            <div className="flex flex-wrap gap-x-3 gap-y-density-3 sm:ml-auto">
               {backupActions}
             </div>
           </div>

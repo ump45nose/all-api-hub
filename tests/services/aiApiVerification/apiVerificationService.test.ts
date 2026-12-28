@@ -1,10 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 // Use shared API type constants to keep test inputs aligned with supported values.
-import {
-  API_TYPES,
-  runApiVerificationProbe,
-} from "~/services/verification/aiApiVerification"
+import { API_TYPES } from "~/services/verification/aiApiVerification"
+import { runApiVerificationProbe } from "~/services/verification/aiApiVerification/apiVerificationService"
 import { runApiVerificationTestSuite } from "~~/tests/test-utils/apiVerificationSuite"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 
@@ -15,15 +13,39 @@ const mockFetchGoogleModelIds = vi.fn()
 vi.mock("~/services/aiApi/openaiCompatible", () => ({
   fetchOpenAICompatibleModelIds: (...args: any[]) =>
     mockFetchOpenAICompatibleModelIds(...args),
+  discoverOpenAICompatibleModels: async (...args: any[]) => ({
+    models: (await mockFetchOpenAICompatibleModelIds(...args)).map(
+      (id: string) => ({ id }),
+    ),
+    resolvedBaseUrl: args[0].baseUrl,
+  }),
 }))
 
 vi.mock("~/services/aiApi/anthropic", () => ({
   fetchAnthropicModelIds: (...args: any[]) =>
     mockFetchAnthropicModelIds(...args),
+  discoverAnthropicModels: async (...args: any[]) => ({
+    models: (await mockFetchAnthropicModelIds(...args)).map((id: string) => ({
+      id,
+    })),
+    pagesFetched: 1,
+    truncated: false,
+    droppedInvalidCount: 0,
+    deduplicatedCount: 0,
+  }),
 }))
 
 vi.mock("~/services/aiApi/google", () => ({
   fetchGoogleModelIds: (...args: any[]) => mockFetchGoogleModelIds(...args),
+  discoverGoogleModels: async (...args: any[]) => ({
+    models: (await mockFetchGoogleModelIds(...args)).map((id: string) => ({
+      id,
+    })),
+    pagesFetched: 1,
+    truncated: false,
+    droppedInvalidCount: 0,
+    deduplicatedCount: 0,
+  }),
 }))
 
 const mockGenerateText = vi.fn()
@@ -71,6 +93,44 @@ describe("apiVerificationService", () => {
     mockFetchAnthropicModelIds.mockReset()
     mockFetchGoogleModelIds.mockReset()
     mockGenerateText.mockReset()
+  })
+
+  it("retains sanitized generation evidence with the accepted result", async () => {
+    mockGenerateText.mockResolvedValue({
+      text: "OK",
+      steps: [
+        {
+          content: [
+            {
+              type: "reasoning",
+              text: "Choose OK without exposing fixture-secret",
+            },
+            { type: "text", text: "OK" },
+          ],
+        },
+      ],
+    })
+    const result = await runApiVerificationProbe({
+      probeId: "text-generation",
+      mode: "non-streaming",
+      modelId: "model",
+      apiType: API_TYPES.OPENAI_COMPATIBLE,
+      baseUrl: "https://example.com",
+      apiKey: "fixture-secret",
+    })
+    expect(result).toMatchObject({
+      status: "pass",
+      generation: {
+        parts: [
+          { type: "reasoning", text: expect.stringContaining("Choose OK") },
+          { type: "text", text: "OK" },
+        ],
+      },
+    })
+    expect(JSON.stringify(result)).not.toContain("fixture-secret")
+    const { toPersistedProbeSummary } =
+      await import("~/services/verification/verificationResultHistory/utils")
+    expect(toPersistedProbeSummary(result)).not.toHaveProperty("generation")
   })
 
   it("runs openai-compatible suite successfully", async () => {
@@ -240,7 +300,7 @@ describe("apiVerificationService", () => {
       expect(tools?.status).toBe("fail")
       for (const result of report.results) {
         expect(result.mode).toBe(
-          result.id === "models" ? undefined : mode ?? "streaming",
+          result.id === "models" ? undefined : (mode ?? "streaming"),
         )
       }
       expect(mockGenerateText).not.toHaveBeenCalled()
@@ -464,6 +524,61 @@ describe("apiVerificationService", () => {
     expect(result.status).toBe("fail")
     expect(result.summary).not.toContain("secret")
     expect(result.summary).toContain("[REDACTED]")
+  })
+
+  it.each([
+    {
+      name: "timeout",
+      error: Object.assign(new Error("Request timed out"), {
+        name: "TimeoutError",
+      }),
+      failureKind: "timeout",
+      summaryKey: "verifyDialog.summaries.requestTimedOut",
+    },
+    {
+      name: "network failure",
+      error: new TypeError("Failed to fetch"),
+      failureKind: "network",
+    },
+    {
+      name: "upstream failure",
+      error: Object.assign(new Error("Internal Server Error"), { status: 500 }),
+      failureKind: "upstream",
+      inferredHttpStatus: 500,
+    },
+    {
+      name: "malformed HTTP 200 response",
+      error: Object.assign(new SyntaxError("Invalid response format"), {
+        response: { status: 200 },
+      }),
+      failureKind: "malformed",
+      inferredHttpStatus: undefined,
+    },
+  ])("classifies a models probe $name", async (scenario) => {
+    mockFetchOpenAICompatibleModelIds.mockRejectedValueOnce(scenario.error)
+
+    const result = await runApiVerificationProbe({
+      baseUrl: "https://example.com/v1",
+      apiKey: "secret",
+      apiType: API_TYPES.OPENAI,
+      probeId: "models",
+    })
+
+    expect(result.status).toBe("fail")
+    expect(result.output).toMatchObject({ failureKind: scenario.failureKind })
+    if ("summaryKey" in scenario) {
+      expect(result.summaryKey).toBe(scenario.summaryKey)
+    }
+    if ("inferredHttpStatus" in scenario) {
+      if (scenario.inferredHttpStatus === undefined) {
+        expect(result.output).not.toHaveProperty("inferredHttpStatus")
+      } else {
+        expect(result.output).toHaveProperty(
+          "inferredHttpStatus",
+          scenario.inferredHttpStatus,
+        )
+      }
+    }
   })
 
   it("returns unsupported for web-search probe on anthropic apiType", async () => {

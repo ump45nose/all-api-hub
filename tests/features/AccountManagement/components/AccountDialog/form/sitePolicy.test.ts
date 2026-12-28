@@ -1,19 +1,21 @@
 import { describe, expect, it, vi } from "vitest"
 
-import { SITE_TYPES } from "~/constants/siteType"
+import { ACCOUNT_SITE_TYPE_VALUES, SITE_TYPES } from "~/constants/siteType"
 import {
   buildSub2ApiAuthFromAccountDialogDraft,
   getAccountDialogSitePolicy,
   normalizeAccountDialogDraftForSitePolicy,
   shouldAutoImportCookieAuthForAccountDialogSite,
-  shouldDeferAccountSaveSuccessForAccountDialogSite,
+  shouldProvisionOnAccountAdd,
 } from "~/features/AccountManagement/components/AccountDialog/form/sitePolicy"
 import {
   createEmptyAccountDialogDraft,
   type AccountDialogDraft,
 } from "~/features/AccountManagement/components/AccountDialog/models"
+import { getAccountSiteProductProfile } from "~/services/accounts/accountSiteProfile"
+import { normalizeAccountSiteProfileUrlForStorage } from "~/services/accounts/accountSiteProfile/urls"
+import { getAccountFormIssues } from "~/services/accounts/editing/accountFormValidation"
 import { AuthTypeEnum } from "~/types"
-import { ACCOUNT_KEY_AUTO_PROVISION_MODES } from "~/types/accountKeyAutoProvisioning"
 
 function createDraft(
   overrides: Partial<AccountDialogDraft> = {},
@@ -39,6 +41,188 @@ function createDraft(
 }
 
 describe("Account Dialog site policy", () => {
+  const foreignUrl = "https://other.example"
+  const pinnedCookieSites = ACCOUNT_SITE_TYPE_VALUES.filter((siteType) => {
+    const { auth } = getAccountSiteProductProfile(siteType)
+    return (
+      auth.allowedAuthTypes.includes(AuthTypeEnum.Cookie) &&
+      auth.supportsStoredCookie !== false &&
+      normalizeAccountSiteProfileUrlForStorage({
+        siteType,
+        url: foreignUrl,
+      }) !== foreignUrl
+    )
+  })
+
+  it.each(pinnedCookieSites)(
+    "only imports and saves Cookies from the persisted origin for %s",
+    (siteType) => {
+      const origin = normalizeAccountSiteProfileUrlForStorage({
+        siteType,
+        url: foreignUrl,
+      })
+      const draft = createDraft({ siteType, exchangeRate: "7" })
+      const sameOrigin = origin + ":443/profile"
+      expect(
+        getAccountDialogSitePolicy(siteType, sameOrigin).allowCookieAutoImport,
+      ).toBe(true)
+      expect(getAccountFormIssues({ ...draft, url: sameOrigin })).toEqual([])
+      for (const url of [
+        foreignUrl,
+        origin + ":8443",
+        origin.replace("https:", "http:"),
+      ]) {
+        expect(
+          getAccountDialogSitePolicy(siteType, url).allowCookieAutoImport,
+        ).toBe(false)
+        expect(getAccountFormIssues({ ...draft, url })).toContainEqual({
+          field: "cookie",
+          kind: "invalid",
+        })
+      }
+    },
+  )
+
+  it("keeps Krill's redirect host usable without transferring a Cookie to its console", () => {
+    const siteType = SITE_TYPES.KRILL
+    const url = "https://www.krill-ai.net"
+    const draft = createDraft({ siteType, exchangeRate: "7" })
+    expect(
+      getAccountDialogSitePolicy(siteType, url).allowCookieAutoImport,
+    ).toBe(false)
+    expect(getAccountFormIssues({ ...draft, url })).toContainEqual({
+      field: "cookie",
+      kind: "invalid",
+    })
+    expect(
+      getAccountFormIssues({ ...draft, url, cookieAuthSessionCookie: "" }),
+    ).toEqual([])
+  })
+
+  it("keeps Cookie import and validation on a self-hosted New API URL", () => {
+    const siteType = SITE_TYPES.NEW_API
+    const url = "https://gateway.example:8443/console"
+    expect(
+      getAccountDialogSitePolicy(siteType, url).allowCookieAutoImport,
+    ).toBe(true)
+    expect(
+      getAccountFormIssues({
+        ...createDraft({ siteType, exchangeRate: "7" }),
+        url,
+      }),
+    ).toEqual([])
+  })
+
+  it("never imports a foreign Cookie for the fixed WorkBuddy console", () => {
+    const siteType = SITE_TYPES.WORKBUDDY
+    const policy = getAccountDialogSitePolicy(siteType, "https://other.example")
+    expect(policy).toMatchObject({
+      canonicalSiteUrl: "https://www.workbuddy.cn",
+      lockSiteUrl: true,
+      allowCookieAutoImport: false,
+    })
+    expect(
+      normalizeAccountDialogDraftForSitePolicy({
+        policy,
+        draft: createDraft({
+          siteType,
+          cookieAuthSessionCookie: "session=foreign",
+        }),
+      }).cookieAuthSessionCookie,
+    ).toBe("")
+  })
+  it("does not ask a personal WorkBuddy account for a currency conversion on manual entry or recovery", () => {
+    const siteType = SITE_TYPES.WORKBUDDY
+    const policy = getAccountDialogSitePolicy(
+      siteType,
+      "https://www.workbuddy.cn",
+    )
+    const draft = createDraft({
+      siteType,
+      exchangeRate: "",
+      authType: AuthTypeEnum.AccessToken,
+    })
+    const normalized = normalizeAccountDialogDraftForSitePolicy({
+      policy,
+      draft,
+    })
+    expect(normalized.authType).toBe(AuthTypeEnum.Cookie)
+    expect(Number(normalized.exchangeRate)).toBeGreaterThan(0)
+    expect(
+      normalizeAccountDialogDraftForSitePolicy({
+        policy,
+        draft: { ...normalized, exchangeRate: "8" },
+      }).exchangeRate,
+    ).toBe("8")
+  })
+  it.each([SITE_TYPES.UNKNOWN, SITE_TYPES.SUB2API])(
+    "keeps Luna Cookie sessions browser-owned for %s",
+    (siteType) => {
+      const url = "https://luna-ai.shop/points"
+      const policy = getAccountDialogSitePolicy(
+        siteType,
+        url,
+        undefined,
+        AuthTypeEnum.Cookie,
+      )
+      expect(policy).toMatchObject({
+        usesBrowserCookieSession: true,
+        allowCookieAuthSession: true,
+        allowCookieAutoImport: false,
+        allowSub2ApiRefreshTokenState: false,
+      })
+      const draft = createDraft({ siteType })
+      expect(
+        buildSub2ApiAuthFromAccountDialogDraft({ policy, draft }),
+      ).toBeUndefined()
+      expect(
+        normalizeAccountDialogDraftForSitePolicy({ policy, draft }),
+      ).toMatchObject({
+        authType: AuthTypeEnum.Cookie,
+        cookieAuthSessionCookie: "",
+        sub2apiUseRefreshToken: false,
+        sub2apiRefreshToken: "",
+        sub2apiTokenExpiresAt: null,
+      })
+    },
+  )
+
+  it("keeps independent sessions for Luna Access Token and ordinary Cookie import for lookalikes", () => {
+    expect(
+      getAccountDialogSitePolicy(
+        SITE_TYPES.SUB2API,
+        "https://luna-ai.shop",
+        undefined,
+        AuthTypeEnum.AccessToken,
+      ),
+    ).toMatchObject({
+      allowCookieAutoImport: false,
+      allowSub2ApiRefreshTokenState: true,
+      openSub2ApiTokenDialogPostSave: true,
+    })
+    expect(
+      getAccountDialogSitePolicy(
+        SITE_TYPES.UNKNOWN,
+        "https://luna-ai.shop.example.invalid",
+      ).allowCookieAutoImport,
+    ).toBe(true)
+  })
+
+  it("keeps Refable on the ambient session without importing a rotating Cookie", () => {
+    const policy = getAccountDialogSitePolicy(SITE_TYPES.REFABLE)
+    expect(policy).toMatchObject({
+      usesBrowserCookieSession: true,
+      allowCookieAuthSession: false,
+      allowCookieAutoImport: false,
+      supportsCookieValidation: false,
+    })
+    const normalized = normalizeAccountDialogDraftForSitePolicy({
+      policy,
+      draft: createDraft({ siteType: SITE_TYPES.REFABLE }),
+    })
+    expect(normalized.authType).toBe(AuthTypeEnum.Cookie)
+    expect(normalized.cookieAuthSessionCookie).toBe("")
+  })
   it.each([
     [SITE_TYPES.OPENROUTER, "OpenRouter"],
     [SITE_TYPES.SUB2API, "Sub2API"],
@@ -188,9 +372,8 @@ describe("Account Dialog site policy", () => {
       }
     })
 
-    const { getAccountDialogSitePolicy: getIsolatedSitePolicy } = await import(
-      "~/features/AccountManagement/components/AccountDialog/form/sitePolicy"
-    )
+    const { getAccountDialogSitePolicy: getIsolatedSitePolicy } =
+      await import("~/features/AccountManagement/components/AccountDialog/form/sitePolicy")
 
     const sub2apiPolicy = getIsolatedSitePolicy(SITE_TYPES.SUB2API)
     expect(mockedGetAccountSiteProductProfile).toHaveBeenCalledWith(
@@ -340,51 +523,50 @@ describe("Account Dialog site policy", () => {
     ).toBeUndefined()
   })
 
-  it("defers save completion so full coverage can use foreground interaction", () => {
-    expect(
-      shouldDeferAccountSaveSuccessForAccountDialogSite({
-        policy: getAccountDialogSitePolicy(SITE_TYPES.AIHUBMIX),
-        isAddMode: true,
-        autoProvisionKeyOnAccountAdd: true,
-        autoProvisionKeyOnAccountAddMode:
-          ACCOUNT_KEY_AUTO_PROVISION_MODES.AllGroups,
-        skipAutoProvisionKeyOnAccountAdd: false,
-      }),
-    ).toBe(true)
-  })
+  it.each([
+    [SITE_TYPES.AIHUBMIX, true, true, false, true],
+    [SITE_TYPES.UNKNOWN, true, true, false, true],
+    [SITE_TYPES.AIHUBMIX, true, true, true, false],
+    [SITE_TYPES.AIHUBMIX, false, true, false, false],
+    [SITE_TYPES.AIHUBMIX, true, false, false, false],
+  ] as const)(
+    "checks automatic key creation for %s (add %s, enabled %s, skipped %s)",
+    (
+      siteType,
+      isAddMode,
+      autoProvisionKeyOnAccountAdd,
+      skipAutoProvisionKeyOnAccountAdd,
+      expected,
+    ) => {
+      expect(
+        shouldProvisionOnAccountAdd({
+          policy: getAccountDialogSitePolicy(siteType),
+          isAddMode,
+          autoProvisionKeyOnAccountAdd,
+          skipAutoProvisionKeyOnAccountAdd,
+        }),
+      ).toBe(expected)
+    },
+  )
 
-  it("keeps deferred save decisions policy-driven", () => {
+  it.each([
+    ["free.supxh.xin", "https://free.supxh.xin"],
+    [" GO.TOTER.ME/dashboard ", "https://go.toter.me"],
+    ["http://free.supxh.xin", "http://free.supxh.xin"],
+    ["https://go.toter.me:8443/dashboard", "https://go.toter.me:8443"],
+    ["https://another.example/dashboard", "https://another.example"],
+  ])("uses the selected Xiaoen deployment at %s", (url, expectedOrigin) => {
+    const siteType = SITE_TYPES.XIAOEN
+    const draft = createDraft({ siteType, exchangeRate: "7" })
     expect(
-      shouldDeferAccountSaveSuccessForAccountDialogSite({
-        policy: getAccountDialogSitePolicy(SITE_TYPES.AIHUBMIX),
-        isAddMode: true,
-        autoProvisionKeyOnAccountAdd: true,
-        autoProvisionKeyOnAccountAddMode:
-          ACCOUNT_KEY_AUTO_PROVISION_MODES.Default,
-        skipAutoProvisionKeyOnAccountAdd: false,
-      }),
+      getAccountDialogSitePolicy(siteType, url).allowCookieAutoImport,
     ).toBe(true)
-
+    expect(getAccountFormIssues({ ...draft, url })).toEqual([])
     expect(
-      shouldDeferAccountSaveSuccessForAccountDialogSite({
-        policy: getAccountDialogSitePolicy(SITE_TYPES.UNKNOWN),
-        isAddMode: true,
-        autoProvisionKeyOnAccountAdd: true,
-        autoProvisionKeyOnAccountAddMode:
-          ACCOUNT_KEY_AUTO_PROVISION_MODES.Default,
-        skipAutoProvisionKeyOnAccountAdd: false,
-      }),
-    ).toBe(true)
-
-    expect(
-      shouldDeferAccountSaveSuccessForAccountDialogSite({
-        policy: getAccountDialogSitePolicy(SITE_TYPES.AIHUBMIX),
-        isAddMode: true,
-        autoProvisionKeyOnAccountAdd: true,
-        autoProvisionKeyOnAccountAddMode:
-          ACCOUNT_KEY_AUTO_PROVISION_MODES.Default,
-        skipAutoProvisionKeyOnAccountAdd: true,
-      }),
-    ).toBe(false)
+      getAccountFormIssues({ ...draft, url, cookieAuthSessionCookie: "" }),
+    ).toEqual([])
+    expect(normalizeAccountSiteProfileUrlForStorage({ siteType, url })).toBe(
+      expectedOrigin,
+    )
   })
 })

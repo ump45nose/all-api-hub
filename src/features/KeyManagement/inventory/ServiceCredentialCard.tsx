@@ -78,6 +78,7 @@ import { openSettingsTab } from "~/utils/navigation"
 const logger = createLogger("ServiceCredentialCard")
 
 interface ServiceCredentialCardProps {
+  embedded?: boolean
   account: DisplaySiteData
   credential: AccountServiceCredential
   isRotating?: boolean
@@ -98,6 +99,7 @@ interface ServiceCredentialCardProps {
  * Displays a provider-managed singleton service key that is not token CRUD.
  */
 export function ServiceCredentialCard({
+  embedded = false,
   account,
   credential,
   isRotating = false,
@@ -113,6 +115,7 @@ export function ServiceCredentialCard({
   targetId,
   isNavigationTarget = false,
 }: ServiceCredentialCardProps) {
+  const Container = embedded ? "div" : Card
   const { t } = useTranslation(["keyManagement", "messages"])
   const identityKey = `${account.id}:${credential.service}`
   const visibleKeys = new Set<string>()
@@ -320,28 +323,33 @@ export function ServiceCredentialCard({
           profile={cliVerifyingProfile}
         />
       ) : null}
-      <Card
-        variant="interactive"
+      <Container
+        {...(!embedded ? { variant: "interactive" as const } : {})}
         data-testid={KEY_MANAGEMENT_TEST_IDS.serviceCredentialCard}
         id={targetId}
         data-navigation-target={isNavigationTarget ? "true" : undefined}
         tabIndex={targetId ? -1 : undefined}
         className={cn(
           isNavigationTarget &&
-            "ring-primary-500 dark:ring-primary-400 ring-2 ring-offset-2 outline-none",
+            "ring-2 ring-theme-500 ring-offset-2 outline-none dark:ring-theme-400",
+          embedded && "ring-offset-0 ring-inset",
         )}
       >
-        <CardContent padding="default" spacing="default">
-          <div className="gap-density-3 flex min-w-0 flex-col">
-            <div className="gap-y-density-2 flex min-w-0 flex-wrap items-center justify-between gap-x-2">
-              <div className="gap-y-density-2 flex min-w-0 flex-wrap items-center gap-x-2">
+        <CardContent
+          padding="default"
+          spacing="default"
+          className={embedded ? "px-3" : undefined}
+        >
+          <div className="flex min-w-0 flex-col gap-density-3">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-density-2">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-density-2">
                 <BatchSelectionControl
                   checked={isSelected === true}
                   label={selectionLabel ?? credential.label}
                   onSelectionChange={onSelectionChange}
                   disabledReason={selectionDisabledReason}
                 />
-                <KeyRound className="text-link h-4 w-4 shrink-0" />
+                <KeyRound className="h-4 w-4 shrink-0 text-link" />
                 <Heading6 className="truncate text-sm sm:text-base">
                   {credential.label}
                 </Heading6>
@@ -410,7 +418,7 @@ export function ServiceCredentialCard({
                     variant="ghost"
                     onClick={() => void onCopy(account)}
                   >
-                    <Copy className="text-muted-foreground h-4 w-4" />
+                    <Copy className="h-4 w-4 text-muted-foreground" />
                   </IconButton>
                 </KeyResourceActionGroup>
                 <KeyResourceActionGroup
@@ -478,15 +486,18 @@ export function ServiceCredentialCard({
                     variant="ghost"
                     onClick={() => void handleVerifyApi()}
                   >
-                    <Wrench className="text-link h-4 w-4" />
+                    <Wrench className="h-4 w-4 text-link" />
                   </IconButton>
                   <IconButton
                     aria-label={t("actions.verifyCliSupport")}
+                    tooltip={t(
+                      "aiApiVerification:verifyDialog.requestProfiles.shortcutTooltip",
+                    )}
                     size="sm"
                     variant="ghost"
                     onClick={() => void handleVerifyCliSupport()}
                   >
-                    <Terminal className="text-link h-4 w-4" />
+                    <Terminal className="h-4 w-4 text-link" />
                   </IconButton>
                 </KeyResourceActionGroup>
                 {onRotate ? (
@@ -510,21 +521,21 @@ export function ServiceCredentialCard({
                 ) : null}
               </KeyResourceActionToolbar>
             </div>
-            <div className="dark:text-secondary-foreground text-muted-foreground space-y-density-2 text-xs sm:text-sm">
+            <div className="space-y-density-2 text-xs text-muted-foreground sm:text-sm dark:text-secondary-foreground">
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 break-words">
-                <span className="text-muted-foreground shrink-0">
+                <span className="shrink-0 text-muted-foreground">
                   {t("keyDetails.key")}
                 </span>
-                <code className="dark:bg-secondary bg-muted text-secondary-foreground sm:py-density-1 text-3xs inline-block max-w-full truncate rounded px-1.5 py-0.5 align-middle font-mono sm:px-2 sm:text-xs">
+                <code className="inline-block max-w-full truncate rounded bg-muted px-1.5 py-0.5 align-middle font-mono text-3xs text-secondary-foreground sm:px-2 sm:py-density-1 sm:text-xs dark:bg-secondary">
                   {formatKey(credential.key, identityKey, visibleKeys)}
                 </code>
               </div>
               {credential.baseUrl ? (
                 <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 break-words">
-                  <span className="text-muted-foreground shrink-0">
+                  <span className="shrink-0 text-muted-foreground">
                     {t("serviceCredential.baseUrl")}
                   </span>
-                  <span className="text-foreground min-w-0 font-medium break-words">
+                  <span className="min-w-0 font-medium break-words text-foreground">
                     {credential.baseUrl}
                   </span>
                 </div>
@@ -532,7 +543,7 @@ export function ServiceCredentialCard({
             </div>
           </div>
         </CardContent>
-      </Card>
+      </Container>
     </>
   )
 }

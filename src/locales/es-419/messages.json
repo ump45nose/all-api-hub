@@ -17,24 +17,12 @@
     "checkingApiKeys": "Comprobando clave de API...",
     "tokenNotFound": "No se pudo crear ni encontrar un token de API"
   },
-  "aihubmix": {
-    "oneTimeKeyPromptCancelled": "Cuenta guardada. Puedes crear una clave de API de AIHubMix manualmente en Gestión de claves más tarde.",
-    "oneTimeKeyUnavailableAfterCreate": "La cuenta se guardó, pero no se pudo recuperar la clave de API completa de AIHubMix. Las claves de AIHubMix solo se muestran una vez después de crearlas; crea una clave nueva en Gestión de claves y guarda la clave completa de inmediato."
-  },
   "aimlapi": {
     "credentialInvalid": "La clave de AI/ML API no es válida o ha caducado.",
     "credentialScopeDenied": "Esta credencial de AI/ML API no puede realizar esa acción. La gestión de claves requiere una clave de administración; el saldo y la facturación requieren una clave de API normal.",
     "malformedResponse": "AI/ML API devolvió una respuesta que esta aplicación no puede leer.",
     "managementKeyRequired": "AI/ML API requiere una clave de administración. Créala en \"Management keys\" y pégala aquí.",
     "networkFallback": "No se pudo conectar con AI/ML API. Revisa la red e inténtalo de nuevo."
-  },
-  "aiToolbox": {
-    "attemptingRedirect": "Intentando redirigir a AI Toolbox",
-    "invalidApp": "Aplicación de destino de AI Toolbox no compatible",
-    "invalidBaseUrl": "URL base de API no válida o faltante",
-    "invalidHomepage": "URL de página principal no válida o faltante",
-    "missingCredentials": "Falta información requerida de cuenta o clave",
-    "unableToOpen": "No se puede abrir AI Toolbox; asegúrate de que esté instalado"
   },
   "autodetect": {
     "currentTabNeedsReload": "La extensión no puede conectarse al script de detección de esta página. Recarga la página y vuelve a intentar la detección automática. Si sigue fallando, verifica que la extensión tenga acceso a este sitio.",
@@ -44,13 +32,13 @@
     "networkError": "Falló la conexión de red; revisa tu conexión e inténtalo de nuevo",
     "notFound": "No se pudo detectar este sitio automáticamente. Revisa que la dirección sea correcta, o inicia sesión en el sitio de destino y vuelve a intentarlo.",
     "notLoggedIn": "No has iniciado sesión en el sitio actual, o la información de inicio de sesión expiró. No se puede agregar automáticamente. Revisa la documentación de ayuda o haz clic para iniciar sesión primero",
+    "rateLimited": "Demasiadas solicitudes. Inténtalo de nuevo más tarde.",
     "serverError": "Error del servidor. Inténtalo de nuevo más tarde",
     "timeout": "Tiempo de espera agotado en la detección automática; intenta agregar manualmente",
     "unexpectedData": "La detección automática falló; el sitio devolvió datos inesperados. Ingresa la información manualmente o asegúrate de haber iniciado sesión en el sitio de destino"
   },
   "axonhub": {
-    "configMissing": "Primero configura la dirección de AxonHub, el correo de administrador y la contraseña en la configuración básica",
-    "noChannelsToSync": "No hay canales para sincronizar"
+    "configMissing": "Primero configura la dirección de AxonHub, el correo de administrador y la contraseña en la configuración básica"
   },
   "background": {
     "cannotCreateWindowOrTab": "No se puede crear la ventana ni obtener la pestaña",
@@ -61,29 +49,9 @@
     "windowCreationUnavailable": "Este flujo necesita que el navegador abra una ventana temporal, pero la creación de ventanas no está disponible. Permite ventanas creadas por extensiones o reintenta en un navegador que las admita.",
     "windowNotFound": "No se encontró la ventana o pestaña"
   },
-  "ccswitch": {
-    "attemptingRedirect": "Intentando redirigir a CC Switch",
-    "invalidApp": "Aplicación de destino de CC Switch no compatible",
-    "invalidEndpoint": "Endpoint de API no válido o faltante",
-    "invalidHomepage": "URL de página principal no válida o faltante",
-    "missingCredentials": "Falta información requerida de cuenta o clave",
-    "unableToOpen": "No se puede abrir CC Switch; asegúrate de que esté instalado"
-  },
-  "cherryStudio": {
-    "attemptingRedirect": "Intentando redirigir a Cherry Studio",
-    "missingCredentials": "Falta información requerida de cuenta o clave",
-    "unableToOpen": "No se puede abrir; asegúrate de que Cherry Studio esté instalado"
-  },
   "claudecodehub": {
     "configMissing": "Primero configura la dirección de Claude Code Hub y el token de administrador en la configuración básica",
     "noChannelsToSync": "No hay proveedores para sincronizar"
-  },
-  "claudeCodeRouter": {
-    "configMissing": "Primero configura la URL base de Claude Code Router en la configuración",
-    "importFailed": "No se pudo importar el proveedor a Claude Code Router",
-    "importSuccess": "Se importó correctamente el proveedor {{name}} a Claude Code Router",
-    "modelsMissing": "Proporciona al menos un modelo",
-    "updateSuccess": "Se actualizó correctamente el proveedor {{name}} de Claude Code Router"
   },
   "cliProxyApi": {
     "managementApiForbidden": "CLIProxyAPI rechazó la solicitud. Revisa si la clave de administración se ingresó incorrectamente demasiadas veces o si el acceso está restringido en el servidor.",
@@ -103,15 +71,21 @@
     "sessionUnavailable": "La sesión no está disponible. Inicia sesión de nuevo en la misma cuenta; si usas una cookie importada, vuelve a importarla."
   },
   "donehub": {
-    "configMissing": "Primero configura la dirección de Done Hub, el token de administrador y el ID de usuario en la configuración básica",
-    "noChannelsToSync": "No hay canales para sincronizar"
+    "configMissing": "Primero configura la dirección de Done Hub, el token de administrador y el ID de usuario en la configuración básica"
   },
   "errors": {
     "api": {
+      "browserBackgroundVerificationFailed": "No se pudo completar la verificación del sitio en segundo plano. Reintenta; si vuelve a fallar, reporta un problema de compatibilidad de este sitio.",
+      "browserLoginCleanupUnconfirmed": "No se pudo confirmar la eliminación de la nueva sesión. Revisa las sesiones activas del sitio antes de reintentar.",
+      "browserProofLoginRequired": "La extensión no pudo firmar esta solicitud con la sesión actual del sitio. Inicia sesión en el sitio antes de volver a intentarlo o configura el inicio de sesión de la cuenta.",
+      "browserProofRejected": "El sitio rechazó la firma de la solicitud. Vuelve a intentarlo; si sigue fallando, informa del problema de compatibilidad con este sitio.",
+      "browserProofSecondFactorRequired": "Esta cuenta requiere una segunda verificación que la extensión aún no admite para este sitio.",
       "invalidResponseFormat": "Formato de respuesta no válido",
+      "missingRecoveryPolicy": "La extensión no pudo preparar esta solicitud. Actualiza la extensión o reporta el problema.",
       "nonJsonContent": "devolvió {{contentType}} en lugar de JSON (HTTP {{status}})",
       "onlyJsonSupported": "Solo se admiten respuestas JSON",
-      "requestFailed": "La solicitud falló: {{status}}"
+      "requestFailed": "La solicitud falló: {{status}}",
+      "verificationRequired": "El sitio devolvió una página de verificación. Completa la verificación en el sitio y vuelve a intentarlo."
     },
     "dayaRedemptionUnconfirmed": "Revisa el resultado en la consola oficial. Comprueba la entrega o termina de aplicar el descuento antes de volver a intentarlo.",
     "operation": {
@@ -126,38 +100,28 @@
       "bookmarkNameRequired": "El nombre del marcador no puede estar vacío",
       "bookmarkUrlRequired": "La URL del marcador no puede estar vacía",
       "incompleteAccountInfo": "Completa toda la información de la cuenta",
-      "loginProviderInUse": "El método de inicio de sesión {{provider}} ya lo usa la cuenta de AgentRouter «{{account}}» con el registro automático activado. Elige el otro método, desactiva el registro automático de esa cuenta o borra esta selección.",
+      "loginProviderInUse": "La cuenta {{account}} ya usa {{provider}} para iniciar sesión automáticamente en este sitio o en un sitio espejo verificado. Elige otro método, desactiva el registro automático y la recuperación de inicio de sesión de esa cuenta, o borra esta selección.",
       "updateAccountFailed": "No se pudo actualizar la cuenta {{error}}",
       "urlRequired": "La URL del sitio no puede estar vacía",
       "userIdNumeric": "El ID de usuario debe ser un número"
     }
   },
   "gptLoad": {
-    "configMissing": "Configure the gpt-load deployment address and management key in settings first",
-    "noChannelsToSync": "No channels to sync"
+    "configMissing": "Configure the gpt-load deployment address and management key in settings first"
   },
   "grsai": {
     "openApiTokenRejected": "Este es el Token que aparece en la página de información del usuario de Grsai. Está pensado para las API abiertas de la plataforma y la consola no lo acepta. Usa la detección automática para leer la sesión de la consola ya iniciada, o pega el token de sesión de la consola.",
     "sessionExpired": "La sesión de la consola de Grsai guardada ha caducado (una sesión dura unos 30 días). Inicia sesión de nuevo en la consola de Grsai y luego añade la cuenta con la detección automática."
   },
-  "kelivo": {
-    "copied": "Código de importación de Kelivo móvil copiado. Pégalo en la importación de proveedores de Kelivo móvil.",
-    "copyFailed": "No se pudo copiar el código de importación de Kelivo. Revisa el permiso del portapapeles e inténtalo de nuevo.",
-    "customGoogleEndpointUnsupported": "Los códigos de importación de Kelivo no pueden conservar direcciones personalizadas de la API de Google.",
-    "invalidBaseUrl": "La Base URL debe ser una dirección HTTP o HTTPS válida.",
-    "missingCredentials": "Se requiere un nombre de proveedor y una clave API completa.",
-    "unsupportedApiType": "Este protocolo de API no se puede exportar a Kelivo."
-  },
   "magpie": {
-    "configMissing": "Primero configura la dirección de Magpie Web y la clave de administración Web en la configuración.",
-    "noChannelsToSync": "No hay canales para sincronizar"
+    "configMissing": "Primero configura la dirección de Magpie Web y la clave de administración Web en la configuración."
   },
   "managedSite": {
+    "noChannelsToSync": "No hay canales para sincronizar",
     "unsupportedModelSync": "{{siteName}} no admite la sincronización de modelos de sitios administrados en esta versión"
   },
   "newapi": {
-    "configMissing": "Primero configura la dirección de New API, el token de administrador y el ID de usuario en la configuración básica",
-    "noChannelsToSync": "No hay canales para sincronizar"
+    "configMissing": "Primero configura la dirección de New API, el token de administrador y el ID de usuario en la configuración básica"
   },
   "novita": {
     "apiKeyRequired": "Ingresa una API Key completa de Novita o inicia sesión en la misma cuenta para obtener una credencial de consola. Puedes guardar ambas.",
@@ -170,12 +134,10 @@
   },
   "octopus": {
     "configMissing": "Primero configura la dirección, el nombre de usuario y la contraseña de Octopus en la configuración básica",
-    "corsError": "Esto puede deberse a la configuración de CORS. Revisa la lista de permitidos de CORS en la configuración de Octopus.",
-    "noChannelsToSync": "No hay canales para sincronizar"
+    "corsError": "Esto puede deberse a la configuración de CORS. Revisa la lista de permitidos de CORS en la configuración de Octopus."
   },
   "omniroute": {
-    "configMissing": "Configura primero la dirección y el token de acceso de OmniRoute en los ajustes",
-    "noChannelsToSync": "No hay canales para sincronizar"
+    "configMissing": "Configura primero la dirección y el token de acceso de OmniRoute en los ajustes"
   },
   "openrouter": {
     "bootstrap": {
@@ -197,6 +159,7 @@
   },
   "operations": {
     "detection": {
+      "cookieSessionRejected": "El sitio rechazó la sesión de cookies. Inicia sesión de nuevo.",
       "failed": "La detección automática falló; ingresa la información manualmente o asegúrate de haber iniciado sesión en el sitio de destino",
       "getAccessTokenFailedDetailed": "La cuenta fue detectada, pero no se pudo recuperar ningún token de acceso. Confirma que la cuenta pueda crear o ver tokens de API, o ingresa el token manualmente.",
       "getInfoFailed": "No se pudo obtener el nombre de usuario o el token de acceso",
@@ -214,12 +177,12 @@
   "sub2api": {
     "authPersistenceFailed": "No se pudo guardar de forma segura el inicio de sesión actualizado de Sub2API en esta cuenta. Actualiza o vuelve a importar la cuenta y vuelve a intentarlo.",
     "configMissing": "Configura primero la URL base y la Admin API Key de Sub2API en la configuración básica.",
-    "loginRequired": "Primero inicia sesión en el panel de Sub2API (para que la extensión pueda leer auth_token/auth_user desde localStorage) y vuelve a intentarlo.",
-    "refreshTokenInvalid": "El refresh token de Sub2API no es válido o fue rotado. Vuelve a importar la sesión desde el panel (recomendado: ventana de incógnito/privada) o pega un refresh_token actualizado, y vuelve a intentarlo."
+    "independentSessionRequired": "La clave de firma de esta sesión independiente de Sub2API no está disponible. Usa «Volver a iniciar sesión» u «Obtener sesión» en el editor de la cuenta para reemplazarla.",
+    "loginRequired": "Inicia sesión en el sitio de Sub2API e inténtalo de nuevo, o configura el inicio de sesión de la cuenta para obtener una sesión independiente.",
+    "refreshTokenInvalid": "Este token de renovación de Sub2API ya no puede renovar la sesión. Usa «Volver a iniciar sesión» u «Obtener sesión», o vuelve a importar o pega un token actualizado si el sitio lo permite."
   },
   "toast": {
     "error": {
-      "copyFailed": "Error al copiar",
       "duplicateCleanupFailed": "No se pudieron eliminar cuentas duplicadas: {{error}}",
       "externalCheckInNonePending": "No hay estaciones externas de check-in que no se hayan abierto hoy.",
       "externalCheckInPartialFailed_one": "Falló {{failedCount}} de {{totalCount}} check-in externo.",
@@ -232,6 +195,9 @@
       "saveFailed": "Error al guardar",
       "shareSnapshotAccountDisabled": "Esta cuenta está deshabilitada",
       "shareSnapshotNoEnabledAccounts": "No hay cuentas habilitadas para compartir"
+    },
+    "info": {
+      "siteTypeResolved": "El tipo de sitio de {{name}} ahora es {{siteType}}."
     },
     "loading": {
       "refreshingAccount": "Actualizando {{accountName}}..."
@@ -278,13 +244,14 @@
     "selectGroupTitle": "Elegir un grupo de claves"
   },
   "veloera": {
-    "configMissing": "Primero configura la dirección de Veloera, el token de administrador y el ID de usuario en la configuración básica",
-    "noChannelsToSync": "No hay canales para sincronizar"
+    "configMissing": "Primero configura la dirección de Veloera, el token de administrador y el ID de usuario en la configuración básica"
   },
   "vercelAiGateway": {
     "accessTokenRequired": "Vercel AI Gateway requiere un token de acceso de Vercel para el equipo propietario de la puerta de enlace."
   },
   "warnings": {
+    "accountSavedUnknown": "Se guardó {{name}}. No se identificó el tipo de sitio y algunas funciones podrían no estar disponibles.",
+    "accountSavedUnknownWithoutData": "Se guardó {{name}}. No se identificó el tipo de sitio ni se obtuvieron el saldo, la cuota y el uso de hoy. Actualiza más tarde o edita la cuenta.",
     "accountSavedWithoutDataRefresh": "La cuenta se guardó, pero no se pudieron obtener el saldo, la cuota y el uso de hoy más recientes. Los valores actuales pueden ser marcadores de posición. Actualiza esta cuenta más tarde desde la lista de cuentas.",
     "accountUpdatedWithoutDataRefresh": "La configuración de la cuenta se guardó, pero no se pudieron actualizar el saldo, la cuota y el uso de hoy más recientes. Los valores actuales podrían seguir desactualizados. Actualiza esta cuenta más tarde desde la lista de cuentas."
   },

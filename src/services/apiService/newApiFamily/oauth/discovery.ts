@@ -1,4 +1,9 @@
-import { NEW_API_OAUTH_PROVIDERS, type NewApiOAuthProvider } from "./contracts"
+import {
+  LINUX_DO_OAUTH,
+  NEW_API_OAUTH_PROVIDER_LABELS,
+  NEW_API_OAUTH_PROVIDERS,
+  type NewApiOAuthProvider,
+} from "./contracts"
 
 /** Narrows a site-owned method ID to this protocol's implemented OAuth providers. */
 export function isNewApiLoginProvider(
@@ -27,6 +32,8 @@ export function buildGithubAuthorizeUrl(input: {
   return url.href
 }
 
+const LINUX_DO_AUTHORIZE_URL = LINUX_DO_OAUTH.origin + LINUX_DO_OAUTH.path
+
 /** Linux DO's OAuth2 endpoint and parameters: https://linux.do/t/topic/32752. */
 export function buildLinuxDoAuthorizeUrl(input: {
   clientId: string
@@ -38,7 +45,7 @@ export function buildLinuxDoAuthorizeUrl(input: {
     throw new Error("Invalid Linux DO OAuth parameters.")
   }
 
-  const url = new URL("https://connect.linux.do/oauth2/authorize")
+  const url = new URL(LINUX_DO_AUTHORIZE_URL)
   url.searchParams.set("response_type", "code")
   url.searchParams.set("client_id", clientId)
   url.searchParams.set("state", state)
@@ -60,28 +67,28 @@ export function discoverNewApiLoginMethods(
   const definitions = [
     {
       provider: "github",
-      label: "GitHub",
+      label: NEW_API_OAUTH_PROVIDER_LABELS.github,
       flag: "github_oauth",
       client: "github_client_id",
       endpoint: "https://github.com/login/oauth/authorize",
     },
     {
       provider: "linuxdo",
-      label: "Linux DO",
+      label: NEW_API_OAUTH_PROVIDER_LABELS.linuxdo,
       flag: "linuxdo_oauth",
       client: "linuxdo_client_id",
-      endpoint: "https://connect.linux.do/oauth2/authorize",
+      endpoint: LINUX_DO_AUTHORIZE_URL,
     },
     {
       provider: "discord",
-      label: "Discord",
+      label: NEW_API_OAUTH_PROVIDER_LABELS.discord,
       flag: "discord_oauth",
       client: "discord_client_id",
       endpoint: "https://discord.com/oauth2/authorize",
     },
     {
       provider: "oidc",
-      label: "OIDC",
+      label: NEW_API_OAUTH_PROVIDER_LABELS.oidc,
       flag: "oidc_enabled",
       client: "oidc_client_id",
       endpoint: status.oidc_authorization_endpoint,

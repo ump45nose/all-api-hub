@@ -3,10 +3,7 @@ import "~~/tests/services/autoCheckin/schedulerTestHarness"
 
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import {
-  ACCOUNT_CHECKIN_BATCH_CONCURRENCY,
-  accountCheckinRunWorkflow,
-} from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
+import { accountCheckinRunWorkflow } from "~/services/checkin/autoCheckin/execution/runAccountWorkflow"
 import { usageHistoryScheduler } from "~/services/history/usageHistory/scheduler"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
 import {
@@ -22,10 +19,40 @@ vi.mock("~/services/history/usageHistory/scheduler", () => ({
   },
 }))
 
+const success = (accountId: string) => ({
+  result: {
+    accountId,
+    accountName: accountId,
+    timestamp: 1,
+    status: "success" as const,
+  },
+  matchesRefreshAccount: () => true,
+})
+
 describe("execution/postRunRefresh", () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
+
+  it("limits simultaneous refreshes after deduplicating successful check-ins", async () => {
+    const ids = Array.from({ length: 40 }, (_, i) => String(i))
+    let active = 0
+    let peak = 0
+    mockedAccountStorage.refreshAccount.mockImplementation(async () => {
+      peak = Math.max(peak, ++active)
+      await Promise.resolve()
+      active--
+      return null
+    })
+    await accountCheckinRunWorkflow.refreshAccountsAfterSuccessfulCheckins({
+      outcomes: [...ids, ...ids].map(success),
+    })
+    expect(peak).toBe(32)
+    expect(mockedAccountStorage.refreshAccount).toHaveBeenCalledTimes(
+      ids.length,
+    )
+  })
+
   it("dispatches post-checkin refreshes concurrently with best-effort isolation", async () => {
     type ObservableRefreshResult = Pick<
       NonNullable<Awaited<ReturnType<typeof accountStorage.refreshAccount>>>,
@@ -41,7 +68,7 @@ describe("execution/postRunRefresh", () => {
 
     const refreshPromise =
       accountCheckinRunWorkflow.refreshAccountsAfterSuccessfulCheckins({
-        accountIds: ["a", "a", " ", "b", "c", "d"],
+        outcomes: ["a", "a", " ", "b", "c", "d"].map(success),
         force: false,
         tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Popup,
       })
@@ -56,6 +83,7 @@ describe("execution/postRunRefresh", () => {
       false,
       {
         tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Popup,
+        matchesBatchAccount: expect.any(Function),
       },
     )
     expect(mockedAccountStorage.refreshAccount).toHaveBeenNthCalledWith(
@@ -64,6 +92,7 @@ describe("execution/postRunRefresh", () => {
       false,
       {
         tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Popup,
+        matchesBatchAccount: expect.any(Function),
       },
     )
     expect(mockedAccountStorage.refreshAccount).toHaveBeenNthCalledWith(
@@ -72,6 +101,7 @@ describe("execution/postRunRefresh", () => {
       false,
       {
         tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Popup,
+        matchesBatchAccount: expect.any(Function),
       },
     )
     expect(mockedAccountStorage.refreshAccount).toHaveBeenNthCalledWith(
@@ -80,6 +110,7 @@ describe("execution/postRunRefresh", () => {
       false,
       {
         tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Popup,
+        matchesBatchAccount: expect.any(Function),
       },
     )
 
@@ -99,73 +130,24 @@ describe("execution/postRunRefresh", () => {
 
     await expect(
       accountCheckinRunWorkflow.refreshAccountsAfterSuccessfulCheckins({
-        accountIds: ["account-1"],
+        outcomes: ["account-1"].map(success),
       }),
     ).resolves.toBeUndefined()
 
     expect(mockedAccountStorage.refreshAccount).toHaveBeenCalledWith(
       "account-1",
       true,
+      { matchesBatchAccount: expect.any(Function) },
     )
   })
 
   it("returns early when there are no valid accounts to refresh", async () => {
     await expect(
       accountCheckinRunWorkflow.refreshAccountsAfterSuccessfulCheckins({
-        accountIds: ["", "   "],
+        outcomes: ["", "   "].map(success),
       }),
     ).resolves.toBeUndefined()
 
     expect(mockedAccountStorage.refreshAccount).not.toHaveBeenCalled()
-  })
-
-  it("caps post-checkin refresh concurrency at the batch limit", async () => {
-    const accountIds = Array.from(
-      { length: ACCOUNT_CHECKIN_BATCH_CONCURRENCY + 2 },
-      (_, index) => `post-${index}`,
-    )
-    const deferreds = accountIds.map(() =>
-      createDeferred<{ refreshed: boolean } | null>(),
-    )
-    let active = 0
-    let maxActive = 0
-    let callIndex = 0
-    mockedAccountStorage.refreshAccount.mockImplementation(() => {
-      const idx = callIndex++
-      active += 1
-      maxActive = Math.max(maxActive, active)
-      return atIndex(deferreds, idx).promise.finally(() => {
-        active -= 1
-      })
-    })
-
-    const refreshPromise =
-      accountCheckinRunWorkflow.refreshAccountsAfterSuccessfulCheckins({
-        accountIds,
-        force: true,
-      })
-
-    await vi.waitFor(() => {
-      expect(mockedAccountStorage.refreshAccount).toHaveBeenCalledTimes(
-        ACCOUNT_CHECKIN_BATCH_CONCURRENCY,
-      )
-    })
-    expect(maxActive).toBe(ACCOUNT_CHECKIN_BATCH_CONCURRENCY)
-
-    atIndex(deferreds, 0).resolve({ refreshed: true })
-    atIndex(deferreds, 1).resolve({ refreshed: true })
-
-    await vi.waitFor(() => {
-      expect(mockedAccountStorage.refreshAccount).toHaveBeenCalledTimes(
-        accountIds.length,
-      )
-    })
-    expect(maxActive).toBe(ACCOUNT_CHECKIN_BATCH_CONCURRENCY)
-
-    for (let i = 2; i < deferreds.length; i++) {
-      atIndex(deferreds, i).resolve({ refreshed: true })
-    }
-
-    await expect(refreshPromise).resolves.toBeUndefined()
   })
 })

@@ -8,8 +8,12 @@ import {
 } from "react"
 
 import { useUserPreferencesContext } from "~/contexts/UserPreferencesContext"
-import type { AccountRuntimeKey } from "~/services/accounts/keys/accountRuntimeKeys"
-import { resolveDisplayAccountRuntimeKeySecret } from "~/services/accounts/utils/apiServiceRequest"
+import { KEY_INVENTORY_CHECK_CONCURRENCY } from "~/features/KeyManagement/constants"
+import { resolveAccountKeyForUserCommand } from "~/services/accounts/keys/accountKeyCommands"
+import {
+  isAccountKeyResourceRuntimeKey,
+  type AccountRuntimeKey,
+} from "~/services/accounts/keys/accountRuntimeKeys"
 import type { ManagedResourceRef } from "~/services/apiAdapters/contracts/managedResourceNative"
 import { REQUEST_SCHEDULING_PRIORITIES } from "~/services/apiTransport/requestScheduling"
 import { hashProviderCatalogValue } from "~/services/integrations/providerCatalogExport"
@@ -60,6 +64,21 @@ function displayStatus(
   return display
 }
 
+const getStatusCacheKey = (key: AccountRuntimeKey, configFingerprint: string) =>
+  hashProviderCatalogValue(
+    JSON.stringify([
+      key.id,
+      key.account,
+      key.baseUrl,
+      key.secret,
+      key.keyMask,
+      key.createdAt,
+      isAccountKeyResourceRuntimeKey(key) && key.providerSecretAvailable,
+      key.modelAccess,
+      configFingerprint,
+    ]),
+  )
+
 /** Check managed-site associations for current runtime keys, including native resources. */
 export function useManagedSiteKeyStatuses(
   runtimeKeys: readonly AccountRuntimeKey[],
@@ -77,16 +96,7 @@ export function useManagedSiteKeyStatuses(
           key.id,
           {
             key,
-            cacheKey: hashProviderCatalogValue(
-              JSON.stringify([
-                key.id,
-                key.account,
-                key.baseUrl,
-                key.secret,
-                key.modelAccess,
-                configFingerprint,
-              ]),
-            ),
+            cacheKey: getStatusCacheKey(key, configFingerprint),
           },
         ]),
       ),
@@ -188,8 +198,9 @@ export function useManagedSiteKeyStatuses(
         ),
       })
       const results: Record<string, ManagedSiteTokenChannelStatus> = {}
+      const length = Math.min(KEY_INVENTORY_CHECK_CONCURRENCY, queue.length)
       await Promise.allSettled(
-        Array.from({ length: Math.min(4, queue.length) }, async () => {
+        Array.from({ length }, async () => {
           while (queue.length) {
             const target = queue.shift()!
             const current = () =>
@@ -300,9 +311,16 @@ export function useManagedSiteKeyStatuses(
   )
 
   const refreshKey = useCallback(
-    async (key: AccountRuntimeKey, options?: RefreshOptions) =>
-      (await check([key.id], { ...options, force: true }))[key.id],
-    [check],
+    async (key: AccountRuntimeKey, options?: RefreshOptions) => {
+      // A late receipt must not evict a replacement key's active verification.
+      if (
+        targetsRef.current.get(key.id)?.cacheKey !==
+        getStatusCacheKey(key, configFingerprint)
+      )
+        return
+      return (await check([key.id], { ...options, force: true }))[key.id]
+    },
+    [check, configFingerprint],
   )
 
   const confirm = useCallback(
@@ -314,7 +332,7 @@ export function useManagedSiteKeyStatuses(
       const target = targetsRef.current.get(key.id)
       const before = statesRef.current[key.id]
       if (!target || !before || !supported) return
-      const resolved = await resolveDisplayAccountRuntimeKeySecret(
+      const resolved = await resolveAccountKeyForUserCommand(
         target.key.account,
         target.key,
       )

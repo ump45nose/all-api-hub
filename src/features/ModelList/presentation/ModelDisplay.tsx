@@ -1,15 +1,21 @@
-import { Cpu, Info } from "lucide-react"
-import type { HTMLAttributes } from "react"
+import { Cpu, Info, LayoutGrid, SearchX } from "lucide-react"
+import type { HTMLAttributes, ReactNode } from "react"
 import {
   forwardRef,
+  memo,
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
   useState,
 } from "react"
 import { useTranslation } from "react-i18next"
-import { Virtuoso, type VirtuosoHandle } from "react-virtuoso"
+import {
+  Virtuoso,
+  type CalculateViewLocation,
+  type VirtuosoHandle,
+} from "react-virtuoso"
 
 import { Badge, EmptyState } from "~/components/ui"
 import type {
@@ -17,6 +23,7 @@ import type {
   ModelManagementSourceCapabilities,
 } from "~/features/ModelList/catalog/modelManagementSources"
 import { MODEL_MANAGEMENT_SOURCE_KINDS } from "~/features/ModelList/catalog/modelManagementSources"
+import type { ModelActionGroups } from "~/features/ModelList/groups/groupContext"
 import {
   MODEL_LIST_GROUP_SELECTION_SCOPES,
   type ModelListGroupSelectionScope,
@@ -28,39 +35,49 @@ import {
 } from "~/features/ModelList/presentation/modelListItems"
 import {
   createPriceComparisonDisplayGroups,
+  getPriceComparisonGroupBillingLabel,
   MODEL_DISPLAY_ENTRY_KINDS,
   type ModelDisplayEntry,
 } from "~/features/ModelList/presentation/priceComparisonDisplayGroups"
-import { useModelListHeight } from "~/features/ModelList/presentation/useModelListHeight"
-import { resolveAccountExchangeRate } from "~/features/ModelList/pricing/accountExchangeRate"
+import type { PriceDisplay } from "~/features/ModelList/presentation/priceDisplay"
+import { resolveKnownAccountExchangeRate } from "~/features/ModelList/pricing/accountExchangeRate"
 import { MODEL_LIST_TEST_IDS } from "~/features/ModelList/testIds"
+import { getModelListVerificationHistoryTarget } from "~/features/ModelList/verification/verificationResultFilters"
 import { cn } from "~/lib/utils"
-import { QUOTE_UNITS } from "~/services/modelPricing/pricingConstants"
-import { getBillingModeText } from "~/services/models/utils/modelPricing"
+import { createDisplayAccountRequestContext } from "~/services/accounts/utils/apiServiceRequest"
+import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import type { ApiVerificationHistorySummary } from "~/services/verification/verificationResultHistory"
-import {
-  createAccountModelVerificationHistoryTarget,
-  createProfileModelVerificationHistoryTarget,
-  serializeVerificationHistoryTarget,
-} from "~/services/verification/verificationResultHistory"
+import { serializeVerificationHistoryTarget } from "~/services/verification/verificationResultHistory"
 import { revealNavigationTarget } from "~/utils/dom/navigationTarget"
 
+import { PricePreview } from "./PricePreview"
+import { previewTimeZone, publishedOfferRules } from "./priceSchedule"
+
 interface ModelDisplayProps {
+  emptyState?: {
+    recoverableFreeConflict?: boolean
+    hasSourceModels: boolean
+  }
   modelGroupOverrides?: Record<string, string>
   onModelGroupChange?: (itemKey: string, group: string | undefined) => void
   excludedGroupsByAccountId?: Record<string, string[]>
+  selectedGroups?: readonly string[]
   onCatalogChanged?: () => Promise<void>
   models: CalculatedModelItem[]
+  selectedAccountId?: string
+  duplicateAccountNames?: ReadonlySet<string>
+  filteredAccountIds?: readonly string[]
   verificationSummariesByKey: Record<string, ApiVerificationHistorySummary>
   onVerifyModel?: (
     source: ModelManagementItemSource,
     modelId: string,
-    modelEnableGroups?: string[],
+    groups?: ModelActionGroups,
     supportedEndpointTypes?: string[],
   ) => void
   onVerifyCliSupport?: (
     source: ModelManagementItemSource,
     modelId: string,
+    groups?: ModelActionGroups,
   ) => void
   onOpenModelKeyDialog?: (
     account: Extract<
@@ -68,18 +85,21 @@ interface ModelDisplayProps {
       { kind: typeof MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT }
     >["account"],
     modelId: string,
-    modelEnableGroups?: string[],
+    groups?: ModelActionGroups,
   ) => void
   onModelClick?: (model: CalculatedModelItem) => void
   count?: number
-  showRealPrice: boolean
+  priceDisplay?: PriceDisplay
   showEndpointTypes: boolean
   showPriceComparisonGroups?: boolean
+  isPriceComparisonActive?: boolean
   handleGroupClick: (group: string) => void
   groupSelectionScope?: ModelListGroupSelectionScope
   isGroupSelectionInteractive?: boolean
   displayCapabilities?: ModelManagementSourceCapabilities
   onFilterAccount?: (accountId: string) => void
+  hasHiddenUnavailableModels?: boolean
+  isEmptyCatalog?: boolean
 }
 
 const ModelRowsList = forwardRef<
@@ -102,13 +122,103 @@ const ModelRowsItem = forwardRef<
   HTMLAttributes<HTMLDivElement>
 >(function ModelRowsItem({ children, className, ...props }, ref) {
   return (
-    <div ref={ref} className={cn("pb-density-3 min-w-0", className)} {...props}>
+    <div ref={ref} className={cn("min-w-0 pb-density-3", className)} {...props}>
       {children}
     </div>
   )
 })
 
 const modelRowsComponents = { Item: ModelRowsItem, List: ModelRowsList }
+
+/**
+ * Mount offscreen groups only. A visible group can be many screens tall,
+ * and Virtuoso retries edge alignment after a resize, undoing the card reveal.
+ */
+const locateComparisonGroup: CalculateViewLocation = ({
+  itemBottom,
+  itemTop,
+  viewportBottom,
+  viewportTop,
+  locationParams,
+}) => {
+  if (itemBottom <= viewportTop) return { ...locationParams, align: "start" }
+  if (itemTop >= viewportBottom) return { ...locationParams, align: "end" }
+  return null
+}
+
+const verticalScrollKeys = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  " ",
+])
+
+/** Keep a reordered offer below the header, toolbar and pinned price preview. */
+function keepComparisonOfferVisible(element: HTMLElement) {
+  const header = document.querySelector("[data-options-header]")
+  const source = element.closest("[data-model-source]")
+  const toolbar = source?.querySelector("[data-model-toolbar]")
+  const preview = source?.querySelector("[data-model-price-preview]")
+
+  const correctOverlap = () => {
+    const visibleTop = Math.max(
+      header?.getBoundingClientRect().bottom ?? 0,
+      toolbar?.getBoundingClientRect().bottom ?? 0,
+      // The time editor changes height and scrolls with the page below lg.
+      preview && getComputedStyle(preview).position === "sticky"
+        ? preview.getBoundingClientRect().bottom
+        : 0,
+    )
+    const row = element.getBoundingClientRect()
+    // The scroll margin can also leave the price below a short viewport.
+    // Prefer the nearest edge while keeping the top of a tall card visible.
+    const offset = Math.min(
+      row.top - visibleTop,
+      Math.max(0, row.bottom - window.innerHeight),
+    )
+    if (Math.abs(offset) >= 1)
+      window.scrollBy({ top: offset, behavior: "instant" })
+  }
+
+  // Chrome can clip the scroll margin at the group boundary. The initial
+  // reveal can also shift after the first paint of a variable-height group.
+  correctOverlap()
+  // A scroll event can come from the reveal itself. Yield to user input instead.
+  const pending = new AbortController()
+  const interrupt = () => pending.abort()
+  const options = { capture: true, passive: true, signal: pending.signal }
+  window.addEventListener("wheel", interrupt, options)
+  window.addEventListener("touchmove", interrupt, options)
+  window.addEventListener(
+    "pointerdown",
+    (event) => {
+      // Chromium targets the root element when a native scrollbar drag starts.
+      if (event.target === document.documentElement) interrupt()
+    },
+    options,
+  )
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (verticalScrollKeys.has(event.key)) interrupt()
+    },
+    options,
+  )
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      if (pending.signal.aborted) return
+      pending.abort()
+      if (
+        element.isConnected &&
+        element.hasAttribute("data-group-change-highlight")
+      )
+        correctOverlap()
+    })
+  })
+}
 
 /** Keeps virtual row identity stable across pricing and measured-height updates. */
 function getDisplayEntryKey(_: number, entry: ModelDisplayEntry) {
@@ -123,24 +233,42 @@ function getDisplayEntryKey(_: number, entry: ModelDisplayEntry) {
  * @returns Virtualized model list or empty state when no matches.
  */
 export function ModelDisplay(props: ModelDisplayProps) {
+  // Account queries publish progressively. Let requests and interactions
+  // interrupt a large comparison group's render while its previous rows stay
+  // usable. Defer the complete props so rows and their handlers stay in sync.
+  const deferredProps = useDeferredValue(props)
+  return <ModelDisplayContent {...deferredProps} />
+}
+
+const ModelDisplayContent = memo(function ModelDisplayContent(
+  props: ModelDisplayProps,
+) {
   const {
     models,
+    emptyState,
+    selectedAccountId,
+    duplicateAccountNames,
+    filteredAccountIds,
     modelGroupOverrides,
     excludedGroupsByAccountId,
+    selectedGroups,
     onModelGroupChange,
     onCatalogChanged,
     verificationSummariesByKey,
     onVerifyModel,
     onVerifyCliSupport,
     onOpenModelKeyDialog,
-    showRealPrice,
+    priceDisplay,
     showEndpointTypes,
     showPriceComparisonGroups = false,
+    isPriceComparisonActive,
     handleGroupClick,
     groupSelectionScope = MODEL_LIST_GROUP_SELECTION_SCOPES.SINGLE_SOURCE,
     isGroupSelectionInteractive = true,
     displayCapabilities,
     onFilterAccount,
+    hasHiddenUnavailableModels = false,
+    isEmptyCatalog = false,
   } = props
   const { t } = useTranslation("modelList")
   const modelKeys = useMemo(() => models.map(getModelItemKey), [models])
@@ -158,7 +286,6 @@ export function ModelDisplay(props: ModelDisplayProps) {
     [models, showPriceComparisonGroups],
   )
   const [expandedModelKeys, setExpandedModelKeys] = useState<string[]>([])
-  const { listHeight, handleListHeightChanged } = useModelListHeight()
   const listRef = useRef<VirtuosoHandle>(null)
   const pendingGroupChange = useRef<{
     key: string
@@ -184,8 +311,14 @@ export function ModelDisplay(props: ModelDisplayProps) {
       return
     }
     // An offscreen row must mount before its ref can reveal and highlight it.
-    listRef.current?.scrollIntoView({ index, behavior: "auto" })
-  }, [displayEntries, models])
+    listRef.current?.scrollIntoView({
+      index,
+      behavior: "auto",
+      calculateViewLocation: showPriceComparisonGroups
+        ? locateComparisonGroup
+        : undefined,
+    })
+  }, [displayEntries, models, showPriceComparisonGroups])
 
   useEffect(() => {
     const activeModelKeys = new Set(modelKeys)
@@ -200,7 +333,6 @@ export function ModelDisplay(props: ModelDisplayProps) {
     () => new Set(expandedModelKeys),
     [expandedModelKeys],
   )
-  const listContainerHeight = listHeight > 0 ? listHeight : "70vh"
 
   const toggleModelExpand = useCallback((itemKey: string) => {
     setExpandedModelKeys((currentKeys) =>
@@ -222,30 +354,29 @@ export function ModelDisplay(props: ModelDisplayProps) {
         sourceForModel.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT
           ? sourceForModel.account
           : undefined
-      const exchangeRate = resolveAccountExchangeRate(accountForModel)
+      const exchangeRate = resolveKnownAccountExchangeRate(
+        accountForModel,
+        item.model.price_metadata,
+      )
       const modelId = item.model.model_name
-      const historyTarget =
-        sourceForModel.kind === MODEL_MANAGEMENT_SOURCE_KINDS.PROFILE
-          ? createProfileModelVerificationHistoryTarget(
-              sourceForModel.profile.id,
-              modelId,
-            )
-          : createAccountModelVerificationHistoryTarget(
-              sourceForModel.account.id,
-              modelId,
-            )
+      const updateGroup =
+        accountForModel && item.model.providerGroup
+          ? getSiteTypeCapabilities(accountForModel.siteType).account
+              ?.modelPricing?.updateGroup
+          : undefined
+      const historyTarget = getModelListVerificationHistoryTarget(item)
       // History is account/model scoped and cannot establish a group's result.
       const verificationSummary =
         historyTarget && item.comparisonGroup === undefined
-          ? verificationSummariesByKey[
+          ? (verificationSummariesByKey[
               serializeVerificationHistoryTarget(historyTarget)
-            ] ?? null
+            ] ?? null)
           : null
 
       return (
         <div
           data-model-row-key={itemKey}
-          className="data-[group-change-highlight]:bg-primary-soft data-[group-change-highlight]:ring-theme-500 rounded-lg transition-colors duration-700 data-[group-change-highlight]:ring-2 data-[group-change-highlight]:ring-inset motion-reduce:transition-none"
+          className="scroll-mt-[calc(var(--options-header-height)+var(--model-toolbar-height,0px))] rounded-lg transition-colors duration-700 data-[group-change-highlight]:bg-primary-soft data-[group-change-highlight]:ring-2 data-[group-change-highlight]:ring-theme-500 data-[group-change-highlight]:ring-inset motion-reduce:transition-none"
           ref={(element) => {
             const pending = pendingGroupChange.current
             if (
@@ -260,22 +391,31 @@ export function ModelDisplay(props: ModelDisplayProps) {
             clearGroupHighlight.current = revealNavigationTarget(element, {
               block: "nearest",
               inline: "nearest",
-              behavior: "smooth",
+              // Chrome 114 can stop a smooth scroll with the reordered offer's
+              // group selector behind the sticky toolbar inside a shared row.
+              behavior: isComparisonOffer ? "instant" : "smooth",
               highlight: {
                 onChange: (active) => {
                   element.toggleAttribute("data-group-change-highlight", active)
                 },
               },
             })
+            if (isComparisonOffer) {
+              keepComparisonOfferVisible(element)
+            }
           }}
         >
           <ModelItem
             selectedModelGroup={modelGroupOverrides?.[itemKey]}
             comparisonGroup={item.comparisonGroup}
             excludedAccountGroups={
-              accountForModel
-                ? excludedGroupsByAccountId?.[accountForModel.id]
-                : undefined
+              selectedGroups?.length
+                ? item.groupContext.usableGroups.filter(
+                    (group) => !selectedGroups.includes(group),
+                  )
+                : accountForModel
+                  ? excludedGroupsByAccountId?.[accountForModel.id]
+                  : undefined
             }
             onModelGroupChange={
               accountForModel && onModelGroupChange
@@ -289,25 +429,54 @@ export function ModelDisplay(props: ModelDisplayProps) {
                   }
                 : undefined
             }
-            onCatalogChanged={onCatalogChanged}
+            onSaveProviderGroup={
+              accountForModel && updateGroup
+                ? async (group) => {
+                    await updateGroup(
+                      createDisplayAccountRequestContext(accountForModel)
+                        .request,
+                      modelId,
+                      group,
+                    )
+                    await onCatalogChanged?.()
+                  }
+                : undefined
+            }
             model={item.model}
             resolvedVendor={item.resolvedVendor}
             modelMetadata={item.modelMetadata}
             calculatedPrice={item.calculatedPrice}
             exchangeRate={exchangeRate}
-            showRealPrice={showRealPrice}
+            priceDisplay={priceDisplay}
             showEndpointTypes={showEndpointTypes}
             groupRatios={item.groupRatios}
             groupContext={item.groupContext}
             activeGroupContext={item.activeGroupContext}
             effectiveGroup={item.effectiveGroup}
+            effectiveOffer={item.effectiveOffer}
+            readOfferPrices={item.readOfferPrices}
+            offerGroupCandidates={item.offerGroupCandidates}
+            referenceOfferIds={item.referenceOfferIds}
             onGroupClick={handleGroupClick}
             isLowestPrice={item.isLowestPrice}
             isComparisonOffer={isComparisonOffer}
+            isPriceComparisonActive={isPriceComparisonActive}
             showsOptimalGroup={item.hasUniquelyOptimalGroup}
             groupSelectionScope={groupSelectionScope}
             isGroupSelectionInteractive={isGroupSelectionInteractive}
             source={sourceForModel}
+            showSourceHost={
+              accountForModel &&
+              duplicateAccountNames?.has(accountForModel.name)
+            }
+            isAccountFilterActive={
+              accountForModel &&
+              filteredAccountIds?.includes(accountForModel.id)
+            }
+            isSelectedAccountRow={
+              selectedAccountId !== undefined &&
+              accountForModel?.id === selectedAccountId
+            }
             sourceIdentity={item.sourceIdentity}
             isProviderCatalogFallback={item.isProviderCatalogFallback}
             displayCapabilities={displayCapabilities}
@@ -340,51 +509,35 @@ export function ModelDisplay(props: ModelDisplayProps) {
       return (
         <section
           aria-labelledby={`${headingId} ${billingModeId}`}
-          className="border-border bg-card overflow-hidden rounded-lg border shadow-sm"
+          className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
         >
-          <header className="dark:bg-background/45 border-border bg-surface-subtle/80 gap-y-density-2 py-density-2-5 flex min-w-0 flex-wrap items-center gap-x-3 border-b px-3 sm:px-4">
-            <div className="gap-y-density-2 flex w-full min-w-0 flex-wrap items-center gap-x-2 lg:w-auto lg:flex-1">
+          <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-density-2 border-b border-border bg-surface-subtle/80 px-3 py-density-2-5 sm:px-4 dark:bg-background/45">
+            <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-density-2 lg:w-auto lg:flex-1">
               <h2
                 id={headingId}
-                className="text-foreground max-w-full min-w-0 font-mono text-sm font-semibold break-all"
+                className={cn(
+                  "max-w-full min-w-0 font-mono text-sm font-semibold break-all text-foreground",
+                )}
               >
                 {group.modelName}
               </h2>
               <Badge variant="secondary" size="sm" className="shrink-0">
                 <span id={billingModeId}>
-                  {group.unit === QUOTE_UNITS.PAGE
-                    ? t("scenario.page")
-                    : group.unit === QUOTE_UNITS.MEGAPIXEL
-                      ? t("scenario.megapixel")
-                      : group.unit === QUOTE_UNITS.VIDEO_SECOND ||
-                          group.unit === QUOTE_UNITS.AUDIO_SECOND
-                        ? t("scenario.second")
-                        : group.unit === QUOTE_UNITS.THOUSAND_CHARACTERS
-                          ? t("scenario.thousandCharacters")
-                          : group.unit === QUOTE_UNITS.SEARCH_UNIT
-                            ? t("scenario.searchUnit")
-                            : group.unit === QUOTE_UNITS.IMAGE
-                              ? t("scenario.image")
-                              : group.unit ===
-                                  QUOTE_UNITS.MILLION_VIDEO_OUTPUT_TOKENS
-                                ? t("scenario.perMillionVideoTokens")
-                                : group.unit === QUOTE_UNITS.UNRESOLVED
-                                  ? t("scenario.sitePricingDescription")
-                                  : getBillingModeText(group.quotaType)}
+                  {getPriceComparisonGroupBillingLabel(t, group)}
                 </span>
               </Badge>
             </div>
-            <div className="gap-y-density-1-5 flex w-full flex-wrap items-center gap-x-1.5 text-xs lg:w-auto lg:shrink-0 lg:justify-end">
-              <span className="dark:bg-card dark:text-secondary-foreground border-border bg-card/80 text-muted-foreground py-density-1 rounded-full border px-2.5">
+            <div className="flex w-full flex-wrap items-center gap-x-1.5 gap-y-density-1-5 text-xs lg:w-auto lg:shrink-0 lg:justify-end">
+              <span className="rounded-full border border-border bg-card/80 px-2.5 py-density-1 text-muted-foreground dark:bg-card dark:text-secondary-foreground">
                 {t("priceComparison.results.comparable")}:{" "}
-                <strong className="text-success-text font-semibold">
+                <strong className="font-semibold text-success-text">
                   {group.comparableItems.length}
                 </strong>
               </span>
               {group.notComparedItems.length > 0 && (
-                <span className="dark:bg-card dark:text-secondary-foreground border-border bg-card/80 text-muted-foreground py-density-1 rounded-full border px-2.5">
+                <span className="rounded-full border border-border bg-card/80 px-2.5 py-density-1 text-muted-foreground dark:bg-card dark:text-secondary-foreground">
                   {t("priceComparison.results.notCompared")}:{" "}
-                  <strong className="text-foreground font-semibold">
+                  <strong className="font-semibold text-foreground">
                     {group.notComparedItems.length}
                   </strong>
                 </span>
@@ -395,7 +548,7 @@ export function ModelDisplay(props: ModelDisplayProps) {
           {group.comparableItems.length > 0 && (
             <ul
               aria-label={t("priceComparison.results.comparable")}
-              className="dark:divide-border divide-border/80 divide-y"
+              className="divide-y divide-border/80 dark:divide-border"
             >
               {group.comparableItems.map((item) => (
                 <li key={getModelItemKey(item)}>
@@ -410,29 +563,31 @@ export function ModelDisplay(props: ModelDisplayProps) {
               className={cn(
                 "bg-surface-subtle/55 dark:bg-foreground/[0.018]",
                 group.comparableItems.length > 0 &&
-                  "dark:border-border border-border-strong border-t border-dashed",
+                  "border-t border-dashed border-border-strong dark:border-border",
               )}
             >
               <div
                 role="note"
-                className="dark:border-border border-border/80 gap-y-density-2 py-density-2-5 flex min-w-0 gap-x-2 border-b px-3 sm:px-4"
+                className="flex min-w-0 gap-x-2 gap-y-density-2 border-b border-border/80 px-3 py-density-2-5 sm:px-4 dark:border-border"
               >
                 <Info
                   aria-hidden="true"
-                  className="text-muted-foreground mt-0.5 h-4 w-4 shrink-0"
+                  className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
                 />
                 <div className="min-w-0">
-                  <p className="text-foreground text-xs font-medium">
+                  <p className="text-xs font-medium text-foreground">
                     {t("priceComparison.results.notCompared")}
                   </p>
-                  <p className="text-muted-foreground mt-0.5 text-xs leading-5">
-                    {t("priceComparison.results.notComparedHint")}
+                  <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
+                    {group.hasPublishedUnitPrices
+                      ? t("priceComparison.results.publishedUnitPricesHint")
+                      : t("priceComparison.results.notComparedHint")}
                   </p>
                 </div>
               </div>
               <ul
                 aria-label={t("priceComparison.results.notCompared")}
-                className="dark:divide-border divide-border/80 divide-y"
+                className="divide-y divide-border/80 dark:divide-border"
               >
                 {group.notComparedItems.map((item) => (
                   <li key={getModelItemKey(item)}>
@@ -447,15 +602,20 @@ export function ModelDisplay(props: ModelDisplayProps) {
     }
   }, [
     models,
+    selectedAccountId,
+    isPriceComparisonActive,
+    duplicateAccountNames,
+    filteredAccountIds,
     modelGroupOverrides,
     excludedGroupsByAccountId,
+    selectedGroups,
     onModelGroupChange,
     onCatalogChanged,
     verificationSummariesByKey,
     onVerifyModel,
     onVerifyCliSupport,
     onOpenModelKeyDialog,
-    showRealPrice,
+    priceDisplay,
     showEndpointTypes,
     handleGroupClick,
     groupSelectionScope,
@@ -468,31 +628,88 @@ export function ModelDisplay(props: ModelDisplayProps) {
     t,
   ])
 
+  const timeZone = useMemo(
+    () =>
+      previewTimeZone(
+        models.flatMap(({ model, calculatedPrice, offerPricingPlans }) => [
+          ...publishedOfferRules(model),
+          ...(calculatedPrice.publishedPricing?.schedule ??
+            calculatedPrice.quote?.publishedSchedule ??
+            []),
+          ...(offerPricingPlans?.flatMap((plan) => plan.rules) ?? []),
+        ]),
+      ),
+    [models],
+  )
+
   if (models.length === 0) {
-    return (
+    // Retain the selected instant while hiding controls and suspending live ticks.
+    const withoutPrices = (content: ReactNode) => (
+      <PricePreview>{content}</PricePreview>
+    )
+    if (emptyState) {
+      const { hasSourceModels } = emptyState
+      return withoutPrices(
+        <EmptyState
+          className={
+            hasSourceModels ? "py-density-4" : "py-density-8 sm:py-density-12"
+          }
+          icon={
+            hasSourceModels ? (
+              <SearchX className="h-12 w-12 dark:text-muted-foreground" />
+            ) : (
+              <LayoutGrid className="h-12 w-12 dark:text-muted-foreground" />
+            )
+          }
+          title={
+            hasSourceModels ? t("noMatchingModels") : t("emptySource.title")
+          }
+          description={
+            hasSourceModels
+              ? t(
+                  emptyState.recoverableFreeConflict
+                    ? "emptySource.freeConflict"
+                    : "emptySource.noMatchingDescription",
+                )
+              : t("emptySource.description")
+          }
+        />,
+      )
+    }
+    const emptyTitle = isEmptyCatalog
+      ? t("emptyCatalogTitle")
+      : hasHiddenUnavailableModels
+        ? t("noAvailableModelsTitle")
+        : t("noMatchingModels")
+    const emptyDescription = isEmptyCatalog
+      ? t("emptyCatalogDescription")
+      : hasHiddenUnavailableModels
+        ? t("noAvailableModelsDescription")
+        : t("noMatchingModelsDescription")
+    return withoutPrices(
       <EmptyState
         icon={<Cpu className="h-12 w-12" />}
-        title={t("noMatchingModels")}
-      />
+        title={emptyTitle}
+        description={emptyDescription}
+      />,
     )
   }
 
   return (
-    <div
-      data-testid={MODEL_LIST_TEST_IDS.modelDisplay}
-      className="max-h-[70vh] overflow-hidden"
-      style={{ height: listContainerHeight }}
-    >
-      <Virtuoso
-        ref={listRef}
-        className="h-full"
-        data={displayEntries}
-        computeItemKey={getDisplayEntryKey}
-        components={modelRowsComponents}
-        totalListHeightChanged={handleListHeightChanged}
-        style={{ height: "100%" }}
-        itemContent={renderDisplayEntry}
-      />
-    </div>
+    <PricePreview timeZone={timeZone} sticky>
+      <div data-testid={MODEL_LIST_TEST_IDS.modelDisplay}>
+        <Virtuoso
+          // A comparison group may contain dozens of cards. Measure its own
+          // first row instead of filling the viewport with card-sized estimates.
+          key={displayEntries[0]?.kind}
+          ref={listRef}
+          useWindowScroll
+          data={displayEntries}
+          computeItemKey={getDisplayEntryKey}
+          components={modelRowsComponents}
+          itemContent={renderDisplayEntry}
+        />
+      </div>
+    </PricePreview>
   )
-}
+})

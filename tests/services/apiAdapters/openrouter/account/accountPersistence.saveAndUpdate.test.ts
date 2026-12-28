@@ -1,13 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ACCOUNT_LOGIN_METHODS } from "~/constants/accountLogin"
+import { CURRENCIES } from "~/constants/money"
 import { SITE_TYPES } from "~/constants/siteType"
 import { EMPTY_ACCOUNT_INFO_METRICS } from "~/services/accounts/accountPersistence/constants"
 import { prepareAccountPersistenceIdentity } from "~/services/accounts/accountPersistence/shared"
+import {
+  accountBalanceScope,
+  accountBalanceSnapshot,
+  getAccountBalanceSnapshots,
+} from "~/services/accounts/balanceSnapshot"
 import { validateAndSaveAccount } from "~/services/accounts/editing/accountCreation"
 import { MANUAL_ADD_ACCOUNT_DATA_FETCH_TIMEOUT_MS } from "~/services/accounts/editing/accountCreationTimeout"
 import { AccountUpdateUserTimestampMode } from "~/services/accounts/editing/accountDefaults"
 import { validateAndUpdateAccount } from "~/services/accounts/editing/accountUpdate"
+import { balancePosition } from "~/services/amounts/balance"
+import {
+  ASSET_KINDS,
+  EVIDENCE_KINDS,
+  FINANCIAL_COVERAGE,
+} from "~/services/amounts/financialConstants"
 import { aimlApiAccountPersistence } from "~/services/apiAdapters/aimlapi/accountPersistence"
 import { ACCOUNT_KEY_DEFAULT_CREATION_POLICIES as creationPolicies } from "~/services/apiAdapters/contracts/accountKeyResource"
 import { openRouterAccountPersistence } from "~/services/apiAdapters/openrouter/account/accountPersistence"
@@ -63,7 +75,8 @@ vi.mock("~/lib/notify", () => ({
   },
 }))
 
-vi.mock("~/services/apiAdapters/registry", () => ({
+vi.mock("~/services/apiAdapters/registry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/services/apiAdapters/registry")>()),
   getSiteTypeCapabilities: getSiteTypeCapabilitiesMock,
 }))
 
@@ -481,7 +494,7 @@ describe("accountPersistence save and update", () => {
         accessToken: "ordinary-token",
         userId: "   ",
       }),
-    ).resolves.toBe("")
+    ).resolves.toEqual({ id: "" })
   })
 
   it("uses registered admission rejection copy before fetching data or saving", async () => {
@@ -580,7 +593,7 @@ describe("accountPersistence save and update", () => {
     )
 
     const result = await validateAndSaveAccount({
-      url: "https://api.example.invalid",
+      url: "https://api.example.com",
       siteName: "Example",
       username: "user",
       accessToken: "token",
@@ -1976,8 +1989,29 @@ describe("accountPersistence save and update", () => {
   })
 
   it("persists normalized cookie auth, tag ids, and refreshed metrics on success", async () => {
+    const scope = accountBalanceScope({ baseUrl: "https://cookie.example.com" })
+    const balance = accountBalanceSnapshot(
+      scope,
+      [
+        balancePosition({
+          id: "wallet",
+          scope,
+          value: "0.000642",
+          observedAt: 100,
+          asset: { kind: ASSET_KINDS.Currency, code: CURRENCIES.USD },
+          source: {
+            adapter: "fixture",
+            operation: "wallet",
+            contractVersion: "1",
+            kind: EVIDENCE_KINDS.Reported,
+          },
+        }),
+      ],
+      100,
+      FINANCIAL_COVERAGE.Complete,
+    )
     fetchAccountDataMock.mockResolvedValueOnce({
-      quota: 321,
+      balance,
       today_prompt_tokens: 11,
       today_completion_tokens: 22,
       today_quota_consumption: 33,
@@ -2023,7 +2057,16 @@ describe("accountPersistence save and update", () => {
       account_info: {
         id: "42",
         username: "cookie-user",
-        quota: 321,
+        balance: expect.objectContaining({
+          positions: expect.arrayContaining([
+            expect.objectContaining({
+              amount: expect.objectContaining({
+                status: "known",
+                value: "0.000642",
+              }),
+            }),
+          ]),
+        }),
         todayStatsAvailability: {
           income: {
             status: ACCOUNT_TODAY_METRIC_STATUSES.Partial,
@@ -2033,6 +2076,7 @@ describe("accountPersistence save and update", () => {
       },
     })
     expect(fetchAccountDataMock).toHaveBeenCalledWith({
+      directRequestReason: "passive" as const,
       baseUrl: "https://cookie.example.com/console",
       siteType: SITE_TYPES.UNKNOWN,
       checkIn: CHECK_IN_DISABLED,
@@ -2202,7 +2246,7 @@ describe("accountPersistence save and update", () => {
         id: "7",
         username: "",
         access_token: "access-123",
-        quota: 0,
+        balance: { coverage: "unknown", positions: [] },
         todayStatsAvailability: {
           consumption: {
             status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
@@ -2249,7 +2293,7 @@ describe("accountPersistence save and update", () => {
         id: "1",
         username: "tester",
         access_token: "token",
-        quota: 0,
+        balance: { coverage: "unknown", positions: [] },
       },
     })
   })
@@ -2323,7 +2367,17 @@ describe("accountPersistence save and update", () => {
         id: "1",
         username: "tester",
         access_token: "token",
-        quota: 42,
+        balance: expect.objectContaining({
+          positions: expect.arrayContaining([
+            expect.objectContaining({
+              amount: expect.objectContaining({
+                source: expect.objectContaining({
+                  amountInputs: { quota: "42" },
+                }),
+              }),
+            }),
+          ]),
+        }),
         todayStatsAvailability: {
           income: {
             status: ACCOUNT_TODAY_METRIC_STATUSES.Partial,
@@ -2336,7 +2390,7 @@ describe("accountPersistence save and update", () => {
 
   it("can save cookie account configuration without blocking on remote data refresh", async () => {
     const result = await validateAndSaveAccount({
-      url: "https://api.example.com",
+      url: "https://api.example.invalid",
       siteName: "Example",
       username: "user",
       accessToken: "",
@@ -2372,7 +2426,7 @@ describe("accountPersistence save and update", () => {
         id: "1",
         username: "user",
         access_token: "",
-        quota: 0,
+        balance: { coverage: "unknown", positions: [] },
         todayStatsAvailability: {
           consumption: {
             status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
@@ -2504,29 +2558,48 @@ describe("accountPersistence save and update", () => {
     expect(fetchAccountDataMock).not.toHaveBeenCalled()
 
     const updated = await accountStorage.getAccountById(accountId)
+    expect(
+      getAccountBalanceSnapshots(updated!).manual?.positions[0]?.amount,
+    ).toMatchObject({
+      status: "known",
+      value: "2.5",
+      source: { kind: "manual" },
+    })
     expect(updated).toMatchObject({
       site_name: "Example",
       site_type: SITE_TYPES.NEW_API,
       excludeFromTotalBalance: true,
       tagIds: ["alpha", "beta"],
       cookieAuth: { sessionCookie: "session=abc123" },
+      manualBalanceUsd: "2.5",
       account_info: {
         id: "1",
         username: "user",
         access_token: "",
-        quota: 1250000,
+        balance: expect.objectContaining({
+          positions: expect.arrayContaining([
+            expect.objectContaining({
+              amount: expect.objectContaining({
+                status: "stale",
+                reason: "account-identity-changed",
+                value: "0.000084",
+              }),
+            }),
+          ]),
+        }),
       },
     })
   })
 
   it("returns a stable update failure when deferred account persistence fails", async () => {
+    const accountId = await addStoredAccountForLogTest(SITE_TYPES.NEW_API)
     const updateAccountSpy = vi
       .spyOn(accountStorage, "updateAccountWithCheckInDraft")
       .mockResolvedValueOnce(false)
 
     const result = await validateAndUpdateAccount({
-      accountId: "existing-account-id",
-      url: "https://api.example.com",
+      accountId,
+      url: "https://api.example.invalid",
       siteName: "Example",
       username: "user",
       accessToken: "token",
@@ -2550,7 +2623,7 @@ describe("accountPersistence save and update", () => {
       message: "messages:errors.validation.updateAccountFailed",
     })
     expect(updateAccountSpy).toHaveBeenCalledWith(
-      "existing-account-id",
+      accountId,
       expect.any(Object),
       CHECK_IN_DISABLED,
       expect.objectContaining({ selectionChanged: true }),
@@ -2559,9 +2632,8 @@ describe("accountPersistence save and update", () => {
   })
 
   it("normalizes unsupported site types before saving", async () => {
-    const { getSiteTypeCapabilities } = await import(
-      "~/services/apiAdapters/registry"
-    )
+    const { getSiteTypeCapabilities } =
+      await import("~/services/apiAdapters/registry")
     fetchAccountDataMock.mockResolvedValueOnce({
       quota: 12,
       today_prompt_tokens: 0,
@@ -2639,7 +2711,7 @@ describe("accountPersistence save and update", () => {
           id: "1",
           username: "tester",
           access_token: "token",
-          quota: 0,
+          balance: { coverage: "unknown", positions: [] },
         },
       })
     } finally {

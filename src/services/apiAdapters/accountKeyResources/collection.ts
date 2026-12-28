@@ -14,10 +14,12 @@ import type {
   ResourceFailure,
   ResourceOperationOptions,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
+import { NATIVE_RESOURCE_MUTATION_CERTAINTIES } from "~/services/apiAdapters/contracts/resourceNative"
 import {
   assertNativeResourceFacts,
   createNativeResourceRefBoundary,
   isNativeResourceBoundaryError,
+  NATIVE_RESOURCE_MUTATION_RESOLUTION_STATUSES,
   resolveNativeResourceMutation,
 } from "~/services/apiAdapters/nativeResources/factory"
 
@@ -26,6 +28,7 @@ import { createAccountKeyResourceEditor } from "./editor"
 import {
   mapMutationOperation,
   mapOperation,
+  toAccountKeyResourceError,
   unexpectedFailure,
   validationFailure,
 } from "./operationErrors"
@@ -185,11 +188,17 @@ export function createAccountKeyResourceCollection<
                   mapFailure,
                 ),
               )
-              if (resolution.status === "not-applied")
+              if (
+                resolution.status ===
+                NATIVE_RESOURCE_MUTATION_RESOLUTION_STATUSES.NotApplied
+              )
                 throw new AccountKeyResourceError(
                   mapFailure(resolution.failure),
                 )
-              if (resolution.status === "uncertain")
+              if (
+                resolution.status ===
+                NATIVE_RESOURCE_MUTATION_RESOLUTION_STATUSES.Uncertain
+              )
                 throw new AccountKeyResourceError({
                   ...mapFailure(resolution.failure),
                   code: ACCOUNT_KEY_RESOURCE_FAILURE_CODES.MutationStateUncertain,
@@ -282,12 +291,22 @@ export function createAccountKeyResourceCollection<
           editorDefinition,
           resolveDestinationScopeKey: () => canonicalScopeKey,
           mutate: async (command, submitOptions) => {
-            const latest =
-              editorDefinition.mutationKind ===
-                ACCOUNT_KEY_RESOURCE_LOCAL_METADATA ||
-              !definition.requiresFreshUpdateDetail(command, current.detail)
-                ? current
-                : await readDetail(current.ref, submitOptions)
+            let latest = current
+            try {
+              if (
+                editorDefinition.mutationKind !==
+                  ACCOUNT_KEY_RESOURCE_LOCAL_METADATA &&
+                definition.requiresFreshUpdateDetail(command, current.detail)
+              )
+                latest = await readDetail(current.ref, submitOptions)
+            } catch (error) {
+              // No provider mutation has run: retain actionable read failures
+              // and allow the same draft to be retried after access recovers.
+              throw new AccountKeyResourceError(
+                toAccountKeyResourceError(error, mapFailure).failure,
+                NATIVE_RESOURCE_MUTATION_CERTAINTIES.NotApplied,
+              )
+            }
             const result = await definition.update(
               config,
               providerScope,
@@ -295,9 +314,12 @@ export function createAccountKeyResourceCollection<
               command,
               submitOptions,
             )
-            if (result.certainty !== "applied") return result
+            if (
+              result.certainty !== NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied
+            )
+              return result
             return {
-              certainty: "applied" as const,
+              certainty: NATIVE_RESOURCE_MUTATION_CERTAINTIES.Applied,
               value: {
                 detail: result.value,
                 createdSecret: result.createdSecret,
@@ -344,13 +366,20 @@ export function createAccountKeyResourceCollection<
             mapFailure,
           ),
         )
-        if (resolution.status === "not-applied") {
+        if (
+          resolution.status ===
+          NATIVE_RESOURCE_MUTATION_RESOLUTION_STATUSES.NotApplied
+        ) {
           throw new AccountKeyResourceError(mapFailure(resolution.failure))
         }
-        if (resolution.status === "uncertain") {
+        if (
+          resolution.status ===
+          NATIVE_RESOURCE_MUTATION_RESOLUTION_STATUSES.Uncertain
+        ) {
           const failure = mapFailure(resolution.failure)
           throw new AccountKeyResourceError({
             code: ACCOUNT_KEY_RESOURCE_FAILURE_CODES.MutationStateUncertain,
+            ...(failure.rateLimited ? { rateLimited: true } : {}),
             ...(failure.message ? { message: failure.message } : {}),
             ...(failure.upstreamCode
               ? { upstreamCode: failure.upstreamCode }

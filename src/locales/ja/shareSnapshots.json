@@ -3,6 +3,13 @@
     "shareAccountSnapshot": "アカウントスナップショットを共有",
     "shareOverviewSnapshot": "概要スナップショットを共有"
   },
+  "financial": {
+    "complete": "全件を網羅",
+    "detailsInCaption": "詳細はキャプション全文をご覧ください",
+    "partial": "一部のみ取得",
+    "unavailable": "取得不可",
+    "unknown": "対象範囲不明"
+  },
   "labels": {
     "accounts": "アカウント",
     "asOf": "時点",

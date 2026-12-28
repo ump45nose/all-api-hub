@@ -79,6 +79,27 @@ describe("accountAutoDetection", () => {
     resetAccountAutoDetectionMocks()
   })
 
+  it("retains Vercel token recovery without exposing private detection errors", async () => {
+    mockAutoDetectSmart.mockResolvedValueOnce({
+      success: false,
+      error: "private-vercel-session",
+    })
+    const result = await autoDetectAccount(
+      "https://vercel.com",
+      AuthTypeEnum.AccessToken,
+    )
+    expect(result).toMatchObject({
+      success: false,
+      autoDetectFailureReason: AUTO_DETECT_FAILURE_REASONS.UserDataMissing,
+      detailedError: {
+        message: "messages:vercelAiGateway.accessTokenRequired",
+        recoveryAction: "access_token",
+      },
+    })
+    expect(JSON.stringify(result)).not.toContain("private-vercel-session")
+    expect(mockGetOrCreateAccessToken).not.toHaveBeenCalled()
+  })
+
   it("reports final detection failure with the same trace passed to site detection", async () => {
     mockAutoDetectSmart.mockResolvedValueOnce({
       success: false,
@@ -244,7 +265,7 @@ describe("accountAutoDetection", () => {
       message: "accountDialog:messages.autoDetectFailed",
       detailedError: {
         type: AutoDetectErrorType.UNKNOWN,
-        message: "messages:autodetect.failed",
+        message: "accountDialog:messages.autoDetectFailed",
       },
       autoDetectFailureReason: AUTO_DETECT_FAILURE_REASONS.UnexpectedException,
     })
@@ -349,6 +370,7 @@ describe("accountAutoDetection", () => {
   })
 
   it("forwards the onboarding execution to smart detection", async () => {
+    const isCurrent = () => true
     const protectionBypassExecution = userCommandExecution(
       PROTECTION_BYPASS_USER_COMMANDS.DetectAccount,
     )
@@ -361,12 +383,15 @@ describe("accountAutoDetection", () => {
       "https://example.invalid",
       AuthTypeEnum.AccessToken,
       protectionBypassExecution,
+      undefined,
+      { isCurrent },
     )
 
     expect(mockAutoDetectSmart).toHaveBeenCalledWith(
       "https://example.invalid",
       protectionBypassExecution,
       expect.objectContaining({ requestId: expect.any(String) }),
+      isCurrent,
     )
   })
 
@@ -393,6 +418,7 @@ describe("accountAutoDetection", () => {
       "https://sub2.example.com",
       undefined,
       expect.objectContaining({ requestId: expect.any(String) }),
+      undefined,
     )
     expect(mockLoadBootstrapFacts).toHaveBeenCalledWith(
       expect.objectContaining({ baseUrl: "https://sub2.example.com" }),

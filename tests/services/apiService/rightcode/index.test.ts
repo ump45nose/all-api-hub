@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { ACCOUNT_USAGE_SCOPES } from "~/constants/accountUsage"
+import { acceptUsageObservations } from "~/services/accounts/refresh/usageAcceptance"
 import {
   createRightCodeKey,
   deleteRightCodeKey,
@@ -25,6 +27,7 @@ import {
   fetchRightCodeData,
   isRightCodeAuthFailureError,
 } from "~/services/apiService/rightcode/transport"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import {
   ACCOUNT_TODAY_METRIC_REASONS,
   ACCOUNT_TODAY_METRIC_STATUSES,
@@ -32,6 +35,7 @@ import {
   SiteHealthStatus,
 } from "~/types"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
+import { createDeferred } from "~~/tests/test-utils/deferred"
 
 vi.mock("~/services/apiService/rightcode/transport", () => ({
   fetchRightCodeData: vi.fn(),
@@ -43,6 +47,7 @@ vi.mock("~/services/apiService/rightcode/tokenResync", () => ({
 }))
 
 const baseRequest = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://www.right.codes",
   auth: {
     authType: AuthTypeEnum.AccessToken,
@@ -313,6 +318,140 @@ describe("rightcode apiService index", () => {
   })
 
   describe("fetchAccountData", () => {
+    it("keeps the requested day when an in-flight daily response crosses midnight", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      const started = createDeferred<void>()
+      const response = createDeferred<{
+        total_cost: string
+        total_requests: number
+        total_tokens: number
+      }>()
+      let query: unknown
+      vi.setSystemTime(new Date(2026, 10, 18, 23, 59, 59))
+      const bodies = {
+        [RIGHTCODE_ENDPOINTS.me]: {
+          id: 42,
+          username: "test",
+          user_token: "fixture",
+          balance: "8",
+        },
+        [RIGHTCODE_ENDPOINTS.usageStatsOverall]: {
+          total_requests: 2,
+          total_tokens: 10,
+          total_cost: "1.50",
+        },
+        [RIGHTCODE_ENDPOINTS.subscriptions]: { subscriptions: [] },
+        [RIGHTCODE_ENDPOINTS.subscriptionSummary]: {},
+      }
+      vi.mocked(fetchRightCodeData).mockImplementation(
+        async (_request, endpoint, options) => {
+          if (endpoint === RIGHTCODE_ENDPOINTS.usageStats) {
+            query = options?.query
+            started.resolve()
+            return (await response.promise) as never
+          }
+          return bodies[endpoint as keyof typeof bodies] as never
+        },
+      )
+      try {
+        const pending = fetchAccountData(accountRequest)
+        await started.promise
+        vi.setSystemTime(new Date(2026, 10, 19, 0, 0, 1))
+        response.resolve({
+          total_cost: "1.50",
+          total_requests: 2,
+          total_tokens: 10,
+        })
+        const data = await pending
+        expect(query).toEqual({
+          start_date: "2026-11-18",
+          end_date: "2026-11-18",
+        })
+        expect(
+          data.usageObservations?.some(
+            (usage) => usage.reportedDay === "2026-11-18",
+          ),
+        ).toBe(true)
+        expect(
+          data.usageObservations?.some(
+            (usage) => usage.reportedDay === "2026-11-19",
+          ),
+        ).toBe(false)
+      } finally {
+        response.resolve({
+          total_cost: "1.50",
+          total_requests: 2,
+          total_tokens: 10,
+        })
+        vi.useRealTimers()
+      }
+    })
+
+    it("keeps daily cost with the adapter's requested date across midnight", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+      try {
+        vi.setSystemTime(new Date(2026, 10, 18, 12))
+        let report: unknown = {
+          total_cost: "1.50",
+          total_requests: 2,
+          total_tokens: 10,
+        }
+        vi.mocked(fetchRightCodeData).mockImplementation(
+          async (_req, endpoint) => {
+            if (endpoint === RIGHTCODE_ENDPOINTS.me)
+              return {
+                id: 42,
+                username: "test",
+                user_token: "fixture",
+                balance: "8",
+              } as never
+            if (endpoint === RIGHTCODE_ENDPOINTS.usageStatsOverall)
+              return {
+                total_requests: 2,
+                total_tokens: 10,
+                total_cost: "1.50",
+              } as never
+            if (endpoint === RIGHTCODE_ENDPOINTS.usageStats)
+              return report as never
+            if (endpoint === RIGHTCODE_ENDPOINTS.subscriptions)
+              return { subscriptions: [] } as never
+            if (endpoint === RIGHTCODE_ENDPOINTS.subscriptionSummary)
+              return {} as never
+            throw new Error("unexpected endpoint")
+          },
+        )
+        const first = await fetchAccountData(accountRequest)
+        vi.setSystemTime(new Date(2026, 10, 19, 12))
+        report = { total_requests: 4, total_tokens: 20 }
+        const second = await fetchAccountData(accountRequest)
+        const accepted = acceptUsageObservations(
+          first.usageObservations,
+          second.usageObservations,
+        )!
+        expect(
+          accepted.find((usage) => usage.reportedDay === "2026-11-19")?.cost
+            ?.amount,
+        ).toMatchObject({ status: "unavailable" })
+        expect(
+          accepted.find((usage) => usage.reportedDay === "2026-11-18")?.cost
+            ?.amount,
+        ).toMatchObject({ value: "1.5", status: "stale" })
+        report = { total_cost: "2.50", total_requests: 5, total_tokens: 30 }
+        const fresh = await fetchAccountData(accountRequest)
+        report = { total_requests: 6, total_tokens: 35 }
+        const missing = await fetchAccountData(accountRequest)
+        const retained = acceptUsageObservations(
+          fresh.usageObservations,
+          missing.usageObservations,
+        )!
+        expect(
+          retained.find((usage) => usage.reportedDay === "2026-11-19")?.cost
+            ?.amount,
+        ).toMatchObject({ value: "2.5", status: "stale" })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
     it("gathers wallet balance, lifetime usage, today metrics, and subscriptions", async () => {
       vi.mocked(fetchRightCodeData).mockImplementation(
         async (_req, endpoint) => {
@@ -342,7 +481,7 @@ describe("rightcode apiService index", () => {
             return {
               subscriptions: [
                 {
-                  id: 1,
+                  item_id: 1,
                   name: "Pro Plan",
                   expired_at: "2099-01-01T00:00:00",
                 },
@@ -363,28 +502,51 @@ describe("rightcode apiService index", () => {
 
       const result = await fetchAccountData(accountRequest)
 
-      expect(result.quota).toBe(12.34 * 500000)
+      expect(result.balance?.positions[0]?.amount).toMatchObject({
+        status: "known",
+        value: "12.34",
+      })
+      // The official subscription card prefixes these same quota fields with '$'.
+      const summary = result.allowances?.entries.find(
+        (entry) => entry.collectionKey === "subscription-summary",
+      )
+      expect(summary?.constraint).toMatchObject({
+        asset: { kind: "currency", code: "USD" },
+        limit: { value: "100" },
+        used: { value: "25" },
+        remaining: { value: "75" },
+      })
       expect(result.today_quota_consumption).toBe(0.5 * 500000)
       expect(result.today_completion_tokens).toBe(1500)
       expect(result.today_requests_count).toBe(10)
       expect(result.todayStatsAvailability?.consumption.status).toBe(
-        ACCOUNT_TODAY_METRIC_STATUSES.Complete,
+        ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
       )
-      expect(result.usage).toEqual({
-        scope: "lifetime",
+      expect(result.usage).toMatchObject({
+        scope: ACCOUNT_USAGE_SCOPES.Lifetime,
         totalRequests: 120,
         totalTokens: 34500,
-        totalCost: 5.67,
+        cost: {
+          asset: { kind: "currency", code: "USD" },
+          amount: { status: "known", value: "5.67" },
+        },
       })
-      expect(result.subscription).toEqual({
-        name: "Pro Plan",
-        amountLimit: 100,
-        usedAmount: 25,
-        remainingAmount: 75,
-        expireTime: "2099-01-01T00:00:00",
-        isLongTerm: false,
-        isActive: true,
-      })
+      expect(result.allowances?.entries).toMatchObject([
+        {
+          id: "1:total",
+          label: "Pro Plan",
+          validity: { kind: "unknown" },
+          reportedTiming: { expiresAt: "2099-01-01T00:00:00" },
+        },
+        {
+          id: "summary",
+          constraint: {
+            limit: { value: "100" },
+            used: { value: "25" },
+            remaining: { value: "75" },
+          },
+        },
+      ])
     })
 
     it("omits today collection when includeTodayCashflow is false", async () => {
@@ -511,17 +673,21 @@ describe("rightcode apiService index", () => {
             return {
               subscriptions: [
                 {
-                  id: 1,
+                  item_id: 1,
                   name: "Expired Plan",
                   expired_at: "2020-01-01T00:00:00",
                 },
                 {
-                  id: 2,
+                  item_id: " 2 ",
                   name: "Long Term Plan",
                   expired_at: null,
                 },
                 {
-                  id: 3,
+                  item_id: 2,
+                  name: "Duplicate Plan",
+                },
+                {
+                  item_id: 3,
                   name: "Invalid Date Plan",
                   expired_at: "not-a-date",
                 },
@@ -539,12 +705,35 @@ describe("rightcode apiService index", () => {
       )
 
       const result = await fetchAccountData(accountRequest)
-      expect(result.subscription).toBeDefined()
-      expect(result.subscription?.isLongTerm).toBe(false) // because "not-a-date" is kept in expiries
-      expect(result.subscription?.name).toContain("Long Term Plan")
+      expect(result.allowanceRefreshParts?.[0]?.enumeration).toBe("partial")
+      expect(
+        result.allowances?.entries.filter(({ id }) => id === "2:total"),
+      ).toHaveLength(1)
+      expect(result.allowances?.entries).not.toContainEqual(
+        expect.objectContaining({ label: "Duplicate Plan" }),
+      )
+      expect(result.allowances?.entries).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            id: "1:total",
+            label: "Expired Plan",
+            validity: { kind: "unknown" },
+          }),
+          expect.objectContaining({
+            id: "2:total",
+            label: "Long Term Plan",
+            validity: { kind: "unknown" },
+          }),
+          expect.objectContaining({
+            id: "3:total",
+            label: "Invalid Date Plan",
+            validity: { kind: "unknown" },
+          }),
+        ]),
+      )
     })
 
-    it("throws when overall usage stats payload is invalid", async () => {
+    it("retains wallet with unavailable cost when overall usage is invalid", async () => {
       vi.mocked(fetchRightCodeData).mockImplementation(
         async (_req, endpoint) => {
           if (endpoint === RIGHTCODE_ENDPOINTS.me) {
@@ -562,9 +751,14 @@ describe("rightcode apiService index", () => {
         },
       )
 
-      await expect(fetchAccountData(accountRequest)).rejects.toThrow(
-        "invalid_rightcode_overall_usage_stats",
-      )
+      const result = await fetchAccountData(accountRequest)
+      expect(result.balance?.positions[0]?.amount).toMatchObject({
+        status: "known",
+        value: "1",
+      })
+      expect(result.usage?.cost?.amount).toMatchObject({
+        status: "unavailable",
+      })
     })
 
     it("handles invalid usage stats by marking availability request_failed", async () => {
@@ -710,11 +904,7 @@ describe("rightcode apiService index", () => {
             throw new Error("401 Unauthorized")
           }
           if (endpoint === RIGHTCODE_ENDPOINTS.me) {
-            return {
-              id: 42,
-              username: "testuser",
-              user_token: "resynced-token",
-            }
+            throw new Error("retry identity network failure")
           }
           throw new Error("retry network fail")
         },

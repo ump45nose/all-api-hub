@@ -7,13 +7,19 @@ import {
   type AccountRuntimeKeyResolution,
   type ResourceOperationOptions,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
-import { decodeTokenId } from "~/services/apiAdapters/newApi/keys/accountKeyIdentity"
+import { RESOURCE_FAILURE_RECOVERY_HINTS } from "~/services/apiAdapters/contracts/resourceNative"
+import {
+  ACCOUNT_KEY_IDENTITY_ERRORS,
+  decodeTokenId,
+} from "~/services/apiAdapters/newApi/keys/accountKeyIdentity"
 import { type NewApiAccountKeyResourceConfig } from "~/services/apiAdapters/newApi/keys/accountKeyResourceConfig"
+import { NEW_API_TOKEN_SCOPE_DENIED } from "~/services/apiService/newApiFamily/accessTokens/protocol"
 import type { NewApiToken } from "~/services/apiService/newApiFamily/tokenTypes"
 import type { ApiServiceRequest } from "~/services/apiTransport/type"
+import { AuthTypeEnum } from "~/types"
 
 export const requestWithOptions = (
-  config: NewApiAccountKeyResourceConfig,
+  config: Pick<NewApiAccountKeyResourceConfig, "request">,
   options?: ResourceOperationOptions,
 ): ApiServiceRequest =>
   options?.signal
@@ -51,7 +57,7 @@ export const resolveRuntimeKey = async (
       tokenId,
     )
     if (token && token.id !== tokenId)
-      throw new Error("token_identity_mismatch")
+      throw new Error(ACCOUNT_KEY_IDENTITY_ERRORS.TokenIdentityMismatch)
   } catch (error) {
     return {
       kind: ACCOUNT_KEY_RUNTIME_KEY_RESOLUTION_KINDS.Unavailable,
@@ -75,9 +81,18 @@ export const resolveRuntimeKey = async (
       secret,
     }
   } catch (error) {
+    const failure = mapFailure(error)
+    // A denied detail GET needs a different scope. Only diagnose the reveal step.
+    if (
+      config.request.auth.authType === AuthTypeEnum.AccessToken &&
+      failure.code === ACCOUNT_KEY_RESOURCE_FAILURE_CODES.PermissionDenied &&
+      failure.upstreamCode === NEW_API_TOKEN_SCOPE_DENIED
+    ) {
+      failure.recoveryHint = RESOURCE_FAILURE_RECOVERY_HINTS.KeyRevealPermission
+    }
     return {
       kind: ACCOUNT_KEY_RUNTIME_KEY_RESOLUTION_KINDS.Unavailable,
-      failure: mapFailure(error),
+      failure,
     }
   }
 }

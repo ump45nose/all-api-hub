@@ -1,6 +1,7 @@
 import "~/utils/browser/browserEnvironment"
 
 import { type RuntimeActionId } from "~/constants/runtimeActions"
+import { runAbortableTask } from "~/services/apiTransport/abortableTask"
 import { getErrorMessage } from "~/utils/core/error"
 
 /**
@@ -50,14 +51,23 @@ export async function sendRuntimeActionMessage<TResponse>(
 }
 
 export interface SendMessageRetryOptions {
+  /** Local cancellation; never serialized into the message or tab targeting options. */
+  abortSignal?: AbortSignal
+  /** Cancels unsent attempts while allowing an in-flight message to settle. */
+  retrySignal?: AbortSignal
+  /** True after a receiver rejection, false when the next send begins. */
+  onReceiverRetryWait?: (waiting: boolean) => void
   maxAttempts?: number
   delayMs?: number
 }
 
 export interface SendTabMessageRetryOptions
-  extends SendMessageRetryOptions,
-    browser.tabs._SendMessageOptions {
+  extends SendMessageRetryOptions, browser.tabs._SendMessageOptions {
   documentId?: string
+  /** Runs locally before each attempt to hand the message to a tab. */
+  beforeSend?: () => Promise<void>
+  /** Hold a local request lease through one delivery, including its reply. */
+  withSend?: <T>(send: () => Promise<T>) => Promise<T>
 }
 
 const RECOVERABLE_MESSAGE_SNIPPETS = [
@@ -107,8 +117,16 @@ async function withMessageRetry<T>(
   const delayMs = options?.delayMs ?? defaults.delayMs
 
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    options?.abortSignal?.throwIfAborted()
     try {
-      return await work()
+      return await runAbortableTask(
+        () => {
+          options?.retrySignal?.throwIfAborted()
+          if (attempt > 0) options?.onReceiverRetryWait?.(false)
+          return work()
+        },
+        { signals: [options?.abortSignal] },
+      )
     } catch (error) {
       const shouldRetry =
         attempt < maxAttempts - 1 && isRecoverableMessageError(error)
@@ -117,9 +135,19 @@ async function withMessageRetry<T>(
         throw error
       }
 
-      await new Promise((resolve) =>
-        setTimeout(resolve, delayMs * Math.pow(2, attempt)),
-      )
+      options?.onReceiverRetryWait?.(true)
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await runAbortableTask(
+          () =>
+            new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, delayMs * Math.pow(2, attempt))
+            }),
+          { signals: [options?.abortSignal, options?.retrySignal] },
+        )
+      } finally {
+        clearTimeout(timer)
+      }
     }
   }
 
@@ -133,17 +161,7 @@ async function withMessageRetry<T>(
  * @param message Payload forwarded to the background/page runtime.
  * @param options Optional retry configuration.
  */
-export async function sendMessageWithRetry(
-  message: unknown,
-  options?: SendMessageRetryOptions,
-): Promise<any>
-
-export async function sendMessageWithRetry<TResponse>(
-  message: unknown,
-  options?: SendMessageRetryOptions,
-): Promise<TResponse>
-
-export async function sendMessageWithRetry<TResponse>(
+async function sendMessageWithRetry<TResponse>(
   message: unknown,
   options?: SendMessageRetryOptions,
 ): Promise<TResponse> {
@@ -193,11 +211,19 @@ export async function sendTabMessageWithRetry<TResponse>(
   // webextension-polyfill types do not yet model Chrome's documentId tab-message target.
   const typedSendOptions = sendOptions as browser.tabs._SendMessageOptions
 
-  return await withMessageRetry(
-    () =>
-      (hasSendOptions
+  const send = async () => {
+    if (options?.beforeSend) await options.beforeSend()
+    options?.abortSignal?.throwIfAborted()
+    options?.retrySignal?.throwIfAborted()
+    return (
+      hasSendOptions
         ? browser.tabs.sendMessage(tabId, message, typedSendOptions)
-        : browser.tabs.sendMessage(tabId, message)) as Promise<TResponse>,
+        : browser.tabs.sendMessage(tabId, message)
+    ) as Promise<TResponse>
+  }
+  const withSend = options?.withSend
+  return await withMessageRetry(
+    withSend ? () => withSend(send) : send,
     options,
     { maxAttempts: 5, delayMs: 400 },
   )

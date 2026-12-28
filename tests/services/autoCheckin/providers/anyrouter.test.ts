@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest"
 
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import { SITE_TYPES } from "~/constants/siteType"
+import { executeWithAccountCredentialRecovery } from "~/services/accountCredentialRecovery"
 import { newApiFamilyRequests } from "~/services/apiService/newApiFamily/request"
 import { decodeNewApiResponseError } from "~/services/apiService/newApiFamily/responseError"
 import { mapCompatibilityResponse } from "~/services/apiTransport/compatibilityResponse"
+import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
 import { canAutomaticallyRetryCheckinResult } from "~/services/checkin/autoCheckin/execution/resultPolicy"
 import { anyrouterProvider } from "~/services/checkin/autoCheckin/providers/anyrouter"
 import type { AnyrouterCheckInParams } from "~/services/checkin/autoCheckin/providers/contracts"
@@ -22,10 +24,26 @@ import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
 vi.mock("~/services/apiService/newApiFamily/request", () => ({
   newApiFamilyRequests: {
     envelope: vi.fn(),
+    data: vi.fn(),
   },
 }))
+vi.mock("~/services/accountCredentialRecovery", () => ({
+  executeWithAccountCredentialRecovery: vi.fn(async (request, runner) =>
+    runner(request),
+  ),
+}))
+const recoveryDeps = vi.hoisted(() => ({ read: vi.fn(), login: vi.fn() }))
+vi.mock("~/services/accounts/accountStorage/accountConfigStore", () => ({
+  accountConfigStore: { read: recoveryDeps.read },
+}))
+vi.mock("~/services/accountLogin", () => ({ loginAccount: recoveryDeps.login }))
 
 const mockEnvelope = newApiFamilyRequests.envelope as unknown as Mock
+
+// Load the real recovery module with the suite, before timing the behavior test.
+const actualCredentialRecovery = await vi.importActual<
+  typeof import("~/services/accountCredentialRecovery")
+>("~/services/accountCredentialRecovery")
 
 const mockAccount: SiteAccount = {
   id: "test-id",
@@ -101,6 +119,190 @@ describe("anyrouterProvider", () => {
   })
 
   describe("checkIn", () => {
+    it.each([404, 405])(
+      "retains HTTP %s and the observed claim stage without retaining the error payload",
+      async (httpStatus) => {
+        const lifecycle = createAutoCheckinMutationLifecycle()
+        mockEnvelope.mockImplementationOnce(async (request) => {
+          request.observer?.onDispatch()
+          request.observer?.onResponse()
+          throw new ApiError(
+            "private payload",
+            httpStatus,
+            "/api/user/sign_in?secret=value",
+          )
+        })
+        const result = await checkInForTest(mockAccount, {
+          ...DEFAULT_PROVIDER_CONTEXT,
+          mutationLifecycle: lifecycle,
+        })
+        expect(result).toMatchObject({
+          reasonCode: "endpoint_unavailable",
+          requestFailure: { httpStatus, stage: "claim" },
+        })
+        expect(JSON.stringify(result)).not.toContain("private payload")
+        expect(JSON.stringify(result)).not.toContain("secret")
+        expect(lifecycle.dispatched).toBe(true)
+        expect(lifecycle.responseReceived).toBe(true)
+        expect(mockEnvelope).toHaveBeenCalledOnce()
+      },
+    )
+
+    it("retains the self preflight stage and does not dispatch a claim", async () => {
+      vi.mocked(newApiFamilyRequests.data).mockImplementationOnce(
+        async (request) => {
+          request.observer?.onResponse()
+          throw new ApiError("private", 405, "/api/user/self")
+        },
+      )
+      const result = await checkInForTest({
+        ...mockAccount,
+        login: { methodId: "github", automaticRecovery: true },
+      })
+      expect(result).toMatchObject({
+        requestFailure: { httpStatus: 405, stage: "auth_preflight" },
+      })
+      expect(mockEnvelope).not.toHaveBeenCalled()
+    })
+
+    it("does not infer a request stage from an endpoint on an unobserved wrapper failure", async () => {
+      mockEnvelope.mockRejectedValueOnce(
+        new ApiError("private", 404, "/api/user/sign_in"),
+      )
+      expect(await checkInForTest(mockAccount)).toMatchObject({
+        requestFailure: { httpStatus: 404, stage: "unknown" },
+      })
+    })
+
+    it("does not attribute a recovery wrapper failure to an earlier self response", async () => {
+      vi.mocked(newApiFamilyRequests.data).mockImplementationOnce(
+        async (request) => {
+          request.observer?.onResponse()
+          throw new ApiError("login required", 401, "/api/user/self")
+        },
+      )
+      vi.mocked(executeWithAccountCredentialRecovery).mockImplementationOnce(
+        async (request, runner) => {
+          try {
+            await runner(request)
+          } catch {
+            throw new ApiError("recovery failed", 404, "/api/user/self")
+          }
+          throw new Error("Expected preflight rejection")
+        },
+      )
+      const result = await checkInForTest({
+        ...mockAccount,
+        login: { methodId: "github", automaticRecovery: true },
+      })
+      expect(result).toMatchObject({
+        requestFailure: { httpStatus: 404, stage: "unknown" },
+      })
+      expect(mockEnvelope).not.toHaveBeenCalled()
+    })
+
+    it.each([400, 401, 403, 429, 500, undefined])(
+      "does not add endpoint diagnostics for status %s",
+      async (httpStatus) => {
+        mockEnvelope.mockRejectedValueOnce(
+          new ApiError("404 is only body text", httpStatus),
+        )
+        expect(await checkInForTest(mockAccount)).not.toHaveProperty(
+          "requestFailure",
+        )
+      },
+    )
+    it("never recovers or replays a rejected POST with the real recovery wrapper", async () => {
+      vi.mocked(executeWithAccountCredentialRecovery).mockImplementationOnce(
+        actualCredentialRecovery.executeWithAccountCredentialRecovery,
+      )
+      const account = {
+        ...mockAccount,
+        cookieAuth: { sessionCookie: "session=old" },
+        login: { methodId: "github", automaticRecovery: true },
+      }
+      recoveryDeps.read.mockResolvedValue({ accounts: [account] })
+      recoveryDeps.login.mockClear()
+      vi.mocked(newApiFamilyRequests.data).mockResolvedValue({
+        id: account.account_info.id,
+      })
+      mockEnvelope.mockRejectedValue(
+        new ApiError(
+          "login required",
+          401,
+          "/api/user/sign_in",
+          API_ERROR_CODES.HTTP_401,
+        ),
+      )
+      const result = await checkInForTest(account)
+      expect(result.status).toBe("failed")
+      expect(mockEnvelope).toHaveBeenCalledOnce()
+      expect(mockEnvelope.mock.calls[0]?.[1]).toMatchObject({
+        endpoint: "/api/user/sign_in",
+        options: { method: "POST" },
+      })
+      expect(recoveryDeps.login).not.toHaveBeenCalled()
+    })
+    it("does not POST when execution intent changes during credential preparation", async () => {
+      vi.mocked(newApiFamilyRequests.data).mockResolvedValue({ id: "12345" })
+      const result = await checkInForTest(
+        {
+          ...mockAccount,
+          login: { methodId: "github", automaticRecovery: true },
+        },
+        {
+          ...DEFAULT_PROVIDER_CONTEXT,
+          beforeRecoveredMutation: vi.fn().mockResolvedValue(false),
+        },
+      )
+      expect(result.status).toBe("failed")
+      expect(result.reasonCode).toBe(
+        AUTO_CHECKIN_SKIP_REASON.ACCOUNT_UNAVAILABLE,
+      )
+      expect(mockEnvelope).not.toHaveBeenCalled()
+    })
+    it("does not POST when the credential belongs to a different account", async () => {
+      vi.mocked(newApiFamilyRequests.data).mockResolvedValue({ id: "other" })
+      const result = await checkInForTest({
+        ...mockAccount,
+        login: { methodId: "github", automaticRecovery: true },
+      })
+      expect(result.status).toBe("failed")
+      expect(mockEnvelope).not.toHaveBeenCalled()
+    })
+    it("validates recovered account credentials and current execution intent before its single POST", async () => {
+      vi.mocked(newApiFamilyRequests.data).mockResolvedValue({ id: "12345" })
+      vi.mocked(executeWithAccountCredentialRecovery).mockImplementationOnce(
+        async (request, runner) =>
+          runner({
+            ...request,
+            auth: { ...request.auth, cookie: "session=new" },
+            cookieAuthSessionCookie: "session=new",
+          }),
+      )
+      mockEnvelope.mockResolvedValue({ success: true })
+      const beforeRecoveredMutation = vi.fn().mockResolvedValue(true)
+      const result = await checkInForTest(
+        {
+          ...mockAccount,
+          cookieAuth: { sessionCookie: "session=old" },
+          login: { methodId: "github", automaticRecovery: true },
+        },
+        { ...DEFAULT_PROVIDER_CONTEXT, beforeRecoveredMutation },
+      )
+      expect(result.status).toBe("success")
+      expect(newApiFamilyRequests.data).toHaveBeenCalledWith(
+        expect.objectContaining({
+          auth: expect.objectContaining({ cookie: "session=new" }),
+        }),
+        { endpoint: "/api/user/self" },
+      )
+      expect(beforeRecoveredMutation).toHaveBeenCalledOnce()
+      expect(mockEnvelope).toHaveBeenCalledOnce()
+      expect(mockEnvelope.mock.calls[0]?.[0].cookieAuthSessionCookie).toBe(
+        "session=new",
+      )
+    })
     beforeEach(() => {
       mockEnvelope.mockReset()
     })
@@ -129,7 +331,7 @@ describe("anyrouterProvider", () => {
       })
     })
 
-    it("passes lightweight AnyRouter account context to the provider request", async () => {
+    it("supports a request context without a protection-bypass execution", async () => {
       mockEnvelope.mockResolvedValueOnce({
         code: 1,
         ret: 1,
@@ -137,32 +339,55 @@ describe("anyrouterProvider", () => {
         message: "Success",
       })
 
-      const account: AnyrouterCheckInParams = {
-        id: "stored-account-id",
-        site_url: "https://anyrouter.top",
-        cookieAuthSessionCookie: "session=stored-cookie",
-        account_info: {
-          id: 12345,
-        },
-      }
-
-      const result = await checkInForTest(account)
-
-      const latestRequest =
-        mockEnvelope.mock.calls[mockEnvelope.mock.calls.length - 1]?.[0]
-      expect(result.status).toBe("success")
-      expect(latestRequest).toMatchObject({
-        baseUrl: "https://anyrouter.top",
-        accountId: "stored-account-id",
-        cookieAuthSessionCookie: "session=stored-cookie",
+      const result = await checkInForTest(mockAccount, {
         tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Background,
-        forceTempWindow: true,
-        auth: {
-          authType: AuthTypeEnum.Cookie,
-          userId: 12345,
-        },
-      })
+        protectionBypassExecution: undefined,
+      } as never)
+
+      expect(result.status).toBe("success")
+      expect(
+        mockEnvelope.mock.calls[0]?.[0].protectionBypassExecution,
+      ).toBeUndefined()
     })
+
+    it.each(["stored-account-id", undefined])(
+      "passes lightweight AnyRouter account context with optional saved id (%s)",
+      async (id) => {
+        mockEnvelope.mockResolvedValueOnce({
+          code: 1,
+          ret: 1,
+          success: true,
+          message: "Success",
+        })
+
+        const account: AnyrouterCheckInParams = {
+          id,
+          site_url: "https://anyrouter.top",
+          cookieAuthSessionCookie: "session=stored-cookie",
+          account_info: {
+            id: 12345,
+          },
+        }
+
+        const result = await checkInForTest(account)
+
+        const latestRequest =
+          mockEnvelope.mock.calls[mockEnvelope.mock.calls.length - 1]?.[0]
+        expect(result.status).toBe("success")
+        expect(latestRequest).toMatchObject({
+          baseUrl: "https://anyrouter.top",
+          cookieAuthSessionCookie: "session=stored-cookie",
+          tempWindowRequestSource: TEMP_WINDOW_REQUEST_SOURCES.Background,
+          forceTempWindow: true,
+          auth: {
+            authType: AuthTypeEnum.Cookie,
+            userId: 12345,
+          },
+        })
+        expect(latestRequest?.accountId).toBe(id)
+        if (!id) expect(latestRequest).not.toHaveProperty("accountId")
+      },
+    )
 
     it("returns success for English success messages", async () => {
       mockEnvelope.mockResolvedValueOnce({
@@ -319,9 +544,8 @@ describe("anyrouterProvider", () => {
     })
 
     it("returns failed when response indicates failure", async () => {
-      const { newApiFamilyRequests } = await import(
-        "~/services/apiService/newApiFamily/request"
-      )
+      const { newApiFamilyRequests } =
+        await import("~/services/apiService/newApiFamily/request")
       const mockedFetchApi = vi.mocked(
         newApiFamilyRequests.envelope as unknown as (
           ...args: any[]
@@ -349,7 +573,8 @@ describe("anyrouterProvider", () => {
       expect(result).toEqual({
         status: "failed",
         messageKey: "autoCheckin:providerFallback.endpointNotSupported",
-        reasonCode: "no_provider",
+        reasonCode: "endpoint_unavailable",
+        requestFailure: { httpStatus: 404, stage: "unknown" },
       })
     })
 
@@ -373,6 +598,15 @@ describe("anyrouterProvider", () => {
 
       const result = await checkInForTest(mockAccount)
       expect(result.status).toBe("failed")
+    })
+
+    it("does not classify a primitive rejection as an HTTP endpoint failure", async () => {
+      mockEnvelope.mockRejectedValueOnce("request failed")
+
+      const result = await checkInForTest(mockAccount)
+
+      expect(result.status).toBe("failed")
+      expect(result.requestFailure).toBeUndefined()
     })
 
     it("returns uncertain when the response is lost after dispatch", async () => {

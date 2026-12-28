@@ -25,7 +25,7 @@ export function isVerificationRequestProfile(
   )
 }
 
-/** CLI profiles own a protocol; changing identity must not keep another wire format. */
+/** Default protocol applied when selecting a client preset; users may override it. */
 export function getVerificationRequestProfileApiType(
   profile: ApiVerificationRequestProfile,
 ) {
@@ -91,9 +91,9 @@ export function createVerificationProfileHeaders(
       ...custom,
     }
   }
-  const threadId = enhanced ? custom?.["thread-id"] ?? sessionId : sessionId
+  const threadId = enhanced ? (custom?.["thread-id"] ?? sessionId) : sessionId
   const effectiveSessionId = enhanced
-    ? custom?.["session-id"] ?? sessionId
+    ? (custom?.["session-id"] ?? sessionId)
     : sessionId
   const windowId = custom?.["x-codex-window-id"] ?? `${threadId}:0`
   const turnId = crypto.randomUUID()
@@ -219,7 +219,7 @@ export function createVerificationProfileFetch(
                 content: [{ type: "input_text", text: body.input }],
               },
             ]
-          : body.input ?? []),
+          : (body.input ?? [])),
       ]
     }
     return fetch(new Request(request, { body: JSON.stringify(body) }))

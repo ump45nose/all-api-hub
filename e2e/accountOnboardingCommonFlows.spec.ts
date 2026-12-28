@@ -1,7 +1,6 @@
-import type { BrowserContext, Route } from "@playwright/test"
+import type { BrowserContext, Page, Route } from "@playwright/test"
 
 import { OPTIONS_PAGE_PATH } from "~/constants/extensionPages"
-import { QUOTA_PER_USD } from "~/constants/money"
 import {
   OPENROUTER_MANAGEMENT_KEY_TRANSPORT_MARGIN_MS,
   OPENROUTER_MANAGEMENT_KEY_TRANSPORT_TIMEOUT_MS,
@@ -16,6 +15,7 @@ import {
 import {
   ACCOUNT_MANAGEMENT_TEST_IDS,
   getAccountManagementListItemTestId,
+  getAccountManagementSiteTypeOptionTestId,
 } from "~/features/AccountManagement/testIds"
 import { BASIC_SETTINGS_TEST_IDS } from "~/features/BasicSettings/testIds"
 import { TOKEN_PROVISIONING_TEST_IDS } from "~/features/TokenProvisioning/testIds"
@@ -24,6 +24,10 @@ import { OPENROUTER_API_BASE_URL } from "~/services/accountSiteDefinitions/ident
 import type { NewApiToken } from "~/services/apiService/newApiFamily/tokenTypes"
 import { STORAGE_KEYS } from "~/services/core/storageKeys"
 import type { SiteAccount } from "~/types"
+import {
+  ACCOUNT_KEY_AUTO_PROVISION_MODES,
+  ADD_JOB_STATUSES,
+} from "~/types/accountKeyAutoProvisioning"
 import { expect, test } from "~~/e2e/fixtures/extensionTest"
 import { runAccountAutoDetectScenario } from "~~/e2e/scenarios/accountAutoDetect"
 import { saveExistingAccountTokenToApiProfileScenario } from "~~/e2e/scenarios/accountKeyToApiProfile"
@@ -45,6 +49,7 @@ import {
 } from "~~/e2e/utils/commonUserFlows"
 import {
   expectPermissionOnboardingHidden,
+  getPlasmoStorageJsonValue,
   getPlasmoStorageRawValue,
   getServiceWorker,
 } from "~~/e2e/utils/extensionState"
@@ -54,6 +59,11 @@ import {
   expectAccountListItemVisibleBySite,
   waitForSavedAccount,
 } from "~~/e2e/utils/realSite/accountAdd"
+import {
+  closeAccountDraft,
+  settleAccountSaveForCleanup,
+} from "~~/scripts/flows/auto-detect.mjs"
+import { createDeferred } from "~~/tests/test-utils/deferred"
 
 parallelizeShardableSpec()
 
@@ -76,7 +86,6 @@ const GRSAI_ACCOUNT_ID = "6aba891720c8e541cff9d0e3"
 const GRSAI_ACCOUNT_EMAIL = "grsai-e2e@example.invalid"
 const GRSAI_SESSION_TOKEN = "grsai-e2e-session-token"
 /** Balances and consumption are credits; the console sells 66,600 per dollar. */
-const GRSAI_CREDITS_PER_USD = 66_600
 const GRSAI_CREDITS = 5000
 const GRSAI_TODAY_CREDITS = 1332
 /** Balance the console reports after the account was saved. */
@@ -979,6 +988,9 @@ test("OpenRouter auto-detect bootstrap creates and saves one management key", as
 }) => {
   const serviceWorker = await getServiceWorker(context)
   await seedUserPreferences(serviceWorker, {
+    // Saving starts a background history sync against /api/log/self, outside
+    // this management-key fixture. Keep unexpected OpenRouter requests fatal.
+    usageHistory: { enabled: false },
     tempWindowFallback: {
       enabled: false,
     },
@@ -1154,39 +1166,42 @@ test("enables all-group key provisioning, adds an account, saves a created key a
   await waitForExtensionRoot(page)
   await expect(allGroups).toHaveAttribute("aria-pressed", "true")
 
-  const accountFixture = await runAccountAutoDetectScenario({
-    extensionId,
-    extensionPage: page,
-    baseUrl: "https://example.com",
-    siteType: SITE_TYPES.NEW_API,
-    getServiceWorker: async () => serviceWorker,
-    openSitePage: async () => {
-      const sitePage = await context.newPage()
-      await forceExtensionLanguage(sitePage, "en")
-      await sitePage.addInitScript(() => {
-        window.localStorage.setItem(
-          "user",
-          JSON.stringify({
-            id: 1,
-            username: "e2e-user",
-            quota: 1000,
-          }),
-        )
-      })
-      await sitePage.goto("https://example.com")
-      await sitePage.bringToFront()
-      return sitePage
-    },
-    prepareDetectableSite: async () => undefined,
-  })
+  // The saved row reports completion independently of the add dialog.
+  const [accountFixture] = await Promise.all([
+    runAccountAutoDetectScenario({
+      extensionId,
+      extensionPage: page,
+      baseUrl: "https://example.com",
+      siteType: SITE_TYPES.NEW_API,
+      getServiceWorker: async () => serviceWorker,
+      openSitePage: async () => {
+        const sitePage = await context.newPage()
+        await forceExtensionLanguage(sitePage, "en")
+        await sitePage.addInitScript(() => {
+          window.localStorage.setItem(
+            "user",
+            JSON.stringify({
+              id: 1,
+              username: "e2e-user",
+              quota: 1000,
+            }),
+          )
+        })
+        await sitePage.goto("https://example.com")
+        await sitePage.bringToFront()
+        return sitePage
+      },
+      prepareDetectableSite: async () => undefined,
+    }),
+    expect(
+      page.getByText("Account keys ready: 2 created, 0 already covered.", {
+        exact: true,
+      }),
+    ).toBeVisible({ timeout: 30_000 }),
+  ])
   await expect(
     page.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.accountListView),
   ).toContainText("e2e-user")
-  await expect(
-    page.getByText("Account keys ready: 2 created, 0 already covered.", {
-      exact: true,
-    }),
-  ).toBeVisible()
   expect(createdGroups).toHaveLength(2)
   expect(createdGroups).toEqual(expect.arrayContaining(["default", "vip"]))
 
@@ -1288,6 +1303,7 @@ test("exports an account key from the copy-key dialog to CC Switch", async ({
     .click()
   await page
     .getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.copyKeyDialogExportMenuButton)
+    .first()
     .click()
   await page
     .getByTestId(
@@ -1308,31 +1324,11 @@ test("exports an account key from the copy-key dialog to CC Switch", async ({
   })
 })
 
-test("adds an AIHubMix account, preserves its one-time key, and opens managed-site channel setup", async ({
-  context,
-  extensionId,
-  page,
-}) => {
-  const serviceWorker = await getServiceWorker(context)
-  await seedUserPreferences(serviceWorker, {
-    // This scenario enters its URL manually; avoid racing current-tab autofill.
-    autoFillCurrentSiteUrlOnAccountAdd: false,
-    tempWindowFallback: {
-      enabled: false,
-    },
-    managedSiteType: SITE_TYPES.NEW_API,
-    newApi: {
-      baseUrl: MANAGED_SITE_BASE_URL,
-      adminToken: MANAGED_SITE_ADMIN_TOKEN,
-      userId: MANAGED_SITE_USER_ID,
-      username: "",
-      password: "",
-      totpSecret: "",
-    },
-  })
-  await stubAIHubMixRoutes(context)
-  await stubManagedSiteAdminRoutes(context)
-
+async function openDetectedAIHubMixAccount(
+  context: BrowserContext,
+  page: Page,
+  extensionId: string,
+) {
   const sitePage = await context.newPage()
   installExtensionPageGuards(sitePage)
   await forceExtensionLanguage(sitePage, "en")
@@ -1364,6 +1360,120 @@ test("adds an AIHubMix account, preserves its one-time key, and opens managed-si
   await expect(
     page.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.siteTypeTrigger),
   ).toHaveAttribute("data-site-type", SITE_TYPES.AIHUBMIX)
+  return sitePage
+}
+
+test("retains a one-time key after closing the account page during creation", async ({
+  context,
+  extensionId,
+  page,
+}) => {
+  const worker = await getServiceWorker(context)
+  await seedUserPreferences(worker, {
+    autoProvisionKeyOnAccountAdd: true,
+    autoProvisionKeyOnAccountAddMode: ACCOUNT_KEY_AUTO_PROVISION_MODES.Default,
+    autoFillCurrentSiteUrlOnAccountAdd: false,
+    tempWindowFallback: { enabled: false },
+  })
+  await stubAIHubMixRoutes(context)
+  let posts = 0
+  let background = false
+  const gate = createDeferred<void>()
+  await context.route(AIHUBMIX_API_ORIGIN + "/api/token/**", async (route) => {
+    if (route.request().method() === "POST") {
+      posts++
+      background = Boolean(route.request().serviceWorker())
+      await gate.promise
+    }
+    await route.fallback()
+  })
+  const sitePage = await openDetectedAIHubMixAccount(context, page, extensionId)
+  const ids = ACCOUNT_MANAGEMENT_TEST_IDS
+  await page.getByTestId(ids.confirmAddButton).click()
+  try {
+    await expect(page.getByTestId(ids.accountDialog)).toBeHidden({
+      timeout: 7000,
+    })
+    await expect.poll(() => posts).toBe(1)
+    expect(background).toBe(true)
+    await page.getByTestId(ids.addAccountButton).click()
+    await expect(page.getByTestId(ids.siteUrlInput)).toBeVisible()
+    await page.close()
+  } finally {
+    gate.resolve()
+  }
+  const readProfiles = () =>
+    getPlasmoStorageJsonValue<{
+      profiles: { apiKey: string; id: string }[]
+      links: unknown[]
+    }>(worker, STORAGE_KEYS.API_CREDENTIAL_PROFILES)
+  await expect.poll(async () => (await readProfiles())?.profiles.length).toBe(1)
+  const profiles = await readProfiles()
+  expect(
+    profiles?.profiles[0]?.apiKey === "sk-aihubmix-created-one-time-key",
+  ).toBe(true)
+  expect(profiles?.links).toHaveLength(1)
+  const popup = await context.newPage()
+  await forceExtensionLanguage(popup, "en")
+  await popup.setViewportSize({ width: 400, height: 600 })
+  await popup.goto(`chrome-extension://${extensionId}/popup.html`)
+  const notice = popup.locator(
+    `[data-provisioning-status="${ADD_JOB_STATUSES.Saved}"]`,
+  )
+  await expect(notice).toContainText("API credential")
+  // A short popup should still leave room below the result when scrolled into view.
+  await popup.setViewportSize({ width: 400, height: 510 })
+  await notice.evaluate((element) =>
+    element.scrollIntoView({ block: "nearest" }),
+  )
+  await expect(notice).toBeInViewport({ ratio: 1 })
+  const bottomGap = await notice.evaluate(
+    (element) => window.innerHeight - element.getBoundingClientRect().bottom,
+  )
+  expect(bottomGap).toBeGreaterThanOrEqual(6)
+  await expect(
+    popup.getByTestId(TOKEN_PROVISIONING_TEST_IDS.oneTimeKeyInput),
+  ).toHaveCount(0)
+  await notice.getByRole("button", { name: /open api/i }).click()
+  await expect
+    .poll(() =>
+      context
+        .pages()
+        .some((tab) =>
+          tab.url().includes("profileId=" + profiles?.profiles[0]?.id),
+        ),
+    )
+    .toBe(true)
+  expect(posts).toBe(1)
+  await sitePage.close()
+})
+
+test("adds an AIHubMix account, preserves its one-time key, and opens managed-site channel setup", async ({
+  context,
+  extensionId,
+  page,
+}) => {
+  const serviceWorker = await getServiceWorker(context)
+  await seedUserPreferences(serviceWorker, {
+    // This scenario enters its URL manually; avoid racing current-tab autofill.
+    autoFillCurrentSiteUrlOnAccountAdd: false,
+    tempWindowFallback: {
+      enabled: false,
+    },
+    managedSiteType: SITE_TYPES.NEW_API,
+    newApi: {
+      baseUrl: MANAGED_SITE_BASE_URL,
+      adminToken: MANAGED_SITE_ADMIN_TOKEN,
+      userId: MANAGED_SITE_USER_ID,
+      username: "",
+      password: "",
+      totpSecret: "",
+    },
+  })
+  await stubAIHubMixRoutes(context)
+  await stubManagedSiteAdminRoutes(context)
+
+  const sitePage = await openDetectedAIHubMixAccount(context, page, extensionId)
   await expect(
     page.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.autoConfigButton),
   ).toBeVisible()
@@ -1456,16 +1566,33 @@ test("adds a RightCode account from its logged-in console without a one-time key
     serviceWorker,
     siteType: SITE_TYPES.RIGHT_CODE,
     baseUrl: RIGHTCODE_SITE_URL,
-    predicate: (account) => account.account_info.quota > 0,
+    predicate: (account) =>
+      account.account_info.balance?.positions.some(
+        (position) => position.amount.status === "known",
+      ) === true,
   })
   expect(savedAccount.account_info.username).toBe(RIGHTCODE_ACCOUNT_USERNAME)
   expect(savedAccount.account_info.id).toBe(String(RIGHTCODE_ACCOUNT_ID))
   expect(savedAccount.account_info.access_token).toBe(RIGHTCODE_ACCOUNT_TOKEN)
   // Saving reads the account through the same producer the refresh button uses:
-  // the stubbed wallet balance and today cost, converted into quota points.
-  expect(savedAccount.account_info.quota).toBe(12.5 * QUOTA_PER_USD)
-  expect(savedAccount.account_info.today_quota_consumption).toBe(
-    0.4 * QUOTA_PER_USD,
+  // the stubbed wallet and usage retain their reported USD amounts.
+  expect(savedAccount.account_info.balance?.positions).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        asset: { kind: "currency", code: "USD" },
+        amount: expect.objectContaining({ status: "known", value: "12.5" }),
+      }),
+    ]),
+  )
+  expect(savedAccount.account_info.usageObservations).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        cost: expect.objectContaining({
+          asset: { kind: "currency", code: "USD" },
+          amount: expect.objectContaining({ value: "0.4" }),
+        }),
+      }),
+    ]),
   )
   expect(savedAccount.account_info.today_requests_count).toBe(4)
   // RightCode runs no check-in flow, so no method may be learned or selected.
@@ -1522,19 +1649,38 @@ test("adds a Grsai account from its logged-in console session", async ({
     serviceWorker,
     siteType: SITE_TYPES.GRSAI,
     baseUrl: GRSAI_SITE_URL,
-    predicate: (account) => account.account_info.quota > 0,
+    predicate: (account) =>
+      account.account_info.balance?.positions.some(
+        (position) => position.amount.status === "known",
+      ) === true,
   })
   expect(savedAccount.account_info.username).toBe(GRSAI_ACCOUNT_EMAIL)
   expect(savedAccount.account_info.id).toBe(GRSAI_ACCOUNT_ID)
   expect(savedAccount.account_info.access_token).toBe(GRSAI_SESSION_TOKEN)
   // Saving reads the account through the same producer the refresh button uses:
-  // the stubbed credit balance and today consumption, normalized into quota
-  // points at the console's own base credit rate.
-  expect(savedAccount.account_info.quota).toBe(
-    Math.round((GRSAI_CREDITS / GRSAI_CREDITS_PER_USD) * QUOTA_PER_USD),
+  // the stubbed balance and consumption remain in native credits.
+  expect(savedAccount.account_info.balance?.positions).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        asset: expect.objectContaining({ kind: "quota", label: "Credits" }),
+        amount: expect.objectContaining({
+          status: "known",
+          value: String(GRSAI_CREDITS),
+        }),
+      }),
+    ]),
   )
-  expect(savedAccount.account_info.today_quota_consumption).toBe(
-    Math.round((GRSAI_TODAY_CREDITS / GRSAI_CREDITS_PER_USD) * QUOTA_PER_USD),
+  expect(savedAccount.account_info.usageObservations).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        cost: expect.objectContaining({
+          asset: expect.objectContaining({ kind: "quota" }),
+          amount: expect.objectContaining({
+            value: String(GRSAI_TODAY_CREDITS),
+          }),
+        }),
+      }),
+    ]),
   )
   // The console runs no check-in flow, so no method may be learned or selected.
   expect(Object.keys(savedAccount.checkIn.methodKnowledge.methods)).toEqual([])
@@ -1548,10 +1694,11 @@ test("adds a Grsai account from its logged-in console session", async ({
     page,
     serviceWorker,
     accountIds: [savedAccount.id],
-    expectedQuotas: [
-      Math.round(
-        (GRSAI_REFRESHED_CREDITS / GRSAI_CREDITS_PER_USD) * QUOTA_PER_USD,
-      ),
+    expectedBalances: [
+      {
+        asset: { kind: "quota", label: "Credits" },
+        value: String(GRSAI_REFRESHED_CREDITS),
+      },
     ],
   })
 
@@ -1559,10 +1706,11 @@ test("adds a Grsai account from its logged-in console session", async ({
 })
 
 for (const scenario of [
-  { userId: 99, duplicate: true },
-  { userId: 100, duplicate: false },
+  { userId: 99, duplicateAction: "continue" },
+  { userId: 99, duplicateAction: "cancel" },
+  { userId: 100, duplicateAction: null },
 ]) {
-  test(`checks a manual addition by identity before saving: ${scenario.duplicate ? "same user" : "different user"}`, async ({
+  test(`checks a manual addition by identity before saving: ${scenario.duplicateAction ? `${scenario.duplicateAction} duplicate` : "different user"}`, async ({
     context,
     extensionId,
     page,
@@ -1610,7 +1758,7 @@ for (const scenario of [
     await expect(duplicateHeading).toBeHidden()
     await page.getByLabel("Site Type").click()
     await page
-      .getByRole("option", { name: SITE_TYPES.NEW_API, exact: true })
+      .getByTestId(getAccountManagementSiteTypeOptionTestId(SITE_TYPES.NEW_API))
       .click()
     await page
       .getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.siteNameInput)
@@ -1627,12 +1775,22 @@ for (const scenario of [
     await page.getByPlaceholder("Please enter exchange rate").fill("7")
     await page.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.confirmAddButton).click()
 
-    if (scenario.duplicate) {
+    if (scenario.duplicateAction) {
       await expect(duplicateHeading).toBeVisible()
       await expect(
         page.getByText(/user ID 99 is already saved \(existing-user\)/),
       ).toBeVisible()
       expect(await readStoredAccounts(serviceWorker)).toHaveLength(1)
+      if (scenario.duplicateAction === "cancel") {
+        await expect(
+          page.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.confirmAddButton),
+        ).toHaveAttribute("aria-busy", "true")
+        await settleAccountSaveForCleanup(page, { timeoutMs: 5_000 })
+        await expect(duplicateHeading).toBeHidden()
+        await closeAccountDraft(page)
+        expect(await readStoredAccounts(serviceWorker)).toHaveLength(1)
+        return
+      }
       await page
         .getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.duplicateWarningContinueButton)
         .click()

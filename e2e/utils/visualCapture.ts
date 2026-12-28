@@ -7,32 +7,43 @@ import type { Locator, Page } from "@playwright/test"
 async function captureVisualCheckpoint({
   page,
   ready,
+  captureTarget,
   directory,
   id,
   extensionDir,
   animations = "disabled",
+  isContext = false,
+  waitForAnimationFrames = true,
+  preserveHover = false,
 }: {
   page: Page
   ready: Locator
+  captureTarget?: Locator
   directory: string
   id: string
   extensionDir: string
   animations?: "disabled" | "allow"
+  isContext?: boolean
+  waitForAnimationFrames?: boolean
+  preserveHover?: boolean
 }) {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/u.test(id))
     throw new Error("Visual checkpoint ID must be a safe filename")
   await ready.waitFor({ state: "visible" })
   await ready.scrollIntoViewIfNeeded()
-  await page.evaluate(async () => {
+  if (!preserveHover) await page.mouse.move(0, 0)
+  await page.evaluate(async (waitForAnimationFrames) => {
     await document.fonts.ready
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-    )
-  })
+    if (waitForAnimationFrames)
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      )
+  }, waitForAnimationFrames)
   const environment = await page.evaluate(() => ({
     viewport: { width: innerWidth, height: innerHeight },
     deviceScaleFactor: devicePixelRatio,
     language: document.documentElement.lang || navigator.language,
+    density: document.documentElement.dataset.themeDensity ?? "default",
     theme: document.documentElement.classList.contains("dark")
       ? "dark"
       : "light",
@@ -41,8 +52,10 @@ async function captureVisualCheckpoint({
     await readFile(path.join(extensionDir, ".aah-e2e-build.json"), "utf8"),
   )
   await mkdir(directory, { recursive: true })
-  const image = `${id}.png`
-  const bytes = await page.screenshot({
+  // Dots are reserved for generated artifacts and cannot occur in caller IDs.
+  const artifactId = isContext ? `${id}.context` : id
+  const image = `${artifactId}.png`
+  const bytes = await (captureTarget ?? page).screenshot({
     animations,
     caret: "hide",
     scale: "css",
@@ -50,13 +63,14 @@ async function captureVisualCheckpoint({
   // A broad grep must not silently overwrite another test's checkpoint.
   await writeFile(path.join(directory, image), bytes, { flag: "wx" })
   await writeFile(
-    path.join(directory, `${id}.json`),
+    path.join(directory, `${artifactId}.json`),
     JSON.stringify(
       {
-        id,
+        id: artifactId,
         image,
         capturedAt: new Date().toISOString(),
         source,
+        capture: captureTarget ? "element" : "viewport",
         environment: {
           ...environment,
           browser: page.context().browser()?.version() ?? "unknown",
@@ -68,6 +82,19 @@ async function captureVisualCheckpoint({
     ),
     { flag: "wx" },
   )
+  if (captureTarget && process.env.AAH_VISUAL_CAPTURE_CONTEXT === "1") {
+    await captureVisualCheckpoint({
+      page,
+      ready,
+      directory,
+      id,
+      isContext: true,
+      extensionDir,
+      animations,
+      waitForAnimationFrames,
+      preserveHover,
+    })
+  }
 }
 
 type VisualView = {
@@ -77,44 +104,74 @@ type VisualView = {
   theme: "light" | "dark"
 }
 
-/** Opt-in capture matrix for any asserted extension workflow; normal tests do nothing. */
+/** Capture both themes at the same viewport with stable checkpoint suffixes. */
+export function lightAndDarkViews(width: number, height: number): VisualView[] {
+  return (["light", "dark"] as const).map((theme) => ({
+    id: theme,
+    theme,
+    width,
+    height,
+  }))
+}
+
+/** Check requested views in ordinary runs and optionally save screenshots. */
 export async function captureVisualViews({
   page,
   ready,
+  captureTarget,
   id,
   extensionDir,
   directory = process.env.AAH_VISUAL_CAPTURE_DIR,
   views,
+  useConfiguredViews = true,
+  assertView,
+  beforeCapture,
   animations = "disabled",
+  waitForAnimationFrames = true,
+  preserveHover = false,
 }: {
   page: Page
   ready: Locator
+  /** Focus an asserted panel while retaining the same build and environment evidence. */
+  captureTarget?: Locator
   id: string
   extensionDir: string
   directory?: string
   views?: VisualView[]
+  /** Allow a checkpoint to use its own viewport while a capture run has global views. */
+  useConfiguredViews?: boolean
+  /** Runs at each viewport even when screenshots are disabled. */
+  assertView?: () => Promise<void>
+  beforeCapture?: () => Promise<void>
   animations?: "disabled" | "allow"
+  /** Skip the frame wait when the test is holding the page clock paused. */
+  waitForAnimationFrames?: boolean
+  /** Keep hover-triggered UI visible while capturing its target. */
+  preserveHover?: boolean
 }) {
-  if (!directory) return
-  const configured = process.env.AAH_VISUAL_CAPTURE_VIEWS
-    ? (JSON.parse(process.env.AAH_VISUAL_CAPTURE_VIEWS) as VisualView[] | null)
-    : null
-  const originalViewport = page.viewportSize()
-  const originalTheme = await page.evaluate(() =>
-    document.documentElement.classList.contains("dark"),
-  )
-  const selected = configured ?? views
-  if (!selected) {
+  if (!directory && !assertView) return
+  const checkAndCapture = async (checkpointId: string) => {
+    await assertView?.()
+    if (!directory) return
+    await beforeCapture?.()
     await captureVisualCheckpoint({
       page,
       ready,
+      captureTarget,
       directory,
-      id,
+      id: checkpointId,
       extensionDir,
       animations,
+      waitForAnimationFrames,
+      preserveHover,
     })
-    return
   }
+  const configured =
+    directory && useConfiguredViews && process.env.AAH_VISUAL_CAPTURE_VIEWS
+  const selected = configured
+    ? ((JSON.parse(configured) as VisualView[] | null) ?? views)
+    : views
+  if (!selected) return checkAndCapture(id)
   if (
     !selected.length ||
     new Set(selected.map((view) => view.id)).size !== selected.length ||
@@ -131,6 +188,10 @@ export async function captureVisualViews({
     throw new Error(
       "Visual views require unique safe IDs, positive integer dimensions and light/dark themes",
     )
+  const originalViewport = page.viewportSize()
+  const originalTheme = await page.evaluate(() =>
+    document.documentElement.classList.contains("dark"),
+  )
   try {
     for (const view of selected) {
       await page.setViewportSize({ width: view.width, height: view.height })
@@ -138,14 +199,7 @@ export async function captureVisualViews({
         (dark) => document.documentElement.classList.toggle("dark", dark),
         view.theme === "dark",
       )
-      await captureVisualCheckpoint({
-        page,
-        ready,
-        directory,
-        id: `${id}-${view.id}`,
-        extensionDir,
-        animations,
-      })
+      await checkAndCapture(`${id}-${view.id}`)
     }
   } finally {
     if (originalViewport) await page.setViewportSize(originalViewport)

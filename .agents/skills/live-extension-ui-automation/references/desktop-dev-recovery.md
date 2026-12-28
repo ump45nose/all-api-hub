@@ -5,11 +5,13 @@
 Chromium 137+ ignores `--load-extension` unless the `DisableLoadExtensionCommandLineSwitch`
 feature is turned off. A long-lived profile hides this: the extension stays installed from
 an earlier launch, so the shared `dev-browser` looks healthy while every fresh profile —
-notably a new `--isolate` profile — comes up with no extension at all. The launcher passes
+notably a new worktree-local profile — comes up with no extension at all. The launcher passes
 the kill switch; a hand-rolled launch must add it too, or `Extensions.loadUnpacked` /
 `Extensions.getExtensions` will report nothing installed. Symptom: the CDP port listens,
 `chrome://extensions` is empty, and the `chrome.developerPrivate` list is empty even with
 `includeDisabled`.
+
+An extension loaded by automation can initially run with Developer mode off, then be disabled by `runtime.reload()` with `unsupportedDeveloperExtension`. Enable Developer mode through the native extension manager in the selected dev profile before testing reloads. On Windows Chromium, writing `extensions.ui.developer_mode` into `Preferences` alone is not reliable because the protected setting can override it; verify the enabled state and replacement worker after reloading.
 
 ## Identify the current worktree's server
 
@@ -18,6 +20,8 @@ Read `.scratch/wxt-dev.log`, the launch output, and `.output/chrome-mv3-dev/opti
 The launcher can accept the first Vite response on ports 3000–3005 without establishing worktree ownership. If the generated URL is unreachable but another port responds, inspect the listener's PID, command line and working directory where available, together with this checkout's WXT log/PID. A Vite response or a visible Options shell alone does not resolve the mismatch.
 
 When output files disappear or a build reports `ENOTEMPTY`, check for multiple WXT processes writing the same output directory before starting another server. Compare the dev origins in `options.html`, `background.js`, and `manifest.json`'s content security policy; competing writers can leave these files pointing at different ports even though each server responds. Establish process ownership, retain one writer for that output directory, and regenerate the complete dev output before reloading the extension.
+
+For concurrent isolated WXT validation in the same checkout, put its build output under a separate child of `.output` and ignore all sibling `.output` trees in the validation server's `watchOptions`. Both servers must ignore the other's generated files. A custom output under `.scratch` can make the normal dev server react to generated `options.html` or CSS files, while the isolated server reacts to the normal output, producing repeated reloads despite using different ports and output paths. Confirm that the validation log reports source edits rather than changes to another server's generated files.
 
 For a mismatched server, select a verified free dev-server port and launch from the intended checkout:
 
@@ -33,7 +37,7 @@ Preserve other worktrees' processes. `--stop-dev` can fall back to stopping a li
 
 ## Reload the selected background
 
-After WXT has compiled a background change, first check whether its automatic reload already delivered the new behavior. If an explicit reload is needed, use `pnpm browser:cdp -- --dev --reload` (or `browser:cdp:isolate` with the existing isolated profile configuration). For a verified, installed production build use `--prod --reload`. The launcher resolves the chosen output path to an enabled extension ID, waits for any active old worker to close, and verifies a replacement worker answers with that runtime ID and handles the existing read-only `getInternalTabIds` message with an empty list. It refreshes only the selected extension's pages, restoring their URLs if the browser closed them. If the old background is dormant, it invokes reload from that extension's temporary Options page; opening Options alone need not start a worker. Temporary pages are cleaned up before completion. A missing installation or a failed replacement startup returns an error instead of reporting success or reloading another extension. This confirms the root message listener can respond; validate the affected background feature separately, since later service initialization can still fail.
+After WXT has compiled a background change, first check whether its automatic reload already delivered the new behavior. If an explicit reload is needed, use `pnpm browser:cdp -- --dev --reload` (or `pnpm browser:cdp:isolate -- --dev --reload` to make worktree mode explicit). For a verified, installed production build use `--prod --reload`. The launcher resolves the chosen output path to an enabled extension ID, waits for any active old worker to close, and verifies a replacement worker answers with that runtime ID and handles the existing read-only `getInternalTabIds` message with an empty list. It refreshes only the selected extension's pages, restoring their URLs if the browser closed them. If the old background is dormant, it invokes reload from that extension's temporary Options page; opening Options alone need not start a worker. Temporary pages are cleaned up before completion. A missing installation or a failed replacement startup returns an error instead of reporting success or reloading another extension. This confirms the root message listener can respond; validate the affected background feature separately, since later service initialization can still fail.
 
 For custom CDP orchestration or diagnosis of a reload failure:
 

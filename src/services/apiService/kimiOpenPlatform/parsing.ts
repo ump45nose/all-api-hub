@@ -1,5 +1,11 @@
-import { DEFAULT_USD_TO_CNY_RATE, QUOTA_PER_USD } from "~/constants/money"
+import {
+  CURRENCIES,
+  DEFAULT_USD_TO_CNY_RATE,
+  QUOTA_PER_USD,
+} from "~/constants/money"
 import type { KimiOpenPlatformCurrency } from "~/services/kimiOpenPlatform/deployments"
+
+import { kimiConsoleAmount } from "./balance"
 
 export type KimiUserInfo = {
   uid: string
@@ -148,7 +154,7 @@ export function parseKimiCreatedKey(payload: unknown): KimiApiKey {
   }
 }
 
-/** Parses available balance and today's consumption. */
+/** Parses console balance and today's consumption into CNY or USD amounts. */
 export function parseKimiAccountInfo(payload: unknown): KimiAccountInfo {
   const data = readEnvelopeData(payload)
   if (
@@ -158,7 +164,10 @@ export function parseKimiAccountInfo(payload: unknown): KimiAccountInfo {
   ) {
     throw new Error("invalid_kimi_account_info")
   }
-  return { cur: data.cur, today_consume: data.today_consume }
+  return {
+    cur: Number(kimiConsoleAmount(data.cur)),
+    today_consume: Number(kimiConsoleAmount(data.today_consume)),
+  }
 }
 
 /** Parses the inference balance endpoint. */
@@ -234,6 +243,6 @@ export function kimiAmountToQuota(
     typeof exchangeRateCnyPerUsd === "number" && exchangeRateCnyPerUsd > 0
       ? exchangeRateCnyPerUsd
       : DEFAULT_USD_TO_CNY_RATE
-  const usd = currency === "USD" ? amount : amount / rate
+  const usd = currency === CURRENCIES.USD ? amount : amount / rate
   return Math.round(usd * QUOTA_PER_USD)
 }

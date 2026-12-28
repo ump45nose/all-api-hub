@@ -6,6 +6,7 @@ import { expect } from "@playwright/test"
 
 import { connectDevExtension } from "./cdp/client.mjs"
 import { applyIsolateFlag } from "./cdp/dev-profile.mjs"
+import { createCdpRunDirectory } from "./cdp/run-directory.mjs"
 import { withStoredValue } from "./cdp/sandbox.mjs"
 import { dismissModals, openExtensionPage } from "./cdp/ui-driver.mjs"
 import { startTurnstileTestServer } from "./fixtures/turnstile-server.mjs"
@@ -18,10 +19,10 @@ assert.ok(
 )
 applyIsolateFlag(process.argv.slice(2))
 const port = Number(process.env.AAH_TURNSTILE_PORT || 8787)
-const evidenceDir = path.resolve(
-  `.scratch/turnstile-channels/live-${Date.now()}`,
+const evidenceDir = await createCdpRunDirectory(
+  "turnstile-channels",
+  "cdp-assist",
 )
-await fs.mkdir(evidenceDir, { recursive: true })
 const servers = []
 let dev
 let optionsPage
@@ -93,6 +94,10 @@ try {
         "PASS: official automatic widget → token wait → local Siteverify → UI success",
       )
 
+      const refreshUrl = optionsPage.url()
+      const notificationUrl = new URL(refreshUrl)
+      notificationUrl.searchParams.set("tab", "notifications")
+      await optionsPage.goto(notificationUrl.href)
       const reminderSettings = optionsPage.locator("#shield-turnstile-assist")
       await expect(reminderSettings.getByRole("switch")).toHaveCount(2)
       await expect(
@@ -188,6 +193,8 @@ try {
       console.log(
         "PASS: independent switches persist; missing permission requires an explicit dialog",
       )
+      await optionsPage.goto(refreshUrl)
+      await expect(form).toBeVisible()
       // Exercise both the focused extension toast host and the content-script host.
       for (const target of ["extension", "web", "settings"]) {
         const origin = servers[target !== "extension" ? 1 : 0].origin

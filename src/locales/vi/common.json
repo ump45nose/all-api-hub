@@ -22,11 +22,6 @@
     "retry": "Thử lại",
     "save": "Lưu"
   },
-  "currency": {
-    "clickToSwitch": "Nhấn để chuyển sang {{currency}}",
-    "cny": "Nhân dân tệ",
-    "usd": "Đô la Mỹ"
-  },
   "datePicker": {
     "in1Year": "+1 năm",
     "in30Days": "+30 ngày",
@@ -40,7 +35,16 @@
       "preview": "Sẽ đặt thành: {{date}}"
     },
     "noExpiration": "Không hết hạn",
-    "placeholder": "Chọn ngày"
+    "outsideRange": "Chọn ngày từ {{min}} đến {{max}}.",
+    "placeholder": "Chọn ngày",
+    "time": "Giờ"
+  },
+  "dialogErrorBoundary": {
+    "description": "Không thể hiển thị hộp thoại này. Bạn có thể đóng hộp thoại và tiếp tục sử dụng trang. Hãy lưu các nội dung đang làm khác trước khi tải lại trang để thử lại."
+  },
+  "feedback": {
+    "copyFailed": "Sao chép thất bại",
+    "operationFailed": "Thao tác thất bại: {{error}}"
   },
   "labels": {
     "apiKey": "API Key",
@@ -59,6 +63,21 @@
     "requestLanguage": "Yêu cầu ngôn ngữ",
     "title": "Không hiển thị được trang",
     "translationDescription": "Nếu bạn đang dùng tính năng tự động dịch của trình duyệt, hãy tắt tự động dịch cho trang này hoặc chuyển sang ngôn ngữ bạn cần trong cài đặt tiện ích."
+  },
+  "secret": {
+    "copied": "Đã sao chép.",
+    "copy": "Sao chép mật khẩu",
+    "copyError": "Không sao chép được. Hãy sao chép thủ công hoặc thử lại.",
+    "generate": "Tạo",
+    "grouped": "Dễ nhập · 5 × 4",
+    "groupedHelp": "Để nhập thủ công",
+    "guide": "Hướng dẫn",
+    "medium": "Trung bình",
+    "random": "Ngẫu nhiên · 32 ký tự",
+    "randomHelp": "Cho trình quản lý mật khẩu",
+    "strong": "Mạnh",
+    "weak": "Yếu · nên tạo mật khẩu",
+    "weakShort": "Yếu"
   },
   "status": {
     "applying": "Đang áp dụng...",

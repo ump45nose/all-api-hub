@@ -9,6 +9,8 @@ import {
 import { clearRixApiDialectChoicesForTests } from "~/services/apiService/newApiFamily/variants/rixApiDialects"
 import { ApiError } from "~/services/apiTransport/errors"
 import { extractDataFromApiResponseBody } from "~/services/apiTransport/response"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
+import { MODEL_GROUP_ACCESS_EVIDENCE_KINDS } from "~/services/modelCatalog/snapshot"
 import {
   MODEL_PRICE_PRECISION_KINDS,
   MODEL_PRICE_SOURCE_KINDS,
@@ -20,10 +22,56 @@ import {
   PRICING_METERS,
   PRICING_USAGE_MODES,
 } from "~/services/modelPricing/pricingConstants"
+import { quoteCanonicalModelPrice } from "~/services/modelPricing/quoteCanonicalModelPrice"
 import { MODEL_VENDOR_EVIDENCE_KINDS } from "~/services/models/modelDescriptor"
 import { AuthTypeEnum } from "~/types"
 
 const TOKENS_PER_MILLION = 1_000_000
+
+it("quotes native time billing per second and for actual video duration", () => {
+  const snapshot = normalizeRixApiModelPricingResponse({
+    group_info: { video: { GroupRatio: 1 } },
+    level_info: {},
+    user_info: null,
+    vendor_info: [],
+    model_info: [
+      {
+        model_name: "video",
+        model_kind: "video_generation",
+        billing_kind: "time",
+        enable_groups: ["video"],
+        price_config: {
+          original_price: {
+            conditions: [
+              {
+                price: {
+                  quota_type: "time",
+                  currency: "CNY",
+                  per_second_price: 1.8,
+                },
+              },
+            ],
+          },
+        },
+      },
+    ],
+  })
+  const model = snapshot.data[0]!
+  expect(
+    quoteCanonicalModelPrice(
+      model,
+      { purpose: "token-index", usage: { input: 1, output: 0 } },
+      { currency: "CNY", groupMultiplier: 1 },
+    ),
+  ).toMatchObject({ unit: "video-second", status: "complete", amount: 1.8 })
+  expect(
+    quoteCanonicalModelPrice(
+      model,
+      { purpose: "request", usage: { videoSeconds: 10 } },
+      { currency: "CNY", groupMultiplier: 0.5 },
+    ),
+  ).toMatchObject({ status: "complete", amount: 9 })
+})
 
 const { mockFetchModelPricing } = vi.hoisted(() => ({
   mockFetchModelPricing: vi.fn(),
@@ -36,6 +84,7 @@ vi.mock("~/services/apiService/newApiFamily/default/modelPricing", () => ({
 }))
 
 const accountRequest = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://rix.example.invalid",
   auth: {
     authType: AuthTypeEnum.AccessToken,
@@ -332,7 +381,7 @@ describe("Rix API model pricing", () => {
     expect(model?.pricingPlan?.comparison).toEqual({
       meter: PRICING_METERS.VIDEO_SECONDS,
     })
-    expect(model?.pricingPlan?.usageMode).toBe(PRICING_USAGE_MODES.VIDEO)
+    expect(model?.pricingPlan?.usageMode).toBe(PRICING_USAGE_MODES.METERED)
   })
 
   it("reports published meters this product cannot express", () => {
@@ -362,7 +411,7 @@ describe("Rix API model pricing", () => {
       "openai-official-cheap": 0.53,
     })
     expect(snapshot.groupAccess).toEqual({
-      kind: "compatible-priced-fallback",
+      kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.COMPATIBLE_PRICED_FALLBACK,
       candidateGroups: ["openai", "openai-official-cheap"],
     })
   })
@@ -379,7 +428,7 @@ describe("Rix API model pricing", () => {
     )
 
     expect(snapshot.groupAccess).toEqual({
-      kind: "authoritative",
+      kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
       usableGroups: ["openai", "azure"],
     })
   })
@@ -708,7 +757,7 @@ describe("Rix API model pricing", () => {
     })
     const snapshot = normalizeRixApiModelPricingResponse(envelope)
     expect(snapshot.groupAccess).toEqual({
-      kind: "authoritative",
+      kind: MODEL_GROUP_ACCESS_EVIDENCE_KINDS.AUTHORITATIVE,
       usableGroups: [],
     })
   })

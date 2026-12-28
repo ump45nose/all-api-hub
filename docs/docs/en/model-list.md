@@ -10,7 +10,7 @@
 - 💰 **Cross-account price comparison**: Compare currently available quotes for the same model across accounts using a consistent basis.
 - 🎯 **Usage-based estimates**: Select a scenario such as regular chat, code completion, or coding agent, or adjust input, output, and cache proportions yourself.
 - 🏷️ **Search, filter, and sort**: Search names and descriptions; filter by vendor, billing method, capability, group, or verification result; and sort by price, latency, and other fields.
-- ✅ **Model verification**: Single and bulk verification are one-time probes that check whether a model or endpoint currently works and whether it is CLI-compatible.
+- ✅ **Model verification**: Run individual probes, routine tests, or bulk verification to check whether a model or endpoint currently works and whether it is CLI-compatible. Routine tests for text models run multiple probes and may incur charges on paid endpoints.
 - 📦 **Keys for a model**: Select a compatible key or, when supported, create a Token restricted to that model.
 
 ## How to Access
@@ -43,23 +43,41 @@ A provider-wide catalogue describes published models and prices, without guarant
 
 Catalogue prices may cover only some billing conditions. Use the official link to check group, long-context and image rules. Discounts already included in display prices are not applied twice; a zero value with unknown billing meaning is not treated as free.
 
+#### Browse the Sub2API Model Plaza
+
+Select a Sub2API account to see the models and group prices visible to that account in the model plaza. You can browse without selecting an API key first. Your current key may only have access to some of the listed models.
+
+- If the plaza fails to load the first time, you can retry. If the page lists available keys, choose one and click **Load with selected key** to see the models available to that key. Prices depend on the key’s group and the rates available for it. If switching keys fails, the list keeps showing results for the previous key.
+- If the website session rejects the request signature, check that you’re signed in to the site. Follow the prompts to configure account login and retry the request.
+- If a refresh fails, the page keeps the previous models. Prices may be out of date. If you were refreshing the plaza, the page also shows when it last loaded successfully.
+- In **All Accounts**, comparisons use only the plaza catalog for each Sub2API account. The extension skips individual key catalogs.
+
 ### 2. Search, Filter, and Sort
+
+Switch sources in the page header. If a source returns no models, select **Refresh Data** in the header to retry. Search and vendor tabs stay visible as you scroll. When comparing accounts, choose accounts in **Filters** or select an account on an offer.
+
+Use the toolbar to search and sort. Open **Filters** for billing, groups and test results. Remove individual filters on the toolbar to keep your search. Select the result count to jump to the list.
 
 - **Search**: Matches model ID, display name, and description; it does not search site names.
 - **Vendor tabs**: Group models by the parsed vendor, including Uncategorized.
 - **Billing method**: All / Token-based / Per-call.
+- **Free models only** appears on the toolbar or, when sorting by price, under **Filters**. It keeps confirmed zero-price offers and excludes incomplete prices or additional charges.
 - **Model capabilities**: Image, audio, video, PDF, reasoning, tool calling, structured output, and more, when the source supplies capability information.
 - **Group filter**: Filter by account group. In All Accounts, select participating groups separately for each account.
 - **Test result**: Success / Failed / Untested.
 - **Sort order**: Default, price low to high, price high to low, or test latency low to high. All Accounts also offers Lowest Price for Same Model First.
 - **Price comparison conditions**: Under price sorting, select a use case or adjust input, output, cache-read, and cache-write proportions.
-- **Display content**: Actual recharge amount and endpoint type.
+- **View** lets you change the display currency, converted prices and endpoint types, or copy model names from the current results.
 
 > Filters and sorting controls appear only when the current source supports them. Do not assume every source has every control.
 
 ### 3. Compare Prices
 
-Click **`One-click Price Comparison`** to clear current filters, switch to All Accounts, and sort by the lowest price for the same model.
+**Across accounts** — Select **Compare Prices** to keep your search, switch to all accounts and put the lowest price for each model first. This clears billing, free-only and user group filters. The model count uses distinct IDs, while the offer count includes each matching quote. If some accounts fail to load, expand the warning for details and select **Retry** to reload the affected sources.
+
+**Within one account** — When a result has multiple routes, choose **Compare routes · keep filters, lowest first** under **View**. This sorts prices in ascending order and keeps your account, search and filters. If sorting by price is already active, select the scenario on the toolbar to adjust it.
+
+**Missing rates** — A known subtotal marked “Not comparable” is excluded from ranking. If cache rates are missing, select **Adjust comparison** on the quote to change the weights to match your usage and see updated quotes.
 
 - **Set comparison conditions**: Start with a use case or adjust input, output, and cache proportions. For tiered or conditional prices, follow the prompts to enter applicable conditions such as input/output length or image size. Length selects a price tier; it is not the usage for a request.
 - **Review comparable quotes**: Only complete quotes with the same billing unit and matching conditions participate. Fill in missing conditions when prompted. Quotes with incomplete pricing explain why they cannot be compared and are not treated as free.
@@ -85,23 +103,40 @@ Model rows show purpose, availability on the site and any published context limi
 
 ### 4. Switch Groups and Find the Best Group
 
-When a source supports multiple user groups, use the group filter to limit participating groups and expand a model to view group prices. Groups directly affect the actual unit price; confirm that the account can use a group before relying on its quote.
+Use the group filter to choose which groups to compare. If a model offers several groups or routes, click one on the card to see its quote. The card initially shows up to four options, including the current selection. Click **`+N Expand`** to see the rest. You can also search by name in the route selector. Selecting a route updates its pricing and channel information.
 
-**"Best Group" is a local result under the current filters and comparison conditions**, not an official provider recommendation or long-term guarantee.
+Expand the price details to compare individual rates. After choosing a group or route manually, click **`Restore auto`** to return to automatic selection. Switching leaves the provider's settings unchanged. When group access is confirmed, verification uses the selected group and its endpoint information. For a candidate group, the verification dialog may default to a compatible key from another group. Check the key before running verification and confirm group access with the provider. Rates tied to an API key and reference prices are read-only.
+
+**The extension calculates "Best Group" locally using the current filters and comparison conditions.** The label does not imply a provider recommendation or a long-term guarantee.
 
 ### 5. Verify One Model
 
 Click the verification icon on a model card:
 
-- **Verify API**: Send one probe to check whether the model or endpoint currently works and whether its response matches expectations.
-- **Verify CLI Compatibility**: Evaluate whether the model is suitable for CLI tools, such as support for streaming and text generation.
+- **Test API**: Open the testing dialog to run an individual probe or routine tests and check whether the model or endpoint currently works and whether its response matches expectations.
+- **CLI compatibility test**: Evaluate whether the model is suitable for CLI tools, such as support for streaming and text generation.
 
-In the **`Verify API`** dialog, choose **`Streaming`** (the default) or **`Non-streaming`** under **`Test mode`**. Generation tests use the selected mode, and their results and newly saved history show that mode. If the endpoint rejects a request, you can switch modes and test again; tests do not switch automatically. Fetching the model list is unaffected by this option.
+In the **`API Testing`** dialog, choose **`Streaming`** (the default) or **`Non-streaming`** under **`Test mode`**. Standard generation tests use the selected mode and show it in the results and newly saved history. If the endpoint rejects a request, you can switch modes and try again. The mode never changes automatically. This setting has no effect on model list retrieval or the model authenticity check.
 
-The **`Verify CLI Compatibility`** dialog also offers **`Streaming`** (the default) and **`Non-streaming`**. Each CLI keeps its corresponding API type for the tool-calling probe. Results show the selected mode, and failures do not trigger an automatic mode switch.
+Under **`Model authenticity`**, confirm the selected text model and click **`Run`**. If at least one available library covers the model, the extension sends three parallel streaming requests to generate number sequences. Each request may incur a charge, even if you stop the check or it fails. Routine and bulk tests never start this check automatically. Running it again starts a new set of requests.
 
-> - Verification is a **one-time probe**. It does not guarantee long-term availability or permanent failure.
-> - CLI compatibility verification **does not launch a real external CLI**. It performs a protocol-level simulation only.
+The first check downloads the public Dubias and ModelTrace fingerprint libraries from GitHub in parallel and caches each one locally. The extension checks each library for the selected model. It sends no API credentials, model names or replies to GitHub. For covered models, the extension reuses the data for 24 hours and checks for updates the next time you run the check. For an unlisted model, you can retry after 5 minutes to check for new coverage.
+
+The standard check compares the same replies locally against the libraries that cover the model. If an update fails, it can still use a compatible cached version that covers the model. If neither library is available, no generation requests are sent and you can only retry.
+
+In account, API credential and webpage checks, an unlisted ID such as a private alias stops the standard check without generating replies. If at least one library is available, you have two options.
+
+- **`Recheck coverage (0 generation requests)`** checks only the listing. Even if coverage has changed, you must start the standard check separately to generate replies.
+- **`Probe similar models (3 requests, each may incur a charge)`** rechecks library availability. If at least one is available, it sends 3 parallel streaming number challenges using the original route ID. All available libraries use the same replies. There are no automatic follow-up requests. Requests already sent may be billed even if you stop or the probe fails.
+
+The probe shows each library’s date and up to 3 candidates. Agreement points to a similar model or reference group. A single library provides only a clue. Conflicting results, close scores, rejected matches, invalid sequences and insufficient samples are inconclusive. The probe never assigns a pass or suspect verdict. Expand **`Response IDs and limitations`** to see the returned model IDs. The extension shows ordinary IDs in full and hides IDs it flags as potentially containing credentials. If a request fails, the individual request details may include sensitive data echoed by the provider. Check and redact those details before sharing.
+
+Click **`View details`** to see the number of valid replies, candidate rankings, fingerprint library versions and how often each model ID appeared in the three responses. Opening the details sends no additional requests. An ID mismatch is only a clue. Close rankings, conflicting evidence or incomplete replies make it difficult to distinguish models reliably. Aliases, routing, system prompts and reasoning settings can also affect the result. The check cannot prove which model handled the requests or whether the provider substituted another model. Results are available only during the current test session.
+
+**`CLI compatibility test`** opens the same **`API Testing`** dialog with a client simulation preset. You can still choose the client, API type and **`Streaming`** (the default) or **`Non-streaming`** mode. Results show the selected mode, and failures do not trigger an automatic mode switch.
+
+> - An individual test runs the selected probe; routine tests for a text model run multiple model probes. Results do not prove long-term availability or permanent failure.
+> - CLI compatibility testing **does not launch a real external CLI**. It performs a protocol-level simulation only.
 
 ### 6. Advanced Verification: Drawing Test and Prompts
 
@@ -109,9 +144,9 @@ Ordinary verification history retains status, summary and latency, without raw i
 
 Verification parameters stay in the body in a compact grid. Test scope guidance and existing verification summaries appear in the dialog header without a separate colored notice. Each test separates **`Edit prompt`** from **`Execution result`**, which opens automatically when a run completes. Text responses are shown directly; input parameters and raw output can be expanded. The editor shows the current prompt, and switching to results preserves unsaved edits. Tests apply to the current API, model and request settings and do not guarantee full compatibility.
 
-The **`Verify API`**, **`Verify CLI compatibility`** and web API check dialogs show a visible **`Drawing test`** card. It runs only when you press its run button, never with **`Start verification`** or bulk testing, because each action spends real model calls.
+The **`Test API`**, **`CLI compatibility test`** and web API check dialogs show a visible **`Drawing test`** card. It runs only when you press its run button, never with **`Run routine tests`** or bulk testing, because each action spends real model calls.
 
-**`Drawing test`** asks the model to draw a pelican riding a bicycle as SVG, so you can compare style and structure directly; the judgement is yours. The dialog only extracts the SVG, counts shapes, and refuses to render answers containing scripts or external references.
+**`Drawing test`** asks the model to draw a pelican riding a bicycle as SVG, so you can compare style and structure and judge the result yourself. The dialog extracts the SVG, counts shapes, and sanitizes the SVG with DOMPurify before showing the preview. If sanitization removes unsafe content such as scripts, the dialog displays a notice with the preview. DOMPurify can preserve external image references (`<image href>`) and CSS `url()` references. The preview displays the SVG in an `<img>`, so the browser does not load those external resources.
 
 Single-reply and Agent modes share the default user prompt `Generate an SVG of a pelican riding a bicycle`, as well as any custom prompt. Agent mode supplies workspace capabilities and the task's file delivery contract through separate system instructions, without adding drawing requirements to the user prompt.
 
@@ -128,7 +163,7 @@ This is a basic test environment. Files are shared only within one run, with no 
 
 ### 7. Bulk Test
 
-Click **`Bulk Test`** in the toolbar to open **`Bulk Test Models`**:
+Open **View** and select **Batch test** to open the batch testing dialog.
 
 **`Test mode`** defaults to **`Streaming`**; you can also choose **`Non-streaming`**. All selected generation tests in that run use the same mode, which is shown with each result.
 
@@ -179,7 +214,7 @@ Click **`Refresh Data`** to request the current source again and invalidate rela
 | Why is a model price 0, or why can't it participate in comparison? | A model may genuinely be free when the site explicitly reports a zero price. Incomplete price data is marked not comparable and is not treated as free. |
 | How is cross-site price comparison calculated? | It is a local calculation over currently loaded data with valid, comparable prices. Use the source and precision shown on the page; actual charges follow each site's published prices. |
 | Why does a quote show "Not Included in Current Comparison"? | A price required by the current conditions, such as cache-read price, is missing. Choose another scenario, adjust the proportions, or expand the quote to see available prices. |
-| Why does verification show failed or unknown? | Verification is one probe and can be affected by permissions, model restrictions, rate limits, and other conditions. Use the target tool's actual behavior as the final reference. |
+| Why does verification show failed or unknown? | An individual test runs the selected probe; routine tests for text models run multiple probes and may incur charges on paid endpoints. Results can be affected by permissions, model restrictions, rate limits, and other conditions. Use the target tool's actual behavior as the final reference. |
 | Why does my account have no price or multiplier? | The source may not provide price, multiplier, or group data. For example, API Credentials generally support model discovery and verification only. |
 
 ## Related Documentation

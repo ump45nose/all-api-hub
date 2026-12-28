@@ -1,140 +1,272 @@
+import { useMemo } from "react"
 import { useTranslation } from "react-i18next"
 
-import type { AccountSiteType } from "~/constants/siteType"
-import { getAccountSiteDefinition } from "~/services/accountSiteDefinitions"
-import type { AccountBalanceComponent, AccountNativeBalance } from "~/types"
+import { DateTime } from "~/components/DateTime"
+import { useBalanceAsOf } from "~/features/AccountManagement/data/useBalanceAsOf"
+import {
+  accountAllowanceEntryKey,
+  type AccountAllowanceEntry,
+  type AccountAllowanceSnapshot,
+} from "~/services/accounts/allowances"
+import { isKnownOrStaleObservation } from "~/services/amounts/balance"
+import {
+  BALANCE_VALIDITY_KINDS,
+  BUDGET_AMOUNT_FIELDS,
+  BUDGET_LIMIT_STATES,
+  BUDGET_WINDOW_KINDS,
+  FINANCIAL_OBSERVATION_REASONS,
+  OBSERVATION_STATUSES,
+} from "~/services/amounts/financialConstants"
+import {
+  formatBalanceScope,
+  formatBalanceSource,
+  formatBalanceWindow,
+} from "~/utils/core/balancePresentation"
+import {
+  formatAllowanceLabel,
+  formatBudgetRules,
+  getBudgetMetricLabel,
+} from "~/utils/core/budgetPresentation"
+import { TIME_DISPLAY_MODES } from "~/utils/core/timeDisplay"
 
-import { AllowanceDetailsPopover } from "./AllowanceDetailsPopover"
+import { FinancialObservationDetails } from "../../FinancialObservationDetails"
+import { AllowanceAmounts, getSecondaryMetrics } from "./AllowanceAmounts"
+import { sharesRemainingObservation } from "./allowanceObservation"
+import {
+  getAllowanceExplanationText,
+  getAllowanceStatus,
+} from "./allowanceStatus"
 
-/** Calendar dates retain their day; instants are shown in the user's timezone. */
-function formatAllowanceTime(value: string) {
-  const date = new Date(value)
-  return /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? date.toLocaleDateString(undefined, { timeZone: "UTC" })
-    : date.toLocaleString()
-}
-
-/** Read-only scoped USD allowance details, independent of account refresh state. */
+/** Every plan retains its own unit, scope, window and observation clock. */
 export function AccountAllowanceDetails({
-  nativeBalance,
-  siteType,
+  snapshot,
+  ledgerTime,
+  showExplanation = false,
 }: {
-  nativeBalance: Extract<AccountNativeBalance, { unit: "credits" | "USD" }>
-  siteType?: AccountSiteType
+  ledgerTime?: number
+  showExplanation?: boolean
+  snapshot: AccountAllowanceSnapshot
 }) {
-  const { t } = useTranslation("account")
-  const isNovita = siteType
-    ? getAccountSiteDefinition(siteType)?.balanceDetailsCopy === "novita"
-    : false
-  const label = isNovita
-    ? t("stats.novitaBalance.title")
-    : t("stats.allowances")
-  const componentLabel = (component: AccountBalanceComponent) => {
-    // Match the adapter's existing stored components, including accounts saved
-    // before these provider-specific labels were introduced.
-    if (isNovita && component.kind === "permanent") {
-      if (component.name === "Credit limit")
-        return t("stats.novitaBalance.creditLimit")
-      if (!component.name) return t("stats.novitaBalance.cash")
-    }
-    return (
-      component.name ??
-      t(
-        component.kind === "permanent"
-          ? "stats.permanentAllowance"
-          : component.kind === "timed"
-            ? "stats.timedAllowance"
-            : component.kind === "group"
-              ? "stats.groupAllowance"
-              : "stats.subscriptionTitle",
-      )
-    )
-  }
+  const { t, i18n } = useTranslation("account")
+  const percent = useMemo(
+    () =>
+      new Intl.NumberFormat(i18n.language, {
+        style: "percent",
+        maximumFractionDigits: 1,
+      }),
+    [i18n.language],
+  )
+  const timeSources = useMemo(() => [{ allowances: snapshot }], [snapshot])
+  const asOf = useBalanceAsOf(timeSources)
   return (
-    <AllowanceDetailsPopover label={label}>
-      <p className="text-foreground font-medium">{label}</p>
-      <p className="my-2">
-        {isNovita
-          ? t("stats.novitaBalance.description")
-          : t("stats.scopedAllowances")}
-      </p>
-      {nativeBalance.timedDetailsUnavailable && (
-        <p role="status" className="my-2">
-          {t("stats.timedDetailsUnavailable")}
-        </p>
-      )}
-      <dl className="space-y-2 text-left">
-        {isNovita && (
-          <div>
-            <dt className="font-medium">
-              {t("stats.novitaBalance.available")}
-            </dt>
-            <dd>
-              $
-              {nativeBalance.total.toLocaleString(undefined, {
-                maximumFractionDigits: 6,
-              })}
-            </dd>
-          </div>
-        )}
-        {(nativeBalance.components ?? []).map((component, index) => (
-          <div key={index}>
-            <dt className="font-medium">{componentLabel(component)}</dt>
-            <dd>
-              {component.unlimited
-                ? t("common:quota.unlimited")
-                : `$${component.amount.toLocaleString(undefined, { maximumFractionDigits: 6 })}`}
-            </dd>
-            {component.scope && (
-              <dd>{t("stats.allowanceScope", { scope: component.scope })}</dd>
+    <dl className="space-y-2 text-left">
+      {snapshot.entries.map((entry) => {
+        const budget = entry.constraint
+        const observation = budget.stateObservation
+        const window = budget.window
+        const rules = formatBudgetRules(budget, t, true, {
+          showStatus: !sharesRemainingObservation(budget, observation),
+        })
+        const secondaryMetrics = getSecondaryMetrics(budget)
+        const remainingOnly =
+          secondaryMetrics.length === 0 &&
+          isKnownOrStaleObservation(budget.remaining)
+        const {
+          elapsed: elapsedStatus,
+          updated,
+          explanation,
+          inactiveLabel,
+          attention,
+          expired,
+          reset,
+        } = getAllowanceStatus(entry, asOf, t, i18n.language)
+        const name = formatAllowanceLabel(entry, t)
+        return (
+          <div
+            key={accountAllowanceEntryKey(entry)}
+            role="group"
+            aria-label={name}
+            className="space-y-1.5 border-border/50 py-2.5 not-first:border-t"
+          >
+            <AllowanceAmounts
+              budget={budget}
+              name={name}
+              percent={percent}
+              elapsed={expired || reset}
+              secondaryMetrics={secondaryMetrics}
+            />
+            {elapsedStatus && (
+              <dd
+                className={
+                  expired ? "text-warning-text" : "text-muted-foreground"
+                }
+              >
+                {elapsedStatus}
+              </dd>
             )}
-            {!!component.unlockedModels?.length && (
+            {showExplanation && (
+              <>
+                {inactiveLabel && (
+                  <dd
+                    className={
+                      budget.enabled.status === OBSERVATION_STATUSES.Known
+                        ? "text-warning-text"
+                        : "text-muted-foreground"
+                    }
+                  >
+                    {inactiveLabel}
+                  </dd>
+                )}
+                {explanation && (
+                  <dd
+                    className={
+                      attention ? "text-warning-text" : "text-muted-foreground"
+                    }
+                  >
+                    {getAllowanceExplanationText(explanation, t)}
+                  </dd>
+                )}
+                {budget.remaining.status !== OBSERVATION_STATUSES.Known &&
+                  budget.remaining.reason ===
+                    FINANCIAL_OBSERVATION_REASONS.IncompleteEnumeration && (
+                    <dd>
+                      {t("financial.allowanceExplanation.partialCoverage")}
+                    </dd>
+                  )}
+              </>
+            )}
+            {remainingOnly && (
+              <dd className="text-xs text-muted-foreground">
+                {t("financial.remainingOnly")}
+              </dd>
+            )}
+            {budget.limitState === BUDGET_LIMIT_STATES.Inherited &&
+              isKnownOrStaleObservation(budget.remaining) && (
+                <dd>{t("keyManagement:financial.inherited")}</dd>
+              )}
+            {(window.kind === BUDGET_WINDOW_KINDS.Lifetime ||
+              window.kind === BUDGET_WINDOW_KINDS.Rolling) && (
+              <dd className="break-words text-muted-foreground">{rules[0]}</dd>
+            )}
+            {rules.slice(1).map((line) => (
+              <dd key={line} className="break-words text-muted-foreground">
+                {line}
+              </dd>
+            ))}
+            {updated && updated.observedAt !== ledgerTime && (
+              <dd className="text-xs text-muted-foreground">
+                <DateTime
+                  value={new Date(updated.observedAt)}
+                  mode={TIME_DISPLAY_MODES.Relative}
+                >
+                  {ledgerTime === undefined
+                    ? (time) => t("common:time.updatedAt", { time })
+                    : undefined}
+                </DateTime>
+              </dd>
+            )}
+            {ledgerTime === undefined && (
               <dd>
-                {t("stats.unlockedModels", {
-                  models: component.unlockedModels.join(", "),
+                <FinancialObservationDetails>
+                  <AllowanceEvidence entry={entry} />
+                </FinancialObservationDetails>
+              </dd>
+            )}
+            {(window.kind === BUDGET_WINDOW_KINDS.Rolling ||
+              window.kind === BUDGET_WINDOW_KINDS.Periodic) &&
+              formatBalanceWindow(window.observation, t, i18n.language).map(
+                (line) => <dd key={line}>{line}</dd>,
+              )}
+            {entry.validity.kind === BALANCE_VALIDITY_KINDS.Expires && (
+              <dd>
+                {t("financial.expires", {
+                  date: new Date(entry.validity.at).toLocaleString(
+                    i18n.language,
+                  ),
                 })}
               </dd>
             )}
-            {component.expiresAt && (
-              <dd>
-                {t("stats.allowanceExpiry", {
-                  time: formatAllowanceTime(component.expiresAt),
-                })}
-              </dd>
-            )}
-            {component.resetAt && (
-              <dd>
-                {t("stats.allowanceReset", {
-                  time: formatAllowanceTime(component.resetAt),
-                })}
-              </dd>
-            )}
-            {component.kind === "timed" &&
-              !!nativeBalance?.timedDetails?.length && (
+            {entry.reportedTiming?.expiresAt &&
+              entry.validity.kind === BALANCE_VALIDITY_KINDS.Unknown && (
                 <dd>
-                  <dl className="border-border mt-2 space-y-2 border-l pl-3">
-                    {nativeBalance.timedDetails.map((grant, index) => (
-                      <div key={index}>
-                        <dt>{grant.name ?? t("stats.timedAllowance")}</dt>
-                        <dd>
-                          ${grant.amount}
-                          {grant.scope ? ` · ${grant.scope}` : ""}
-                        </dd>
-                        {grant.expiresAt && (
-                          <dd>
-                            {t("stats.allowanceExpiry", {
-                              time: formatAllowanceTime(grant.expiresAt),
-                            })}
-                          </dd>
-                        )}
-                      </div>
-                    ))}
-                  </dl>
+                  {t("financial.expires", {
+                    date: entry.reportedTiming.expiresAt,
+                  })}{" "}
+                  · {t("financial.timingUnknown")}
                 </dd>
               )}
+            {entry.reportedTiming?.startsAt && (
+              <dd>
+                {t("financial.startsAt")}: {entry.reportedTiming.startsAt}
+              </dd>
+            )}
+            {entry.reportedTiming?.resetsAt &&
+              !("resetsAt" in window && window.resetsAt !== undefined) && (
+                <dd>
+                  {t("financial.resetsAt")}: {entry.reportedTiming.resetsAt} ·{" "}
+                  {t("financial.timingUnknown")}
+                </dd>
+              )}
+            {formatBalanceScope(budget.scope, t).map((line) => (
+              <dd className="break-words text-muted-foreground" key={line}>
+                {line}
+              </dd>
+            ))}
           </div>
-        ))}
-      </dl>
-    </AllowanceDetailsPopover>
+        )
+      })}
+    </dl>
+  )
+}
+
+/** Keep each plan's independent clocks and evidence in the developer view. */
+export function AllowanceEvidence({ entry }: { entry: AccountAllowanceEntry }) {
+  const { t, i18n } = useTranslation("account")
+  const budget = entry.constraint
+  const { window, stateObservation: observation } = budget
+  const rules = formatBudgetRules(budget, t)
+  const stateSource = formatBalanceSource(observation.source, t, true)
+  const remainingSource = formatBalanceSource(budget.remaining.source, t, true)
+  return (
+    <>
+      {" "}
+      {formatBalanceScope(budget.scope, t, true).map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+      {entry.validity.kind === BALANCE_VALIDITY_KINDS.Unknown && (
+        <p>{t("financial.validityUnknown")}</p>
+      )}
+      {window.kind === BUDGET_WINDOW_KINDS.Unknown && <p>{rules[0]}</p>}
+      <p>{stateSource}</p>
+      {remainingSource !== stateSource && <p>{remainingSource}</p>}
+      {(
+        [
+          BUDGET_AMOUNT_FIELDS.Limit,
+          BUDGET_AMOUNT_FIELDS.Used,
+          BUDGET_AMOUNT_FIELDS.Remaining,
+          BUDGET_AMOUNT_FIELDS.Reserved,
+        ] as const
+      ).map((metric) => {
+        const amount = budget[metric]
+        if (!isKnownOrStaleObservation(amount)) return null
+        return (
+          <p key={metric}>
+            {getBudgetMetricLabel(metric, t)} ·{" "}
+            {amount.status === OBSERVATION_STATUSES.Stale
+              ? t("financial.lastKnown")
+              : t("financial.observed")}{" "}
+            · {new Date(amount.observedAt).toLocaleString(i18n.language)}
+          </p>
+        )
+      })}
+      {isKnownOrStaleObservation(observation) && (
+        <p>
+          {observation.status === OBSERVATION_STATUSES.Stale
+            ? t("financial.lastKnown")
+            : t("financial.observed")}{" "}
+          · {new Date(observation.observedAt).toLocaleString(i18n.language)}
+        </p>
+      )}
+    </>
   )
 }

@@ -3,6 +3,13 @@
     "shareAccountSnapshot": "分享账号快照",
     "shareOverviewSnapshot": "分享总览快照"
   },
+  "financial": {
+    "complete": "完整覆盖",
+    "detailsInCaption": "更多详情见完整配文",
+    "partial": "部分覆盖",
+    "unavailable": "不可用",
+    "unknown": "覆盖范围未知"
+  },
   "labels": {
     "accounts": "账号数",
     "asOf": "截止",

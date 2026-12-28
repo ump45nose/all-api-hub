@@ -3,14 +3,35 @@ import type {
   ApiVerificationApiType,
   ApiVerificationMode,
   ApiVerificationProbeId,
+  ApiVerificationProbePromptOverrides,
   ApiVerificationProbeResult,
   ApiVerificationRequestProfile,
 } from "~/services/verification/aiApiVerification"
+import type { ContextCapacityResult } from "~/services/verification/modelQuality/contextCapacity"
+import type {
+  ContextCapacityRunResult,
+  RunContextCapacityParams,
+} from "~/services/verification/modelQuality/contextCapacityRun"
+import type {
+  IdentityReport,
+  IdentityTarget,
+} from "~/services/verification/modelQuality/modelAuthenticity"
+import type {
+  NeedleResult,
+  RunNeedleParams,
+} from "~/services/verification/modelQuality/needleRun"
 import type {
   PelicanExecutionMode,
   PelicanTestResult,
 } from "~/services/verification/modelQuality/pelican"
+import type {
+  QuestionAnswerRequest,
+  QuestionAnswerResult,
+} from "~/services/verification/modelQuality/questionAnswer"
+import type { ContextHistoryRequest } from "~/services/verification/verificationResultHistory/contextCapacityHistory"
+import type { ContextCapacitySummary } from "~/services/verification/verificationResultHistory/types"
 import type { WebAiApiCheckBaseUrlSuggestion } from "~/services/verification/webAiApiCheck/baseUrlHistory"
+import { type CONTEXT_HISTORY_ACTIONS } from "~/services/verification/webAiApiCheck/constants"
 import type { Tag } from "~/types"
 
 /**
@@ -149,6 +170,7 @@ export type ApiCheckFetchModelsResponse =
  * The returned result must never include secrets (apiKey), and error summaries must be sanitized.
  */
 export type ApiCheckRunProbeRequest = {
+  probePromptOverrides?: ApiVerificationProbePromptOverrides
   requestProfileEnhanced?: boolean
   requestProfile?: ApiVerificationRequestProfile
   runId?: string
@@ -255,3 +277,58 @@ export type ApiCheckSaveProfileResponse =
       error?: string
       errorCategory?: ProductAnalyticsErrorCategory
     }
+
+export type ApiCheckRunContextCapacityRequest = Omit<
+  RunContextCapacityParams,
+  "abortSignal" | "onProgress" | "onCheckpoint" | "requestHeaders"
+> & { runId: string; recoverOnly?: boolean }
+export type ApiCheckRunContextCapacityResponse =
+  | { success: true; result: ContextCapacityRunResult }
+  | { success: false; error?: string; checkpointLimitReached?: boolean }
+export type ApiCheckContextCapacityProgress = {
+  runId: string
+  result: ContextCapacityResult
+}
+
+export type ApiCheckContextHistoryRequest = {
+  request: ContextHistoryRequest
+  action: (typeof CONTEXT_HISTORY_ACTIONS)[keyof typeof CONTEXT_HISTORY_ACTIONS]
+  result?: ContextCapacityRunResult | null
+}
+export type ApiCheckContextHistoryResponse =
+  | {
+      success: true
+      summary: ContextCapacitySummary | null
+    }
+  | { success: false }
+
+export type ApiCheckRunNeedleRequest = Omit<
+  RunNeedleParams,
+  "abortSignal" | "onProgress" | "onCheckpoint" | "capacity" | "onControls"
+> & {
+  runId: string
+  recoverOnly?: boolean
+  historyTarget?: import("~/services/verification/verificationResultHistory/types").ApiVerificationHistoryTarget
+}
+export type ApiCheckRunNeedleResponse =
+  | { success: true; result: NeedleResult }
+  | {
+      success: false
+      error?: string
+      errorName?: string
+      checkpointLimitReached?: boolean
+    }
+
+export type ApiCheckIdentityRequest = Omit<IdentityTarget, "abortSignal"> & {
+  runId: string
+}
+export type ApiCheckIdentityResponse =
+  { success: true; result: IdentityReport } | { success: false }
+
+export type ApiCheckQuestionAnswerRequest = Omit<
+  QuestionAnswerRequest,
+  "abortSignal" | "onProgress"
+> & { runId: string }
+export type ApiCheckQuestionAnswerResponse =
+  | { success: true; result: QuestionAnswerResult }
+  | { success: false; error: string }

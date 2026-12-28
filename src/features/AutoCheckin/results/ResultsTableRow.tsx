@@ -1,94 +1,129 @@
 import { useTranslation } from "react-i18next"
 
 import AccountLinkButton from "~/components/AccountLinkButton"
-import { TableCell, TableRow } from "~/components/ui"
+import { DateTime } from "~/components/DateTime"
+import { TableCell, TableRow, WorkflowTransitionButton } from "~/components/ui"
+import { BASIC_SETTINGS_TAB_IDS } from "~/constants/basicSettingsTabs"
+import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import { Z_INDEX } from "~/constants/designTokens"
+import { AccountCredentialRecoveryGuidance } from "~/features/AccountManagement/credentialRecovery/AccountCredentialRecoveryGuidance"
+import {
+  openDailyLoginRecovery,
+  type DailyLoginAccount,
+} from "~/features/AccountManagement/credentialRecovery/guidance"
+import CheckinAwards from "~/features/AutoCheckin/results/CheckinAwards"
 import type { ResultsTableActionsProps } from "~/features/AutoCheckin/results/ResultsTable.types"
 import ResultsTableRowActions from "~/features/AutoCheckin/results/ResultsTableRowActions"
 import ResultStatusBadge from "~/features/AutoCheckin/results/ResultStatusBadge"
-import { formatTimestamp } from "~/features/AutoCheckin/table/tableUtils"
 import {
+  authorizationVerificationParams,
   AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS,
   getAutoCheckinResultMessage,
+  hasWebsiteCheckInMethodChanged,
   resolveAutoCheckinTroubleshootingHintKey,
+  selectedMethodForAccount,
   type AutoCheckinTroubleshootingHintKey,
 } from "~/features/AutoCheckin/utils/autoCheckin"
+import { AUTO_CHECKIN_TARGET_IDS } from "~/features/BasicSettings/components/tabs/CheckinRedeem/searchTargets"
 import { ProtectionBypassHistoryLink } from "~/features/ProtectionBypass/components/ProtectionBypassHistoryLink"
 import { cn } from "~/lib/utils"
-import { formatQuotaAmount } from "~/services/quotaAssets/quotaAsset"
-import type { SiteTypeMismatch } from "~/services/siteDetection/siteTypeMismatch"
-import type { CurrencyType } from "~/types"
+import { checkInAccountIdentity } from "~/services/checkin/autoCheckin/execution/checkInMutationAdmission"
 import {
+  isAgentRouterAuthorizationFailure,
+  isDailyLoginFailure,
+  isWebsiteCheckInRequired,
+} from "~/services/checkin/autoCheckin/execution/resultPolicy"
+import {
+  supportsCheckInWebAssist,
+  supportsManualCheckInRecovery,
+} from "~/services/checkin/autoCheckin/providers/registry"
+import { isCheckInObservationCurrent } from "~/services/checkin/statusObservation"
+import type { SiteTypeMismatch } from "~/services/siteDetection/siteTypeMismatch"
+import type { CurrencyType, DisplaySiteData } from "~/types"
+import {
+  AUTO_CHECKIN_SKIP_REASON,
+  CHECK_IN_RESULT_MESSAGE_KEYS,
   CHECKIN_RESULT_STATUS,
   type CheckinAccountResult,
 } from "~/types/autoCheckin"
-import { getCurrencySymbol } from "~/utils/core/formatters"
 import {
-  convertQuotaToCurrencyAmounts,
-  formatMoneyFixed,
-} from "~/utils/core/money"
-import { openProtectionBypassHistory } from "~/utils/navigation"
+  openProtectionBypassHistory,
+  openSettingsTabInNewTab,
+} from "~/utils/navigation"
 
 interface ResultsTableRowProps extends ResultsTableActionsProps {
   result: CheckinAccountResult
-  siteTypeMismatch?: SiteTypeMismatch
-  /** Currency the reward line is shown in. */
+  account?: DisplaySiteData
+  dailyLoginAccount?: DailyLoginAccount
+  exchangeRate?: number
   currencyType?: CurrencyType
-  /**
-   * Each account's USD-to-CNY rate, keyed by account id. Only accounts that can
-   * convert are shown an amount: a deleted account has no rate to convert with,
-   * and guessing one would misstate the award.
-   */
-  exchangeRateByAccountId?: Record<string, number>
+  siteTypeMismatch?: SiteTypeMismatch
 }
 
 /** Renders one execution result while keeping table orchestration in the parent. */
 export default function ResultsTableRow({
   result,
+  account,
+  dailyLoginAccount,
+  globalWebAssistEnabled,
+  exchangeRate,
+  currencyType,
   siteTypeMismatch,
-  currencyType = "USD",
-  exchangeRateByAccountId = {},
+  pendingClaims,
   ...actionProps
 }: ResultsTableRowProps) {
-  const { t } = useTranslation(["autoCheckin", "account", "settings"])
-  const message = getAutoCheckinResultMessage(t, result)
-  const exchangeRate = exchangeRateByAccountId[result.accountId]
-  // Only a hint from the site itself is shown; a method without an
-  // authoritative amount renders nothing rather than a zero.
-  const rewardAmount =
-    (result.status === CHECKIN_RESULT_STATUS.SUCCESS ||
-      result.status === CHECKIN_RESULT_STATUS.ALREADY_CHECKED) &&
-    result.reward &&
-    typeof result.reward.quota === "number" &&
-    Number.isFinite(result.reward.quota) &&
-    result.reward.quota > 0 &&
-    typeof exchangeRate === "number" &&
-    Number.isFinite(exchangeRate) &&
-    exchangeRate > 0
-      ? convertQuotaToCurrencyAmounts(result.reward.quota, exchangeRate)[
-          currencyType
-        ]
-      : undefined
-  const monetaryRewardText =
-    rewardAmount !== undefined &&
-    Number.isFinite(rewardAmount) &&
-    rewardAmount > 0
-      ? `+${getCurrencySymbol(currencyType)}${formatMoneyFixed(rewardAmount)}`
-      : null
-  const rewardText =
-    (result.status === CHECKIN_RESULT_STATUS.SUCCESS ||
-      result.status === CHECKIN_RESULT_STATUS.ALREADY_CHECKED) &&
-    result.reward?.asset &&
-    Number.isFinite(result.reward.amount) &&
-    result.reward.amount > 0
-      ? `+${formatQuotaAmount(result.reward.amount, result.reward.asset)}`
-      : monetaryRewardText
+  const { t } = useTranslation([
+    "autoCheckin",
+    "account",
+    "accountDialog",
+    "settings",
+  ])
+  const authorizationFailure = isAgentRouterAuthorizationFailure(result)
+  const dailyLogin = isDailyLoginFailure(result)
+  const websiteCheckIn = isWebsiteCheckInRequired(result)
+  const hasNewerClaim =
+    result.methodId === AUTO_CHECKIN_METHOD_IDS.ZdxjlDailyCheckIn &&
+    account &&
+    selectedMethodForAccount(account) === result.methodId &&
+    pendingClaims?.some(
+      (claim) =>
+        claim.accountId === result.accountId &&
+        claim.methodId === result.methodId &&
+        claim.timestamp > result.timestamp &&
+        claim.pendingClaimIdentity === checkInAccountIdentity(account) &&
+        isCheckInObservationCurrent(claim.timestamp, claim.resetTimeZone),
+    )
+  const methodChanged =
+    account && hasWebsiteCheckInMethodChanged(result, account)
+  const message = methodChanged
+    ? t("messages.error.statusVerificationMethodChanged")
+    : getAutoCheckinResultMessage(t, result)
   const troubleshootingHintKey = resolveAutoCheckinTroubleshootingHintKey({
+    methodId: result.methodId,
     status: result.status,
     reasonCode: result.reasonCode,
     messageKey: result.messageKey,
+    reconciliation: result.reconciliation,
+    hasSiteTypeMismatch: Boolean(siteTypeMismatch),
     message,
   })
+  const offerManualRecovery =
+    (result.status === CHECKIN_RESULT_STATUS.FAILED ||
+      result.status === CHECKIN_RESULT_STATUS.UNCERTAIN) &&
+    result.reasonCode ===
+      AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED &&
+    account !== undefined &&
+    supportsManualCheckInRecovery(result.methodId, account.baseUrl)
+  const shouldRecommendWebAssist =
+    offerManualRecovery &&
+    supportsCheckInWebAssist(result.methodId, account.baseUrl) &&
+    result.status === CHECKIN_RESULT_STATUS.FAILED &&
+    // Changing web assistance cannot accept the site's rules for the user.
+    result.messageKey !== CHECK_IN_RESULT_MESSAGE_KEYS.RulesConfirmation &&
+    troubleshootingHintKey !==
+      AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.oauthVerification &&
+    account.checkIn.continueWhenVerificationRequired === undefined &&
+    globalWebAssistEnabled !== true
 
   const getTroubleshootingHintLabel = (
     hintKey: AutoCheckinTroubleshootingHintKey,
@@ -96,6 +131,16 @@ export default function ResultsTableRow({
     // Keys stay literal at the t() call: the i18n extractor only sees literal
     // arguments, so a hint translated through its constant alone would be pruned.
     switch (hintKey) {
+      case AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.oauthVerification:
+        return t("execution.hints.oauthVerification", result.messageParams)
+      case AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.authorizationVerification:
+        return t(
+          "execution.hints.authorizationVerification",
+          authorizationVerificationParams(
+            result.messageKey,
+            result.messageParams,
+          ),
+        )
       case AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.invalidAccessToken:
         return t("execution.hints.invalidAccessToken")
       case AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.manualVerificationRequired:
@@ -110,51 +155,78 @@ export default function ResultsTableRow({
               suggestedType: siteTypeMismatch.suggestedSiteType,
             })
           : t("execution.hints.siteTypeCheckinUnsupported")
+      case AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.uncertainReconciliationUnavailable:
+        return t("execution.hints.uncertainReconciliationUnavailable")
     }
   }
 
   return (
     <TableRow className="group border-border hover:bg-surface-subtle dark:hover:bg-card">
-      <TableCell className="text-foreground py-density-3 w-40 max-w-40 min-w-40 px-4 text-sm font-medium [@container(min-width:48rem)]:w-56 [@container(min-width:48rem)]:max-w-56 [@container(min-width:48rem)]:min-w-56 [@container(min-width:48rem)]:px-6">
+      <TableCell className="min-w-0 px-4 py-density-3 text-sm font-medium text-foreground [@container(min-width:48rem)]:max-w-48 [@container(min-width:64rem)]:max-w-56 [@container(min-width:64rem)]:px-6">
         <AccountLinkButton
           accountId={result.accountId}
           accountName={result.accountName}
           className="w-full max-w-full min-w-0 shrink justify-start overflow-hidden px-0 text-left"
         />
       </TableCell>
-      <TableCell className="py-density-3 px-4 text-sm whitespace-nowrap [@container(min-width:48rem)]:px-6">
+      {/* Preserve word widths in table-auto despite the document's inherited overflow-wrap. */}
+      <TableCell
+        className={cn(
+          "px-2 py-density-3 text-sm wrap-break-word [&_svg]:shrink-0 [@container(min-width:48rem)]:px-4 [@container(min-width:56rem)]:whitespace-nowrap [@container(min-width:64rem)]:px-6",
+          authorizationFailure && "whitespace-nowrap",
+        )}
+      >
         <ResultStatusBadge status={result.status} />
       </TableCell>
-      <TableCell className="text-muted-foreground py-density-3 max-w-lg min-w-64 px-6 text-sm break-words">
+      <TableCell className="col-span-full row-start-2 px-4 pt-0 pb-density-3 text-sm wrap-anywhere text-muted-foreground [@container(min-width:48rem)]:min-w-56 [@container(min-width:48rem)]:pt-density-3 [@container(min-width:64rem)]:px-6">
         <div className="space-y-density-1">
-          {/* The amount trails the message as its own node: the search and the
-              status filter read the message string alone. */}
-          <div className="gap-density-1 flex flex-wrap items-baseline">
-            <span>{message}</span>
-            {rewardText && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span
-                  className="text-success-text font-medium"
-                  title={t("execution.reward.title")}
-                >
-                  {rewardText}
-                </span>
-              </>
-            )}
-          </div>
+          <p>{message}</p>
+          <CheckinAwards
+            result={result}
+            currencyType={currencyType}
+            exchangeRate={exchangeRate}
+          />
+
           {result.deliveryWarning && (
-            <div className="text-destructive text-xs">
+            <div className="text-xs text-destructive">
               {t("settings:resourceCenter.queueFailed")}
             </div>
           )}
           {troubleshootingHintKey && (
-            <div className="text-faint-foreground text-xs">
+            <div className="text-xs text-faint-foreground">
               {getTroubleshootingHintLabel(troubleshootingHintKey)}
             </div>
           )}
+          {dailyLogin && dailyLoginAccount && (
+            <DailyLoginActions
+              account={dailyLoginAccount}
+              onOpenAccountSite={actionProps.onOpenAccountSite}
+              pendingOpeningSiteAccountIds={
+                actionProps.pendingOpeningSiteAccountIds
+              }
+            />
+          )}
+          {!dailyLogin &&
+            account &&
+            (result.status === CHECKIN_RESULT_STATUS.FAILED ||
+              result.status === CHECKIN_RESULT_STATUS.SKIPPED) &&
+            (result.reasonCode ===
+              AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED ||
+              result.reasonCode ===
+                AUTO_CHECKIN_SKIP_REASON.CREDENTIALS_MISSING ||
+              result.reasonCode ===
+                AUTO_CHECKIN_SKIP_REASON.LOGIN_PROVIDER_REQUIRED) && (
+              <AccountCredentialRecoveryGuidance
+                account={account}
+                actionOnly={authorizationFailure}
+                failure
+                checkInMethodId={selectedMethodForAccount(account) ?? undefined}
+              />
+            )}
           {(troubleshootingHintKey ===
-            AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.manualVerificationRequired ||
+            AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.authorizationVerification ||
+            troubleshootingHintKey ===
+              AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.manualVerificationRequired ||
             troubleshootingHintKey ===
               AUTO_CHECKIN_TROUBLESHOOTING_HINT_KEYS.noTabWithId) && (
             <ProtectionBypassHistoryLink
@@ -162,19 +234,89 @@ export default function ResultsTableRow({
               onOpen={openProtectionBypassHistory}
             />
           )}
+          {shouldRecommendWebAssist && (
+            <WorkflowTransitionButton
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto min-h-0 justify-start p-0 text-xs font-medium"
+              onClick={() => {
+                void openSettingsTabInNewTab(
+                  BASIC_SETTINGS_TAB_IDS.CheckinRedeem,
+                  {
+                    anchor:
+                      AUTO_CHECKIN_TARGET_IDS.continueWhenVerificationRequired,
+                    highlight: true,
+                  },
+                )
+              }}
+            >
+              {t(
+                "accountDialog:form.checkIn.verificationContinuation.openSettings",
+              )}
+            </WorkflowTransitionButton>
+          )}
         </div>
       </TableCell>
-      <TableCell className="text-muted-foreground py-density-3 px-6 text-sm whitespace-nowrap">
-        {formatTimestamp(result.timestamp)}
+      <TableCell className="hidden px-4 py-density-3 text-sm whitespace-nowrap text-muted-foreground [@container(min-width:48rem)]:table-cell [@container(min-width:64rem)]:px-6">
+        <DateTime value={result.timestamp} fallback="-" />
       </TableCell>
       <TableCell
         className={cn(
-          "border-border bg-card text-muted-foreground group-hover:bg-surface-subtle dark:bg-background dark:group-hover:bg-card py-density-3 sticky right-0 w-12 min-w-12 border-l px-2 text-sm [@container(min-width:48rem)]:w-auto [@container(min-width:48rem)]:min-w-0 [@container(min-width:48rem)]:px-3",
+          "sticky right-0 w-20 min-w-20 border-l border-border bg-card px-3 py-density-3 text-sm text-muted-foreground group-hover:bg-surface-subtle dark:bg-background dark:group-hover:bg-card",
+          authorizationFailure && "[@container(max-width:47.999rem)]:px-1",
           Z_INDEX.tableStickyCell,
         )}
       >
-        <ResultsTableRowActions result={result} {...actionProps} />
+        <ResultsTableRowActions
+          result={result}
+          hasNewerClaim={hasNewerClaim}
+          requiresWebsiteCheckIn={websiteCheckIn && !methodChanged}
+          offerManualRecovery={offerManualRecovery}
+          {...actionProps}
+        />
       </TableCell>
     </TableRow>
+  )
+}
+
+/** Offer both recovery steps only for an account still present in the latest read. */
+function DailyLoginActions({
+  account,
+  onOpenAccountSite,
+  pendingOpeningSiteAccountIds,
+}: Pick<
+  ResultsTableActionsProps,
+  "onOpenAccountSite" | "pendingOpeningSiteAccountIds"
+> & { account: DailyLoginAccount }) {
+  const { t } = useTranslation(["autoCheckin", "accountDialog"])
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-density-1">
+      {onOpenAccountSite && (
+        <WorkflowTransitionButton
+          type="button"
+          size="sm"
+          variant="link"
+          className="h-auto min-h-0 p-0"
+          loading={pendingOpeningSiteAccountIds?.has(account.id)}
+          onClick={() => onOpenAccountSite(account.id)}
+        >
+          {t("execution.actions.openSite")}
+        </WorkflowTransitionButton>
+      )}
+      <WorkflowTransitionButton
+        type="button"
+        size="sm"
+        variant="link"
+        className="h-auto min-h-0 p-0"
+        onClick={() =>
+          void openDailyLoginRecovery(account).catch(() => {
+            // The navigation command reports failures.
+          })
+        }
+      >
+        {t("accountDialog:title.edit")}
+      </WorkflowTransitionButton>
+    </div>
   )
 }

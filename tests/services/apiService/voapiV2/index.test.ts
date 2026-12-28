@@ -1,3 +1,6 @@
+import { CURRENCIES } from "~/constants/money"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
+
 // Initialize provider registrations before measuring the shared snapshot queries.
 import "~/services/checkin/autoCheckin/providers"
 
@@ -6,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
 import type { ApiServiceAccountRequest } from "~/services/accounts/accountDataModel"
+import { ACCOUNT_REFRESH_FAILURE_MODES } from "~/services/accounts/refresh/constants"
 import { fetchAccountDataWithCheckInStatus } from "~/services/accounts/refresh/fetchAccountData"
 import {
   fetchSupportCheckIn,
@@ -56,8 +60,10 @@ vi.mock("~/utils/core/logger", () => ({
 }))
 
 const createVoApiV2Request = (): ApiServiceAccountRequest => ({
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://example.invalid",
   accountId: "account-1",
+  allowAccountCredentialRecovery: true,
   siteType: SITE_TYPES.VO_API_V2,
   auth: {
     authType: AuthTypeEnum.AccessToken,
@@ -214,7 +220,7 @@ describe("apiService VoAPI v2", () => {
             bindBalance: "3",
             totalRequest: 123,
             totalToken: 456,
-            currency: "USD",
+            currency: CURRENCIES.USD,
           },
         })
       }),
@@ -245,7 +251,12 @@ describe("apiService VoAPI v2", () => {
       { ...createVoApiV2Request(), siteType: SITE_TYPES.VO_API_V2 },
     )
 
-    expect(data.quota).toBe(2500000)
+    expect(
+      data.balance?.positions.map((position) => position.amount),
+    ).toMatchObject([
+      { status: "known", value: "2" },
+      { status: "known", value: "3" },
+    ])
     expect(data.today_quota_consumption).toBe(375000)
     expect(data.today_requests_count).toBe(9)
     expect(data.todayStatsAvailability).toEqual({
@@ -301,8 +312,13 @@ describe("apiService VoAPI v2", () => {
       },
     )
 
-    expect(data.quota).toBe(1000000)
-    expect(data.today_quota_consumption).toBe(0)
+    expect(
+      data.balance?.positions.map((position) => position.amount),
+    ).toMatchObject([
+      { status: "known", value: "2" },
+      { status: "known", value: "0" },
+    ])
+    expect(data.today_quota_consumption).toBeUndefined()
     expect(statsCalled).toBe(false)
     expect(data.todayStatsAvailability).toMatchObject({
       consumption: {
@@ -361,12 +377,12 @@ describe("apiService VoAPI v2", () => {
 
     const data = await fetchVoApiV2AccountData(createVoApiV2Request())
 
-    expect(data.today_quota_consumption).toBe(250000)
+    expect(data.today_quota_consumption).toBeUndefined()
     expect(data.today_requests_count).toBe(9)
     expect(data.todayStatsAvailability).toMatchObject({
       consumption: {
-        status: ACCOUNT_TODAY_METRIC_STATUSES.Partial,
-        reason: ACCOUNT_TODAY_METRIC_REASONS.SourcePartial,
+        status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+        reason: ACCOUNT_TODAY_METRIC_REASONS.InvalidPayload,
       },
       requests: { status: ACCOUNT_TODAY_METRIC_STATUSES.Complete },
     })
@@ -429,7 +445,12 @@ describe("apiService VoAPI v2", () => {
 
     const data = await fetchVoApiV2AccountData(createVoApiV2Request())
 
-    expect(data.quota).toBe(1000000)
+    expect(
+      data.balance?.positions.map((position) => position.amount),
+    ).toMatchObject([
+      { status: "known", value: "2" },
+      { status: "known", value: "0" },
+    ])
     expect(data.todayStatsAvailability).toMatchObject({
       consumption: {
         status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
@@ -523,17 +544,37 @@ describe("apiService VoAPI v2", () => {
 
     await expect(refreshAccountData(createVoApiV2Request())).resolves.toEqual({
       success: false,
+      failureMode: ACCOUNT_REFRESH_FAILURE_MODES.UnverifiedAccount,
       healthStatus: expect.objectContaining({
         status: SiteHealthStatus.Warning,
       }),
     })
   })
 
+  it.each([false, undefined])(
+    "does not recover a draft or excluded request (admission %s)",
+    async (admission) => {
+      server.use(
+        http.get("https://example.invalid/api/user/info", () =>
+          HttpResponse.json({ code: 2, data: null, msg: "Auth expire" }),
+        ),
+      )
+      expect(
+        await refreshAccountData({
+          ...createVoApiV2Request(),
+          includeTodayCashflow: false,
+          allowAccountCredentialRecovery: admission,
+        }),
+      ).toMatchObject({ success: false })
+      expect(mockResyncVoApiV2AuthToken).not.toHaveBeenCalled()
+    },
+  )
+
   it("passes temp-window source to dashboard JWT resync after auth expiry", async () => {
     const authorizations: (string | null)[] = []
     mockResyncVoApiV2AuthToken.mockResolvedValueOnce({
       accessToken: "resynced-dashboard-token",
-      userId: "8",
+      userId: "7",
       username: "resynced-owner",
       source: "existing_tab",
     })
@@ -554,7 +595,7 @@ describe("apiService VoAPI v2", () => {
         return HttpResponse.json({
           code: 0,
           data: {
-            id: 8,
+            id: 7,
             username: "resynced-owner",
             basicBalance: "2",
             bindBalance: "0",
@@ -585,7 +626,6 @@ describe("apiService VoAPI v2", () => {
         success: true,
         authUpdate: {
           accessToken: "resynced-dashboard-token",
-          userId: "8",
           username: "resynced-owner",
         },
       }),
@@ -597,13 +637,15 @@ describe("apiService VoAPI v2", () => {
       "https://example.invalid",
       TEMP_WINDOW_REQUEST_SOURCES.Popup,
       undefined,
+      "7",
+      { incognito: false, defaultCookieStoreOnly: true },
     )
   })
 
   it("reports the retry auth-expired message after dashboard JWT re-sync", async () => {
     mockResyncVoApiV2AuthToken.mockResolvedValueOnce({
       accessToken: "resynced-dashboard-token",
-      userId: "8",
+      userId: "7",
       username: "resynced-owner",
       source: "existing_tab",
     })
@@ -638,6 +680,7 @@ describe("apiService VoAPI v2", () => {
 
     await expect(refreshAccountData(createVoApiV2Request())).resolves.toEqual({
       success: false,
+      failureMode: ACCOUNT_REFRESH_FAILURE_MODES.UnverifiedAccount,
       healthStatus: {
         status: SiteHealthStatus.Warning,
         message: "account:healthStatus.httpError",
@@ -647,13 +690,15 @@ describe("apiService VoAPI v2", () => {
       "https://example.invalid",
       undefined,
       undefined,
+      "7",
+      { incognito: false, defaultCookieStoreOnly: true },
     )
   })
 
   it("reports non-auth retry failures after dashboard JWT re-sync", async () => {
     mockResyncVoApiV2AuthToken.mockResolvedValueOnce({
       accessToken: "resynced-dashboard-token",
-      userId: "8",
+      userId: "7",
       username: "resynced-owner",
       source: "existing_tab",
     })
@@ -691,8 +736,10 @@ describe("apiService VoAPI v2", () => {
     await expect(refreshAccountData(createVoApiV2Request())).resolves.toEqual(
       expect.objectContaining({
         success: false,
+        failureMode: ACCOUNT_REFRESH_FAILURE_MODES.UnverifiedAccount,
         healthStatus: expect.objectContaining({
           status: SiteHealthStatus.Warning,
+          message: "account:healthStatus.httpError",
         }),
       }),
     )

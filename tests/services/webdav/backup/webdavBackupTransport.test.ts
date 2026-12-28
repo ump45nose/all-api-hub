@@ -83,6 +83,35 @@ afterEach(() => {
 })
 
 describe("WebDAV verified commit", () => {
+  it("overwrites a backup on a gateway that rejects hidden PUT targets", async () => {
+    const gateway = createGateway(({ method, url }) => {
+      if (method === "PUT" && /\/\.[^/]+$/.test(new URL(url).pathname))
+        return new Response(null, { status: 403 })
+    })
+    const hiddenUrl = new URL(".backup.json.tmp.test", targetUrl)
+    const rejected = await fetch(hiddenUrl, { method: "PUT", body: content })
+    expect(rejected.status).toBe(403)
+    expect(gateway.files.has(hiddenUrl.href)).toBe(false)
+
+    await expect(upload()).resolves.toBe(true)
+    const tempUrl = String(gateway.requests("MOVE")[0]?.[0])
+    expect(tempUrl.startsWith(`${targetUrl}.tmp.`)).toBe(true)
+    expect(gateway.requests("PUT", tempUrl)).toHaveLength(1)
+    expect(gateway.requests("GET", tempUrl)).toHaveLength(1)
+    expect(gateway.files).toEqual(new Map([[targetUrl, content]]))
+  })
+
+  it("isolates browser credentials throughout backup commit and cleanup", async () => {
+    const gateway = createGateway()
+    await upload()
+    expect(gateway.requests("PUT")).not.toHaveLength(0)
+    for (const [, init] of gateway.fetch.mock.calls) {
+      expect(init).toMatchObject({
+        credentials: "omit",
+        headers: { Authorization: `Basic ${btoa("test:test")}` },
+      })
+    }
+  })
   it("bounds final-file post-processing retries and keeps the recovery copy", async () => {
     vi.useFakeTimers()
     const gateway = createGateway(({ url, method }) => {

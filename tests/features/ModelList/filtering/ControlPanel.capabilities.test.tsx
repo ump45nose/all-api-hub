@@ -60,6 +60,14 @@ vi.mock("~/services/productAnalytics/actions", () => ({
     trackProductAnalyticsActionCompletedMock(...args),
 }))
 
+async function openEditor(label: string) {
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: new RegExp("modelList:" + label),
+    }),
+  )
+}
+
 describe("ControlPanel profile capabilities", () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -101,8 +109,8 @@ describe("ControlPanel profile capabilities", () => {
           setSelectedGroups={vi.fn()}
           availableGroups={[]}
           singleSourceGroupRatios={{}}
-          showRealPrice={false}
-          setShowRealPrice={vi.fn()}
+          currencyDisplay="original"
+          setCurrencyDisplay={vi.fn()}
           showEndpointTypes={true}
           setShowEndpointTypes={vi.fn()}
           totalModels={2}
@@ -113,6 +121,7 @@ describe("ControlPanel profile capabilities", () => {
 
     render(<PriceComparisonHarness />)
 
+    await openEditor("priceComparison.presets.generalChat")
     expect(
       await screen.findByRole("region", {
         name: "modelList:priceComparison.sectionTitle",
@@ -231,8 +240,8 @@ describe("ControlPanel profile capabilities", () => {
         setSelectedGroups={vi.fn()}
         availableGroups={[]}
         singleSourceGroupRatios={{}}
-        showRealPrice={false}
-        setShowRealPrice={vi.fn()}
+        currencyDisplay="original"
+        setCurrencyDisplay={vi.fn()}
         showEndpointTypes={true}
         setShowEndpointTypes={vi.fn()}
         totalModels={2}
@@ -240,6 +249,7 @@ describe("ControlPanel profile capabilities", () => {
       />,
     )
 
+    await openEditor("priceComparison.presets.generalChat")
     const presetSelect = await screen.findByRole("combobox", {
       name: "modelList:priceComparison.presetLabel",
     })
@@ -303,8 +313,8 @@ describe("ControlPanel profile capabilities", () => {
         setSelectedGroups={vi.fn()}
         availableGroups={["default", "vip"]}
         singleSourceGroupRatios={{ default: 1, vip: 2 }}
-        showRealPrice={false}
-        setShowRealPrice={vi.fn()}
+        currencyDisplay="original"
+        setCurrencyDisplay={vi.fn()}
         showEndpointTypes={true}
         setShowEndpointTypes={vi.fn()}
         totalModels={2}
@@ -322,7 +332,9 @@ describe("ControlPanel profile capabilities", () => {
       await screen.findByText("modelList:profileSourceNotice.description"),
     ).toBeInTheDocument()
     expect(screen.queryByText("modelList:userGroup")).not.toBeInTheDocument()
-    expect(screen.queryByText("modelList:realAmount")).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("modelList:showConvertedPrice"),
+    ).not.toBeInTheDocument()
     expect(screen.queryByText("modelList:showRatio")).not.toBeInTheDocument()
     expect(screen.queryByText("modelList:billingMode")).not.toBeInTheDocument()
     const sortSelect = atIndex(await screen.findAllByRole("combobox"), 0)
@@ -336,6 +348,7 @@ describe("ControlPanel profile capabilities", () => {
     expect(
       screen.queryByText("modelList:sortOptions.priceDesc"),
     ).not.toBeInTheDocument()
+    await openEditor("viewActions")
     expect(
       await screen.findByText("modelList:endpointTypes"),
     ).toBeInTheDocument()
@@ -366,8 +379,8 @@ describe("ControlPanel profile capabilities", () => {
         setSelectedGroups={vi.fn()}
         availableGroups={["default"]}
         singleSourceGroupRatios={{ default: 1 }}
-        showRealPrice={false}
-        setShowRealPrice={vi.fn()}
+        currencyDisplay="original"
+        setCurrencyDisplay={vi.fn()}
         showEndpointTypes={true}
         setShowEndpointTypes={vi.fn()}
         totalModels={1}
@@ -376,11 +389,13 @@ describe("ControlPanel profile capabilities", () => {
     )
 
     expect(
-      await screen.findByText("modelList:searchModels"),
+      await screen.findByLabelText("modelList:searchModels"),
     ).toBeInTheDocument()
     expect(screen.queryByText("modelList:userGroup")).not.toBeInTheDocument()
     expect(screen.queryByText("modelList:billingMode")).not.toBeInTheDocument()
-    expect(screen.queryByText("modelList:realAmount")).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("modelList:showConvertedPrice"),
+    ).not.toBeInTheDocument()
     expect(screen.queryByText("modelList:showRatio")).not.toBeInTheDocument()
     const sortSelect = atIndex(await screen.findAllByRole("combobox"), 0)
     fireEvent.click(sortSelect)
@@ -396,6 +411,8 @@ describe("ControlPanel profile capabilities", () => {
   })
 
   it("keeps pricing controls when group filtering is unsupported", async () => {
+    const user = userEvent.setup()
+    const setShowFreeModelsOnly = vi.fn()
     render(
       <ControlPanel
         selectedSource={
@@ -416,12 +433,14 @@ describe("ControlPanel profile capabilities", () => {
         setSortMode={vi.fn()}
         selectedBillingMode={MODEL_LIST_BILLING_MODES.ALL}
         setSelectedBillingMode={vi.fn()}
+        showFreeModelsOnly={true}
+        setShowFreeModelsOnly={setShowFreeModelsOnly}
         selectedGroups={[]}
         setSelectedGroups={vi.fn()}
         availableGroups={["default"]}
         singleSourceGroupRatios={{}}
-        showRealPrice={false}
-        setShowRealPrice={vi.fn()}
+        currencyDisplay="original"
+        setCurrencyDisplay={vi.fn()}
         showEndpointTypes={true}
         setShowEndpointTypes={vi.fn()}
         totalModels={1}
@@ -429,9 +448,17 @@ describe("ControlPanel profile capabilities", () => {
       />,
     )
 
+    await openEditor("controlPanelSections.filters")
     expect(await screen.findByText("modelList:billingMode")).toBeInTheDocument()
-    expect(screen.getByText("modelList:realAmount")).toBeInTheDocument()
+    await openEditor("viewActions")
+    expect(screen.getByText("modelList:showConvertedPrice")).toBeInTheDocument()
     expect(screen.queryByText("modelList:showRatio")).not.toBeInTheDocument()
+    const freeOnlySwitch = screen.getByRole("switch", {
+      name: "modelList:freeModelsOnly",
+    })
+    expect(freeOnlySwitch).toBeChecked()
+    await user.click(freeOnlySwitch)
+    expect(setShowFreeModelsOnly).toHaveBeenCalledWith(false)
   })
 
   it("renders group ratio labels, uses the group fallback ratio, and copies visible model names", async () => {
@@ -439,7 +466,7 @@ describe("ControlPanel profile capabilities", () => {
     const setSortMode = vi.fn()
     const setSelectedBillingMode = vi.fn()
     const setSelectedGroups = vi.fn()
-    const setShowRealPrice = vi.fn()
+    const setCurrencyDisplay = vi.fn()
     const setShowEndpointTypes = vi.fn()
 
     render(
@@ -461,8 +488,8 @@ describe("ControlPanel profile capabilities", () => {
         setSelectedGroups={setSelectedGroups}
         availableGroups={["vip", "default"]}
         singleSourceGroupRatios={{ vip: 2 }}
-        showRealPrice={false}
-        setShowRealPrice={setShowRealPrice}
+        currencyDisplay="original"
+        setCurrencyDisplay={setCurrencyDisplay}
         showEndpointTypes={true}
         setShowEndpointTypes={setShowEndpointTypes}
         totalModels={5}
@@ -481,13 +508,15 @@ describe("ControlPanel profile capabilities", () => {
 
     const comboboxes = await screen.findAllByRole("combobox")
     const sortSelect = atIndex(comboboxes, 0)
-    const billingModeSelect = atIndex(comboboxes, 1)
-    const groupSelect = atIndex(comboboxes, 2)
     expect(sortSelect).toHaveTextContent("modelList:sortOptions.default")
     fireEvent.click(sortSelect)
     fireEvent.click(await screen.findByText("modelList:sortOptions.priceAsc"))
     expect(setSortMode).toHaveBeenCalledWith(MODEL_LIST_SORT_MODES.PRICE_ASC)
 
+    await openEditor("controlPanelSections.filters")
+    const controls = await screen.findAllByRole("combobox")
+    const billingModeSelect = atIndex(controls, 1)
+    const groupSelect = atIndex(controls, 2)
     expect(billingModeSelect).toHaveTextContent("modelList:allBillingModes")
 
     expect(groupSelect).toHaveTextContent("modelList:allGroups")
@@ -502,11 +531,14 @@ describe("ControlPanel profile capabilities", () => {
       await screen.findByText("modelList:groupSelectionHint"),
     ).toBeInTheDocument()
 
+    await openEditor("viewActions")
     fireEvent.click(
-      screen.getByRole("switch", { name: "modelList:realAmount" }),
+      screen.getByRole("combobox", { name: "modelList:priceCurrency" }),
     )
-    expect(setShowRealPrice).toHaveBeenCalledWith(true)
-
+    fireEvent.click(
+      await screen.findByRole("option", { name: "settings:display.cny" }),
+    )
+    expect(setCurrencyDisplay).toHaveBeenCalledWith("CNY")
     fireEvent.click(
       screen.getByRole("switch", { name: "modelList:endpointTypes" }),
     )
@@ -571,8 +603,8 @@ describe("ControlPanel profile capabilities", () => {
         setSelectedGroups={vi.fn()}
         availableGroups={[]}
         singleSourceGroupRatios={{}}
-        showRealPrice={false}
-        setShowRealPrice={vi.fn()}
+        currencyDisplay="original"
+        setCurrencyDisplay={vi.fn()}
         showEndpointTypes={true}
         setShowEndpointTypes={vi.fn()}
         totalModels={0}
@@ -580,6 +612,7 @@ describe("ControlPanel profile capabilities", () => {
       />,
     )
 
+    await openEditor("viewActions")
     fireEvent.click(
       await screen.findByRole("button", { name: "modelList:copyAllNames" }),
     )
@@ -587,7 +620,7 @@ describe("ControlPanel profile capabilities", () => {
     expect(toast.error).toHaveBeenCalledWith("modelList:noMatchingModels")
     expect(navigator.clipboard.writeText).not.toHaveBeenCalled()
     expect(screen.queryByText("modelList:userGroup")).toBeNull()
-    expect(screen.queryByText("modelList:realAmount")).toBeNull()
+    expect(screen.queryByText("modelList:showConvertedPrice")).toBeNull()
     expect(screen.queryByText("modelList:showRatio")).toBeNull()
     expect(screen.queryByText("modelList:sortBy")).toBeNull()
     expect(screen.queryByText("modelList:billingMode")).toBeNull()
@@ -615,8 +648,8 @@ describe("ControlPanel profile capabilities", () => {
         setSelectedGroups={vi.fn()}
         availableGroups={[]}
         singleSourceGroupRatios={{}}
-        showRealPrice={false}
-        setShowRealPrice={vi.fn()}
+        currencyDisplay="original"
+        setCurrencyDisplay={vi.fn()}
         showEndpointTypes={true}
         setShowEndpointTypes={vi.fn()}
         totalModels={1}
@@ -625,6 +658,7 @@ describe("ControlPanel profile capabilities", () => {
       />,
     )
 
+    await openEditor("viewActions")
     fireEvent.click(
       await screen.findByRole("button", {
         name: "modelList:batchVerify.actions.open",
@@ -662,8 +696,8 @@ describe("ControlPanel profile capabilities", () => {
         setSelectedGroups={vi.fn()}
         availableGroups={[]}
         singleSourceGroupRatios={{}}
-        showRealPrice={false}
-        setShowRealPrice={vi.fn()}
+        currencyDisplay="original"
+        setCurrencyDisplay={vi.fn()}
         showEndpointTypes={true}
         setShowEndpointTypes={vi.fn()}
         totalModels={1}
@@ -672,6 +706,7 @@ describe("ControlPanel profile capabilities", () => {
       />,
     )
 
+    await openEditor("viewActions")
     const batchVerifyButton = await screen.findByRole("button", {
       name: "modelList:batchVerify.actions.open",
     })
@@ -703,8 +738,8 @@ describe("ControlPanel profile capabilities", () => {
         setSelectedGroups={vi.fn()}
         availableGroups={[]}
         singleSourceGroupRatios={{}}
-        showRealPrice={false}
-        setShowRealPrice={vi.fn()}
+        currencyDisplay="original"
+        setCurrencyDisplay={vi.fn()}
         showEndpointTypes={true}
         setShowEndpointTypes={vi.fn()}
         totalModels={2}
@@ -731,7 +766,7 @@ describe("ControlPanel profile capabilities", () => {
     const setSortMode = vi.fn()
     const setSelectedBillingMode = vi.fn()
     const setSelectedGroups = vi.fn()
-    const setShowRealPrice = vi.fn()
+    const setCurrencyDisplay = vi.fn()
     const setShowEndpointTypes = vi.fn()
 
     render(
@@ -753,8 +788,8 @@ describe("ControlPanel profile capabilities", () => {
         setSelectedGroups={setSelectedGroups}
         availableGroups={["private-group", "default"]}
         singleSourceGroupRatios={{ "private-group": 2 }}
-        showRealPrice={false}
-        setShowRealPrice={setShowRealPrice}
+        currencyDisplay="original"
+        setCurrencyDisplay={setCurrencyDisplay}
         showEndpointTypes={true}
         setShowEndpointTypes={setShowEndpointTypes}
         totalModels={5}
@@ -766,6 +801,7 @@ describe("ControlPanel profile capabilities", () => {
       await screen.findByRole("button", { name: "common:actions.clear" }),
     )
 
+    await openEditor("controlPanelSections.filters")
     const comboboxes = await screen.findAllByRole("combobox")
     const billingModeSelect = atIndex(comboboxes, 1)
     const groupSelect = atIndex(comboboxes, 2)
@@ -822,8 +858,8 @@ describe("ControlPanel profile capabilities", () => {
         setSelectedGroups={setSelectedGroups}
         availableGroups={["vip"]}
         singleSourceGroupRatios={{ vip: 2 }}
-        showRealPrice={false}
-        setShowRealPrice={vi.fn()}
+        currencyDisplay="original"
+        setCurrencyDisplay={vi.fn()}
         showEndpointTypes={true}
         setShowEndpointTypes={vi.fn()}
         totalModels={3}
@@ -831,6 +867,7 @@ describe("ControlPanel profile capabilities", () => {
       />,
     )
 
+    await openEditor("controlPanelSections.filters")
     const indexedItems = await screen.findAllByRole("combobox")
     const billingModeSelect = atIndex(indexedItems, 1)
     const groupSelect = atIndex(indexedItems, 2)
@@ -894,8 +931,8 @@ describe("ControlPanel profile capabilities", () => {
         setSelectedGroups={vi.fn()}
         availableGroups={[]}
         singleSourceGroupRatios={{}}
-        showRealPrice={false}
-        setShowRealPrice={vi.fn()}
+        currencyDisplay="original"
+        setCurrencyDisplay={vi.fn()}
         showEndpointTypes={true}
         setShowEndpointTypes={vi.fn()}
         totalModels={10}
@@ -904,6 +941,7 @@ describe("ControlPanel profile capabilities", () => {
       />,
     )
 
+    await openEditor("controlPanelSections.filters")
     const billingModeSelect = atIndex(await screen.findAllByRole("combobox"), 1)
     fireEvent.click(billingModeSelect)
     fireEvent.click(await screen.findByText("ui:billing.tokenBased"))

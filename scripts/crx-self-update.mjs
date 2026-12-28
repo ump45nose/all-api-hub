@@ -105,6 +105,7 @@ function getPublicKeyDer(privateKeyPem) {
   } catch (error) {
     throw new Error(
       `Could not read the CRX private key: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     )
   }
 }
@@ -167,8 +168,8 @@ export function buildCrxUpdateManifest(options) {
 export function hasCrxPrivateKey(env = process.env) {
   return Boolean(
     env[CRX_ENV_VARS.PrivateKeyPem]?.trim() ||
-      env[CRX_ENV_VARS.PrivateKeyBase64]?.trim() ||
-      env[CRX_ENV_VARS.PrivateKeyPath]?.trim(),
+    env[CRX_ENV_VARS.PrivateKeyBase64]?.trim() ||
+    env[CRX_ENV_VARS.PrivateKeyPath]?.trim(),
   )
 }
 

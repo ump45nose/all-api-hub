@@ -19,6 +19,7 @@
       "addAccount": "新增帳號",
       "addProfile": "新增 API 憑據",
       "editAccount": "編輯帳號",
+      "filterUnknown": "篩選未辨識帳號",
       "fixAccount": "修復帳號",
       "handleCheckIn": "處理簽到",
       "manageAccounts": "管理帳號",
@@ -76,8 +77,12 @@
       "title": "{{name}} 的站點型別可能不正確"
     },
     "siteTypeUnknown": {
-      "description": "自動簽到暫時無法判斷該站點的協定。請編輯帳號並選擇正確的站點類型，或重新自動偵測。",
-      "title": "{{name}} 的站點類型未知"
+      "description": "自動簽到已開啟，但無法確定網站協定，其他功能也可能受限。請重新辨識或手動選擇類型。",
+      "info": "已以相容模式儲存，金鑰管理和模型清單可能無法使用。可重新辨識或手動指定類型。",
+      "title": "{{name}} 的網站類型未辨識"
+    },
+    "siteTypeUnknownGroup": {
+      "title_other": "{{count}} 個帳號的網站類型未辨識"
     },
     "sortHint": "依影響程度排序",
     "summary_other": "{{count}} 項待處理",
@@ -301,15 +306,6 @@
     }
   },
   "title": "總覽",
-  "todayMetricAvailability": {
-    "coverage": "完整 {{complete}} · 部分 {{partial}} · 符合條件 {{eligible}}",
-    "coverageWithRefresh": "完整 {{complete}} · 部分 {{partial}} · 待重新整理 {{refresh}} · 符合條件 {{eligible}}",
-    "includesPendingRefresh": "含待重新整理",
-    "partial": "部分日級統計",
-    "pendingRefresh": "待重新整理",
-    "pendingRefreshHelp": "今日統計狀態尚未確認。請前往帳號清單重新整理相關帳號。",
-    "unavailable": "不可用"
-  },
   "unifiedApiGuidance": {
     "actions": {
       "addAccount": "新增帳戶",
@@ -379,14 +375,48 @@
   },
   "usage": {
     "activityMix": "近期趨勢",
+    "allSitesNoUsage_one": "1 個站點暫無用量，查看明細",
+    "allSitesNoUsage_other": "{{count}} 個站點暫無用量，查看明細",
     "empty": {
       "description": "發起一次請求或完成用量歷史同步後，這裡會自動彙總今日請求、Token、消耗和近 7 日趨勢。",
       "title": "還沒有用量記錄"
     },
+    "hideAllSites": "收起站點明細",
+    "hotspot": {
+      "details_one": "{{count}} 個站點",
+      "details_other": "{{count}} 個站點",
+      "leader": "主力",
+      "noUsage": "今日暫無用量",
+      "noUsageWithExceptions_one": "{{count}} 個站點沒有用量",
+      "noUsageWithExceptions_other": "{{count}} 個站點沒有用量",
+      "pendingRefresh": "待重新整理 {{number}}",
+      "requestFailed": "取得失敗 {{number}}"
+    },
     "noRecentActivity": "暫無近期用量記錄。",
+    "noSiteDayUsage": "暫無站點日用量",
+    "noSiteSearchResults": "沒有符合的站點",
+    "providerReportingDay": "服務商統計日",
+    "referenceCostExplanation": "依參考幣別估算，可能與服務商回報的費用不同。",
     "requestShare": "請求占比",
+    "searchSites": "搜尋站點或帳號",
     "sevenDayRequests": "近 7 日請求",
     "sevenDayTokens": "近 7 日 Token",
+    "showAllSites_one": "查看 {{count}} 個站點",
+    "showAllSites_other": "查看全部 {{count}} 個站點",
+    "showZeroSites_one": "查看零用量站點（{{count}}）",
+    "showZeroSites_other": "查看零用量站點（{{count}}）",
+    "siteDay": "按站點統計日的用量",
+    "siteDayFocus": "重點站點用量",
+    "siteGroups": {
+      "active": "有用量 {{number}}",
+      "activeHeading": "有使用量的站點",
+      "all": "全部 {{number}}",
+      "label": "站點分組",
+      "unknown": "無資料 {{number}}",
+      "unknownHeading": "沒有可用資料",
+      "zero": "零用量 {{number}}",
+      "zeroHeading": "無用量"
+    },
     "todayCost": "今日消耗",
     "todayRequests": "今日請求",
     "todayShare": "今日在近 7 日中的占比",

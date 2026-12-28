@@ -1,4 +1,4 @@
-import iconUrl from "~/assets/icon.png"
+import { APP_NOTIFICATION_ICON_PATH } from "~/constants/branding"
 import type {
   TaskNotificationContent,
   TaskNotificationPayload,
@@ -8,6 +8,7 @@ import {
   OPTIONAL_PERMISSION_IDS,
 } from "~/services/permissions/permissionManager"
 import { getTaskNotificationId } from "~/types/taskNotifications"
+import { getExtensionResourceUrl } from "~/utils/browser/extensionResourceUrl"
 import {
   createNotification,
   hasNotificationsAPI,
@@ -20,6 +21,7 @@ const logger = createLogger("TaskNotificationService")
 export async function sendBrowserNotification(
   payload: TaskNotificationPayload,
   content: TaskNotificationContent,
+  canDeliver?: () => Promise<boolean>,
 ): Promise<boolean> {
   if (!hasNotificationsAPI()) {
     logger.warn("Task notification skipped: notifications API unavailable", {
@@ -38,11 +40,12 @@ export async function sendBrowserNotification(
     return false
   }
 
+  if (canDeliver && !(await canDeliver())) return false
   const createdId = await createNotification(
     getTaskNotificationId(payload.task),
     {
       type: "basic",
-      iconUrl,
+      iconUrl: getExtensionResourceUrl(APP_NOTIFICATION_ICON_PATH),
       title: content.title,
       message: content.message,
       isClickable: true,

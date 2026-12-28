@@ -1,12 +1,16 @@
 import type { AccountKeyCreationResult } from "~/services/accounts/keys/accountKeyCreation"
 import { createAccountKeyResourceCreatedRuntimeSecret } from "~/services/accounts/keys/createdRuntimeSecret"
-import { buildNewApiKeyCreationResult } from "~~/tests/test-utils/accountKeyFixtures"
+import {
+  buildKeyRevealPermissionError,
+  buildNewApiKeyCreationResult,
+} from "~~/tests/test-utils/accountKeyFixtures"
 
 import "./copyKeyDialogMocks"
 
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
+import { SITE_TYPES } from "~/constants/siteType"
 import CopyKeyDialog from "~/features/AccountManagement/components/CopyKeyDialog"
 import { TOKEN_PROVISIONING_TEST_IDS } from "~/features/TokenProvisioning/testIds"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
@@ -19,6 +23,7 @@ import {
   PRODUCT_ANALYTICS_SURFACE_IDS,
 } from "~/services/productAnalytics/contracts"
 import { API_TYPES } from "~/services/verification/aiApiVerification"
+import { AuthTypeEnum } from "~/types"
 import { act, render, screen, waitFor } from "~~/tests/test-utils/render"
 
 import {
@@ -43,16 +48,17 @@ import {
 import {
   ACCOUNT,
   AIHUBMIX_ACCOUNT,
+  createDeferred,
   renderExpandedServiceCredentialDialog,
   selectExportAction,
   setupCopyKeyDialogTestDefaults,
   TOKEN,
 } from "./copyKeyDialogTestSupport"
 
-async function renderExpandedDetails() {
+async function renderExpandedDetails(account = ACCOUNT) {
   const user = userEvent.setup()
 
-  render(<CopyKeyDialog isOpen={true} onClose={() => {}} account={ACCOUNT} />)
+  render(<CopyKeyDialog isOpen={true} onClose={() => {}} account={account} />)
 
   await user.click(
     await screen.findByRole("button", {
@@ -90,6 +96,39 @@ describe("CopyKeyDialog exports and service credentials", () => {
     vi.useRealTimers()
   })
 
+  it("does not copy a secret resolved after AccountList clears the dialog account", async () => {
+    const pending = createDeferred<string>()
+    fetchAccountTokensMock.mockResolvedValueOnce([
+      { ...TOKEN, key: "sk-masked********" },
+    ])
+    resolveApiTokenKeyMock.mockReturnValueOnce(pending.promise)
+    const user = userEvent.setup()
+    const { rerender } = render(
+      <CopyKeyDialog isOpen onClose={() => {}} account={ACCOUNT} />,
+    )
+    await user.click(
+      await screen.findByRole(
+        "button",
+        { name: "keyManagement:actions.detailsFor" },
+        { timeout: 10_000 },
+      ),
+    )
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue(undefined)
+    await user.click(
+      await screen.findByRole("button", {
+        name: "keyManagement:copyKeyDialog.copy",
+      }),
+    )
+    await waitFor(() => expect(resolveApiTokenKeyMock).toHaveBeenCalled())
+    rerender(<CopyKeyDialog isOpen={false} onClose={() => {}} account={null} />)
+    await act(async () => {
+      pending.resolve("sk-late-secret")
+    })
+    expect(writeText).not.toHaveBeenCalled()
+  })
+
   it("copies the resolved full key when inventory is masked", async () => {
     fetchAccountTokensMock.mockResolvedValueOnce([
       {
@@ -105,7 +144,9 @@ describe("CopyKeyDialog exports and service credentials", () => {
       .mockResolvedValue(undefined)
 
     await user.click(
-      await screen.findByRole("button", { name: "ui:dialog.copyKey.copy" }),
+      await screen.findByRole("button", {
+        name: "keyManagement:copyKeyDialog.copy",
+      }),
     )
 
     await waitFor(() => {
@@ -152,28 +193,50 @@ describe("CopyKeyDialog exports and service credentials", () => {
     })
   })
 
-  it("opens an editable Kelivo export dialog for an account token", async () => {
-    fetchAccountTokensMock.mockResolvedValueOnce([TOKEN])
-    resolveApiTokenKeyMock.mockResolvedValueOnce("sk-full-secret")
-    const user = await renderExpandedDetails()
+  it.each([
+    { account: ACCOUNT, baseUrl: "https://example.com" },
+    {
+      account: { ...ACCOUNT, baseUrl: "https://example.com/v1" },
+      baseUrl: "https://example.com/v1",
+    },
+    {
+      account: {
+        ...ACCOUNT,
+        name: "NofxOne",
+        siteType: SITE_TYPES.NOFXONE,
+        baseUrl: "https://nofxone.com",
+        authType: AuthTypeEnum.Cookie,
+      },
+      baseUrl: "https://global.nofx.one",
+    },
+  ])(
+    "opens an editable Kelivo export dialog with endpoint $baseUrl",
+    async ({ account, baseUrl }) => {
+      fetchAccountTokensMock.mockResolvedValueOnce([TOKEN])
+      resolveApiTokenKeyMock.mockResolvedValueOnce("sk-full-secret")
+      const user = await renderExpandedDetails(account)
 
-    await selectExportAction(user, "keyManagement:actions.copyKelivoImportCode")
-
-    await waitFor(() => {
-      expect(kelivoExportDialogMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          isOpen: true,
-          initialValue: {
-            apiType: API_TYPES.OPENAI_COMPATIBLE,
-            name: "Example - default",
-            baseUrl: "https://example.com",
-            apiKey: "sk-full-secret",
-          },
-        }),
+      await selectExportAction(
+        user,
+        "keyManagement:actions.copyKelivoImportCode",
       )
-    })
-    expect(startProductAnalyticsActionMock).not.toHaveBeenCalled()
-  })
+
+      await waitFor(() => {
+        expect(kelivoExportDialogMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            isOpen: true,
+            initialValue: {
+              apiType: API_TYPES.OPENAI_COMPATIBLE,
+              name: `${account.name} - default`,
+              baseUrl,
+              apiKey: "sk-full-secret",
+            },
+          }),
+        )
+      })
+      expect(startProductAnalyticsActionMock).not.toHaveBeenCalled()
+    },
+  )
 
   it("reports Cherry Studio export failures without leaving the action pending", async () => {
     fetchAccountTokensMock.mockResolvedValueOnce([TOKEN])
@@ -316,7 +379,7 @@ describe("CopyKeyDialog exports and service credentials", () => {
     )
 
     expect(toastErrorMock).toHaveBeenCalledWith(
-      "messages:claudeCodeRouter.configMissing",
+      "exportTools:claudeCodeRouter.messages.configMissing",
     )
 
     expect(claudeCodeRouterDialogMock).not.toHaveBeenCalled()
@@ -343,12 +406,14 @@ describe("CopyKeyDialog exports and service credentials", () => {
       }),
     )
     await user.click(
-      await screen.findByRole("button", { name: "ui:dialog.copyKey.copy" }),
+      await screen.findByRole("button", {
+        name: "keyManagement:copyKeyDialog.copy",
+      }),
     )
 
     expect(
       await screen.findByRole("button", {
-        name: "ui:dialog.copyKey.copied",
+        name: "keyManagement:copyKeyDialog.copied",
       }),
     ).toBeInTheDocument()
     expect(writeText).toHaveBeenCalledWith("sk-test")
@@ -361,7 +426,7 @@ describe("CopyKeyDialog exports and service credentials", () => {
 
     expect(
       screen.queryByRole("button", {
-        name: "ui:dialog.copyKey.copied",
+        name: "keyManagement:copyKeyDialog.copied",
       }),
     ).not.toBeInTheDocument()
   })
@@ -370,7 +435,7 @@ describe("CopyKeyDialog exports and service credentials", () => {
     await renderExpandedServiceCredentialDialog()
 
     expect(
-      screen.getByRole("button", { name: "ui:dialog.copyKey.copy" }),
+      screen.getByRole("button", { name: "keyManagement:copyKeyDialog.copy" }),
     ).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "common:actions.export" }),
@@ -380,13 +445,13 @@ describe("CopyKeyDialog exports and service credentials", () => {
       screen.queryByText("sk-service-credential-secret"),
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByText("ui:dialog.copyKey.expireTime"),
+      screen.queryByText("keyManagement:copyKeyDialog.expireTime"),
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByText("ui:dialog.copyKey.usedQuota"),
+      screen.queryByText("keyManagement:copyKeyDialog.usedQuota"),
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByText("ui:dialog.copyKey.remainingQuota"),
+      screen.queryByText("keyManagement:copyKeyDialog.remainingQuota"),
     ).not.toBeInTheDocument()
     expect(screen.queryByText("-1")).not.toBeInTheDocument()
   })
@@ -488,6 +553,47 @@ describe("CopyKeyDialog exports and service credentials", () => {
     expect(kiloCodeExportDialogMock).not.toHaveBeenCalled()
   })
 
+  it("offers localized manual copy after clipboard denial and allows retry", async () => {
+    fetchAccountTokensMock.mockResolvedValueOnce([TOKEN])
+    const user = await renderExpandedDetails()
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValueOnce(new DOMException("Denied", "NotAllowedError"))
+      .mockResolvedValueOnce(undefined)
+    const copy = await screen.findByRole("button", {
+      name: "keyManagement:copyKeyDialog.copy",
+    })
+    await user.click(copy)
+    expect(toastErrorMock).toHaveBeenCalledExactlyOnceWith(
+      "keyManagement:copyKeyDialog.copyFailedManual",
+    )
+    await user.click(copy)
+    expect(writeText).toHaveBeenCalledTimes(2)
+    expect(
+      await screen.findByRole("button", {
+        name: "keyManagement:copyKeyDialog.copied",
+      }),
+    ).toBeVisible()
+  })
+
+  it("explains why a masked key cannot be copied when reveal permission is missing", async () => {
+    fetchAccountTokensMock.mockResolvedValueOnce([
+      { ...TOKEN, key: "sk-abcd************wxyz" },
+    ])
+    resolveApiTokenKeyMock.mockRejectedValueOnce(
+      buildKeyRevealPermissionError(),
+    )
+    const user = await renderExpandedDetails()
+    await user.click(
+      await screen.findByRole("button", {
+        name: "keyManagement:copyKeyDialog.copy",
+      }),
+    )
+    expect(toastErrorMock).toHaveBeenCalledWith(
+      "keyManagement:messages.keyRevealPermission",
+    )
+  })
+
   it("keeps masked-key copy failures localized to the action and shows the error message", async () => {
     fetchAccountTokensMock.mockResolvedValueOnce([
       {
@@ -505,7 +611,9 @@ describe("CopyKeyDialog exports and service credentials", () => {
       .mockResolvedValue(undefined)
 
     await user.click(
-      await screen.findByRole("button", { name: "ui:dialog.copyKey.copy" }),
+      await screen.findByRole("button", {
+        name: "keyManagement:copyKeyDialog.copy",
+      }),
     )
 
     await waitFor(() => {
@@ -543,7 +651,9 @@ describe("CopyKeyDialog exports and service credentials", () => {
       .mockResolvedValue(undefined)
 
     await user.click(
-      await screen.findByRole("button", { name: "ui:dialog.copyKey.copy" }),
+      await screen.findByRole("button", {
+        name: "keyManagement:copyKeyDialog.copy",
+      }),
     )
 
     await waitFor(() => {
@@ -661,7 +771,7 @@ describe("CopyKeyDialog exports and service credentials", () => {
 
     await user.click(
       await screen.findByRole("button", {
-        name: "ui:dialog.copyKey.createCustomKey",
+        name: "keyManagement:copyKeyDialog.createCustomKey",
       }),
     )
     await user.click(

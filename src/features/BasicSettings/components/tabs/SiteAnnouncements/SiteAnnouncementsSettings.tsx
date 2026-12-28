@@ -112,7 +112,7 @@ export default function SiteAnnouncementsSettings() {
         return { ok: true, value: String(intervalMinutes) }
       }
 
-      let response = { success: false }
+      let response: { success: boolean }
       try {
         response = await updateSiteAnnouncementNotifications({
           intervalMinutes,
@@ -149,7 +149,7 @@ export default function SiteAnnouncementsSettings() {
         return { ok: true, value: String(notificationMaxAgeDays) }
       }
 
-      let response = { success: false }
+      let response: { success: boolean }
       try {
         response = await updateSiteAnnouncementNotifications({
           notificationMaxAgeDays,
@@ -205,7 +205,7 @@ export default function SiteAnnouncementsSettings() {
           <CardItem
             id={SETTINGS_ANCHORS.SITE_ANNOUNCEMENT_NOTIFICATIONS_ENABLED}
             icon={
-              <Megaphone className="text-theme-600 dark:text-theme-400 h-5 w-5" />
+              <Megaphone className="h-5 w-5 text-theme-600 dark:text-theme-400" />
             }
             title={t("siteAnnouncementNotifications.polling.enable")}
             description={t("siteAnnouncementNotifications.polling.enableDesc")}
@@ -219,7 +219,7 @@ export default function SiteAnnouncementsSettings() {
           <CardItem
             id={SETTINGS_ANCHORS.SITE_ANNOUNCEMENT_NOTIFICATIONS_INTERVAL}
             icon={
-              <Clock className="text-theme-600 dark:text-theme-400 h-5 w-5" />
+              <Clock className="h-5 w-5 text-theme-600 dark:text-theme-400" />
             }
             title={t("siteAnnouncementNotifications.polling.interval")}
             description={t(
@@ -244,7 +244,7 @@ export default function SiteAnnouncementsSettings() {
           <CardItem
             id={SETTINGS_ANCHORS.SITE_ANNOUNCEMENT_NOTIFICATIONS_MAX_AGE}
             icon={
-              <CalendarDays className="text-theme-600 dark:text-theme-400 h-5 w-5" />
+              <CalendarDays className="h-5 w-5 text-theme-600 dark:text-theme-400" />
             }
             title={t("siteAnnouncementNotifications.polling.maxAge")}
             description={t("siteAnnouncementNotifications.polling.maxAgeDesc")}
@@ -269,7 +269,7 @@ export default function SiteAnnouncementsSettings() {
           <CardItem
             id={SETTINGS_ANCHORS.SITE_ANNOUNCEMENT_NOTIFICATIONS_UPSTREAM_READ}
             icon={
-              <CheckCheck className="text-theme-600 dark:text-theme-400 h-5 w-5" />
+              <CheckCheck className="h-5 w-5 text-theme-600 dark:text-theme-400" />
             }
             title={t("siteAnnouncementNotifications.polling.upstreamRead")}
             description={t(
@@ -287,7 +287,7 @@ export default function SiteAnnouncementsSettings() {
           <CardItem
             id={SETTINGS_ANCHORS.SITE_ANNOUNCEMENT_NOTIFICATIONS_PAGE}
             icon={
-              <WorkflowTransitionIcon className="text-theme-600 dark:text-theme-400 h-5 w-5" />
+              <WorkflowTransitionIcon className="h-5 w-5 text-theme-600 dark:text-theme-400" />
             }
             title={t("siteAnnouncementNotifications.page.title")}
             description={t("siteAnnouncementNotifications.page.description", {

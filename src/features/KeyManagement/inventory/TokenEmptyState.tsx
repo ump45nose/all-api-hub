@@ -3,7 +3,9 @@ import { useTranslation } from "react-i18next"
 
 import { EmptyState } from "~/components/ui"
 import { KEY_MANAGEMENT_ALL_ACCOUNTS_VALUE } from "~/features/KeyManagement/constants"
+import { getKeyResourcePresentationPolicy } from "~/features/KeyManagement/presentation/keyResourcePresentationPolicy"
 import { KEY_MANAGEMENT_TEST_IDS } from "~/features/KeyManagement/testIds"
+import { getExternalKeyManagementUrl } from "~/services/accounts/utils/siteRouteResolver"
 import type { DisplaySiteData } from "~/types"
 import { createTab } from "~/utils/browser/tabs"
 import { createLogger } from "~/utils/core/logger"
@@ -25,6 +27,12 @@ const logger = createLogger("TokenList")
  * @param props.onRetryCurrentAccount Optional callback to retry loading the selected account.
  * @param props.onAddAccount Optional callback to open the add-account flow.
  * @param props.onRequestAccountSelection Optional callback to focus the account selector.
+ * @param props.searchTerm Active search text, if any.
+ * @param props.onSearchAllKeys Check remaining readable keys in the current filters.
+ * @param props.statusFilterLabel Selected status filter label, if any.
+ * @param props.accountFilterLabels Selected account-chip filter labels, if any.
+ * @param props.otherFilterLabels Other active filter labels, if any.
+ * @param props.onClearFilters Clears active search, status, and account filters.
  */
 export function TokenEmptyState({
   selectedAccount,
@@ -37,6 +45,12 @@ export function TokenEmptyState({
   onRetryCurrentAccount,
   onAddAccount,
   onRequestAccountSelection,
+  searchTerm = "",
+  onSearchAllKeys,
+  statusFilterLabel,
+  accountFilterLabels = [],
+  otherFilterLabels = [],
+  onClearFilters,
 }: {
   selectedAccount: string
   totalCount: number
@@ -48,11 +62,17 @@ export function TokenEmptyState({
   onRetryCurrentAccount?: () => void
   onAddAccount?: () => void
   onRequestAccountSelection?: () => void
+  searchTerm?: string
+  onSearchAllKeys?: () => void
+  statusFilterLabel?: string
+  accountFilterLabels?: string[]
+  otherFilterLabels?: string[]
+  onClearFilters?: () => void
 }) {
   const { t } = useTranslation(["keyManagement", "account"])
   const currentAccount =
     selectedAccount && selectedAccount !== KEY_MANAGEMENT_ALL_ACCOUNTS_VALUE
-      ? displayData.find((account) => account.id === selectedAccount) ?? null
+      ? (displayData.find((account) => account.id === selectedAccount) ?? null)
       : null
 
   const handleOpenCurrentAccountSite = () => {
@@ -125,9 +145,7 @@ export function TokenEmptyState({
         variant="destructive"
         icon={<TriangleAlert className="h-12 w-12" />}
         title={t("loadError.title")}
-        description={t("loadError.description", {
-          error: currentAccountLoadError,
-        })}
+        description={t("loadError.description")}
         descriptionClassName="max-w-xl whitespace-pre-line"
         className="mt-density-4"
         actions={[
@@ -165,8 +183,36 @@ export function TokenEmptyState({
     )
   }
 
-  // 如果没有密钥
-  if (totalCount === 0) {
+  const normalizedSearchTerm = searchTerm.trim()
+  const activeFilterCount =
+    Number(Boolean(normalizedSearchTerm)) +
+    Number(Boolean(statusFilterLabel)) +
+    accountFilterLabels.length +
+    otherFilterLabels.length
+
+  // 如果没有密钥，也没有活动筛选
+  if (totalCount === 0 && activeFilterCount === 0) {
+    const consoleUrl =
+      currentAccount && !canCreateTokens
+        ? getExternalKeyManagementUrl(currentAccount)
+        : null
+    if (consoleUrl && currentAccount) {
+      return (
+        <EmptyState
+          icon={<KeyRound className="h-12 w-12" />}
+          title={t("noKeys")}
+          description={getKeyResourcePresentationPolicy(
+            currentAccount.siteType,
+          ).createUnavailableReason?.(t)}
+          action={{
+            label: t("modelList:status.openApiKeyConsole"),
+            onClick: () => void createTab(consoleUrl, true),
+            icon: <Globe2 className="h-4 w-4" />,
+          }}
+        />
+      )
+    }
+
     return (
       <EmptyState
         icon={<KeyRound className="h-12 w-12" />}
@@ -184,10 +230,65 @@ export function TokenEmptyState({
   }
 
   // 搜索无结果
+  const activeFilters = [
+    // The search box may contain a full secret. Do not repeat it in the summary.
+    statusFilterLabel
+      ? `${t("native.statusFilter.label")}: ${statusFilterLabel}`
+      : "",
+    ...accountFilterLabels.map(
+      (label) => `${t("noMatchingKeysAccountFilter")}: ${label}`,
+    ),
+    ...otherFilterLabels.map(
+      (label) => `${t("native.groupFilter.label")}: ${label}`,
+    ),
+  ]
+    .filter(Boolean)
+    .join(" · ")
+  const clearActionLabel =
+    activeFilterCount > 1 || otherFilterLabels.length > 0
+      ? t("clearFilters")
+      : normalizedSearchTerm
+        ? t("clearSearch")
+        : statusFilterLabel
+          ? t("resetStatusFilter")
+          : t("clearAccountFilter")
+  const searchAll = normalizedSearchTerm && onSearchAllKeys
   return (
     <EmptyState
       icon={<KeyRound className="h-12 w-12" />}
       title={t("noMatchingKeys")}
+      description={
+        <span className="space-y-density-2">
+          <span className="block">
+            {searchAll
+              ? t("searchAllKeysDescription")
+              : normalizedSearchTerm
+                ? t("noMatchingKeysSearchDescription")
+                : accountFilterLabels.length > 0
+                  ? t("noMatchingKeysAccountDescription")
+                  : t("noMatchingKeysStatusDescription")}
+          </span>
+          {activeFilters ? (
+            <span className="block text-xs text-muted-foreground">
+              {t("noMatchingKeysFilters")}: {activeFilters}
+            </span>
+          ) : null}
+        </span>
+      }
+      actions={[
+        ...(searchAll
+          ? [{ label: t("searchAllKeys"), onClick: searchAll }]
+          : []),
+        ...(onClearFilters && activeFilterCount > 0
+          ? [
+              {
+                label: clearActionLabel,
+                onClick: onClearFilters,
+                variant: "outline" as const,
+              },
+            ]
+          : []),
+      ]}
     />
   )
 }

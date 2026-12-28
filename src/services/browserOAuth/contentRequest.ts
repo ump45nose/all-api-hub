@@ -1,6 +1,17 @@
-const BROWSER_OAUTH_REQUEST_TIMEOUT_MS = 15_000
+import { BROWSER_LOGIN_FAILURE_REASONS } from "~/constants/browserLogin"
+import {
+  BROWSER_OAUTH_REQUEST_FAILURE_REASONS,
+  type BrowserOAuthRequestFailureReason,
+} from "~/constants/browserOAuth"
+import {
+  fetchSameOriginSession,
+  InvalidBrowserSessionEndpointError,
+} from "~/services/apiTransport/browserSessionRequest"
+import { BrowserLoginResponseError } from "~/services/browserLogin/contentResponse"
+import { isProtectionResponse } from "~/services/protectionBypass/response"
 
-export type BrowserOAuthRequestFailureReason = "request_failed" | "uncertain"
+const BROWSER_OAUTH_REQUEST_TIMEOUT_MS = 15_000
+const NON_MUTATING_OAUTH_METHODS = new Set(["GET", "HEAD"])
 
 export class BrowserOAuthRequestError extends Error {
   constructor(
@@ -10,9 +21,40 @@ export class BrowserOAuthRequestError extends Error {
   ) {
     super(reason)
   }
+
+  /** A lost or unusable mutation response cannot establish that the request failed. */
+  static fromMutationRisk(
+    mutationRisk: boolean,
+    responseStatus?: number,
+  ): BrowserOAuthRequestError {
+    return new BrowserOAuthRequestError(
+      mutationRisk
+        ? BROWSER_OAUTH_REQUEST_FAILURE_REASONS.Uncertain
+        : BROWSER_OAUTH_REQUEST_FAILURE_REASONS.RequestFailed,
+      responseStatus,
+    )
+  }
 }
 
 type BrowserOAuthContentReply = (response: unknown) => void
+
+/** Safe failure details shared by content replies and request diagnostics. */
+export function getBrowserOAuthContentFailure(error: unknown) {
+  if (error instanceof BrowserLoginResponseError) {
+    return {
+      success: false as const,
+      reason: error.reason,
+      ...(error.mutationRisk ? { mutationRisk: true } : {}),
+    }
+  }
+  return {
+    success: false as const,
+    reason:
+      error instanceof BrowserOAuthRequestError
+        ? error.reason
+        : BROWSER_OAUTH_REQUEST_FAILURE_REASONS.RequestFailed,
+  }
+}
 
 /** Settles one asynchronous content action without exposing upstream payloads. */
 export function runBrowserOAuthContentAction(
@@ -21,15 +63,7 @@ export function runBrowserOAuthContentAction(
 ): true {
   void work()
     .then(reply)
-    .catch((error) =>
-      reply({
-        success: false,
-        reason:
-          error instanceof BrowserOAuthRequestError
-            ? error.reason
-            : "request_failed",
-      }),
-    )
+    .catch((error: unknown) => reply(getBrowserOAuthContentFailure(error)))
   return true
 }
 
@@ -42,18 +76,34 @@ export async function fetchBrowserOAuthRequest(
   init: RequestInit = {},
   options: { mutationRisk?: boolean } = {},
 ): Promise<Response> {
+  const { origin } = location
+  const mutationRisk =
+    options.mutationRisk ??
+    !NON_MUTATING_OAUTH_METHODS.has((init.method ?? "GET").toUpperCase())
+  let response: Response
+  let challenged: boolean
   try {
-    return await fetch(path, {
+    response = await fetchSameOriginSession(origin, path, {
       ...init,
-      credentials: "include",
       redirect: "error",
-      cache: "no-store",
       signal: AbortSignal.timeout(BROWSER_OAUTH_REQUEST_TIMEOUT_MS),
     })
+    // Inspect a clone so callers retain their response status and readable body.
+    challenged =
+      isProtectionResponse(undefined, response.headers) ||
+      isProtectionResponse(await response.clone().text(), response.headers)
   } catch (error) {
-    if (error instanceof BrowserOAuthRequestError) throw error
-    throw new BrowserOAuthRequestError(
-      options.mutationRisk ? "uncertain" : "request_failed",
+    if (error instanceof InvalidBrowserSessionEndpointError)
+      throw new BrowserOAuthRequestError(
+        BROWSER_OAUTH_REQUEST_FAILURE_REASONS.RequestFailed,
+      )
+    throw BrowserOAuthRequestError.fromMutationRisk(mutationRisk)
+  }
+  if (challenged) {
+    throw new BrowserLoginResponseError(
+      BROWSER_LOGIN_FAILURE_REASONS.VerificationRequired,
+      mutationRisk,
     )
   }
+  return response
 }

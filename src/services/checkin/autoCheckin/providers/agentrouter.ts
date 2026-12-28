@@ -1,12 +1,16 @@
 import {
   ACCOUNT_LOGIN_METHODS,
+  ACCOUNT_LOGIN_PROVIDER_LABELS,
   ACCOUNT_LOGIN_PROVIDERS,
   isAccountLoginProvider,
 } from "~/constants/accountLogin"
-import type { AccountLoginProvider } from "~/constants/accountLogin"
-import { BROWSER_LOGIN_SESSION_MODES } from "~/constants/browserLogin"
+import {
+  BROWSER_LOGIN_FAILURE_REASONS,
+  BROWSER_LOGIN_SESSION_MODES,
+} from "~/constants/browserLogin"
 import { BROWSER_OAUTH_STATUS } from "~/constants/browserOAuth"
 import {
+  AGENT_ROUTER_AUTHORIZATION_MESSAGES,
   CHECK_IN_METHOD_DETECTION_EVIDENCE_SOURCES,
   CHECK_IN_METHOD_DETECTION_OUTCOMES,
   CHECK_IN_PROVIDER_READINESS_REASONS,
@@ -14,7 +18,6 @@ import {
 import { loginAccount } from "~/services/accountLogin"
 import { resolveAccountLogin } from "~/services/accountLogin/configCodec"
 import { normalizePasswordCredentials } from "~/services/accountLogin/passwordCredentials"
-import { loginProviderEvidence } from "~/services/accountLogin/providerEvidence"
 import {
   isAgentRouterLoginUrl,
   isAgentRouterSystemName,
@@ -23,6 +26,7 @@ import {
   fetchAgentRouterPublicStatus,
   type AgentRouterPublicStatusEnvelope,
 } from "~/services/apiService/agentrouter/status"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import {
   AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS,
   createTerminalFailureResult,
@@ -31,11 +35,8 @@ import { AuthTypeEnum } from "~/types/auth"
 import {
   AUTO_CHECKIN_SKIP_REASON,
   CHECKIN_RESULT_STATUS,
+  getAutoCheckinSkipReasonTranslationKey,
 } from "~/types/autoCheckin"
-import {
-  LOGIN_PROVIDER_EVIDENCE_OUTCOMES,
-  type LoginProviderEvidenceOutcome,
-} from "~/types/loginProviderEvidence"
 import { safeRandomUUID } from "~/utils/core/identifier"
 
 import type {
@@ -49,44 +50,6 @@ interface Dependencies {
     context: AutoCheckinProviderReadContext,
   ): Promise<AgentRouterPublicStatusEnvelope>
   createRequestId(): string
-  /**
-   * Persists what this attempt proved, so the next run can prefer the account
-   * the browser's provider identity actually matches.
-   */
-  recordLoginProviderEvidence(input: {
-    accountId: string
-    provider: AccountLoginProvider
-    outcome: LoginProviderEvidenceOutcome
-  }): Promise<void>
-}
-
-/** Persists one outcome through the shared evidence store. */
-async function recordLoginProviderEvidence(input: {
-  accountId: string
-  provider: AccountLoginProvider
-  outcome: LoginProviderEvidenceOutcome
-}): Promise<void> {
-  await loginProviderEvidence.record(input)
-}
-
-/**
- * Maps one login outcome onto stored evidence.
- *
- * Only an authenticated login or a proven identity mismatch says anything about
- * ownership. A cancelled, timed-out, or otherwise inconclusive attempt must not
- * be remembered as a rejection, or the account would lose its claim for a
- * reason unrelated to the browser identity.
- */
-function resolveProviderEvidenceOutcome(
-  loginStatus: string,
-): LoginProviderEvidenceOutcome | null {
-  if (loginStatus === BROWSER_OAUTH_STATUS.Authenticated) {
-    return LOGIN_PROVIDER_EVIDENCE_OUTCOMES.Success
-  }
-  if (loginStatus === BROWSER_OAUTH_STATUS.IdentityMismatch) {
-    return LOGIN_PROVIDER_EVIDENCE_OUTCOMES.IdentityMismatch
-  }
-  return null
 }
 
 /** Performs login for its check-in result, without accessing account storage. */
@@ -177,23 +140,31 @@ export function createAgentRouterProvider(
           ? { useTrustedBrowserSupport: true }
           : {}),
       })
-      // Record what this attempt proved about the browser identity, but only
-      // when it proved anything: a cancelled or inconclusive login must not be
-      // remembered as a rejection, or the account would lose its claim for a
-      // reason unrelated to which identity the browser holds.
-      const outcome = resolveProviderEvidenceOutcome(result.status)
-      if (outcome && isAccountLoginProvider(provider)) {
-        await deps.recordLoginProviderEvidence({
-          accountId: account.id,
-          provider,
-          outcome,
-        })
-      }
+      const failureReason =
+        result.status === BROWSER_OAUTH_STATUS.Authenticated
+          ? undefined
+          : result.reason === BROWSER_LOGIN_FAILURE_REASONS.VerificationRequired
+            ? AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED
+            : result.reason === BROWSER_LOGIN_FAILURE_REASONS.NetworkError
+              ? AUTO_CHECKIN_SKIP_REASON.NETWORK_ERROR
+              : result.reason ===
+                    BROWSER_LOGIN_FAILURE_REASONS.InvalidResponse ||
+                  result.reason ===
+                    BROWSER_LOGIN_FAILURE_REASONS.PageUnavailable
+                ? AUTO_CHECKIN_SKIP_REASON.SOURCE_UNAVAILABLE
+                : undefined
       if (result.status === BROWSER_OAUTH_STATUS.Uncertain) {
+        // Uncertainty describes the mutation outcome; the cause still decides
+        // whether unattended retries can help. A WAF challenge requires action.
+        const reasonCode =
+          result.reason ===
+          BROWSER_LOGIN_FAILURE_REASONS.AuthorizationUnconfirmed
+            ? AUTO_CHECKIN_SKIP_REASON.MUTATION_OUTCOME_UNKNOWN
+            : (failureReason ?? AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED)
         return {
           status: CHECKIN_RESULT_STATUS.UNCERTAIN,
-          reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
-          messageKey: AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.unknownError,
+          reasonCode,
+          messageKey: getAutoCheckinSkipReasonTranslationKey(reasonCode),
         }
       }
       if (result.status === BROWSER_OAUTH_STATUS.Authenticated) {
@@ -206,8 +177,9 @@ export function createAgentRouterProvider(
           : {
               status: CHECKIN_RESULT_STATUS.UNCERTAIN,
               reasonCode: AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
-              messageKey:
-                AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.unknownError,
+              messageKey: getAutoCheckinSkipReasonTranslationKey(
+                AUTO_CHECKIN_SKIP_REASON.CHECKIN_UNCONFIRMED,
+              ),
             }
       }
 
@@ -222,6 +194,37 @@ export function createAgentRouterProvider(
         }
       }
 
+      if (
+        result.status === BROWSER_OAUTH_STATUS.InteractionRequired &&
+        isAccountLoginProvider(provider)
+      ) {
+        const messages = AGENT_ROUTER_AUTHORIZATION_MESSAGES
+        const reasons = BROWSER_LOGIN_FAILURE_REASONS
+        if (result.reason === reasons.AuthorizationVerificationRequired)
+          return {
+            status: CHECKIN_RESULT_STATUS.FAILED,
+            reasonCode: AUTO_CHECKIN_SKIP_REASON.MANUAL_VERIFICATION_REQUIRED,
+            messageKey: messages.Verification,
+            messageParams: {
+              provider: ACCOUNT_LOGIN_PROVIDER_LABELS[provider],
+            },
+          }
+        if (
+          provider === ACCOUNT_LOGIN_PROVIDERS.LinuxDo &&
+          (result.reason === reasons.ProviderLoginPage ||
+            result.reason === reasons.AuthorizationTimeout)
+        )
+          return {
+            status: CHECKIN_RESULT_STATUS.FAILED,
+            reasonCode: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
+            messageKey:
+              result.reason === reasons.ProviderLoginPage
+                ? messages.Login
+                : messages.Timeout,
+          }
+      }
+      if (failureReason)
+        return createTerminalFailureResult({ reasonCode: failureReason })
       if (result.status === BROWSER_OAUTH_STATUS.InteractionRequired) {
         return createTerminalFailureResult({
           reasonCode: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
@@ -230,7 +233,10 @@ export function createAgentRouterProvider(
       return {
         status: CHECKIN_RESULT_STATUS.FAILED,
         reasonCode: AUTO_CHECKIN_SKIP_REASON.UPSTREAM_ERROR,
-        messageKey: AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.checkinFailed,
+        messageKey:
+          result.reason === BROWSER_LOGIN_FAILURE_REASONS.OAuthPreparationFailed
+            ? AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.oauthPreparationFailed
+            : AUTO_CHECKIN_PROVIDER_FALLBACK_MESSAGE_KEYS.checkinFailed,
       }
     },
   }
@@ -238,10 +244,10 @@ export function createAgentRouterProvider(
 
 export const agentRouterProvider = createAgentRouterProvider({
   loginAccount,
-  recordLoginProviderEvidence,
   fetchStatus: async (context) =>
     await fetchAgentRouterPublicStatus(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: context.account?.site_url ?? context.request!.baseUrl,
         auth: { authType: AuthTypeEnum.None },
       },

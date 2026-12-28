@@ -23,10 +23,11 @@ export const BASIC_SETTINGS_ANCHOR_TO_TAB: Record<string, BasicSettingsTabId> =
   {
     [SETTINGS_ANCHORS.INCOGNITO_ACCESS]: "permissions",
     [SETTINGS_ANCHORS.LOGGING]: "general",
-    [SETTINGS_ANCHORS.SHIELD_TURNSTILE_ASSIST]: "refresh",
+    [SETTINGS_ANCHORS.SHIELD_TURNSTILE_ASSIST]: "notifications",
     [SETTINGS_ANCHORS.LOGGING_ENABLED]: "general",
     [SETTINGS_ANCHORS.LOGGING_LEVEL]: "general",
     [SETTINGS_ANCHORS.LOGGING_HISTORY]: "general",
+    [SETTINGS_ANCHORS.DEV_BRIDGE]: "general",
     [SETTINGS_ANCHORS.MANAGED_SITE_DEPLOYMENT_DOCS]: "managedSite",
     [SETTINGS_ANCHORS.SHIELD_WINDOW_SIZE]: "refresh",
     "general-display": "general",
@@ -60,6 +61,7 @@ export const BASIC_SETTINGS_ANCHOR_TO_TAB: Record<string, BasicSettingsTabId> =
     [SETTINGS_ANCHORS.TASK_NOTIFICATIONS_BALANCE_HISTORY_CAPTURE]:
       "notifications",
     [SETTINGS_ANCHORS.TASK_NOTIFICATIONS_SITE_ANNOUNCEMENTS]: "notifications",
+    [SETTINGS_ANCHORS.TASK_NOTIFICATIONS_CREDENTIAL_ALLOWANCE]: "notifications",
     [SETTINGS_ANCHORS.SITE_ANNOUNCEMENT_NOTIFICATIONS]: "siteAnnouncements",
     [SETTINGS_ANCHORS.SITE_ANNOUNCEMENT_NOTIFICATIONS_ENABLED]:
       "siteAnnouncements",
@@ -87,7 +89,7 @@ export const BASIC_SETTINGS_ANCHOR_TO_TAB: Record<string, BasicSettingsTabId> =
     checkin: "checkinRedeem",
     "web-ai-api-check": "webAiApiCheck",
     [SETTINGS_ANCHORS.USAGE_HISTORY_SYNC]: "accountUsage",
-    "usage-history-sync-state": "accountUsage",
+    [SETTINGS_ANCHORS.USAGE_HISTORY_MANUAL]: "accountUsage",
     webdav: "dataBackup",
     [SETTINGS_ANCHORS.WEBDAV_AUTO_SYNC]: "dataBackup",
     "import-export-entry": "dataBackup",

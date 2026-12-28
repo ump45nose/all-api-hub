@@ -18,6 +18,7 @@ const ROUTE_PATH_CONTROL_ID = "account-check-in-route-path"
 
 type RouteFieldsProps = {
   checkIn: CheckInConfig
+  manualOnly?: boolean
   candidateMethodIds: readonly CheckInMethodId[]
   onCheckInChange: (value: CheckInConfig) => void
 }
@@ -32,14 +33,14 @@ function AccountCheckInRouteField({
   methodId: CheckInMethodId
   multiple: boolean
 }) {
-  const { t } = useTranslation("accountDialog")
+  const { t } = useTranslation(["accountDialog", "autoCheckin"])
   const override = readCheckInRouteOverride(checkIn, methodId)
   const savedPath = override?.path ?? ""
   const [value, setValue] = useState(savedPath)
   useEffect(() => setValue(savedPath), [savedPath])
   const error =
     value !== "" && !normalizeCheckInRoutePath(value)
-      ? t("form.checkInRoutePathInvalid")
+      ? t("accountDialog:form.checkIn.route.invalid")
       : undefined
   const controlId = `${ROUTE_PATH_CONTROL_ID}-${methodId}`
 
@@ -65,12 +66,14 @@ function AccountCheckInRouteField({
     <FormField
       label={
         multiple
-          ? t("form.checkInRoutePathForMethod", {
+          ? t("accountDialog:form.checkIn.route.forMethod", {
               method: getCheckInMethodPresentation(t, methodId).label,
             })
-          : t("form.checkInRoutePath")
+          : t("accountDialog:form.checkIn.route.label")
       }
-      description={multiple ? undefined : t("form.checkInRoutePathDesc")}
+      description={
+        multiple ? undefined : t("accountDialog:form.checkIn.route.desc")
+      }
       error={error}
       htmlFor={controlId}
     >
@@ -95,12 +98,26 @@ function AccountCheckInRouteField({
 export function AccountCheckInRouteFields({
   checkIn,
   candidateMethodIds,
+  manualOnly,
   onCheckInChange,
 }: RouteFieldsProps) {
-  const { t } = useTranslation("accountDialog")
+  const { t } = useTranslation(["accountDialog", "autoCheckin"])
   const methods = candidateMethodIds.filter(supportsCheckInRouteOverride)
   if (methods.length === 0) return null
-  const multiple = methods.length > 1
+  const selected = checkIn.selection.methodId
+  const usesOtherRoute = Boolean(
+    selected && !methods.some((id) => id === selected),
+  )
+  const otherMethod =
+    usesOtherRoute && candidateMethodIds.find((id) => id === selected)
+  const multiple = methods.length > 1 || usesOtherRoute
+  const description = manualOnly
+    ? t("accountDialog:form.checkIn.route.otherMethodDesc")
+    : otherMethod
+      ? t("accountDialog:form.checkIn.route.unaffectedMethod", {
+          selected: getCheckInMethodPresentation(t, otherMethod).label,
+        })
+      : t("accountDialog:form.checkIn.route.desc")
   return (
     <div className="space-y-density-2">
       {methods.map((methodId) => (
@@ -113,9 +130,7 @@ export function AccountCheckInRouteFields({
         />
       ))}
       {multiple && (
-        <p className="text-muted-foreground text-xs">
-          {t("form.checkInRoutePathDesc")}
-        </p>
+        <p className="text-xs text-muted-foreground">{description}</p>
       )}
     </div>
   )

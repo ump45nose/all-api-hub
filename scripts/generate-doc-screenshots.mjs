@@ -17,11 +17,8 @@
  * Balance History use 1185x1020; key management and price comparison use
  * 1185x1080 so their representative states fit in the frame.
  *
- * The Web AI API Check modal is not an options page: it is rendered by the
- * content script into a shadow root on the host page. Those images come from
- * `e2e/docScreenshotsWebAiApiCheck.spec.ts`, which needs the E2E build
- * (`.output/chrome-mv3-test`). Build it first with `pnpm build:e2e`; pass
- * `--pages=` without `web-ai-api-check` to skip that phase.
+ * Pages registered in DOC_SCREENSHOT_E2E_SPECS use the Playwright extension
+ * fixture and need the E2E build (`pnpm build:e2e`).
  */
 
 import { spawn } from "node:child_process"
@@ -32,6 +29,7 @@ import { fileURLToPath } from "node:url"
 import { chromium } from "@playwright/test"
 
 import {
+  DOC_SCREENSHOT_E2E_SPECS,
   DOC_SCREENSHOT_LANGUAGE_ALIASES,
   DOC_SCREENSHOT_PAGES,
   DOC_SCREENSHOT_LOCALES as LOCALES,
@@ -79,18 +77,8 @@ async function setServiceWorkerStorage(serviceWorker, key, value) {
 }
 
 /** Render selected localized pages from seeded extension data and required anchors. */
-async function renderBatch(localeKey = "zh", requestedPages = null) {
+async function renderOptionsBatch(localeKey, requestedPages) {
   const locale = LOCALES[localeKey]
-  if (!locale) {
-    throw new Error(`Unsupported locale: ${localeKey}`)
-  }
-  if (requestedPages?.size === 1 && requestedPages.has("web-ai-api-check")) {
-    await captureContentScriptScreenshots(
-      localeKey,
-      path.join(screenshotOutputRoot, locale.output),
-    )
-    return
-  }
   const t = createTranslator(localeKey)
 
   console.log(
@@ -156,17 +144,19 @@ async function renderBatch(localeKey = "zh", requestedPages = null) {
     const balanceHistory = getMockBalanceHistory()
     const modelSyncExecution = getMockModelSyncLastExecution(t)
 
-    await setServiceWorkerStorage(serviceWorker, "site_accounts", {
-      version: 1,
-      accounts,
-      bookmarks,
-      orderedAccountIds: accounts.map((account) => account.id),
-      pinnedAccountIds: [],
-    })
+    const seedAccounts = (selection) =>
+      setServiceWorkerStorage(serviceWorker, "site_accounts", {
+        version: 1,
+        accounts: selection,
+        bookmarks,
+        orderedAccountIds: selection.map((account) => account.id),
+        pinnedAccountIds: [],
+      })
+    await seedAccounts(accounts)
     await setServiceWorkerStorage(serviceWorker, "global_tag_store", tags)
     await setServiceWorkerStorage(
       serviceWorker,
-      "modelCatalog_cache_v1",
+      "modelCatalog_cache_v2",
       getMockModelPricingCache(),
     )
     await setServiceWorkerStorage(serviceWorker, "api_credential_profiles", {
@@ -252,14 +242,14 @@ async function renderBatch(localeKey = "zh", requestedPages = null) {
       filename,
       { beforeScreenshot, scrollToSelector, frameHeight, clipHeight } = {},
     ) => {
-      if (requestedPages && !requestedPages.has(key)) return
+      if (!requestedPages.has(key)) return
 
       console.log(`Rendering [${key}] #${hash} -> ${filename}...`)
       // Open fresh tab for each page to prevent Framer Motion exit animation race conditions
       const p = await context.newPage()
+      if (key === "models") await p.route(/^https?:/u, (route) => route.abort())
       const captureHeight =
-        frameHeight ??
-        (key === "account" ? 1020 : key === "keys" ? 1080 : FRAME_HEIGHT)
+        frameHeight ?? (key === "account" ? 1020 : FRAME_HEIGHT)
       await p.setViewportSize({
         width: STANDARD_WIDTH,
         height: captureHeight + HEADER_HEIGHT,
@@ -302,24 +292,35 @@ async function renderBatch(localeKey = "zh", requestedPages = null) {
       if (scrollToSelector) await scrollDocPageToAnchor(p, scrollToSelector)
       await waitForDocVisuals(p)
 
-      // Exclude the sidebar and header; include every account in the catalog.
-      await p.screenshot({
-        path: savePath,
-        animations: "disabled",
-        clip: {
-          x: SIDEBAR_WIDTH,
-          y: HEADER_HEIGHT,
-          width: FRAME_WIDTH,
-          height: clipHeight ?? captureHeight,
-        },
-      })
-
+      if (key === "latency") {
+        // Scrolling to the last section is clamped by the bottom of the page.
+        await p
+          .locator(scrollToSelector)
+          .screenshot({ path: savePath, animations: "disabled" })
+      } else {
+        // Exclude the sidebar and header; include every account in the catalog.
+        await p.screenshot({
+          path: savePath,
+          animations: "disabled",
+          clip: {
+            x: SIDEBAR_WIDTH,
+            y: HEADER_HEIGHT,
+            width: FRAME_WIDTH,
+            height: clipHeight ?? captureHeight,
+          },
+        })
+      }
       console.log(`Saved (no sidebar): ${savePath}`)
       await p.close()
     }
 
-    // 1. Overview Dashboard (Hero)
-    await capturePage("overview", "overview", DOC_SCREENSHOT_PAGES.overview[0])
+    // 1. Overview Dashboard
+    await capturePage(
+      "overview",
+      "overview",
+      DOC_SCREENSHOT_PAGES.overview[0],
+      { clipHeight: 705 },
+    )
 
     // 2. Account Management
     await capturePage("account", "account", DOC_SCREENSHOT_PAGES.account[0], {
@@ -330,14 +331,22 @@ async function renderBatch(localeKey = "zh", requestedPages = null) {
       },
     })
 
-    // 3. Model List
+    // 3. Model List. Personalized catalogs bypass the seeded public cache.
+    if (requestedPages.has("models")) {
+      await seedAccounts(
+        accounts.filter(
+          (account) => !["openrouter", "kimi"].includes(account.site_type),
+        ),
+      )
+    }
     await capturePage(
       "models",
       "models?accountId=acc-my-newapi",
       DOC_SCREENSHOT_PAGES.models[0],
       {
         frameHeight: 1080,
-        scrollToSelector: '[id="model-price-comparison-title"]',
+        clipHeight: 963,
+        scrollToSelector: '[data-testid="model-list-page"]',
         beforeScreenshot: async (p) => {
           const copy = JSON.parse(
             await fs.readFile(
@@ -351,12 +360,18 @@ async function renderBatch(localeKey = "zh", requestedPages = null) {
           await p
             .getByRole("textbox", { name: copy.searchModels, exact: true })
             .fill("deepseek-chat")
-          const endpoints = p
+          await p
+            .getByRole("button", { name: copy.viewActions, exact: true })
+            .click()
+          const editor = p.getByRole("dialog", { name: copy.viewActions })
+          const endpoints = editor
             .getByText(copy.endpointTypes, { exact: true })
             .locator("..")
             .getByRole("switch")
           if ((await endpoints.getAttribute("aria-checked")) === "true")
             await endpoints.click()
+          await p.keyboard.press("Escape")
+          await editor.waitFor({ state: "hidden" })
           const compared = p
             .getByRole("list", {
               name: copy.priceComparison.results.comparable,
@@ -394,7 +409,9 @@ async function renderBatch(localeKey = "zh", requestedPages = null) {
             throw new Error("Expected nine complete cross-site quotes")
           if (
             (await p
-              .getByText(copy.accountSummary.partialLoadFailed, { exact: true })
+              .getByText(copy.accountSummary.partialLoadFailed, {
+                exact: true,
+              })
               .count()) > 0 ||
             (await p
               .getByText(copy.accountSummary.loadFailed, { exact: true })
@@ -408,13 +425,16 @@ async function renderBatch(localeKey = "zh", requestedPages = null) {
       },
     )
 
+    if (requestedPages.has("models")) await seedAccounts(accounts)
+
     // 4. API Key List
     await capturePage(
       "keys",
       "keys?accountId=acc-my-newapi",
       DOC_SCREENSHOT_PAGES.keys[0],
       {
-        clipHeight: 1045,
+        frameHeight: 1290,
+        clipHeight: localeKey === "zh" ? 1180 : 1225,
         beforeScreenshot: async (p) => {
           // Wait until pending state clears
           await p.waitForFunction(
@@ -511,6 +531,8 @@ async function renderBatch(localeKey = "zh", requestedPages = null) {
       "usageAnalytics",
       DOC_SCREENSHOT_PAGES.usage[0],
       {
+        frameHeight: 1180,
+        clipHeight: 1005,
         scrollToSelector: '[data-testid="usage-analytics-charts-section"]',
         beforeScreenshot: async (p) => {
           await p.waitForSelector("canvas, .echarts-for-react", {
@@ -548,6 +570,7 @@ async function renderBatch(localeKey = "zh", requestedPages = null) {
       DOC_SCREENSHOT_PAGES.balance[0],
       {
         frameHeight: 1020,
+        clipHeight: 640,
         scrollToSelector: '[data-testid="balance-history-overview"]',
         beforeScreenshot: async (p) => {
           const copy = JSON.parse(
@@ -557,40 +580,42 @@ async function renderBatch(localeKey = "zh", requestedPages = null) {
             ),
           )
           await p
+            .getByRole("button", { name: copy.filters.title, exact: true })
+            .click()
+          const filters = p.getByRole("dialog", { name: copy.filters.title })
+          await filters
             .getByRole("button", {
               name: copy.filters.quickRanges["7d"],
               exact: true,
             })
             .click()
-          for (const name of [
-            "OpenRouter",
-            "Vercel AI Gateway",
-            "AIHubMix",
-            "New API",
-          ]) {
-            await p.getByRole("button", { name, exact: true }).click()
+          // Match account order to descending balances so both chart legends agree.
+          for (const name of ["OpenRouter", "AIHubMix", "Sub2API"]) {
+            await filters.getByRole("button", { name, exact: true }).click()
           }
-          await p
-            .getByRole("button", {
-              name: `${copy.breakdown.title}: ${copy.metrics.balance}`,
-              exact: true,
-            })
-            .click()
-          await p
-            .getByRole("menuitemradio", {
-              name: copy.metrics.outcome,
-              exact: true,
-            })
-            .click()
+          await p.keyboard.press("Escape")
+          await filters.waitFor({ state: "hidden" })
           await p
             .getByTestId("balance-history-overview")
             .waitFor({ state: "visible" })
-          await p.waitForFunction(
-            () =>
-              document.querySelectorAll(
-                "[_echarts_instance_] canvas, [_echarts_instance_] svg",
-              ).length >= 2,
-          )
+          const trend = p.getByRole("region", { name: copy.trend.title })
+          await trend
+            .locator("canvas, [_echarts_instance_] svg")
+            .first()
+            .waitFor({ state: "visible" })
+          const breakdown = p.getByRole("region", {
+            name: copy.breakdown.title,
+          })
+          await breakdown
+            .getByRole("button", {
+              name: copy.breakdown.chartTypes.pie,
+              exact: true,
+            })
+            .click()
+          await breakdown
+            .locator("canvas, [_echarts_instance_] svg")
+            .first()
+            .waitFor({ state: "visible" })
         },
       },
     )
@@ -659,42 +684,25 @@ async function renderBatch(localeKey = "zh", requestedPages = null) {
     await context.close()
     await fs.rm(userDataDir, { recursive: true, force: true }).catch(() => {})
   }
-
-  // The Web AI API Check modal lives in a content-script shadow root, so it
-  // cannot be reached from the options page. Drive it through the E2E harness
-  // and collect the images it writes into the same locale directory.
-  if (!requestedPages || requestedPages.has("web-ai-api-check")) {
-    await captureContentScriptScreenshots(
-      localeKey,
-      path.resolve(screenshotOutputRoot, locale.output),
-    )
-  }
 }
 
-/**
- * Render the in-page Web AI API Check modal by running its doc-capture spec.
- *
- * The spec needs the E2E build (`.output/chrome-mv3-test`) and Playwright's
- * extension fixture; both are driven through `playwright test` rather than a
- * hand-rolled launch so the content-script injection path stays identical to
- * the one the E2E suite verifies.
- */
-async function captureContentScriptScreenshots(localeKey, outputBase) {
+/** Run a doc-capture spec and collect its registered images. */
+async function captureE2eScreenshots(pageName, spec, localeKey, outputBase) {
   const shotDir = await fs.mkdtemp(
     path.join(os.tmpdir(), `wxt-doc-shot-${localeKey}-`),
   )
 
-  console.log(
-    `\nRendering [web-ai-api-check] (${localeKey}) via E2E harness...`,
-  )
+  console.log(`\nRendering [${pageName}] (${localeKey}) via E2E harness...`)
 
   try {
     await runCommand(
-      "npx",
+      process.execPath,
       [
-        "playwright",
+        path.join(root, "node_modules/@playwright/test/cli.js"),
         "test",
-        "e2e/docScreenshotsWebAiApiCheck.spec.ts",
+        spec,
+        "--project=chromium",
+        "--no-deps",
         "--reporter=line",
       ],
       {
@@ -702,20 +710,18 @@ async function captureContentScriptScreenshots(localeKey, outputBase) {
           ...process.env,
           AAH_DOC_SHOT_DIR: shotDir,
           AAH_DOC_SHOT_LOCALE: localeKey,
-          AAH_SKIP_E2E_BUILD: "1",
         },
       },
     )
 
-    const produced = (await fs.readdir(shotDir)).filter((name) =>
-      name.endsWith(".png"),
-    )
-    if (produced.length === 0) {
-      throw new Error("Web AI API Check capture produced no images")
-    }
+    const names = DOC_SCREENSHOT_PAGES[pageName]
+    const produced = new Set(await fs.readdir(shotDir))
+    const missing = names.filter((name) => !produced.has(name))
+    if (missing.length)
+      throw new Error(`${pageName} capture is missing: ${missing.join(", ")}`)
 
     await fs.mkdir(outputBase, { recursive: true })
-    for (const name of produced) {
+    for (const name of names) {
       await fs.copyFile(path.join(shotDir, name), path.join(outputBase, name))
       console.log(`  wrote ${name}`)
     }
@@ -733,7 +739,6 @@ function runCommand(command, args, { env } = {}) {
       cwd: root,
       env,
       stdio: ["ignore", "pipe", "pipe"],
-      shell: process.platform === "win32",
     })
 
     let stdout = ""
@@ -800,6 +805,10 @@ async function main() {
           DOC_SCREENSHOT_LANGUAGE_ALIASES[langArg] ??
             (Object.hasOwn(LOCALES, langArg) ? langArg : undefined),
         ]
+  const pages = [...(pagesArg ?? Object.keys(DOC_SCREENSHOT_PAGES))]
+  const optionsPages = new Set(
+    pages.filter((page) => !DOC_SCREENSHOT_E2E_SPECS.has(page)),
+  )
 
   for (const localeKey of selected) {
     if (!localeKey) {
@@ -807,7 +816,15 @@ async function main() {
         `Unsupported --lang=${langArg}; expected one of all, zh, en, ja`,
       )
     }
-    await renderBatch(localeKey, pagesArg)
+    if (optionsPages.size) await renderOptionsBatch(localeKey, optionsPages)
+    const outputBase = path.join(
+      screenshotOutputRoot,
+      LOCALES[localeKey].output,
+    )
+    for (const page of pages) {
+      const spec = DOC_SCREENSHOT_E2E_SPECS.get(page)
+      if (spec) await captureE2eScreenshots(page, spec, localeKey, outputBase)
+    }
   }
 
   console.log("\n✅ All screenshots generated successfully.")

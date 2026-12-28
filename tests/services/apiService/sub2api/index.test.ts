@@ -25,7 +25,6 @@ import { fetchInviteLink } from "~/services/apiService/sub2api/account/inviteLin
 import type { Sub2ApiAuthSessionRequest } from "~/services/apiService/sub2api/auth/authSession"
 import {
   recoverSub2ApiBrowserAuth as resyncSub2ApiAuthToken,
-  SUB2API_SESSION_BINDING_MISMATCH_CODE,
   Sub2ApiAuthIdentityMismatchError,
 } from "~/services/apiService/sub2api/auth/browserAuth"
 import { deleteApiToken } from "~/services/apiService/sub2api/keys"
@@ -37,6 +36,7 @@ import {
   parseSub2ApiEnvelope,
   parseSub2ApiUserIdentity,
 } from "~/services/apiService/sub2api/parsing"
+import { SUB2API_SESSION_BINDING_MISMATCH_CODE } from "~/services/apiService/sub2api/type"
 import type {
   Sub2ApiAnnouncementListData,
   Sub2ApiEnvelope,
@@ -45,6 +45,7 @@ import { createDeferredAbortDeadline } from "~/services/apiTransport/abortableTa
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
 import { fetchApi } from "~/services/apiTransport/request"
 import {
+  API_DIRECT_REQUEST_REASONS,
   API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES,
   API_TRANSPORT_FETCH_CONTEXT_KINDS,
 } from "~/services/apiTransport/type"
@@ -55,6 +56,7 @@ import {
   PROTECTION_BYPASS_USER_COMMANDS,
 } from "~/services/protectionBypass/contracts"
 import {
+  ACCOUNT_AUTH_HEALTH_STATUS_CODES,
   ACCOUNT_TODAY_METRIC_REASONS,
   ACCOUNT_TODAY_METRIC_STATUSES,
   AuthTypeEnum,
@@ -216,8 +218,8 @@ describe("apiService sub2api parsing", () => {
 
     expect(identity.userId).toBe(12)
     expect(identity.username).toBe("alice")
-    expect(identity.balanceUsd).toBe(1.5)
-    expect(identity.quota).toBe(Math.round(1.5 * 500000))
+    expect(identity.balanceUsd).toBe("1.5")
+    expect(identity).not.toHaveProperty("quota")
   })
 
   it("parseSub2ApiUserIdentity falls back to email local-part when username is empty", () => {
@@ -274,6 +276,7 @@ describe("apiService sub2api parsing", () => {
     await expect(
       fetchSub2ApiAnnouncements(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: "https://example.com",
           accountId: "account-1",
           auth: {
@@ -310,6 +313,7 @@ describe("apiService sub2api parsing", () => {
     await expect(
       markSub2ApiAnnouncementRead(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: "https://example.com",
           accountId: "account-1",
           auth: {
@@ -332,6 +336,7 @@ describe("apiService sub2api parsing", () => {
     "reads all announcement list response shapes: %j",
     async ({ data, expected }) => {
       const request = {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://example.com",
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
       }
@@ -352,6 +357,7 @@ describe("apiService sub2api parsing", () => {
 
   it("propagates announcement fetch failures and acknowledges encoded read ids", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
     }
@@ -377,6 +383,7 @@ describe("apiService sub2api parsing", () => {
 
   it("returns the fixed unsupported check-in and parses today usage", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://example.com",
       accountId: "account-1",
       auth: {
@@ -397,21 +404,31 @@ describe("apiService sub2api parsing", () => {
     } as any)
 
     await expect(fetchSupportCheckIn(request as any)).resolves.toBe(false)
-    await expect(fetchTodayUsage(request as any)).resolves.toEqual({
+    await expect(fetchTodayUsage(request as any)).resolves.toMatchObject({
       today_quota_consumption: 125000,
       today_prompt_tokens: 12,
       today_completion_tokens: 8,
       today_requests_count: 2,
       todayStatsAvailability: {
-        consumption: { status: ACCOUNT_TODAY_METRIC_STATUSES.Complete },
-        requests: { status: ACCOUNT_TODAY_METRIC_STATUSES.Complete },
-        tokens: { status: ACCOUNT_TODAY_METRIC_STATUSES.Complete },
+        consumption: {
+          status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+          reason: ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod,
+        },
+        requests: {
+          status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+          reason: ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod,
+        },
+        tokens: {
+          status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+          reason: ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod,
+        },
       },
     })
   })
 
   it("returns independent income availability snapshots", async () => {
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://sub2api.example.invalid",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -458,6 +475,7 @@ describe("apiService sub2api parsing", () => {
 
     await expect(
       fetchTodayUsage({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.invalid",
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
       } as any),
@@ -467,14 +485,17 @@ describe("apiService sub2api parsing", () => {
       today_completion_tokens: 0,
       today_requests_count: 0,
       todayStatsAvailability: {
-        consumption: { status: ACCOUNT_TODAY_METRIC_STATUSES.Complete },
+        consumption: {
+          status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+          reason: ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod,
+        },
         requests: {
           status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
           reason: ACCOUNT_TODAY_METRIC_REASONS.InvalidPayload,
         },
         tokens: {
-          status: ACCOUNT_TODAY_METRIC_STATUSES.Partial,
-          reason: ACCOUNT_TODAY_METRIC_REASONS.SourcePartial,
+          status: ACCOUNT_TODAY_METRIC_STATUSES.Unavailable,
+          reason: ACCOUNT_TODAY_METRIC_REASONS.WrongPeriod,
         },
       },
     })
@@ -494,6 +515,7 @@ describe("apiService sub2api parsing", () => {
 
     await expect(
       fetchTodayUsage({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.invalid",
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
       } as any),
@@ -543,6 +565,7 @@ describe("apiService sub2api refreshAccountData", () => {
     > = {},
   ): Sub2ApiAuthSessionRequest<ApiServiceAccountRequest> =>
     ({
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://sub2.example.com",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -567,6 +590,165 @@ describe("apiService sub2api refreshAccountData", () => {
     expect(mockPersistAuthUpdate).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ["42", "c3e487b6-1ae9-4359-be15-2afdbef70e18"],
+    [
+      "396285bc-ac7b-41b3-89fb-e70b162cfe23",
+      "c3e487b6-1ae9-4359-be15-2afdbef70e18",
+    ],
+    ["002", 1],
+    ["1e0", 1],
+  ] as const)(
+    "keeps saved identity %s when an existing bearer resolves to %s",
+    async (userId, id) => {
+      vi.mocked(fetchApi).mockResolvedValueOnce({
+        code: 0,
+        message: "ok",
+        data: { id, username: "other" },
+      })
+      const result = await refreshAccountData(
+        createRequest({
+          accountId: "saved-account",
+          includeTodayCashflow: false,
+          auth: {
+            authType: AuthTypeEnum.AccessToken,
+            userId,
+            accessToken: "old-jwt",
+          },
+          sub2apiAuthSession: {
+            getLatestAuth: mockGetLatestAuth,
+            persistAuthUpdate: mockPersistAuthUpdate,
+          },
+        }),
+      )
+
+      expect(result).toMatchObject({
+        success: false,
+        healthStatus: { message: "messages:sub2api.authPersistenceFailed" },
+      })
+      expect(result).not.toHaveProperty("authUpdate")
+      expect(result).not.toHaveProperty("data")
+      expect(mockPersistAuthUpdate).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    [
+      "c3e487b6-1ae9-4359-be15-2afdbef70e18",
+      "c3e487b6-1ae9-4359-be15-2afdbef70e18",
+    ],
+    ["001", 1],
+  ] as const)(
+    "refreshes saved identity %s with a matching current bearer",
+    async (userId, id) => {
+      vi.mocked(fetchApi).mockResolvedValueOnce({
+        code: 0,
+        message: "ok",
+        data: { id, username: "alice", balance: 2 },
+      })
+      const result = await refreshAccountData(
+        createRequest({
+          includeTodayCashflow: false,
+          auth: {
+            authType: AuthTypeEnum.AccessToken,
+            userId,
+            accessToken: "old-jwt",
+          },
+        }),
+      )
+
+      expect(result).toMatchObject({
+        success: true,
+        authUpdate: { userId: String(id), username: "alice" },
+      })
+      expect(mockPersistAuthUpdate).not.toHaveBeenCalled()
+    },
+  )
+
+  it("keeps an independent refresh family when its bound signing key no longer matches", async () => {
+    const token = `e30.${Buffer.from(JSON.stringify({ cnf: { jkt: "old-key" } })).toString("base64url")}.signature`
+    vi.mocked(fetchApi)
+      .mockRejectedValueOnce(
+        new ApiError(
+          "Signing key changed",
+          401,
+          "/api/v1/auth/me",
+          API_ERROR_CODES.HTTP_401,
+          "PANEL_PROOF_KEY_MISMATCH",
+        ),
+      )
+      .mockResolvedValueOnce({
+        code: 0,
+        data: { id: 1, username: "alice", balance: 2 },
+      } as any)
+    vi.mocked(resyncSub2ApiAuthToken).mockResolvedValueOnce({
+      accessToken: "website-jwt",
+      userId: "1",
+      source: ACCOUNT_BROWSER_SESSION_SOURCES.EXISTING_TAB,
+    })
+
+    const result = await refreshAccountData(
+      createRequest({
+        accountId: "account-1",
+        includeTodayCashflow: false,
+        sub2apiAuthSession: {
+          getLatestAuth: mockGetLatestAuth,
+          persistAuthUpdate: mockPersistAuthUpdate,
+        },
+        auth: {
+          authType: AuthTypeEnum.AccessToken,
+          userId: "1",
+          accessToken: token,
+          refreshToken: "independent-refresh",
+        },
+      }),
+    )
+
+    expect(resyncSub2ApiAuthToken).not.toHaveBeenCalled()
+    expect(mockPersistAuthUpdate).not.toHaveBeenCalled()
+    expect(result.success).toBe(false)
+    expect(result.healthStatus?.code).toBe(
+      ACCOUNT_AUTH_HEALTH_STATUS_CODES.AUTHENTICATION_REQUIRED,
+    )
+    expect(result.healthStatus?.message).toBe(
+      "messages:sub2api.independentSessionRequired",
+    )
+  })
+
+  it.each([
+    [API_ERROR_CODES.HTTP_401, "PANEL_PROOF_KEY_MISMATCH", 1],
+    [
+      API_ERROR_CODES.REQUEST_PROOF_INVALID,
+      "PANEL_PROOF_BROWSER_KEY_MISSING",
+      0,
+    ],
+  ] as const)(
+    "offers login configuration when website signing is unavailable (%s)",
+    async (code, upstreamCode, browserAttempts) => {
+      vi.mocked(fetchApi).mockRejectedValueOnce(
+        new ApiError(
+          "Website signing unavailable",
+          401,
+          "/api/v1/auth/me",
+          code,
+          upstreamCode,
+        ),
+      )
+      const result = await refreshAccountData(
+        createRequest({ includeTodayCashflow: false }),
+      )
+      expect(result).toMatchObject({
+        success: false,
+        healthStatus: {
+          code: ACCOUNT_AUTH_HEALTH_STATUS_CODES.AUTHENTICATION_REQUIRED,
+          message: "messages:errors.api.browserProofLoginRequired",
+        },
+      })
+      expect(resyncSub2ApiAuthToken).toHaveBeenCalledTimes(browserAttempts)
+      expect(fetchApi).toHaveBeenCalledOnce()
+    },
+  )
+
   it("returns success with today usage when /api/v1/auth/me and /api/v1/usage/stats succeed", async () => {
     vi.mocked(fetchApi)
       .mockResolvedValueOnce({
@@ -588,7 +770,10 @@ describe("apiService sub2api refreshAccountData", () => {
     const result = await refreshAccountData(createRequest())
 
     expect(result.success).toBe(true)
-    expect(result.data?.quota).toBe(1_000_000)
+    expect(result.data?.balance?.positions[0]?.amount).toMatchObject({
+      status: "known",
+      value: "2",
+    })
     expect(result.data?.today_quota_consumption).toBe(625_000)
     expect(result.data?.today_prompt_tokens).toBe(120)
     expect(result.data?.today_completion_tokens).toBe(45)
@@ -755,6 +940,7 @@ describe("apiService sub2api refreshAccountData", () => {
   it("skips the public today-usage request when cashflow collection is disabled", async () => {
     await expect(
       fetchTodayUsage({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.invalid",
         includeTodayCashflow: false,
         auth: {
@@ -899,7 +1085,13 @@ describe("apiService sub2api refreshAccountData", () => {
     expect(result).toMatchObject({
       success: true,
       data: {
-        quota: 1_000_000,
+        balance: {
+          positions: [
+            expect.objectContaining({
+              amount: expect.objectContaining({ status: "known", value: "2" }),
+            }),
+          ],
+        },
         today_quota_consumption: 0,
         todayStatsAvailability: {
           consumption: {
@@ -931,7 +1123,7 @@ describe("apiService sub2api refreshAccountData", () => {
       .mockResolvedValueOnce({
         code: 0,
         message: "ok",
-        data: { id: 2, username: "bob", balance: 1 },
+        data: { id: 1, username: "bob", balance: 1 },
       } as any)
 
     vi.mocked(resyncSub2ApiAuthToken).mockResolvedValueOnce({
@@ -966,9 +1158,12 @@ describe("apiService sub2api refreshAccountData", () => {
     )
 
     expect(result.success).toBe(true)
-    expect(result.data?.quota).toBe(500_000)
+    expect(result.data?.balance?.positions[0]?.amount).toMatchObject({
+      status: "known",
+      value: "1",
+    })
     expect(result.authUpdate?.accessToken).toBe("new-jwt")
-    expect(result.authUpdate?.userId).toBe("2")
+    expect(result.authUpdate?.userId).toBe("1")
     expect(result.authUpdate?.username).toBe("bob")
   })
 
@@ -1006,6 +1201,7 @@ describe("apiService sub2api refreshAccountData", () => {
     expect(result.healthStatus).toEqual({
       status: SiteHealthStatus.Warning,
       message: "messages:sub2api.refreshTokenInvalid",
+      code: "authentication_required",
     })
   })
 
@@ -1537,7 +1733,7 @@ describe("apiService sub2api refreshAccountData", () => {
       .mockResolvedValueOnce({
         code: 0,
         message: "ok",
-        data: { id: 2, username: "bob", balance: 1 },
+        data: { id: 1, username: "bob", balance: 1 },
       } as any)
 
     const request = createRequest({
@@ -1601,7 +1797,7 @@ describe("apiService sub2api refreshAccountData", () => {
       .mockResolvedValueOnce({
         code: 0,
         message: "ok",
-        data: { id: 2, username: "bob", balance: 1 },
+        data: { id: 1, username: "bob", balance: 1 },
       } as any)
 
     const request = createRequest({
@@ -1619,13 +1815,16 @@ describe("apiService sub2api refreshAccountData", () => {
     expect(resyncSub2ApiAuthToken).not.toHaveBeenCalled()
 
     expect(result.success).toBe(true)
-    expect(result.data?.quota).toBe(500_000)
+    expect(result.data?.balance?.positions[0]?.amount).toMatchObject({
+      status: "known",
+      value: "1",
+    })
     expect(result.authUpdate?.accessToken).toBe("new-jwt")
     expect(result.authUpdate?.sub2apiAuth).toEqual({
       refreshToken: "new-refresh",
       tokenExpiresAt: now + 3600 * 1000,
     })
-    expect(result.authUpdate?.userId).toBe("2")
+    expect(result.authUpdate?.userId).toBe("1")
     expect(result.authUpdate?.username).toBe("bob")
 
     nowSpy.mockRestore()
@@ -1651,7 +1850,7 @@ describe("apiService sub2api refreshAccountData", () => {
       .mockResolvedValueOnce({
         code: 0,
         message: "ok",
-        data: { id: 2, username: "bob", balance: 1 },
+        data: { id: 1, username: "bob", balance: 1 },
       } as any)
 
     vi.mocked(resyncSub2ApiAuthToken).mockResolvedValueOnce({
@@ -1682,7 +1881,7 @@ describe("apiService sub2api refreshAccountData", () => {
     ).toBe("resynced-jwt")
     expect(result.success).toBe(true)
     expect(result.authUpdate?.accessToken).toBe("resynced-jwt")
-    expect(result.authUpdate?.userId).toBe("2")
+    expect(result.authUpdate?.userId).toBe("1")
     expect(result.authUpdate?.username).toBe("bob")
   })
 
@@ -1735,7 +1934,7 @@ describe("apiService sub2api refreshAccountData", () => {
     { accessToken: "", refreshToken: "stored-refresh" },
     { accessToken: "stored-jwt", refreshToken: "" },
   ])(
-    "persists refreshed credentials against the stored pair %j",
+    "uses the complete stored credential snapshot instead of stale caller credentials %j",
     async (storedPair) => {
       const now = 1_700_000_000_000
       const nowSpy = vi.spyOn(Date, "now").mockReturnValue(now)
@@ -1794,26 +1993,35 @@ describe("apiService sub2api refreshAccountData", () => {
       )
 
       expect(mockGetLatestAuth).toHaveBeenCalledWith("account-1")
-      expect(
-        (vi.mocked(fetchApi).mock.calls[0]?.[0] as any)?.auth,
-      ).toMatchObject({
-        accessToken: "new-jwt",
-        refreshToken: "new-refresh",
-        tokenExpiresAt: now + 3600 * 1000,
-        userId: "9",
-      })
-      expect(mockPersistAuthUpdate).toHaveBeenCalledWith("account-1", {
-        accessToken: "new-jwt",
-        expectedAuth: {
-          accessToken: storedPair.accessToken,
-          refreshToken: storedPair.refreshToken || undefined,
-        },
-        refreshToken: "new-refresh",
-        tokenExpiresAt: now + 3600 * 1000,
-        expectedOrigin: "https://sub2.example.com",
-        expectedUserId: "9",
-        userId: "9",
-      })
+      const dispatchedAuth = vi.mocked(fetchApi).mock.calls[0]?.[0].auth
+      if (storedPair.refreshToken) {
+        expect(dispatchedAuth).toMatchObject({
+          accessToken: "new-jwt",
+          refreshToken: "new-refresh",
+          tokenExpiresAt: now + 3600 * 1000,
+          userId: "9",
+        })
+        expect(mockPersistAuthUpdate).toHaveBeenCalledWith("account-1", {
+          accessToken: "new-jwt",
+          expectedAuth: {
+            accessToken: storedPair.accessToken,
+            refreshToken: storedPair.refreshToken,
+          },
+          refreshToken: "new-refresh",
+          tokenExpiresAt: now + 3600 * 1000,
+          expectedOrigin: "https://sub2.example.com",
+          expectedUserId: "9",
+          userId: "9",
+        })
+      } else {
+        expect(dispatchedAuth).toMatchObject({
+          accessToken: "stored-jwt",
+          userId: "9",
+        })
+        expect(dispatchedAuth).not.toHaveProperty("refreshToken")
+        expect(fetchMock).not.toHaveBeenCalled()
+        expect(mockPersistAuthUpdate).not.toHaveBeenCalled()
+      }
       expect(result.success).toBe(true)
       expect(result.authUpdate?.userId).toBe("9")
       expect(result.authUpdate?.username).toBe("stored-user")
@@ -1837,6 +2045,7 @@ describe("apiService sub2api exported operations", () => {
   })
 
   const baseRequest = {
+    directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
     baseUrl: "https://sub2.example.com",
     auth: {
       authType: AuthTypeEnum.AccessToken,
@@ -1845,33 +2054,17 @@ describe("apiService sub2api exported operations", () => {
     },
   } as const
 
-  it("reads station prices with dashboard authentication and tolerates an unavailable optional endpoint", async () => {
-    vi.mocked(fetchApi).mockImplementation(async (_request, options) => {
-      if (options?.endpoint === "/api/v1/model-plaza")
-        return {
-          code: 0,
-          message: "ok",
-          data: { groups: [{ id: 9, models: [] }] },
-        }
-      throw new ApiError("not found", 404)
-    })
+  it("reads only optional channel prices with dashboard auth during key fallback", async () => {
+    vi.mocked(fetchApi).mockRejectedValueOnce(new ApiError("not found", 404))
     await expect(fetchSub2ApiPricingCatalogs(baseRequest)).resolves.toEqual({
-      plaza: { groups: [{ id: 9, models: [] }] },
       channels: undefined,
     })
-    expect(
-      vi
-        .mocked(fetchApi)
-        .mock.calls.map(([, options]) => options?.endpoint)
-        .sort(),
-    ).toEqual(["/api/v1/channels/available", "/api/v1/model-plaza"])
-    expect(
-      vi
-        .mocked(fetchApi)
-        .mock.calls.every(
-          ([request]) => request.auth?.accessToken === "jwt-token",
-        ),
-    ).toBe(true)
+    expect(fetchApi).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        auth: expect.objectContaining({ accessToken: "jwt-token" }),
+      }),
+      expect.objectContaining({ endpoint: "/api/v1/channels/available" }),
+    )
   })
 
   it("checks the public flag before fetching and encoding the affiliate code", async () => {
@@ -1928,77 +2121,80 @@ describe("apiService sub2api exported operations", () => {
     )
   })
 
-  it("does not reset one invite-link deadline through an authenticated 401 retry", async () => {
-    vi.useFakeTimers()
-    const abortDeadline = createDeferredAbortDeadline(1_000)
-    let callCount = 0
-    vi.mocked(fetchApi).mockImplementation(async (request) => {
-      if (request.abortSignal?.aborted) {
-        throw request.abortSignal.reason
-      }
+  it.each([
+    { phase: "at 401", retry: false },
+    { phase: "during retry", retry: true },
+  ])(
+    "preserves the invite-link deadline when it expires $phase",
+    async ({ retry }) => {
+      vi.useFakeTimers()
+      const abortDeadline = createDeferredAbortDeadline(1_000)
+      let callCount = 0
+      vi.mocked(fetchApi).mockImplementation(async (request) => {
+        request.abortSignal?.throwIfAborted()
 
-      request.abortDeadline?.start()
-      callCount += 1
+        request.abortDeadline?.start()
+        callCount += 1
 
-      if (callCount === 1) {
-        await vi.advanceTimersByTimeAsync(900)
+        if (callCount === 1) {
+          await vi.advanceTimersByTimeAsync(900)
+          return {
+            code: 0,
+            message: "ok",
+            data: { affiliate_enabled: true },
+          }
+        }
+
+        if (callCount === 2) {
+          await vi.advanceTimersByTimeAsync(retry ? 99 : 100)
+          throw new ApiError("Unauthorized", 401, "/api/v1/user/aff")
+        }
+
+        await vi.advanceTimersByTimeAsync(1)
+        request.abortSignal?.throwIfAborted()
         return {
           code: 0,
           message: "ok",
-          data: { affiliate_enabled: true },
-        } as any
+          data: { aff_code: "unexpected-retry" },
+        }
+      })
+      vi.mocked(resyncSub2ApiAuthToken).mockResolvedValueOnce({
+        accessToken: "retry-jwt",
+        source: ACCOUNT_BROWSER_SESSION_SOURCES.EXISTING_TAB,
+      })
+
+      try {
+        await expect(
+          fetchInviteLink({
+            ...baseRequest,
+            baseUrl: "https://sub2.example.invalid",
+            abortSignal: abortDeadline.signal,
+            abortDeadline,
+          }),
+        ).rejects.toMatchObject({ name: "TimeoutError" })
+
+        expect(resyncSub2ApiAuthToken).toHaveBeenCalledTimes(retry ? 1 : 0)
+        for (const [request] of vi.mocked(fetchApi).mock.calls) {
+          expect(request.abortDeadline).toBe(abortDeadline)
+        }
+        expect(
+          vi.mocked(fetchApi).mock.calls.map(([, options]) => options.endpoint),
+        ).toEqual([
+          "/api/v1/settings/public",
+          "/api/v1/user/aff",
+          ...(retry ? ["/api/v1/user/aff"] : []),
+        ])
+        if (retry)
+          expect(vi.mocked(fetchApi).mock.calls[2]?.[0]?.auth.accessToken).toBe(
+            "retry-jwt",
+          )
+        expect(abortDeadline.signal.aborted).toBe(true)
+      } finally {
+        abortDeadline.dispose()
+        vi.useRealTimers()
       }
-
-      if (callCount === 2) {
-        await vi.advanceTimersByTimeAsync(100)
-        throw new ApiError("Unauthorized", 401, "/api/v1/user/aff")
-      }
-
-      return {
-        code: 0,
-        message: "ok",
-        data: { aff_code: "unexpected-retry" },
-      } as any
-    })
-    vi.mocked(resyncSub2ApiAuthToken).mockResolvedValueOnce({
-      accessToken: "retry-jwt",
-      source: ACCOUNT_BROWSER_SESSION_SOURCES.EXISTING_TAB,
-    })
-
-    try {
-      await expect(
-        fetchInviteLink({
-          ...baseRequest,
-          baseUrl: "https://sub2.example.invalid",
-          abortSignal: abortDeadline.signal,
-          abortDeadline,
-        } as any),
-      ).rejects.toMatchObject({ name: "TimeoutError" })
-
-      expect(vi.mocked(fetchApi)).toHaveBeenCalledTimes(3)
-      for (const [request] of vi.mocked(fetchApi).mock.calls) {
-        expect(request.abortDeadline).toBe(abortDeadline)
-      }
-      expect(
-        vi
-          .mocked(fetchApi)
-          .mock.calls.map(
-            ([, options]) => (options as { endpoint: string }).endpoint,
-          ),
-      ).toEqual([
-        "/api/v1/settings/public",
-        "/api/v1/user/aff",
-        "/api/v1/user/aff",
-      ])
-      expect(vi.mocked(fetchApi).mock.calls[2]?.[0]?.auth.accessToken).toBe(
-        "retry-jwt",
-      )
-      expect(abortDeadline.signal.aborted).toBe(true)
-    } finally {
-      abortDeadline.dispose()
-      vi.useRealTimers()
-    }
-  })
+    },
+  )
 
   it.each([
     ["missing data", { code: 0, message: "ok" }],
@@ -2186,6 +2382,7 @@ describe("apiService sub2api exported operations", () => {
 
     await expect(
       fetchUserInfo({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.com",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -2237,6 +2434,7 @@ describe("apiService sub2api exported operations", () => {
 
     await expect(
       getOrCreateAccessToken({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.com",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -2285,6 +2483,7 @@ describe("apiService sub2api exported operations", () => {
 
     await expect(
       getOrCreateAccessToken({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.com",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -2323,6 +2522,7 @@ describe("apiService sub2api exported operations", () => {
 
     await expect(
       getOrCreateAccessToken({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.invalid",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -2364,6 +2564,7 @@ describe("apiService sub2api exported operations", () => {
 
     await expect(
       getOrCreateAccessToken({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.com",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -2428,6 +2629,7 @@ describe("apiService sub2api exported operations", () => {
 
     await expect(
       getOrCreateAccessToken({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.com",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -2475,6 +2677,7 @@ describe("apiService sub2api exported operations", () => {
 
     await expect(
       getOrCreateAccessToken({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.com",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -2518,6 +2721,7 @@ describe("apiService sub2api exported operations", () => {
 
     await expect(
       getOrCreateAccessToken({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.com",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -2541,6 +2745,7 @@ describe("apiService sub2api exported operations", () => {
 
     await expect(
       getOrCreateAccessToken({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.com",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -2570,6 +2775,7 @@ describe("apiService sub2api exported operations", () => {
 
     await expect(
       getOrCreateAccessToken({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.com",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -2591,6 +2797,7 @@ describe("apiService sub2api exported operations", () => {
 
     await expect(
       getOrCreateAccessToken({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.com",
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -2618,7 +2825,13 @@ describe("apiService sub2api exported operations", () => {
     } as any)
 
     expect(result).toMatchObject({
-      quota: 750000,
+      balance: {
+        positions: [
+          expect.objectContaining({
+            amount: expect.objectContaining({ status: "known", value: "1.5" }),
+          }),
+        ],
+      },
       today_quota_consumption: 0,
       today_income: 0,
       checkIn,
@@ -2706,6 +2919,7 @@ describe("apiService sub2api exported operations", () => {
       overrides: Partial<ApiServiceAccountRequest> = {},
     ): ApiServiceAccountRequest =>
       ({
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://sub2.example.com",
         auth: {
           authType: AuthTypeEnum.AccessToken,

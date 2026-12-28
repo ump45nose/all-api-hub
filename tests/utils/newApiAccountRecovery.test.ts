@@ -6,7 +6,6 @@ import type { AccountAddDialog } from "~~/e2e/utils/realSite/accountAdd"
 import {
   createNewApiAccountRecovery,
   describeNewApiRefreshObservations,
-  isUserFacingCredentialPage,
   observeNewApiRefreshes,
 } from "~~/e2e/utils/realSite/newApiAccountRecovery"
 
@@ -60,6 +59,36 @@ describe("New API account recovery console guard", () => {
 
   it.each([
     ["token verification response", `${baseUrl}/api/user/token`, 403, false],
+    [
+      "optional Xingya status probe",
+      `${baseUrl}/api/user/xingya-checkin`,
+      403,
+      false,
+    ],
+    [
+      "Xingya claim mutation",
+      `${baseUrl}/api/user/xingya-daily-claim`,
+      403,
+      true,
+    ],
+    [
+      "Xingya status server failure",
+      `${baseUrl}/api/user/xingya-checkin`,
+      500,
+      true,
+    ],
+    [
+      "other site's Xingya probe",
+      "https://other.example.invalid/api/user/xingya-checkin",
+      403,
+      true,
+    ],
+    [
+      "unrelated Xingya endpoint",
+      `${baseUrl}/api/user/xingya-checkin/status`,
+      403,
+      true,
+    ],
     ["other account endpoint", `${baseUrl}/api/user/self`, 403, true],
     ["other site", "https://other.example.invalid/api/user/token", 403, true],
     ["token server failure", `${baseUrl}/api/user/token`, 500, true],
@@ -112,8 +141,9 @@ describe("New API account recovery dialog readiness", () => {
     failureText: string | null,
     overrides: { confirmAddButton?: Record<string, unknown> } = {},
   ) {
-    const recoveryHeading = {
+    const absentRecoveryControl = {
       isVisible: vi.fn().mockResolvedValue(false),
+      or: vi.fn((fallback: unknown) => fallback),
     }
     const failureBanner = {
       isVisible: vi.fn().mockResolvedValue(Boolean(failureText)),
@@ -122,8 +152,11 @@ describe("New API account recovery dialog readiness", () => {
     }
     failureBanner.first.mockReturnValue(failureBanner)
     const dialogRoot = {
+      getByRole: vi.fn(() => absentRecoveryControl),
       getByText: vi.fn((matcher: unknown) =>
-        matcher instanceof RegExp ? failureBanner : recoveryHeading,
+        matcher instanceof RegExp && matcher.test("Auto-detection failed: test")
+          ? failureBanner
+          : absentRecoveryControl,
       ),
     }
 
@@ -405,24 +438,4 @@ describe("New API refresh observation rendering", () => {
     expect(rendered).toContain("AUTH_SESSION_ISSUANCE_LIMIT")
     expect(rendered.length).toBeLessThan(400)
   })
-})
-
-it("rejects a newly created hidden inspection page before accepting the visible user tab at the same URL", async () => {
-  const url = "https://example.test/security"
-  const worker = {
-    evaluate: vi.fn().mockResolvedValue(url),
-  } as unknown as import("@playwright/test").Worker
-  const candidate = (visible: boolean) =>
-    ({
-      waitForLoadState: vi.fn().mockResolvedValue(undefined),
-      url: () => url,
-      evaluate: vi.fn().mockResolvedValue(visible),
-    }) as unknown as Page
-  expect(await isUserFacingCredentialPage(candidate(false), worker)).toBe(false)
-  expect(await isUserFacingCredentialPage(candidate(true), worker)).toBe(true)
-  const closed = candidate(false)
-  vi.mocked(closed.waitForLoadState).mockRejectedValueOnce(
-    new Error("released"),
-  )
-  expect(await isUserFacingCredentialPage(closed, worker)).toBe(false)
 })

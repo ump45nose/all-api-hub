@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next"
 
 import {
-  AUTO_CHECKIN_METHOD_IDS,
+  CHECK_IN_CAMPAIGN_END_MESSAGES,
   CHECK_IN_DISCOVERY_DECISION_OUTCOMES,
   CHECK_IN_METHOD_AVAILABILITIES,
   CHECK_IN_METHOD_DETECTION_OUTCOMES,
@@ -12,8 +12,17 @@ import {
 } from "~/constants/checkIn"
 import type { AccountCheckInRedetectionFeedback } from "~/features/AccountManagement/components/AccountDialog/models"
 import {
-  AUTO_CHECKIN_METHOD_SOURCE_KINDS,
-  getAutoCheckinMethodSource,
+  getAvailabilityMessageTone,
+  getDisabledMethodMessage,
+} from "~/features/CheckIn/disabledMethodMessage"
+import {
+  getCheckInStatusForDisplay,
+  isDailyBalanceFull,
+} from "~/services/checkin/autoCheckin/domain"
+import {
+  getCheckInMethodPresentationMetadata,
+  isManualOnlyCheckInMethod,
+  isRewardStateCheckInMethod,
 } from "~/services/checkin/autoCheckin/providers/registry"
 import type {
   CheckInAccountState,
@@ -22,6 +31,7 @@ import type {
   CheckInMethodDetection,
   CheckInMethodId,
   CheckInMethodSelection,
+  CheckInMethodStatus,
   CheckInMethodUnknownReason,
 } from "~/types/checkIn"
 
@@ -35,10 +45,13 @@ export function createCheckInRedetectionFeedback(input: {
 }): Extract<AccountCheckInRedetectionFeedback, { kind: "completed" }> {
   const { selectionState } = input.state
   const { decision } = input
-  const selectedStatus =
+  const selectedMethodId =
     selectionState.status === CHECK_IN_SELECTION_STATUSES.Selected
-      ? input.config.methodKnowledge.methods[selectionState.methodId]?.status
+      ? selectionState.methodId
       : undefined
+  const selectedStatus = selectedMethodId
+    ? getCheckInStatusForDisplay(input.config, selectedMethodId)
+    : undefined
   const retainedManualChoice =
     input.config.selection.mode === CHECK_IN_SELECTION_MODES.Manual &&
     selectionState.status === CHECK_IN_SELECTION_STATUSES.Selected
@@ -47,13 +60,27 @@ export function createCheckInRedetectionFeedback(input: {
     decision.outcome === CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Ambiguous
       ? CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Resolved
       : decision.outcome
+  const selectedMethodDisabled =
+    decisionOutcome === CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Resolved &&
+    selectedStatus?.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known &&
+    selectedStatus.availability === CHECK_IN_METHOD_AVAILABILITIES.Disabled
   return {
     kind: "completed",
     decisionOutcome,
-    selectedMethodDisabled:
-      decisionOutcome === CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Resolved &&
-      selectedStatus?.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known &&
-      selectedStatus.availability === CHECK_IN_METHOD_AVAILABILITIES.Disabled,
+    ...(decisionOutcome === CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Resolved &&
+    selectionState.status === CHECK_IN_SELECTION_STATUSES.Selected &&
+    isDailyBalanceFull(selectionState.methodId, selectedStatus)
+      ? { dailyBalanceFull: true as const }
+      : {}),
+    selectedMethodDisabled,
+    ...(selectedMethodDisabled ? { disabledMethodId: selectedMethodId } : {}),
+    ...(selectedMethodDisabled && selectedStatus.availabilityMessage
+      ? { selectedMethodUnavailableMessage: selectedStatus.availabilityMessage }
+      : {}),
+    ...(selectedStatus?.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known &&
+    selectedStatus.campaignEnd
+      ? { campaignEnd: selectedStatus.campaignEnd }
+      : {}),
     saveRequired: input.saveRequired,
     unknownReasons: [
       ...new Set(
@@ -72,27 +99,16 @@ export function getCheckInMethodPresentation(
   t: TFunction<"accountDialog">,
   methodId: CheckInMethodId,
 ) {
-  if (methodId === AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn) {
-    return {
-      label: t("form.agentRouterLoginCheckInMethod"),
-      disclosure: t("form.agentRouterLoginCheckInMethodDesc"),
-    }
+  const metadata = getCheckInMethodPresentationMetadata(methodId)
+  const source = metadata.sourceNameKey
+    ? t(metadata.sourceNameKey, { ns: "autoCheckin" })
+    : metadata.sourceName
+  return {
+    label: t(metadata.labelKey, { ns: "autoCheckin", source }),
+    disclosure: metadata.disclosureKey
+      ? t(metadata.disclosureKey, { ns: "autoCheckin", source })
+      : null,
   }
-
-  const source = getAutoCheckinMethodSource(methodId)
-  return source.kind === AUTO_CHECKIN_METHOD_SOURCE_KINDS.ThirdParty
-    ? {
-        label: t("form.thirdPartyDailyCheckInMethod", {
-          source: source.sourceName,
-        }),
-        disclosure: t("form.thirdPartyCheckInMethodDesc", {
-          source: source.sourceName,
-        }),
-      }
-    : {
-        label: t("form.dailyCheckInMethod"),
-        disclosure: null,
-      }
 }
 
 /** Derives method-selection copy from one canonical account inspection. */
@@ -100,64 +116,84 @@ export function getCheckInSelectionPresentation(
   t: TFunction<"accountDialog">,
   state: CheckInAccountState,
   selection: CheckInMethodSelection,
+  selectedStatus?: CheckInMethodStatus,
 ) {
   const selectedChoice = state.choices.find((choice) => choice.selected)
   const selectedMethodId = selectedChoice?.methodId
   const selectedMethod = selectedMethodId
     ? getCheckInMethodPresentation(t, selectedMethodId)
     : {
-        label: t("form.checkInMethodNotSelected"),
+        label: t("form.checkIn.method.notSelected"),
         disclosure: null,
       }
+  // A newer status read confirms a read-only method even when discovery
+  // retains an older failed attempt for diagnostics.
   const needsConfirmation =
     selectedChoice?.detectionOutcome ===
-    CHECK_IN_METHOD_DETECTION_OUTCOMES.Unknown
+      CHECK_IN_METHOD_DETECTION_OUTCOMES.Unknown &&
+    !(
+      (isManualOnlyCheckInMethod(selectedMethodId) ||
+        isRewardStateCheckInMethod(selectedMethodId)) &&
+      selectedStatus?.outcome === CHECK_IN_METHOD_STATUS_OUTCOMES.Known
+    )
+  const isAutomatic = selection.mode === CHECK_IN_SELECTION_MODES.Automatic
   const selectionLabel = needsConfirmation
-    ? t("form.checkInMethodNeedsConfirmation", { method: selectedMethod.label })
+    ? t("form.checkIn.method.needsConfirmation", {
+        method: selectedMethod.label,
+      })
     : selectedMethod.label
   const automaticDetail =
     selectedChoice?.detectionOutcome ===
     CHECK_IN_METHOD_DETECTION_OUTCOMES.Unsupported
-      ? t("form.checkInMethodUnavailable")
+      ? t("form.checkIn.method.unavailable")
       : selectedMethodId
         ? selectionLabel
         : state.decision.outcome ===
             CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Ambiguous
-          ? t("form.checkInMethodNeedsChoice")
+          ? t("form.checkIn.method.needsChoice")
           : state.decision.outcome ===
               CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Unsupported
-            ? t("form.checkInMethodUnavailable")
-            : t("form.checkInMethodPendingConfirmation")
-  const automaticLabel = t("form.automaticCheckInSelectionWithDetail", {
+            ? t("form.checkIn.method.unavailable")
+            : t("form.checkIn.method.pendingConfirmation")
+  const automaticLabel = t("form.checkIn.selection.automaticLabelWithDetail", {
     detail: automaticDetail,
   })
 
-  const helperText = needsConfirmation
-    ? t("form.checkInSelectionUnconfirmed", { method: selectedMethod.label })
+  const attentionMessage = needsConfirmation
+    ? t("form.checkIn.selection.unconfirmed", {
+        action: t("form.checkIn.method.detect"),
+      })
     : state.selectionState.status === CHECK_IN_SELECTION_STATUSES.Stale
-      ? t("form.checkInSelectionStale")
-      : selection.mode === CHECK_IN_SELECTION_MODES.Manual
-        ? t("form.checkInSelectionManual", { method: selectedMethod.label })
-        : selectedMethodId
-          ? t("form.checkInSelectionAutomatic", {
-              method: selectedMethod.label,
-            })
+      ? t("form.checkIn.selection.stale", {
+          action: t("form.checkIn.method.detect"),
+        })
+      : !isAutomatic || selectedMethodId
+        ? null
+        : state.decision.outcome ===
+            CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Ambiguous
+          ? t("form.checkIn.selection.automaticNeedsChoice")
           : state.decision.outcome ===
-              CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Ambiguous
-            ? t("form.checkInSelectionAutomaticNeedsChoice")
-            : state.decision.outcome ===
-                CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Unsupported
-              ? t("form.checkInSelectionAutomaticUnavailable")
-              : t("form.checkInSelectionAutomaticPending")
+              CHECK_IN_DISCOVERY_DECISION_OUTCOMES.Unsupported
+            ? t("form.checkIn.selection.automaticUnavailable")
+            : t("form.checkIn.selection.automaticPending")
+  const disclosure = selectedMethod.disclosure
+  const description =
+    disclosure && attentionMessage
+      ? t("form.checkIn.selection.scope", { description: disclosure })
+      : (disclosure ??
+        (!isAutomatic && !attentionMessage
+          ? t("form.checkIn.selection.manual")
+          : null))
 
   return {
     selectedMethodId,
-    selectedMethodDisclosure: selectedMethod.disclosure,
-    triggerLabel:
-      selection.mode === CHECK_IN_SELECTION_MODES.Automatic
-        ? automaticLabel
-        : selectionLabel,
-    helperText,
+    triggerLabel: isAutomatic ? automaticLabel : selectionLabel,
+    redetectionHint:
+      isAutomatic && selectedMethodId && !attentionMessage
+        ? t("form.checkIn.selection.automatic")
+        : null,
+    attentionMessage,
+    description,
   }
 }
 
@@ -197,6 +233,9 @@ function joinFeedbackDescription(parts: readonly string[]): string | undefined {
 export function getCheckInRedetectionFeedbackPresentation(
   t: TFunction<"accountDialog">,
   feedback: AccountCheckInRedetectionFeedback | null,
+  // An editor draft can outlive the site day of the original detection.
+  balanceStillFull = true,
+  expiredMessage?: string,
 ) {
   if (!feedback) return null
   if (feedback.kind === "failed") {
@@ -205,7 +244,7 @@ export function getCheckInRedetectionFeedbackPresentation(
       title:
         feedback.reason === "url-required"
           ? t("messages.urlRequired")
-          : t("messages.operationFailed", {
+          : t("common:feedback.operationFailed", {
               error:
                 feedback.diagnostic.trim() ||
                 t("messages.checkInRedetectUnknown"),
@@ -228,10 +267,28 @@ export function getCheckInRedetectionFeedbackPresentation(
           }),
         ]
       : []
-  if (feedback.selectedMethodDisabled) {
+  const balanceFull = feedback.dailyBalanceFull && balanceStillFull
+  if (expiredMessage && feedback.selectedMethodDisabled) {
     return {
-      tone: "warning" as const,
-      title: t("messages.checkInRedetectDisabled"),
+      tone: "info" as const,
+      title: expiredMessage,
+      description: joinFeedbackDescription(descriptionParts),
+    }
+  }
+  if (balanceFull || feedback.selectedMethodDisabled) {
+    return {
+      tone: getAvailabilityMessageTone(
+        feedback.selectedMethodUnavailableMessage,
+      ),
+      title: balanceFull
+        ? t("autoCheckin:providerFallback.openMindsFullHint")
+        : feedback.campaignEnd
+          ? t(CHECK_IN_CAMPAIGN_END_MESSAGES[feedback.campaignEnd])
+          : (getDisabledMethodMessage(
+              t,
+              feedback.disabledMethodId,
+              feedback.selectedMethodUnavailableMessage,
+            ) ?? t("messages.checkInRedetectDisabled")),
       description: joinFeedbackDescription(descriptionParts),
     }
   }

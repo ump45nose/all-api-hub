@@ -1,16 +1,19 @@
-import { ChevronDown, ChevronUp, Info, Library } from "lucide-react"
+import { ChevronDown, ChevronUp } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
-import { ManagedSiteIcon } from "~/components/icons/ManagedSiteIcon"
 import {
   Badge,
   Button,
   Card,
-  Checkbox,
-  IconButton,
+  CardList,
+  InlineMessage,
+  Notice,
+  NoticeActionButton,
   Spinner,
 } from "~/components/ui"
 import { useUserPreferencesContext } from "~/contexts/UserPreferencesContext"
+import { AccountCredentialRecoveryGuidance } from "~/features/AccountManagement/credentialRecovery/AccountCredentialRecoveryGuidance"
+import { supportsAccountCredentialRecovery } from "~/features/AccountManagement/credentialRecovery/guidance"
 import { DeeplinkExportDialog } from "~/features/CredentialExport/DeeplinkExportDialog"
 import { useTokenCredentialAssociations } from "~/features/KeyManagement/associations/useTokenCredentialAssociations"
 import { ManagedSiteTokenBatchExportDialog } from "~/features/KeyManagement/batchExport/ManagedSiteTokenBatchExportDialog"
@@ -27,6 +30,7 @@ import {
   type KeyManagementEntry,
   type NativeKeyManagementRow,
 } from "~/features/KeyManagement/types"
+import { KiloCodeBatchExportDialog } from "~/features/KiloCodeExport/KiloCodeBatchExportDialog"
 import { cn } from "~/lib/utils"
 import {
   ACCOUNT_RUNTIME_KEY_SOURCES,
@@ -41,6 +45,8 @@ import {
   type ManagedSiteBatchImportIntent,
 } from "~/types/managedSiteTokenBatchExport"
 
+import { BatchExportToolbar, VisibleKeySelection } from "./BatchExportToolbar"
+
 const MANUAL_MANAGED_SITE_BATCH_IMPORT_INTENT = {
   source: MANAGED_SITE_TOKEN_BATCH_IMPORT_SOURCES.MANUAL_SELECTION,
   verification: MANAGED_SITE_TOKEN_BATCH_IMPORT_VERIFICATIONS.COMPLETE,
@@ -54,9 +60,9 @@ function LoadingSkeleton() {
     <div className="space-y-density-3" data-options-page-pending>
       {[...Array(3)].map((_, i) => (
         <Card key={i} padding="sm" className="animate-pulse">
-          <div className="bg-secondary mb-density-2 h-4 w-1/4 rounded"></div>
-          <div className="bg-secondary mb-density-2 h-3 w-1/2 rounded"></div>
-          <div className="bg-secondary h-3 w-3/4 rounded"></div>
+          <div className="mb-density-2 h-4 w-1/4 rounded bg-secondary"></div>
+          <div className="mb-density-2 h-3 w-1/2 rounded bg-secondary"></div>
+          <div className="h-3 w-3/4 rounded bg-secondary"></div>
         </Card>
       ))}
     </div>
@@ -69,6 +75,7 @@ export function TokenList(props: TokenListProps) {
     isLoading,
     entries,
     filteredEntries,
+    searchTerm = "",
     handleAddToken,
     canCreateTokens = true,
     onAddAccount,
@@ -77,6 +84,8 @@ export function TokenList(props: TokenListProps) {
     displayData,
     currentAccountLoadError,
     nativeInventoryLoadError,
+    inventoryUnavailable = false,
+    authenticationFailedAccountIds = [],
     currentAccountUnsupportedKeyManagement,
     onRetryCurrentAccount,
     managedSiteTokenStatuses,
@@ -89,6 +98,11 @@ export function TokenList(props: TokenListProps) {
     nativeRows = [],
     nativeUnfilteredRows = nativeRows,
     nativeLoading = false,
+    onClearSearch,
+    onClearStatusFilter,
+    onClearAccountFilters,
+    statusFilterLabel,
+    accountFilterLabels = [],
     nativeDetail,
     nativeDetailLoading = false,
     nativeDetailFailure,
@@ -108,7 +122,7 @@ export function TokenList(props: TokenListProps) {
     onAssociationTargetStatusChange,
   } = props
   const { t } = useTranslation(["keyManagement", "settings"])
-  const { managedSiteType } = useUserPreferencesContext()
+  const { managedSiteType, updateManagedSiteType } = useUserPreferencesContext()
   const {
     actionEntries,
     filteredActionEntries,
@@ -129,6 +143,7 @@ export function TokenList(props: TokenListProps) {
   } = useTokenListInventoryViewModel({
     entries,
     filteredEntries,
+    searchTerm,
     nativeRows,
     nativeUnfilteredRows,
     displayData,
@@ -149,6 +164,7 @@ export function TokenList(props: TokenListProps) {
     canAssociateExistingCredential,
     canManageCredentialAssociations,
     credentialProfileLinks,
+    getCredentialProfileForLocator,
     filteredDisplayRows,
     isLoading,
     nativeLoading,
@@ -158,20 +174,20 @@ export function TokenList(props: TokenListProps) {
   })
   const managedSiteLabel = getManagedSiteLabel(t, managedSiteType)
   const {
+    kiloSelections,
+    openKiloExport,
+    closeKiloExport,
     batchExportOpen,
     batchExportItems,
     isBatchApiProfilesSaving,
-    selectedEntryIds,
+    getGroupSelection,
     filteredEligibleEntries,
     selectedVisibleCount,
     visibleSelectionChecked,
     selectedEntries,
-    selectedManagedSiteBatchItems,
-    selectedApiProfileItems,
-    isBatchExportSnapshotEligible,
+    staleRuntimeKeyIds,
     getSelectionProps,
     toggleFilteredSelection,
-    toggleGroupSelection,
     clearSelection,
     openBatchExportDialog,
     closeBatchExportDialog,
@@ -183,17 +199,38 @@ export function TokenList(props: TokenListProps) {
     onManagedSiteImportSuccess,
   })
 
+  // Keep the dialog mounted through empty and loading inventory states.
+  const batchExportDialog = (
+    <ManagedSiteTokenBatchExportDialog
+      isOpen={batchExportOpen}
+      staleRuntimeKeyIds={staleRuntimeKeyIds}
+      onClose={closeBatchExportDialog}
+      items={batchExportItems}
+      intent={MANUAL_MANAGED_SITE_BATCH_IMPORT_INTENT}
+      onCompleted={handleBatchExportCompleted}
+    />
+  )
   if ((isLoading || nativeLoading) && displayRows.length === 0) {
-    return <LoadingSkeleton />
+    return (
+      <>
+        {batchExportDialog}
+        <LoadingSkeleton />
+      </>
+    )
   }
 
-  const renderServiceCredentialCard = (entry: KeyManagementEntry) => {
+  const renderServiceCredentialCard = (
+    entry: KeyManagementEntry,
+    embedded = false,
+  ) => {
     if (!isServiceCredentialRuntimeKey(entry.runtimeKey)) return null
 
     const managedSiteStatusEntry =
       managedSiteTokenStatuses?.[entry.runtimeKey.id]
     return onCopyServiceCredential ? (
       <ServiceCredentialCard
+        key={entry.id}
+        embedded={embedded}
         account={entry.runtimeKey.account as DisplaySiteData}
         credential={entry.runtimeKey.credential}
         isRotating={entry.uiState.isRotating}
@@ -221,8 +258,10 @@ export function TokenList(props: TokenListProps) {
 
   const renderNativeResourceList = (
     rows: readonly NativeKeyManagementRow[],
+    embedded = false,
   ) => (
     <AccountKeyResourceList
+      embedded={embedded}
       rows={rows}
       accounts={displayData}
       ariaLabel={t("keyManagement:native.heading")}
@@ -246,13 +285,17 @@ export function TokenList(props: TokenListProps) {
           },
           row.facts.displayName,
           row.facts.maskedLabel,
+          row.facts,
         )
       }
       getCredentialProfile={(row) =>
-        getCredentialProfileForLocator?.({
-          source: ACCOUNT_RUNTIME_KEY_SOURCES.AccountKeyResource,
-          ref: row.facts.ref,
-        })
+        getCredentialProfileForLocator?.(
+          {
+            source: ACCOUNT_RUNTIME_KEY_SOURCES.AccountKeyResource,
+            ref: row.facts.ref,
+          },
+          row.facts,
+        )
       }
       getNavigationTarget={getNativeNavigationProps}
       getActions={(row) => {
@@ -283,112 +326,111 @@ export function TokenList(props: TokenListProps) {
     />
   )
   const nativeResourceList = renderNativeResourceList(nativeRows)
+  const recoveryAccounts = displayData.filter(
+    (account) =>
+      authenticationFailedAccountIds.includes(account.id) &&
+      supportsAccountCredentialRecovery(account) &&
+      (isAllAccountsMode
+        ? allAccountsFilterAccountIds.length === 0 ||
+          allAccountsFilterAccountIds.includes(account.id)
+        : selectedAccount === account.id),
+  )
+  const recoveryGuidance = recoveryAccounts.length > 0 && (
+    <div className="mb-density-4 space-y-density-2">
+      {recoveryAccounts.map((account) => (
+        <Notice key={account.id} tone="warning" title={account.name}>
+          <AccountCredentialRecoveryGuidance account={account} failure />
+        </Notice>
+      ))}
+    </div>
+  )
+  const hasInventoryFailure = Boolean(
+    currentAccountLoadError ?? nativeInventoryLoadError,
+  )
+  const isInventoryLoading = isLoading || nativeLoading
+  const inventoryFailureNotice =
+    hasInventoryFailure && displayRows.length > 0 ? (
+      <InlineMessage tone="destructive" role="alert" className="mb-density-4">
+        {t("loadError.description")}{" "}
+        {onRetryCurrentAccount ? (
+          <NoticeActionButton
+            onClick={onRetryCurrentAccount}
+            disabled={isInventoryLoading}
+            className="disabled:pointer-events-none disabled:opacity-50"
+          >
+            {t("refreshTokenList")}
+          </NoticeActionButton>
+        ) : null}
+      </InlineMessage>
+    ) : null
   if (filteredDisplayRows.length === 0) {
+    if (inventoryUnavailable || props.searchPending) {
+      return (
+        <>
+          {batchExportDialog}
+          {recoveryGuidance}
+        </>
+      )
+    }
+
     return (
-      <TokenEmptyState
-        selectedAccount={selectedAccount}
-        totalCount={displayRows.length}
-        handleAddToken={handleAddToken}
-        canCreateTokens={canCreateTokens}
-        displayData={displayData}
-        currentAccountLoadError={
-          currentAccountLoadError ?? nativeInventoryLoadError
-        }
-        currentAccountUnsupportedKeyManagement={
-          currentAccountUnsupportedKeyManagement
-        }
-        onRetryCurrentAccount={onRetryCurrentAccount}
-        onAddAccount={onAddAccount}
-        onRequestAccountSelection={onRequestAccountSelection}
-      />
+      <>
+        {batchExportDialog}
+        <TokenEmptyState
+          selectedAccount={selectedAccount}
+          totalCount={displayRows.length}
+          handleAddToken={handleAddToken}
+          canCreateTokens={canCreateTokens}
+          displayData={displayData}
+          currentAccountLoadError={
+            currentAccountLoadError ?? nativeInventoryLoadError
+          }
+          currentAccountUnsupportedKeyManagement={
+            currentAccountUnsupportedKeyManagement
+          }
+          onRetryCurrentAccount={onRetryCurrentAccount}
+          onAddAccount={onAddAccount}
+          onRequestAccountSelection={onRequestAccountSelection}
+          searchTerm={searchTerm}
+          onSearchAllKeys={
+            isInventoryLoading ? undefined : props.onSearchAllKeys
+          }
+          statusFilterLabel={statusFilterLabel}
+          accountFilterLabels={accountFilterLabels}
+          onClearFilters={() => {
+            onClearSearch?.()
+            onClearStatusFilter?.()
+            onClearAccountFilters?.()
+          }}
+        />
+        {recoveryGuidance}
+      </>
     )
   }
 
   return (
     <>
+      {batchExportDialog}
+      {inventoryFailureNotice}
+      {recoveryGuidance}
       {filteredEligibleEntries.length > 0 ? (
-        <div className="gap-density-2 py-density-3 mb-density-4 flex flex-wrap items-center justify-between rounded-md border px-3">
-          <div className="gap-density-1 flex items-center">
-            <label className="gap-density-2 flex items-center text-sm">
-              <Checkbox
-                checked={visibleSelectionChecked}
-                onCheckedChange={toggleFilteredSelection}
-              />
-              {t("batchManagedSiteExport.selection.visible", {
-                selected: selectedVisibleCount,
-                total: filteredEligibleEntries.length,
-              })}
-            </label>
-            {filteredEligibleEntries.length < filteredActionEntries.length ? (
-              <IconButton
-                type="button"
-                size="sm"
-                variant="ghost"
-                aria-label={t("batchSelection.helpLabel")}
-                tooltip={t("batchSelection.eligibilityHint")}
-              >
-                <Info
-                  className="text-muted-foreground h-4 w-4"
-                  aria-hidden="true"
-                />
-              </IconButton>
-            ) : null}
-          </div>
-          <div className="gap-density-2 flex flex-wrap items-center">
-            <Button
-              size="sm"
-              variant="outline"
-              type="button"
-              disabled={selectedEntries.length === 0}
-              onClick={clearSelection}
-            >
-              {t("batchManagedSiteExport.actions.clearSelection")}
-            </Button>
-
-            <Button
-              size="sm"
-              type="button"
-              data-testid={KEY_MANAGEMENT_TEST_IDS.batchSaveToApiProfilesButton}
-              loading={isBatchApiProfilesSaving}
-              disabled={selectedApiProfileItems.length === 0}
-              variant="outline"
-              onClick={() => void handleBatchSaveToApiProfiles()}
-              leftIcon={<Library className="h-4 w-4" />}
-            >
-              {isBatchApiProfilesSaving
-                ? t("common:status.saving")
-                : t("batchApiCredentialProfiles.actions.open", {
-                    selectedCount: selectedApiProfileItems.length,
-                  })}
-            </Button>
-            <Button
-              size="sm"
-              type="button"
-              disabled={selectedManagedSiteBatchItems.length === 0}
-              onClick={openBatchExportDialog}
-              leftIcon={
-                <span aria-hidden="true">
-                  <ManagedSiteIcon siteType={managedSiteType} size="sm" />
-                </span>
-              }
-            >
-              <span className="gap-density-1 inline-flex items-center">
-                {t("batchManagedSiteExport.actions.open", {
-                  site: managedSiteLabel,
-                  selectedCount: selectedManagedSiteBatchItems.length,
-                })}
-              </span>
-            </Button>
-          </div>
-        </div>
+        <VisibleKeySelection
+          visibleCount={filteredEligibleEntries.length}
+          selectedVisibleCount={selectedVisibleCount}
+          visibleSelectionChecked={visibleSelectionChecked}
+          showEligibilityHint={
+            filteredEligibleEntries.length < filteredActionEntries.length
+          }
+          toggleFilteredSelection={toggleFilteredSelection}
+        />
       ) : null}
 
       {isReloading && (
         <div
           aria-live="polite"
-          className="border-border bg-surface-subtle/70 text-muted-foreground gap-density-2 py-density-2 mb-density-3 animate-in fade-in flex items-center justify-center rounded-lg border text-xs duration-150"
+          className="mb-density-3 flex animate-in items-center justify-center gap-density-2 rounded-lg border border-border bg-surface-subtle/70 py-density-2 text-xs text-muted-foreground duration-150 fade-in"
         >
-          <Spinner size="sm" className="text-primary h-3.5 w-3.5" />
+          <Spinner size="sm" className="h-3.5 w-3.5 text-primary" />
           <span>{t("common:status.refreshing")}</span>
         </div>
       )}
@@ -404,7 +446,7 @@ export function TokenList(props: TokenListProps) {
 
         {isAllAccountsMode && groupedRows && groupedRows.length > 0 ? (
           <>
-            <div className="gap-density-2 mb-density-4 flex flex-wrap items-center justify-end">
+            <div className="mb-density-4 flex flex-wrap items-center justify-end gap-density-2">
               <Button
                 size="sm"
                 variant="outline"
@@ -428,6 +470,7 @@ export function TokenList(props: TokenListProps) {
 
             <KeyAccountGroups
               groups={groupedRows}
+              collapsedAccountIds={collapsedAccountIds}
               hasNavigationTarget={Boolean(
                 associationTarget || guidedManagedSiteImport?.accountId,
               )}
@@ -439,15 +482,7 @@ export function TokenList(props: TokenListProps) {
                 const groupEligibleEntries = filteredEligibleEntries.filter(
                   (entry) => entry.runtimeKey.accountId === account.id,
                 )
-                const selectedGroupVisibleCount = groupEligibleEntries.filter(
-                  (entry) => selectedEntryIds.has(entry.id),
-                ).length
-                const groupSelectionChecked =
-                  selectedGroupVisibleCount === 0
-                    ? false
-                    : selectedGroupVisibleCount === groupEligibleEntries.length
-                      ? true
-                      : "indeterminate"
+                const groupSelection = getGroupSelection(groupEligibleEntries)
 
                 return (
                   <Card
@@ -459,23 +494,19 @@ export function TokenList(props: TokenListProps) {
                   >
                     <div
                       className={cn(
-                        "dark:hover:bg-secondary hover:bg-surface-subtle gap-density-3 py-density-2 flex w-full items-center justify-between px-3 text-left",
-                        isCollapsed ? "rounded-lg" : "border-border border-b",
+                        "flex w-full items-center justify-between gap-density-3 px-3 py-density-2 text-left hover:bg-surface-subtle dark:hover:bg-secondary",
+                        isCollapsed ? "rounded-lg" : "border-b border-border",
                       )}
                     >
                       <BatchSelectionControl
-                        checked={groupSelectionChecked}
+                        checked={groupSelection.checked}
                         label={t(
                           "batchManagedSiteExport.selection.accountGroup",
                           { name: account.name },
                         )}
                         onSelectionChange={
                           groupEligibleEntries.length > 0
-                            ? (checked) =>
-                                toggleGroupSelection(
-                                  groupEligibleEntries,
-                                  checked,
-                                )
+                            ? groupSelection.onSelectionChange
                             : undefined
                         }
                         disabledReason={
@@ -488,11 +519,11 @@ export function TokenList(props: TokenListProps) {
                       />
                       <button
                         type="button"
-                        className="gap-density-3 flex min-w-0 flex-1 items-center justify-between text-left"
+                        className="flex min-w-0 flex-1 items-center justify-between gap-density-3 text-left"
                         onClick={() => toggleGroup(account.id)}
                         aria-expanded={!isCollapsed}
                       >
-                        <div className="gap-density-2 flex min-w-0 flex-1 items-center">
+                        <div className="flex min-w-0 flex-1 items-center gap-density-2">
                           <span className="truncate font-medium">
                             {account.name}
                           </span>
@@ -524,7 +555,7 @@ export function TokenList(props: TokenListProps) {
                         </div>
                         <ChevronDown
                           className={cn(
-                            "text-muted-foreground h-4 w-4 shrink-0 transition-transform",
+                            "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
                             isCollapsed ? "rotate-0" : "rotate-180",
                           )}
                         />
@@ -532,14 +563,12 @@ export function TokenList(props: TokenListProps) {
                     </div>
 
                     {!isCollapsed ? (
-                      <div className="space-y-density-3 py-density-3 px-3">
-                        {group.filteredEntries.map((entry) => (
-                          <div key={entry.id}>
-                            {renderServiceCredentialCard(entry)}
-                          </div>
-                        ))}
-                        {renderNativeResourceList(group.nativeRows)}
-                      </div>
+                      <CardList>
+                        {group.filteredEntries.map((entry) =>
+                          renderServiceCredentialCard(entry, true),
+                        )}
+                        {renderNativeResourceList(group.nativeRows, true)}
+                      </CardList>
                     ) : null}
                   </Card>
                 )
@@ -555,6 +584,20 @@ export function TokenList(props: TokenListProps) {
         )}
       </div>
 
+      {filteredEligibleEntries.length > 0 && selectedEntries.length > 0 && (
+        <BatchExportToolbar
+          managedSiteType={managedSiteType}
+          managedSiteLabel={managedSiteLabel}
+          updateManagedSiteType={updateManagedSiteType}
+          selectedEntries={selectedEntries}
+          clearSelection={clearSelection}
+          onImport={openBatchExportDialog}
+          onKilo={openKiloExport}
+          saving={isBatchApiProfilesSaving}
+          onSave={() => void handleBatchSaveToApiProfiles()}
+        />
+      )}
+
       {currentDeeplinkExportRequest && (
         <DeeplinkExportDialog
           request={currentDeeplinkExportRequest}
@@ -562,13 +605,12 @@ export function TokenList(props: TokenListProps) {
         />
       )}
 
-      <ManagedSiteTokenBatchExportDialog
-        isOpen={batchExportOpen && isBatchExportSnapshotEligible}
-        onClose={closeBatchExportDialog}
-        items={batchExportItems}
-        intent={MANUAL_MANAGED_SITE_BATCH_IMPORT_INTENT}
-        onCompleted={handleBatchExportCompleted}
-      />
+      {kiloSelections.length > 0 && (
+        <KiloCodeBatchExportDialog
+          selections={kiloSelections}
+          onClose={closeKiloExport}
+        />
+      )}
     </>
   )
 }

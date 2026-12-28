@@ -1,11 +1,29 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 
 import { AIHUBMIX_API_ORIGIN, SITE_TYPES } from "~/constants/siteType"
 import { DEFAULT_AUTO_PROVISION_KEY_NAME } from "~/services/accounts/keys/accountKeyNames"
+import { selectRuntimeKeysForModelAction } from "~/services/accounts/keys/accountRuntimeKeys"
+import {
+  fetchDisplayAccountRuntimeKeys,
+  resolveDisplayAccountRuntimeKeySecret,
+} from "~/services/accounts/utils/apiServiceRequest"
+import { createAccountRuntimeKeyExportSource } from "~/services/accounts/utils/credentialExport"
 import { aihubmixAccountKeyResources } from "~/services/apiAdapters/aihubmix/keys/accountKeyResource"
+import {
+  ACCOUNT_KEY_DISPLAY_FACT_KINDS,
+  ACCOUNT_KEY_EXPIRY_STATES,
+  ACCOUNT_KEY_RESTRICTION_ROLES,
+} from "~/services/apiAdapters/contracts/accountKeyResource"
+import { apiCredentialProfilesStorage } from "~/services/apiCredentialProfiles/storage/profiles"
 import type { AIHubMixKey } from "~/services/apiService/aihubmix/keyTypes"
 import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
+import { API_CREDENTIAL_PROFILES_CONFIG_VERSION } from "~/types/apiCredentialProfiles"
+import {
+  buildApiCredentialProfile,
+  buildDisplaySiteData,
+} from "~~/tests/test-utils/factories"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 
 const mocks = vi.hoisted(() => ({
@@ -27,6 +45,7 @@ vi.mock("~/services/apiService/aihubmix", async (importOriginal) => ({
 const input = {
   account: { id: "a1", name: "AIHubMix", siteType: SITE_TYPES.AIHUBMIX },
   request: {
+    directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
     baseUrl: "https://console.aihubmix.com",
     accountId: "a1",
     auth: {
@@ -78,6 +97,104 @@ describe("AIHubMix native account keys", () => {
 
   beforeEach(() => Object.values(mocks).forEach((mock) => mock.mockReset()))
 
+  it.each(["copy", "verify"] as const)(
+    "only chooses a linked create-only resource for %s",
+    async (action) => {
+      const account = buildDisplaySiteData({
+        ...input.account,
+        baseUrl: input.request.baseUrl,
+      })
+      const profile = buildApiCredentialProfile({
+        apiKey: "sk-second",
+        baseUrl: AIHUBMIX_API_ORIGIN,
+      })
+      mocks.list.mockResolvedValue([key(), key({ id: 2 })])
+      const getConfig = vi
+        .spyOn(apiCredentialProfilesStorage, "getConfig")
+        .mockResolvedValue({
+          version: API_CREDENTIAL_PROFILES_CONFIG_VERSION,
+          profiles: [profile],
+          links: [
+            {
+              id: "link",
+              state: "active",
+              linkedBy: "user",
+              profileId: profile.id,
+              locator: {
+                source: "account_key_resource",
+                ref: { ...ref, resourceId: "2" },
+              },
+              createdAt: 1,
+              updatedAt: 1,
+            },
+          ],
+          linkTombstones: [],
+          lastUpdated: 1,
+        })
+      onTestFinished(() => getConfig.mockRestore())
+      const model = { id: "model-a" }
+      const mixed = await fetchDisplayAccountRuntimeKeys(account)
+      const selected = selectRuntimeKeysForModelAction(mixed, model, action)
+      expect(selected.defaultRuntimeKey).toMatchObject({
+        resourceRef: { resourceId: "2" },
+        secret: "",
+      })
+      expect(selected.compatibleRuntimeKeys).toHaveLength(1)
+      expect(getConfig).toHaveBeenCalledTimes(1)
+      expect(
+        selectRuntimeKeysForModelAction(mixed.slice(0, 1), model, action),
+      ).toMatchObject({
+        defaultRuntimeKey: null,
+        hasUnreadableMatch: true,
+      })
+      await expect(
+        resolveDisplayAccountRuntimeKeySecret(
+          account,
+          selected.defaultRuntimeKey!,
+        ),
+      ).resolves.toMatchObject({ secret: "sk-second" })
+      const source = createAccountRuntimeKeyExportSource(
+        account,
+        selected.defaultRuntimeKey!,
+      )
+      expect(source.baseUrl).toBe(AIHUBMIX_API_ORIGIN)
+      await expect(source.resolveApiKey()).resolves.toBe("sk-second")
+      profile.baseUrl = "https://changed.example"
+      await expect(source.resolveApiKey()).rejects.toThrow(
+        "Credential association changed",
+      )
+      profile.baseUrl = AIHUBMIX_API_ORIGIN
+      profile.apiKey = "sk-rotated"
+      await expect(source.resolveApiKey()).rejects.toThrow(
+        "Credential association changed",
+      )
+      profile.apiKey = "sk-****"
+      const blocked = await fetchDisplayAccountRuntimeKeys(account)
+      expect(
+        selectRuntimeKeysForModelAction(blocked, model, action),
+      ).toMatchObject({
+        compatibleRuntimeKeys: [],
+        defaultRuntimeKey: null,
+        hasUnreadableMatch: true,
+      })
+      await expect(
+        resolveDisplayAccountRuntimeKeySecret(
+          account,
+          selected.defaultRuntimeKey!,
+        ),
+      ).rejects.toThrow()
+      profile.apiKey = "sk-second"
+      await expect(source.resolveApiKey()).resolves.toBe("sk-second")
+      const config = await getConfig()
+      config.profiles = []
+      await expect(source.resolveApiKey()).rejects.toThrow()
+      getConfig.mockRejectedValue(new Error("storage unavailable"))
+      const unavailable = await fetchDisplayAccountRuntimeKeys(account)
+      expect(unavailable.every((item) => !item.capabilities.export)).toBe(true)
+      expect(mocks.get).not.toHaveBeenCalled()
+    },
+  )
+
   it("projects native restrictions without exposing inventory secrets", async () => {
     mocks.list.mockResolvedValueOnce([key()])
     const session = await aihubmixAccountKeyResources.open(input)
@@ -87,6 +204,16 @@ describe("AIHubMix native account keys", () => {
       allowedModelIds: ["model-a"],
       suggestedModelIds: ["model-a"],
     })
+    expect(atIndex(page.items, 0).displayFacts).toContainEqual(
+      expect.objectContaining({
+        kind: "budget-constraint",
+        budget: expect.objectContaining({
+          scope: expect.objectContaining({
+            models: { kind: "restricted", ids: ["model-a"] },
+          }),
+        }),
+      }),
+    )
     expect(JSON.stringify(page)).not.toContain("sk-secret-from-list")
     expect(mocks.list).toHaveBeenCalledWith(
       expect.objectContaining({ baseUrl: AIHUBMIX_API_ORIGIN }),
@@ -298,26 +425,34 @@ it("preserves the last-use timestamp in safe resource facts", async () => {
     ).openCollection("account")
   ).list()
   expect(atIndex(page.items, 0).displayFacts).toEqual([
+    expect.objectContaining({
+      kind: "budget-constraint",
+      budget: expect.objectContaining({
+        limitState: "finite",
+        remaining: expect.objectContaining({ status: "known", value: "2" }),
+        used: expect.objectContaining({ status: "known", value: "1" }),
+      }),
+    }),
     {
-      fieldId: "remain_quota",
-      kind: "money",
-      role: "remaining",
-      amountUsd: 2,
-      unlimited: false,
+      fieldId: "expired_time",
+      kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Expiry,
+      timestampMs: ACCOUNT_KEY_EXPIRY_STATES.Never,
     },
-    { fieldId: "used_quota", kind: "money", role: "used", amountUsd: 1 },
-    { fieldId: "expired_time", kind: "expiry", timestampMs: "never" },
-    { fieldId: "accessed_time", kind: "last-used", timestampMs: 1750000000000 },
+    {
+      fieldId: "accessed_time",
+      kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.LastUsed,
+      timestampMs: 1750000000000,
+    },
     {
       fieldId: "models",
-      kind: "restriction",
-      role: "models",
+      kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Restriction,
+      role: ACCOUNT_KEY_RESTRICTION_ROLES.Models,
       value: ["model-a"],
     },
     {
       fieldId: "subnet",
-      kind: "restriction",
-      role: "subnet",
+      kind: ACCOUNT_KEY_DISPLAY_FACT_KINDS.Restriction,
+      role: ACCOUNT_KEY_RESTRICTION_ROLES.Subnet,
       value: "192.0.2.0/24",
     },
   ])

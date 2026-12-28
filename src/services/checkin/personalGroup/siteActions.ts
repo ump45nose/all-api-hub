@@ -141,8 +141,7 @@ async function runButtonCheckin(
  */
 async function runProfileCheckin(
   site:
-    | typeof PERSONAL_CHECKIN_SITES.FortyTwo
-    | typeof PERSONAL_CHECKIN_SITES.Huan,
+    typeof PERSONAL_CHECKIN_SITES.FortyTwo | typeof PERSONAL_CHECKIN_SITES.Huan,
   doc: Document,
   expectedUserId: string | undefined,
 ): Promise<PersonalCheckinResult> {

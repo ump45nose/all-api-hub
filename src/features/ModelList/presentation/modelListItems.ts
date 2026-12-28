@@ -10,12 +10,17 @@ import type {
 import type { ModelCatalogSnapshot } from "~/services/modelCatalog/snapshot"
 import { type ModelListSourceIdentity } from "~/services/modelCatalog/sourceIdentity"
 import { isModelPriceUnavailable } from "~/services/modelList/pricingModel"
+import type { ModelOffer } from "~/services/modelPricing/modelOffers"
+import type { MODEL_OFFER_SCOPE_KINDS } from "~/services/modelPricing/pricingConstants"
+import type { PricingPlan } from "~/services/modelPricing/pricingPlan"
 import type { ComparableModelIdentity } from "~/services/models/modelMetadata/modelIdentityIndex"
 import type {
   ModelMetadata,
   ResolvedModelVendor,
 } from "~/services/models/modelMetadata/types"
-import type { calculateModelPrice } from "~/services/models/utils/modelPricing"
+import type { CalculatedPrice } from "~/services/models/utils/modelPricing"
+
+import type { OfferRateSource } from "./offerRates"
 
 export interface AccountGroupOption {
   name: string
@@ -23,16 +28,47 @@ export interface AccountGroupOption {
   ratio?: number
 }
 
+export interface ModelOfferPrice extends OfferRateSource {
+  offer: Pick<ModelOffer, "scope" | "multiplier">
+  price?: Pick<
+    CalculatedPrice,
+    | "publishedPricing"
+    | "quote"
+    | "quotaQuote"
+    | "isComparisonActive"
+    | "isStartingTier"
+  >
+  publishedPriceText?: string
+}
+
+export type ReadModelOfferPrices = (
+  groups: string[],
+  kind?: typeof MODEL_OFFER_SCOPE_KINDS.REFERENCE,
+) => ModelOfferPrice[]
+
 export type CalculatedModelItem = {
   model: ModelCatalogSnapshot["data"][number]
   isProviderCatalogFallback?: boolean
-  calculatedPrice: ReturnType<typeof calculateModelPrice>
+  calculatedPrice: CalculatedPrice & {
+    /** Lazily compare a published offer without switching the card to scenario display. */
+    readRankingQuote?: () => Pick<CalculatedPrice, "quote" | "isStartingTier">
+  }
   source: ModelManagementItemSource
   sourceIdentity?: ModelListSourceIdentity
   groupRatios: Record<string, number>
   groupContext: ModelGroupContext
   activeGroupContext: ActiveModelGroupContext
   effectiveGroup?: string
+  effectiveOffer?: ModelOfferPrice["offer"]
+  readOfferPrices?: ReadModelOfferPrices
+  offerGroupCandidates?: string[]
+  offerPricingPlans?: PricingPlan[]
+  alternateComparisonOffers?: Pick<
+    CalculatedModelItem,
+    "model" | "calculatedPrice"
+  >[]
+  comparisonPriceDomain?: string
+  referenceOfferIds?: string[]
   comparisonGroup?: string
   modelMetadata?: ModelMetadata
   comparableModelIdentity: ComparableModelIdentity

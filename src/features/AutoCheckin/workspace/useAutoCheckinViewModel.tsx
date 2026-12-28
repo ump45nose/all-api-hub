@@ -4,15 +4,20 @@ import { useTranslation } from "react-i18next"
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
 import { useUserPreferencesContext } from "~/contexts/UserPreferencesContext"
 import { useAutoCheckinDevSection } from "~/features/AutoCheckin/useAutoCheckinDevSection"
-import { getAutoCheckinResultMessage } from "~/features/AutoCheckin/utils/autoCheckin"
+import {
+  getAutoCheckinResultMessage,
+  withDailyLoginAuth,
+} from "~/features/AutoCheckin/utils/autoCheckin"
 import { useAutoCheckinRecovery } from "~/features/AutoCheckin/workspace/useAutoCheckinRecovery"
 import { useAutoCheckinStatusWorkspace } from "~/features/AutoCheckin/workspace/useAutoCheckinStatusWorkspace"
 import { useRegisterDevPanelSection } from "~/features/DevPanel"
 import toast from "~/lib/notify"
+import { isWebsiteCheckInRequired } from "~/services/checkin/autoCheckin/execution/resultPolicy"
 import {
   sendAutoCheckinMessage,
   type AutoCheckinBasicResponse,
 } from "~/services/checkin/autoCheckin/messaging"
+import { getDisplayCurrency } from "~/services/preferences/currencyDisplay"
 import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
 import { startProductAnalyticsAction } from "~/services/productAnalytics/actions"
 import {
@@ -31,6 +36,7 @@ import { AutoCheckinMessageTypes } from "~/services/runtimeMessaging/messageType
 import type { DisplaySiteData } from "~/types"
 import {
   AUTO_CHECKIN_RUN_RESULT,
+  CHECK_IN_RESULT_MESSAGE_KEYS,
   CHECKIN_RESULT_STATUS,
   type AutoCheckinRunSummary,
   type AutoCheckinStatus,
@@ -132,7 +138,11 @@ export function useAutoCheckinViewModel(props: {
   routeParams?: Record<string, string>
 }) {
   const { t } = useTranslation(["autoCheckin", "messages", "account", "common"])
-  const { preferences: userPrefs, currencyType } = useUserPreferencesContext()
+  const {
+    preferences: userPrefs,
+    currencyType,
+    currencyDisplay = currencyType,
+  } = useUserPreferencesContext()
   const autoCheckinPreferences =
     userPrefs?.autoCheckin ?? DEFAULT_PREFERENCES.autoCheckin!
   const autoCheckinEnabled = autoCheckinPreferences.globalEnabled !== false
@@ -142,10 +152,13 @@ export function useAutoCheckinViewModel(props: {
   const {
     status,
     siteTypeMismatches,
-    exchangeRateByAccountId,
     accountSetupState,
     isLoading,
+    statusLoadFailed,
     accountInfoById,
+    dailyLoginAccounts,
+    exchangeRateByAccountId,
+    loadWorkspace,
     loadStatus,
     resolveAutoCheckinAccount,
   } = useAutoCheckinStatusWorkspace(autoCheckinEnabled)
@@ -162,7 +175,7 @@ export function useAutoCheckinViewModel(props: {
   const [uiOpenPretriggerDiagnostics, setUiOpenPretriggerDiagnostics] =
     useState<{
       isOpen: boolean
-      payload: any | null
+      payload: unknown
     }>({ isOpen: false, payload: null })
 
   const [uiOpenPretriggerCompletion, setUiOpenPretriggerCompletion] = useState<{
@@ -215,7 +228,14 @@ export function useAutoCheckinViewModel(props: {
       toast.dismiss()
 
       if (response.success) {
-        toast.success(t("messages.success.runCompleted"))
+        const { summary } = response
+        if ((summary?.failedCount ?? 0) > 0) {
+          toast.warning(t("messages.warning.runCompletedWithFailures"))
+        } else if ((summary?.uncertainCount ?? 0) > 0) {
+          toast.warning(t("messages.warning.runCompletedPendingConfirmation"))
+        } else {
+          toast.success(t("messages.success.runCompleted"))
+        }
         const updatedStatus = await loadStatus()
         tracker.complete(
           isSkippedAutoCheckinResponse(response)
@@ -223,7 +243,7 @@ export function useAutoCheckinViewModel(props: {
             : PRODUCT_ANALYTICS_RESULTS.Success,
           {
             insights:
-              getAutoCheckinSummaryAnalyticsInsights(response.summary) ??
+              getAutoCheckinSummaryAnalyticsInsights(summary) ??
               getAutoCheckinStatusAnalyticsInsights(updatedStatus),
           },
         )
@@ -232,6 +252,7 @@ export function useAutoCheckinViewModel(props: {
         tracker.complete(PRODUCT_ANALYTICS_RESULTS.Failure, {
           errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unknown,
         })
+        await loadStatus()
       }
     } catch (error: unknown) {
       toast.dismiss()
@@ -365,19 +386,29 @@ export function useAutoCheckinViewModel(props: {
 
       if (response.success) {
         const retryResult = response.result
+        const refresh = loadWorkspace()
         if (
           retryResult &&
           (retryResult.status === CHECKIN_RESULT_STATUS.FAILED ||
             retryResult.status === CHECKIN_RESULT_STATUS.UNCERTAIN)
         ) {
-          const failureMessage = getAutoCheckinResultMessage(t, retryResult)
+          // A different tab may have changed authentication since this click.
+          const authType =
+            retryResult.messageKey ===
+            CHECK_IN_RESULT_MESSAGE_KEYS.DailyLoginRequired
+              ? (await refresh).dailyLoginAccounts?.[accountId]?.authType
+              : undefined
+          const failureMessage = getAutoCheckinResultMessage(
+            t,
+            withDailyLoginAuth(retryResult, authType),
+          )
           toast.error(
             t("messages.error.retryFailed", { error: failureMessage }),
           )
         } else {
           toast.success(t("messages.success.retryCompleted"))
         }
-        const updatedStatus = await loadStatus()
+        const { status: updatedStatus } = await refresh
         const responseSummary = response.success ? response.summary : undefined
         tracker.complete(getRetryAnalyticsResult(response), {
           insights:
@@ -417,12 +448,31 @@ export function useAutoCheckinViewModel(props: {
 
     try {
       setVerifyingAccountId(accountId)
-      const response = await sendAutoCheckinMessage(
-        AutoCheckinMessageTypes.VerifyAccountStatus,
-        { accountId },
+      const response = await withProtectionBypassUserCommand(
+        PROTECTION_BYPASS_USER_COMMANDS.VerifyCheckinStatus,
+        getCurrentTempWindowRequestSource(),
+        (protectionBypassExecution) =>
+          sendAutoCheckinMessage(AutoCheckinMessageTypes.VerifyAccountStatus, {
+            accountId,
+            protectionBypassExecution,
+          }),
       )
       if (response.success) {
-        toast.success(t("messages.success.statusVerified"))
+        const result = status?.perAccount?.[accountId]
+        if (
+          result &&
+          isWebsiteCheckInRequired(result) &&
+          response.verifiedStatus
+        ) {
+          const id = `website-check-in-status-${accountId}`
+          if (response.verifiedStatus === "checked") {
+            toast.success(t("providerFallback.alreadyCheckedToday"), { id })
+          } else {
+            toast.warning(t("messages.warning.websiteCheckInPending"), { id })
+          }
+        } else {
+          toast.success(t("messages.success.statusVerified"))
+        }
         let updatedStatus: AutoCheckinStatus | null = null
         try {
           updatedStatus = await loadStatus()
@@ -474,6 +524,7 @@ export function useAutoCheckinViewModel(props: {
     handleOpenExternalCheckIns,
     handleOpenAccountExternalCheckIn,
   } = useAutoCheckinRecovery({
+    perAccount: status?.perAccount,
     resolveAutoCheckinAccount,
     loadStatus,
     failedManualAccountIds,
@@ -484,14 +535,17 @@ export function useAutoCheckinViewModel(props: {
   const isInitialLoading = isLoading && status === null
 
   return {
-    currencyType,
     autoCheckinPreferences,
+    currencyType: getDisplayCurrency(currencyDisplay, currencyType),
+    exchangeRateByAccountId,
     autoCheckinEnabled,
     status,
     siteTypeMismatches,
-    exchangeRateByAccountId,
     accountSetupState,
+    accountInfoById,
+    dailyLoginAccounts,
     isLoading,
+    statusLoadFailed,
     isRunning,
     isManualRefreshing,
     isOpeningFailedManualSignIns,

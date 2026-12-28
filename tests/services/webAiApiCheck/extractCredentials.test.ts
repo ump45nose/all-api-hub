@@ -8,12 +8,36 @@ import {
   normalizeApiCheckBaseUrl,
   normalizeGoogleFamilyBaseUrl,
   normalizeOpenAiFamilyBaseUrl,
+  normalizeProbeBaseUrl,
 } from "~/services/verification/webAiApiCheck/credentialExtraction/baseUrlCandidates"
 import { extractApiCheckCredentialsFromText } from "~/services/verification/webAiApiCheck/extractCredentials"
 import { encodeUnpaddedBase64 } from "~~/tests/test-utils/encoding"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 
 const OPENAI_KEY_PREFIX = ["s", "k", "-"].join("")
+
+it.each([
+  {
+    normalize: (baseUrl: string) =>
+      normalizeProbeBaseUrl({ apiType: "openai-compatible", baseUrl }),
+    endpoint: "https://proxy.example/v1/proxy/v1/chat/completions",
+    root: "https://proxy.example/v1/proxy",
+  },
+  {
+    normalize: (baseUrl: string) =>
+      normalizeProbeBaseUrl({ apiType: "google", baseUrl }),
+    endpoint:
+      "https://proxy.example/v1beta/proxy/v1beta/models/gemini:generateContent",
+    root: "https://proxy.example/v1beta/proxy",
+  },
+])(
+  "preserves routing prefixes when a protocol address is normalized repeatedly: $endpoint",
+  ({ normalize, endpoint, root }) => {
+    expect(normalize(endpoint)).toBe(root)
+    expect(normalize(root)).toBe(root)
+    expect(normalize(normalize(endpoint)!)).toBe(root)
+  },
+)
 const ANTHROPIC_KEY_PREFIX = ["s", "k", "-", "ant", "-"].join("")
 const OPENROUTER_KEY_PREFIX = ["s", "k", "-", "or", "-"].join("")
 const GOOGLE_KEY_PREFIX = ["A", "I", "z", "a"].join("")
@@ -503,6 +527,71 @@ describe("webAiApiCheck extractCredentials", () => {
     expect(result.baseUrlCandidates).toEqual([])
   })
 
+  it("does not prompt for study notes containing PDF filenames", () => {
+    const result = extractApiCheckCredentialsFromText(
+      "参考：W10-CS1234-week10.pdf，Foundation Models\nCS1234-exam-sample.pdf 是样卷",
+      { automaticPrompt: true },
+    )
+
+    expect(result.baseUrlCandidates).toEqual([])
+    expect(result.summary.enhancedAutoPromptEligible).toBe(false)
+  })
+
+  it.each([
+    "lecture.PDF?download=1",
+    "workshop.epub",
+    "assignment.docx",
+    "slides.pptx",
+    "results.xlsx",
+    "archive.tar.gz",
+    "recording.mp4",
+    "gateway.internal/v1",
+    "example.unknown",
+    "co.uk",
+    "api.example.org_backup",
+    "api.example.org9/v1",
+    "api.example.org-internal",
+    "api.example.org.123",
+  ])(
+    "does not infer a base URL without a registrable public domain in %s",
+    (text) => {
+      expect(
+        extractApiCheckCredentialsFromText(text).baseUrlCandidates,
+      ).toEqual([])
+    },
+  )
+
+  it("does not infer a base URL from a host with an empty subdomain label", () => {
+    const result = extractApiCheckCredentialsFromText("api..example.org")
+    expect(result.baseUrlCandidates).toEqual([])
+  })
+
+  it.each([
+    "README.md#setup",
+    "handout.ZIP",
+    "handout.zip?download=1",
+    "recording.mov",
+    "recording.mov#chapter",
+  ])("does not infer a base URL from the filename %s", (text) => {
+    expect(extractApiCheckCredentialsFromText(text).baseUrlCandidates).toEqual(
+      [],
+    )
+  })
+
+  it.each([
+    ["api.example.co.uk", "https://api.example.co.uk"],
+    ["API.EXAMPLE.COM.", "https://api.example.com"],
+    ["example.md/docs", "https://example.md/docs"],
+    ["example.zip/download", "https://example.zip/download"],
+    ["https://example.mov", "https://example.mov"],
+    ["http://gateway.internal:8080", "http://gateway.internal:8080"],
+    ["Base URL: gateway.internal", "https://gateway.internal"],
+  ])("preserves the address in %s", (text, url) => {
+    expect(extractApiCheckCredentialsFromText(text).baseUrlCandidates).toEqual([
+      url,
+    ])
+  })
+
   it("ignores invalid labeled values and falls back to plain provider token matches", () => {
     const apiKey = buildKnownKey("test-fallback-fixture-12345")
     const googleKey = buildKnownKey("TESTKEYAa1Bb2Cc3Dd4", GOOGLE_KEY_PREFIX)
@@ -937,6 +1026,40 @@ describe("webAiApiCheck extractCredentials", () => {
     )
     expect(result.summary.enhancedAutoPromptEligible).toBe(true)
   })
+
+  it.each([
+    ["post paragraphs", "\n\nbase64：", "\n"],
+    ["two bare lines", "\n", "\r\n"],
+  ])("decodes a line-terminated key in %s", (_, separator, ending) => {
+    const apiKey = buildKnownKey("0123456789abcdef".repeat(2))
+    const encoded = encodeUnpaddedBase64(apiKey + ending)
+    const text = `https://proxy.example.com/v1${separator}${encoded}`
+
+    for (const automaticPrompt of [true, false]) {
+      const result = extractApiCheckCredentialsFromText(text, {
+        automaticPrompt,
+      })
+      expect(result.apiKey).toBe(apiKey)
+      expect(result.apiKeyCandidates).toEqual([apiKey, encoded])
+      expect(result.candidates.apiKeys[0]?.reasons).toContain("base64Decoded")
+      expect(result.summary.enhancedAutoPromptEligible).toBe(true)
+      expect(result.summary.autoPromptEligible).toBe(false)
+    }
+  })
+
+  it.each(["\n", "\r\n", "\0"])(
+    "does not join decoded key fragments across %j",
+    (separator) => {
+      const encoded = encodeUnpaddedBase64(
+        buildKnownKey(`0123456789abcdef${separator}0123456789abcdef`),
+      )
+      const result = extractApiCheckCredentialsFromText(
+        `https://proxy.example.com/v1\n${encoded}`,
+      )
+      expect(result.apiKeyCandidates).toEqual([encoded])
+      expect(result.summary.enhancedAutoPromptEligible).toBe(false)
+    },
+  )
 
   it("recursively decodes nested base64 token candidates", () => {
     const apiKey = buildKnownKey(

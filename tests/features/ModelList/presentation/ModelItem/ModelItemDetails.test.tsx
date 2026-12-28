@@ -2,6 +2,7 @@ import userEvent from "@testing-library/user-event"
 import React, { type ComponentProps } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
+import { CURRENCIES } from "~/constants/money"
 import { MODEL_GROUP_ACCESS_STATES } from "~/features/ModelList/groups/groupContext"
 import { ModelItemDetails } from "~/features/ModelList/presentation/ModelItem/ModelItemDetails"
 import {
@@ -25,6 +26,7 @@ vi.mock("react-i18next", async (importOriginal) => {
   return {
     ...actual,
     useTranslation: () => ({
+      i18n: { language: "en" },
       t: (key: string, options?: { group?: string; ratio?: number }) => {
         if (key === "groupRatioTooltip" && options?.group) {
           return `${key}:${options.group}:${options.ratio}`
@@ -35,34 +37,6 @@ vi.mock("react-i18next", async (importOriginal) => {
     }),
   }
 })
-
-vi.mock("~/components/ui", () => ({
-  Badge: ({
-    children,
-    asChild = false,
-    variant,
-    size: _size,
-    ...props
-  }: React.PropsWithChildren<{
-    asChild?: boolean
-    variant?: string
-    size?: string
-  }> &
-    React.HTMLAttributes<HTMLElement>) => {
-    if (asChild && React.isValidElement(children)) {
-      return React.cloneElement(
-        children as React.ReactElement<Record<string, unknown>>,
-        { ...props, "data-variant": variant },
-      )
-    }
-
-    return (
-      <span data-variant={variant} {...props}>
-        {children}
-      </span>
-    )
-  },
-}))
 
 vi.mock("~/contexts/UserPreferencesContext", () => ({
   UserPreferencesProvider: ({ children }: { children: React.ReactNode }) =>
@@ -93,6 +67,7 @@ const baseProps: ComponentProps<typeof ModelItemDetails> = {
     usdPerMillionTokens: { input: 1, output: 2 },
   } as any,
   exchangeRate: 7,
+  priceDisplay: { target: CURRENCIES.USD, showReference: true },
   showEndpointTypes: false,
   groupRatios: { default: 1, vip: 2 },
   groupContext: {
@@ -124,8 +99,52 @@ describe("ModelItemDetails", () => {
       showPricingDetails: true,
       exchangeRate: 7,
     })
+    expect(
+      screen.getAllByRole("term").map((label) => label.textContent),
+    ).toEqual([
+      "input1MTokens",
+      "output1MTokens",
+      "cacheRead1MTokens",
+      "cacheWrite1MTokens",
+    ])
+    expect(screen.getAllByRole("definition")[0]).toHaveTextContent("USD: USD:1")
     expect(screen.getByText("USD: USD:1")).toBeVisible()
-    expect(screen.getByText("CNY: CNY:7")).toBeVisible()
+    expect(screen.getByText("originalPrice CNY:7")).toBeVisible()
+  })
+  it("keeps published tiers available in the drawer while comparing prices", () => {
+    renderDetails({
+      model: { ...baseProps.model, quota_type: 1 },
+      calculatedPrice: {
+        kind: CALCULATED_PRICE_KINDS.UNAVAILABLE,
+        isComparisonActive: true,
+        publishedPricing: {
+          source: { kind: "catalog" },
+          schedule: [
+            {
+              id: "720p",
+              conditions: [
+                { kind: "selection", axis: "videoQuality", value: "720p" },
+              ],
+              rates: {
+                videoSeconds: {
+                  amount: 0.08,
+                  currency: "USD",
+                  unit: "second",
+                  per: 1,
+                },
+              },
+            },
+          ],
+        },
+      } as any,
+      showGroupDetails: false,
+      showPricingDetails: true,
+    })
+
+    expect(screen.getByText("scenario.publishedPrices")).toBeVisible()
+    expect(screen.getByRole("group")).toHaveAccessibleName(
+      /scenario\.videoQuality: 720p/,
+    )
   })
   it("explains an unavailable comparison even when published pricing exists without a quote", () => {
     renderDetails({
@@ -157,6 +176,53 @@ describe("ModelItemDetails", () => {
     )
   })
 
+  it.each([
+    { showCny: true, exchangeRate: 7, expected: "CNY: CNY:0.243" },
+    {
+      showCny: false,
+      exchangeRate: 7,
+      expected: `USD: USD:${0.243 / 7}`,
+    },
+    { showCny: false, exchangeRate: 0, expected: "CNY: CNY:0.243" },
+  ])(
+    "shows $expected for a published image rate with showCny=$showCny and exchangeRate=$exchangeRate",
+    ({ showCny, exchangeRate, expected }) => {
+      renderDetails({
+        calculatedPrice: {
+          kind: CALCULATED_PRICE_KINDS.UNAVAILABLE,
+          billingMode: "per-call",
+          isComparisonActive: false,
+          publishedPricing: {
+            source: { kind: "catalog" },
+            schedule: [
+              {
+                id: "base",
+                conditions: [],
+                rates: {
+                  image: {
+                    amount: 0.243,
+                    currency: "CNY",
+                    unit: "image",
+                    per: 1,
+                  },
+                },
+              },
+            ],
+          },
+        },
+        priceDisplay: { target: showCny ? "CNY" : "USD" },
+        exchangeRate,
+        showGroupDetails: false,
+        showPricingDetails: true,
+      })
+
+      const baseRates = screen.getByRole("group", {
+        name: "scenario.baseRates",
+      })
+      expect(baseRates).toHaveTextContent(`${expected} / scenario.imageUnit`)
+    },
+  )
+
   it("renders nothing when every details section is disabled", () => {
     const { container } = renderDetails({
       showGroupDetails: false,
@@ -178,7 +244,7 @@ describe("ModelItemDetails", () => {
     const usableGroup = screen.getByRole("button", {
       name: "clickSwitchGroup:default (1x)",
     })
-    expect(usableGroup).toHaveAttribute("data-variant", "secondary")
+    expect(usableGroup).toHaveClass("bg-secondary")
     expect(usableGroup).toHaveTextContent("default (1x)")
     expect(usableGroup).toHaveAccessibleDescription(
       /groupRatioTooltip:default:1\s+clickSwitchGroup:default \(1x\)/,
@@ -198,10 +264,7 @@ describe("ModelItemDetails", () => {
   it("keeps the selected usable group read-only", () => {
     renderDetails({ effectiveGroup: "default", onGroupClick: vi.fn() })
 
-    expect(screen.getByText("default (1x)")).toHaveAttribute(
-      "data-variant",
-      "default",
-    )
+    expect(screen.getByText("default (1x)")).toHaveClass("bg-primary-soft")
     expect(
       screen.queryByRole("button", { name: "default (1x)" }),
     ).not.toBeInTheDocument()
@@ -291,8 +354,42 @@ describe("ModelItemDetails", () => {
 
     expect(screen.getByText("detailedPricing")).toBeInTheDocument()
     expect(screen.getByText("USD: USD:1.25")).toBeInTheDocument()
-    expect(screen.getByText("CNY: CNY:17.5")).toBeInTheDocument()
+    expect(screen.getByText("≈ CNY:17.5")).toBeInTheDocument()
     expect(formatPriceMock).toHaveBeenCalledTimes(4)
+  })
+
+  it("keeps token price details visible when standalone unit prices are also published", () => {
+    renderDetails({
+      model: {
+        ...baseProps.model,
+        quota_type: 0,
+        publishedUnitPrices: [
+          {
+            asset: {
+              kind: "quota",
+              id: "points",
+              label: "Points",
+              displayScale: 1,
+              displayLabel: "points",
+            },
+            meter: "image",
+            unit: "image",
+            amount: 12,
+            per: 1,
+          },
+        ],
+      } as any,
+      calculatedPrice: {
+        kind: CALCULATED_PRICE_KINDS.TOKEN,
+        usdPerMillionTokens: { input: 1.25, output: 2.5, cacheRead: 0.25 },
+      } as any,
+      showGroupDetails: false,
+      showPricingDetails: true,
+    })
+
+    expect(screen.getByText("detailedPricing")).toBeVisible()
+    expect(screen.getByText("USD: USD:1.25")).toBeVisible()
+    expect(screen.getByText("cacheRead1MTokens")).toBeVisible()
   })
 
   it("renders supplied cache rates and marks missing rates as not provided", () => {

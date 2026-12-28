@@ -1,5 +1,6 @@
 import { createPersonalSiteRequestBudgets } from "~/services/personalSites/definitions"
 
+import { isAnyRouterConsole } from "./deployments"
 import { SITE_TYPES, type SiteType } from "./identifiers"
 
 /** Client budgets, not promises about a deployment's server configuration. */
@@ -30,6 +31,8 @@ const budgets = {
   [SITE_TYPES.NEW_API]: budget(108),
   [SITE_TYPES.APIYI]: fallback,
   [SITE_TYPES.LAOZHANG]: fallback,
+  [SITE_TYPES.SHELL_API]: fallback,
+  [SITE_TYPES.QULINK]: fallback,
   [SITE_TYPES.MODELFLARE]: fallback,
   [SITE_TYPES.ANYROUTER]: fallback,
   [SITE_TYPES.VELOERA]: fallback,
@@ -54,6 +57,7 @@ const budgets = {
   [SITE_TYPES.DAHL]: fallback,
   [SITE_TYPES.FOXCODE]: fallback,
   [SITE_TYPES.XIAOEN]: fallback,
+  [SITE_TYPES.WEIWAN]: fallback,
   [SITE_TYPES.EMRANK]: fallback,
   [SITE_TYPES.KRILL]: fallback,
   [SITE_TYPES.CUBENCE]: fallback,
@@ -66,18 +70,32 @@ const budgets = {
   [SITE_TYPES.MAGPIE]: fallback,
   [SITE_TYPES.KIMI]: fallback,
   [SITE_TYPES.KIMI_GLOBAL]: fallback,
+  [SITE_TYPES.APIONE]: fallback,
   [SITE_TYPES.DAYA]: fallback,
   [SITE_TYPES.PMAPI]: fallback,
+  [SITE_TYPES.PMPLAN]: fallback,
   [SITE_TYPES.AIMLAPI]: fallback,
   [SITE_TYPES.GRSAI]: fallback,
   [SITE_TYPES.VERCEL_AI_GATEWAY]: fallback,
   [SITE_TYPES.NANOGPT]: fallback,
+  [SITE_TYPES.BANANAROUTER]: fallback,
+  [SITE_TYPES.GPTGOD]: fallback,
+  [SITE_TYPES.REFABLE]: fallback,
+  [SITE_TYPES.MIDCODE]: fallback,
+  [SITE_TYPES.NOFXONE]: fallback,
+  [SITE_TYPES.WORKBUDDY]: fallback,
   [SITE_TYPES.NOVITA]: fallback,
+  [SITE_TYPES.TEAMO_ROUTER]: fallback,
+  [SITE_TYPES.ROUTERPARK]: fallback,
   [SITE_TYPES.UNKNOWN]: fallback,
 } satisfies Record<SiteType, SiteRequestBudget>
 
 /** Resolves every registered type; compatibility alone never inherits an upstream rate. */
-export function getSiteRequestBudget(siteType?: string): SiteRequestBudget {
+export function getSiteRequestBudget(
+  siteType?: string,
+  origin?: string,
+): SiteRequestBudget {
+  if (isAnyRouterConsole(origin)) return fallback
   return siteType && Object.hasOwn(budgets, siteType)
     ? budgets[siteType as SiteType]
     : fallback

@@ -5,10 +5,15 @@ import {
   ACCOUNT_LOGIN_PROVIDERS,
   type AccountLoginProvider,
 } from "~/constants/accountLogin"
+import { BROWSER_LOGIN_FAILURE_REASONS } from "~/constants/browserLogin"
 import { BROWSER_OAUTH_STATUS } from "~/constants/browserOAuth"
 import { AUTO_CHECKIN_METHOD_IDS } from "~/constants/checkIn"
 import { SITE_TYPES } from "~/constants/siteType"
-import { canAutomaticallyRetryCheckinResult } from "~/services/checkin/autoCheckin/execution/resultPolicy"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
+import {
+  canAutomaticallyRetryCheckinResult,
+  canManuallyRetryCheckinResult,
+} from "~/services/checkin/autoCheckin/execution/resultPolicy"
 import {
   agentRouterProvider,
   createAgentRouterProvider,
@@ -49,7 +54,6 @@ function setup() {
     identity: "1",
     evidence: { checkedIn: true },
   })
-  const recordLoginProviderEvidence = vi.fn().mockResolvedValue(undefined)
   const deps = {
     loginAccount: authenticate,
     fetchStatus: vi.fn().mockResolvedValue({
@@ -57,17 +61,157 @@ function setup() {
       data: { system_name: "Agent Router", github_oauth: true },
     }),
     createRequestId: () => "checkin-request",
-    recordLoginProviderEvidence,
   }
   return {
     ...deps,
     authenticate,
-    recordLoginProviderEvidence,
     provider: createAgentRouterProvider(deps),
   }
 }
 
 describe("AgentRouter login check-in", () => {
+  it.each([
+    [ACCOUNT_LOGIN_PROVIDERS.Github, "GitHub"],
+    [ACCOUNT_LOGIN_PROVIDERS.LinuxDo, "Linux DO"],
+  ] as const)(
+    "retains the challenged provider %s without scheduling another login",
+    async (id, label) => {
+      const { provider, authenticate } = setup()
+      authenticate.mockResolvedValue({
+        status: BROWSER_OAUTH_STATUS.InteractionRequired,
+        reason: BROWSER_LOGIN_FAILURE_REASONS.AuthorizationVerificationRequired,
+      })
+      const result = await provider.checkIn(account(id), context)
+      expect(result).toMatchObject({
+        status: "failed",
+        reasonCode: "manual_verification_required",
+        messageKey: "autoCheckin:providerFallback.authorizationVerification",
+        messageParams: { provider: label },
+      })
+      expect(
+        canAutomaticallyRetryCheckinResult(
+          result,
+          AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn,
+        ),
+      ).toBe(false)
+    },
+  )
+  it.each([
+    [
+      BROWSER_LOGIN_FAILURE_REASONS.ProviderLoginPage,
+      "authentication_required",
+      "linuxDoLogin",
+    ],
+    [
+      BROWSER_LOGIN_FAILURE_REASONS.AuthorizationTimeout,
+      "authentication_required",
+      "linuxDoTimeout",
+    ],
+  ] as const)(
+    "explains Linux DO %s without enabling unattended retries",
+    async (reason, reasonCode, key) => {
+      const { provider, authenticate } = setup()
+      authenticate.mockResolvedValue({
+        status: BROWSER_OAUTH_STATUS.InteractionRequired,
+        reason,
+      })
+      const result = await provider.checkIn(
+        account(ACCOUNT_LOGIN_PROVIDERS.LinuxDo),
+        context,
+      )
+      expect(result).toMatchObject({
+        status: "failed",
+        reasonCode,
+        messageKey: "autoCheckin:providerFallback." + key,
+      })
+      expect(
+        canAutomaticallyRetryCheckinResult(
+          result,
+          AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn,
+        ),
+      ).toBe(false)
+    },
+  )
+
+  it("does not queue or offer a new login after an unconfirmed consent submission", async () => {
+    const { provider, authenticate } = setup()
+    authenticate.mockResolvedValue({
+      status: BROWSER_OAUTH_STATUS.Uncertain,
+      reason: BROWSER_LOGIN_FAILURE_REASONS.AuthorizationUnconfirmed,
+    })
+    const result = await provider.checkIn(
+      account(ACCOUNT_LOGIN_PROVIDERS.LinuxDo),
+      context,
+    )
+    expect(result).toMatchObject({
+      status: "uncertain",
+      reasonCode: "mutation_outcome_unknown",
+      messageKey: "autoCheckin:skipReasons.mutation_outcome_unknown",
+    })
+    const methodId = AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn
+    expect(canAutomaticallyRetryCheckinResult(result, methodId)).toBe(false)
+    expect(
+      canManuallyRetryCheckinResult({
+        accountId: "17",
+        accountName: "member",
+        timestamp: 1,
+        methodId,
+        status: "uncertain",
+        reconciliation: "unavailable",
+        reasonCode: result.reasonCode,
+        messageKey: result.messageKey,
+      }),
+    ).toBe(false)
+  })
+
+  it("explains that the check-in stopped before third-party authorization", async () => {
+    const { provider, authenticate } = setup()
+    authenticate.mockResolvedValue({
+      status: "failed",
+      reason: "oauth_preparation_failed",
+    })
+    await expect(provider.checkIn(account(), context)).resolves.toEqual({
+      status: "failed",
+      reasonCode: "upstream_error",
+      messageKey: "autoCheckin:providerFallback.oauthPreparationFailed",
+    })
+  })
+
+  it.each([
+    [
+      "interaction_required",
+      "verification_required",
+      "failed",
+      "manual_verification_required",
+    ],
+    ["failed", "invalid_response", "failed", "source_unavailable"],
+    ["failed", "network_error", "failed", "network_error"],
+    [
+      "uncertain",
+      "verification_required",
+      "uncertain",
+      "manual_verification_required",
+    ],
+  ] as const)(
+    "keeps the %s / %s cause in the final check-in result",
+    async (status, reason, expectedStatus, reasonCode) => {
+      const { provider, authenticate } = setup()
+      authenticate.mockResolvedValue({ status, reason })
+      const result = await provider.checkIn(account(), context)
+      expect(result).toMatchObject({
+        status: expectedStatus,
+        reasonCode,
+        messageKey: `autoCheckin:skipReasons.${reason === "verification_required" ? "manual_verification_required" : reasonCode}`,
+      })
+      if (reason === "verification_required")
+        expect(
+          canAutomaticallyRetryCheckinResult(
+            result,
+            AUTO_CHECKIN_METHOD_IDS.AgentRouterLoginCheckIn,
+          ),
+        ).toBe(false)
+    },
+  )
   it("requires complete saved password credentials before starting login check-in", async () => {
     const { provider, authenticate } = setup()
     const saved = account()
@@ -79,7 +223,7 @@ describe("AgentRouter login check-in", () => {
     expect(authenticate).not.toHaveBeenCalled()
   })
   it("uses saved password credentials only when password was explicitly selected, without claiming an OAuth identity", async () => {
-    const { provider, authenticate, recordLoginProviderEvidence } = setup()
+    const { provider, authenticate } = setup()
     const saved = account()
     saved.login = {
       methodId: ACCOUNT_LOGIN_METHODS.Password,
@@ -94,7 +238,6 @@ describe("AgentRouter login check-in", () => {
         methodId: ACCOUNT_LOGIN_METHODS.Password,
       }),
     )
-    expect(recordLoginProviderEvidence).not.toHaveBeenCalled()
   })
 
   it("preserves an uncertain password login rather than reporting check-in success", async () => {
@@ -161,62 +304,6 @@ describe("AgentRouter login check-in", () => {
       )
     },
   )
-  it("records the provider identity a successful login proved", async () => {
-    const { provider, recordLoginProviderEvidence } = setup()
-    await provider.checkIn(account(ACCOUNT_LOGIN_PROVIDERS.LinuxDo), context)
-
-    expect(recordLoginProviderEvidence).toHaveBeenCalledWith({
-      accountId: "account-1",
-      provider: ACCOUNT_LOGIN_PROVIDERS.LinuxDo,
-      outcome: "success",
-    })
-  })
-
-  it("records a proven identity mismatch as a rejection", async () => {
-    const { provider, authenticate, recordLoginProviderEvidence } = setup()
-    authenticate.mockResolvedValue({
-      status: BROWSER_OAUTH_STATUS.IdentityMismatch,
-    })
-
-    await provider.checkIn(account(), context)
-
-    expect(recordLoginProviderEvidence).toHaveBeenCalledWith({
-      accountId: "account-1",
-      provider: ACCOUNT_LOGIN_PROVIDERS.Github,
-      outcome: "identity_mismatch",
-    })
-  })
-
-  it.each([
-    BROWSER_OAUTH_STATUS.Cancelled,
-    BROWSER_OAUTH_STATUS.Failed,
-    BROWSER_OAUTH_STATUS.InteractionRequired,
-    BROWSER_OAUTH_STATUS.SessionBusy,
-  ])("records no evidence for an inconclusive %s login", async (status) => {
-    const { provider, authenticate, recordLoginProviderEvidence } = setup()
-    authenticate.mockResolvedValue({ status })
-
-    await provider.checkIn(account(), context)
-
-    expect(recordLoginProviderEvidence).not.toHaveBeenCalled()
-  })
-
-  it("records evidence even when the check-in benefit was not granted", async () => {
-    const { provider, authenticate, recordLoginProviderEvidence } = setup()
-    authenticate.mockResolvedValue({
-      status: BROWSER_OAUTH_STATUS.Authenticated,
-      identity: "1",
-      evidence: { checkedIn: false },
-    })
-
-    await expect(provider.checkIn(account(), context)).resolves.toMatchObject({
-      status: "uncertain",
-    })
-    expect(recordLoginProviderEvidence).toHaveBeenCalledWith(
-      expect.objectContaining({ outcome: "success" }),
-    )
-  })
-
   it("does not fall back to GitHub when no provider is selected", async () => {
     const { provider, authenticate } = setup()
     await expect(
@@ -408,7 +495,11 @@ describe("AgentRouter login check-in", () => {
       agentRouterProvider.detect!({ account: saved, observedAt: 123 }),
     ).resolves.toMatchObject({ outcome: "matched" })
     expect(liveDependencies.status).toHaveBeenCalledWith(
-      { baseUrl: saved.site_url, auth: { authType: AuthTypeEnum.None } },
+      {
+        baseUrl: saved.site_url,
+        auth: { authType: AuthTypeEnum.None },
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
+      },
       undefined,
     )
     liveDependencies.login.mockResolvedValue({

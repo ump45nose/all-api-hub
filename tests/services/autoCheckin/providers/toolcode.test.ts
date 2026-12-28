@@ -13,6 +13,7 @@ import {
   TOOLCODE_DAILY_CHECK_IN_RESULT_KINDS,
 } from "~/services/apiService/sub2api/checkin/toolcodeCheckIn"
 import { ApiError } from "~/services/apiTransport/errors"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import { executeSelectedCheckIn } from "~/services/checkin/autoCheckin/methods"
 import { autoCheckinMethodRegistry } from "~/services/checkin/autoCheckin/providers"
 import { toolcodeProvider } from "~/services/checkin/autoCheckin/providers/toolcode"
@@ -137,6 +138,7 @@ describe("ToolCode check-in integration", () => {
     const originalSignal = new AbortController().signal
     const signal = new AbortController().signal
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: "https://provided.example",
       auth: {
         authType: AuthTypeEnum.AccessToken,
@@ -150,10 +152,10 @@ describe("ToolCode check-in integration", () => {
       signal,
       observedAt: 200,
     })
-    expect(fetchToolcodeDailyCheckInStatus).toHaveBeenCalledWith({
-      ...request,
-      abortSignal: signal,
-    })
+    expect(fetchToolcodeDailyCheckInStatus).toHaveBeenCalledWith(
+      { ...request, abortSignal: signal },
+      undefined,
+    )
     expect(request.abortSignal).toBe(originalSignal)
   })
 
@@ -248,6 +250,18 @@ describe("ToolCode check-in integration", () => {
     })
     expect(result.status).toBe(CHECKIN_RESULT_STATUS.SUCCESS)
     expect(result).not.toHaveProperty("reward")
+    expect(result.awards).toMatchObject([
+      {
+        asset: { kind: "quota", id: "toolcode:https://toolcode.top:points" },
+        amount: { status: "known", value: "10" },
+        fulfillment: "credited",
+      },
+      {
+        asset: { kind: "unknown" },
+        amount: { status: "known", value: "0" },
+        validity: { kind: "unknown" },
+      },
+    ])
   })
   it("marks a dispatched malformed or lost response uncertain", async () => {
     const mutationLifecycle = createAutoCheckinMutationLifecycle()

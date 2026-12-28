@@ -11,6 +11,13 @@
 export const I18NEXT_LANGUAGE_STORAGE_KEY = "all-api-hub-i18nextLng"
 export const LINKED_CHANNEL_CLEANUP_STORAGE_KEY = "linkedChannelCleanupTasks"
 export const AIMLAPI_ONBOARDING_STORAGE_KEY = "aimlapiConnectionCredentials_v1"
+/** Non-secret issuance markers prevent duplicate PAT creation after response loss. */
+export const NEW_API_TOKEN_ISSUANCE_KEY_PREFIX = "newApiTokenIssuance:"
+/** Public fingerprint data shared by the extension pages and background worker. */
+export const FINGERPRINT_DATABASE_NAME = "all-api-hub-model-fingerprints"
+/** Extension-owned non-exportable Sub2API panel keys, scoped by target origin. */
+export const SUB2API_PANEL_PROOF_DATABASE_NAME =
+  "all-api-hub-sub2api-panel-proof-v2"
 /**
  * Browser session that currently owns the extension's temporary pages.
  *
@@ -20,9 +27,34 @@ export const AIMLAPI_ONBOARDING_STORAGE_KEY = "aimlapiConnectionCredentials_v1"
  */
 export const INTERNAL_TAB_BROWSER_SESSION_STORAGE_KEY =
   "internalBrowsingBrowserSession_v1"
+/** Ownership markers retained until temporary-page reclamation completes. */
+export const INTERNAL_TAB_STORAGE_KEY_PREFIX = "internalBrowsingTab:"
+
+export const sub2ApiRefreshLockName = (id: string) =>
+  `all-api-hub:sub2api-refresh:${id}`
 
 export const STORAGE_LOCKS = {
+  /** Excludes a resumed add job while another workflow provisions the same account. */
+  ACCOUNT_KEY_PROVISIONING: "all-api-hub:account-key-provisioning",
+  /** Serialize account pricing writes and invalidations of the shared map. */
+  MODEL_PRICING_CACHE: "all-api-hub:model-pricing-cache",
+  /** Shares creation of the developer bridge installation identifier. */
+  DEV_BRIDGE_INSTALLATION: "all-api-hub:dev-bridge-installation",
+  /** Shares one snapshot key across concurrent developer bridge publications. */
+  DEV_BRIDGE_SNAPSHOT: "all-api-hub:dev-bridge-snapshot",
+  /** Serializes raw developer bridge grant updates across extension contexts. */
+  DEV_BRIDGE_RAW_SESSION: "all-api-hub:dev-bridge-raw-session",
+  /** Serializes explicit data cleanup operations in development builds. */
+  DEV_DATA_CLEANUP: "all-api-hub:dev-data-cleanup",
+  LOGIN_PROVIDER_EVIDENCE: "all-api-hub:login-provider-evidence",
+  /** Serializes Sub2API token rotation and login recovery across contexts. */
+  SUB2API_SESSION_AUTH: "all-api-hub:sub2api-session-auth",
+  /** Serializes rotation of the ambient Refable console cookie. */
+  REFABLE_SESSION_REFRESH: "all-api-hub:refable-session-refresh",
+  /** Serializes account login recovery across extension contexts. */
+  ACCOUNT_CREDENTIAL_RECOVERY: "all-api-hub:account-credential-recovery",
   AIMLAPI_ONBOARDING: "all-api-hub:aimlapi-onboarding",
+  NEW_API_TOKEN_ISSUANCE: "all-api-hub:new-api-token-issuance",
   /** Serializes sponsor creation handoffs between popup and side panels. */
   SPONSOR_WORKFLOW: "all-api-hub:sponsor-workflow",
   AI_RESOURCE_CENTER: "all-api-hub:ai-resource-center",
@@ -82,6 +114,9 @@ export const STORAGE_LOCKS = {
    * analytics preferences and cadence state.
    */
   PRODUCT_ANALYTICS: "all-api-hub:product-analytics",
+  /** Session-only diagnostic admission; never nest the analytics state lock. */
+  PRODUCT_ANALYTICS_STORAGE_FAILURE_REPORT:
+    "all-api-hub:product-analytics-storage-failure-report",
   /**
    * Best-effort lock used to serialize the WebDAV auto-sync apply/rollback
    * section itself. Individual storage services still enforce their own
@@ -166,6 +201,8 @@ export const STORAGE_LOCKS = {
 } as const
 
 export const ACCOUNT_STORAGE_KEYS = {
+  /** Local admission clock; backup imports never restore this key. */
+  BALANCE_GENERATION: "accountBalanceRefreshGeneration",
   ACCOUNTS: "site_accounts",
 } as const
 
@@ -205,7 +242,14 @@ export const AUTO_CHECKIN_SESSION_STORAGE_KEYS = {
   DAILY_RUN_PERSIST_FAILED_AT: "autoCheckin_dailyRunPersistFailedAt_v1",
 } as const
 
+export const AUTO_CHECKIN_STORAGE_KEYS = {
+  AUTO_CHECKIN_STATUS: "autoCheckin_status",
+} as const
+
 export const PRODUCT_ANALYTICS_SESSION_STORAGE_KEYS = {
+  STORAGE_FAILURE_REPORTED_AT: "productAnalytics_storageFailureReportedAt_v1",
+  SETTINGS_SNAPSHOT_AT: "productAnalytics_settingsSnapshotAt_v1",
+  SITE_ECOSYSTEM_SNAPSHOT_AT: "productAnalytics_siteEcosystemSnapshotAt_v1",
   AUTO_CHECKIN_CONFIG_SNAPSHOT_AT:
     "productAnalytics_autoCheckinConfigSnapshotAt_v1",
 } as const
@@ -216,6 +260,10 @@ const DAILY_BALANCE_HISTORY_STORAGE_KEYS = {
 
 export const API_CREDENTIAL_PROFILES_STORAGE_KEYS = {
   API_CREDENTIAL_PROFILES: "api_credential_profiles",
+  /** Local admission clock; never restored from a credential backup. */
+  TELEMETRY_GENERATION: "api_credential_telemetry_generation",
+  ALLOWANCE_ALERT_STATE: "api_credential_allowance_alert_state_v1",
+  TELEMETRY_BACKOFF: "api_credential_telemetry_backoff_v1",
 } as const
 
 export const CHANNEL_CONFIG_STORAGE_KEYS = {
@@ -231,6 +279,8 @@ export const API_VERIFICATION_HISTORY_STORAGE_KEYS = {
 
 export const WEB_AI_API_CHECK_STORAGE_KEYS = {
   BASE_URL_HISTORY: "webAiApiCheck_baseUrlHistory_v1",
+  CONTEXT_CHECKPOINTS: "webAiApiCheck_contextCheckpoints_v1",
+  NEEDLE_CHECKPOINTS: "webAiApiCheck_needleCheckpoints_v1",
 } as const
 
 export const LDOH_SITE_LOOKUP_STORAGE_KEYS = {
@@ -238,6 +288,8 @@ export const LDOH_SITE_LOOKUP_STORAGE_KEYS = {
 } as const
 
 export const ACCOUNT_KEY_AUTO_PROVISIONING_STORAGE_KEYS = {
+  ADD_JOBS: "accountKeyProvisioning_jobs",
+  ADD_SECRET_PREFIX: "accountKeyProvisioning_secret:",
   REPAIR_PROGRESS: "accountKeyRepair_progress",
   REPAIR_CREATED_RUNTIME_SECRETS: "accountKeyRepair_createdRuntimeSecrets_v1",
 } as const

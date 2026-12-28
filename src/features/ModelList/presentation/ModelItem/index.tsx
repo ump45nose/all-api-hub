@@ -1,54 +1,74 @@
-import { Copy } from "lucide-react"
-import { useEffect, useRef, useState } from "react"
+import { isEqual } from "lodash-es"
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react"
 import { useTranslation } from "react-i18next"
 
-import { WorkflowTransitionIcon } from "~/components/icons/WorkflowTransitionIcon"
-import { Badge, Card, CardContent, IconButton } from "~/components/ui"
+import { Badge, Card, CardContent } from "~/components/ui"
 import type {
   ModelManagementItemSource,
   ModelManagementSourceCapabilities,
 } from "~/features/ModelList/catalog/modelManagementSources"
-import { MODEL_MANAGEMENT_SOURCE_KINDS } from "~/features/ModelList/catalog/modelManagementSources"
-import { formatModelListSourceLabel } from "~/features/ModelList/catalog/sourceLabels"
+import {
+  MODEL_LIST_GROUP_SEMANTICS,
+  MODEL_MANAGEMENT_SOURCE_KINDS,
+} from "~/features/ModelList/catalog/modelManagementSources"
+import { ModelSourceUrlActions } from "~/features/ModelList/catalog/ModelSourceUrlActions"
+import { modelOfferSourceLabel } from "~/features/ModelList/catalog/sourceLabels"
 import { AccountModelGroupSelect } from "~/features/ModelList/groups/AccountModelGroupSelect"
 import {
-  MODEL_GROUP_ACCESS_STATES,
   type ActiveModelGroupContext,
+  type ModelActionGroups,
   type ModelGroupContext,
 } from "~/features/ModelList/groups/groupContext"
-import { formatGroupLabelFromRatios } from "~/features/ModelList/groups/groupLabels"
+import {
+  formatGroupLabelFromRatios,
+  resolveKnownGroupRatio,
+} from "~/features/ModelList/groups/groupLabels"
 import {
   MODEL_LIST_GROUP_SELECTION_SCOPES,
+  type AccountRouteMode,
   type ModelListGroupSelectionScope,
 } from "~/features/ModelList/groups/groupSelectionScopes"
 import { ModelAvailabilityNotice } from "~/features/ModelList/presentation/ModelItem/ModelAvailabilityNotice"
-import { ModelCapabilityBadges } from "~/features/ModelList/presentation/ModelItem/ModelCapabilityBadges"
+import { ModelCapabilityPopover } from "~/features/ModelList/presentation/ModelItem/ModelCapabilityBadges"
+import {
+  ModelGroupQuotes,
+  QUOTE_PARTS,
+} from "~/features/ModelList/presentation/ModelItem/ModelGroupQuotes"
 import { ModelItemDescription } from "~/features/ModelList/presentation/ModelItem/ModelItemDescription"
 import { ModelItemDetails } from "~/features/ModelList/presentation/ModelItem/ModelItemDetails"
-import { ModelItemExpandButton } from "~/features/ModelList/presentation/ModelItem/ModelItemExpandButton"
+import { ModelItemDisclosure } from "~/features/ModelList/presentation/ModelItem/ModelItemDisclosure"
 import { ModelItemHeader } from "~/features/ModelList/presentation/ModelItem/ModelItemHeader"
 import { ModelItemPricing } from "~/features/ModelList/presentation/ModelItem/ModelItemPricing"
 import {
   ModelPresentationDetails,
   ModelPresentationSummary,
 } from "~/features/ModelList/presentation/ModelItem/ModelPresentationFacts"
+import { ModelPricingSchedule } from "~/features/ModelList/presentation/ModelItem/ModelPricingSchedule"
 import { ProviderGroupSelector } from "~/features/ModelList/presentation/ModelItem/ProviderGroupSelector"
+import type {
+  ModelOfferPrice,
+  ReadModelOfferPrices,
+} from "~/features/ModelList/presentation/modelListItems"
+import type { PriceDisplay } from "~/features/ModelList/presentation/priceDisplay"
 import toast from "~/lib/notify"
 import { cn } from "~/lib/utils"
-import { createDisplayAccountRequestContext } from "~/services/accounts/utils/apiServiceRequest"
-import { getSiteTypeCapabilities } from "~/services/apiAdapters/registry"
 import type { ModelListSourceIdentity } from "~/services/modelCatalog/sourceIdentity"
 import { MODEL_LIST_SOURCE_IDENTITY_KINDS } from "~/services/modelCatalog/sourceIdentity"
-import {
-  isModelPriceUnavailable,
-  type ModelPricing,
-} from "~/services/modelList/pricingModel"
-import { CALCULATED_PRICE_KINDS } from "~/services/modelPricing/pricingConstants"
+import type { ModelPricing } from "~/services/modelList/pricingModel"
+import { MODEL_OFFER_SCOPE_KINDS as OFFER_SCOPE } from "~/services/modelPricing/pricingConstants"
+import { hasNativeRequestPrice } from "~/services/models/modelDisplayFacts"
 import type {
   ModelMetadata,
   ResolvedModelVendor,
 } from "~/services/models/modelMetadata/types"
-import { type CalculatedPrice } from "~/services/models/utils/modelPricing"
+import type { CalculatedPrice } from "~/services/models/utils/modelPricing"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_ENTRYPOINTS,
@@ -56,13 +76,21 @@ import {
   PRODUCT_ANALYTICS_SURFACE_IDS,
 } from "~/services/productAnalytics/contracts"
 import type { ApiVerificationHistorySummary } from "~/services/verification/verificationResultHistory"
-import { createTab } from "~/utils/browser/tabs"
 import { isProdBuild } from "~/utils/core/environment"
 import { createLogger } from "~/utils/core/logger"
-import { tryParseUrl } from "~/utils/core/urlParsing"
-import { revealNavigationTarget } from "~/utils/dom/navigationTarget"
+
+import { ModelExternalLink } from "../ModelCardActions"
+import { projectModelCard } from "../modelCardProjection"
+import { usePricePreview } from "../PricePreview"
+import { ModelPublishedPricing } from "./ModelPublishedPricing"
 
 const logger = createLogger("ModelItem")
+const disclosureAnalyticsAction = {
+  featureId: PRODUCT_ANALYTICS_FEATURE_IDS.ModelList,
+  actionId: PRODUCT_ANALYTICS_ACTION_IDS.ToggleModelDetails,
+  surfaceId: PRODUCT_ANALYTICS_SURFACE_IDS.OptionsModelListRowActions,
+  entrypoint: PRODUCT_ANALYTICS_ENTRYPOINTS.Options,
+}
 
 interface ModelItemProps {
   selectedModelGroup?: string
@@ -70,22 +98,30 @@ interface ModelItemProps {
   excludedAccountGroups?: string[]
   onModelGroupChange?: (group: string | undefined) => void
   model: ModelPricing
-  onCatalogChanged?: () => Promise<void>
+  onSaveProviderGroup?: (group: string) => Promise<void>
   resolvedVendor: ResolvedModelVendor
   modelMetadata?: ModelMetadata
   calculatedPrice: CalculatedPrice
-  exchangeRate: number
-  showRealPrice: boolean
+  exchangeRate?: number
+  priceDisplay?: PriceDisplay
   showEndpointTypes: boolean
   groupRatios: Record<string, number>
   groupContext: ModelGroupContext
   activeGroupContext: ActiveModelGroupContext
   effectiveGroup?: string
+  effectiveOffer?: ModelOfferPrice["offer"]
+  readOfferPrices?: ReadModelOfferPrices
+  offerGroupCandidates?: string[]
+  referenceOfferIds?: string[]
   onGroupClick?: (group: string) => void
   showsOptimalGroup?: boolean
   groupSelectionScope?: ModelListGroupSelectionScope
   isGroupSelectionInteractive?: boolean
   source: ModelManagementItemSource
+  isSelectedAccountRow?: boolean
+  isPriceComparisonActive?: boolean
+  showSourceHost?: boolean
+  isAccountFilterActive?: boolean
   sourceIdentity?: ModelListSourceIdentity
   isProviderCatalogFallback?: boolean
   displayCapabilities?: ModelManagementSourceCapabilities
@@ -96,12 +132,13 @@ interface ModelItemProps {
   onVerifyModel?: (
     source: ModelManagementItemSource,
     modelId: string,
-    modelEnableGroups?: string[],
+    groups?: ModelActionGroups,
     supportedEndpointTypes?: string[],
   ) => void
   onVerifyCliSupport?: (
     source: ModelManagementItemSource,
     modelId: string,
+    groups?: ModelActionGroups,
   ) => void
   onOpenModelKeyDialog?: (
     account: Extract<
@@ -109,8 +146,9 @@ interface ModelItemProps {
       { kind: typeof MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT }
     >["account"],
     modelId: string,
-    modelEnableGroups?: string[],
+    groups?: ModelActionGroups,
   ) => void
+  referenceExpansion?: { expanded: boolean; onExpand: () => void }
   isExpanded?: boolean
   onToggleExpand?: () => void
 }
@@ -119,27 +157,132 @@ interface ModelItemProps {
  * Renders a single model row with pricing, availability, and expandable details.
  */
 export default function ModelItem(props: ModelItemProps) {
+  const committedProps = useRef(props)
+  useLayoutEffect(() => {
+    committedProps.current = props
+  }, [props])
+  // Catalog projections recreate equal row data and callbacks as other accounts
+  // load. Keep action delegates stable, but read their latest committed target.
+  // The memoized content still compares every data prop and action's presence.
+  const actions = useMemo<
+    Required<
+      Pick<
+        ModelItemProps,
+        | "onModelGroupChange"
+        | "onSaveProviderGroup"
+        | "onGroupClick"
+        | "onFilterAccount"
+        | "onVerifyModel"
+        | "onVerifyCliSupport"
+        | "onOpenModelKeyDialog"
+        | "onToggleExpand"
+      >
+    >
+  >(
+    () => ({
+      onModelGroupChange: (...args) =>
+        committedProps.current.onModelGroupChange?.(...args),
+      onSaveProviderGroup: async (group) => {
+        await committedProps.current.onSaveProviderGroup?.(group)
+      },
+      onGroupClick: (...args) => committedProps.current.onGroupClick?.(...args),
+      onFilterAccount: (...args) =>
+        committedProps.current.onFilterAccount?.(...args),
+      onVerifyModel: (...args) =>
+        committedProps.current.onVerifyModel?.(...args),
+      onVerifyCliSupport: (...args) =>
+        committedProps.current.onVerifyCliSupport?.(...args),
+      onOpenModelKeyDialog: (...args) =>
+        committedProps.current.onOpenModelKeyDialog?.(...args),
+      onToggleExpand: () => committedProps.current.onToggleExpand?.(),
+    }),
+    [],
+  )
+
+  return (
+    <ModelItemContent
+      {...props}
+      onModelGroupChange={
+        props.onModelGroupChange && actions.onModelGroupChange
+      }
+      onSaveProviderGroup={
+        props.onSaveProviderGroup && actions.onSaveProviderGroup
+      }
+      onGroupClick={props.onGroupClick && actions.onGroupClick}
+      onFilterAccount={props.onFilterAccount && actions.onFilterAccount}
+      onVerifyModel={props.onVerifyModel && actions.onVerifyModel}
+      onVerifyCliSupport={
+        props.onVerifyCliSupport && actions.onVerifyCliSupport
+      }
+      onOpenModelKeyDialog={
+        props.onOpenModelKeyDialog && actions.onOpenModelKeyDialog
+      }
+      onToggleExpand={props.onToggleExpand && actions.onToggleExpand}
+    />
+  )
+}
+
+const ModelItemContent = memo(function ModelItemContent(props: ModelItemProps) {
+  const clock = usePricePreview()
   const {
-    model,
-    onCatalogChanged,
+    current,
+    providerGroup,
+    selection,
+    summary,
+    verification,
+    quotes,
+    reference,
+    sections,
+    access: {
+      groupPriceNotice,
+      availabilityUnknown,
+      candidateOnly,
+      showGroupDetails,
+      hasKnownNoUsableGroup,
+      isAvailableForUser,
+    },
+  } = projectModelCard(props, {
+    previewAt: clock?.at,
+    previewing: clock?.preview,
+    showEndpointTypes: props.showEndpointTypes,
+    displayCapabilities: props.displayCapabilities,
+    isSelectedAccountRow: props.isSelectedAccountRow,
+    selectedModelGroup: props.selectedModelGroup,
+    excludedAccountGroups: props.excludedAccountGroups,
+    canSelect: !!props.onModelGroupChange,
+    canFilterGroup:
+      !!props.onGroupClick && props.isGroupSelectionInteractive !== false,
+    canSaveProviderGroup: !!props.onSaveProviderGroup,
+  })
+  const { routeCount, showQuoteRows, hasDetails, canExpand } = sections
+  const { model, calculatedPrice, effectiveGroup, effectiveOffer } = current
+  const {
+    currentGroup: currentQuoteGroup,
+    hasRouteOffer,
+    selectorGroup,
+    canSelect,
+    canReset,
+    fixed,
+  } = selection
+  const {
+    onSaveProviderGroup,
     resolvedVendor,
     modelMetadata,
-    calculatedPrice,
     exchangeRate,
-    showRealPrice,
-    showEndpointTypes,
-    groupRatios,
+    priceDisplay,
+    groupRatios: accountRatios,
     groupContext,
-    activeGroupContext,
-    effectiveGroup,
     onGroupClick,
     showsOptimalGroup = false,
     groupSelectionScope = MODEL_LIST_GROUP_SELECTION_SCOPES.SINGLE_SOURCE,
     isGroupSelectionInteractive = true,
     source,
     sourceIdentity,
+    isSelectedAccountRow = false,
+    isPriceComparisonActive = calculatedPrice.isComparisonActive,
+    showSourceHost = false,
+    isAccountFilterActive = false,
     isProviderCatalogFallback = false,
-    displayCapabilities = source.capabilities,
     isLowestPrice = false,
     isComparisonOffer = false,
     verificationSummary,
@@ -152,8 +295,6 @@ export default function ModelItem(props: ModelItemProps) {
   } = props
   const { t } = useTranslation("modelList")
   const [uncontrolledIsExpanded, setUncontrolledIsExpanded] = useState(false)
-  const detailsRef = useRef<HTMLDivElement>(null)
-  const [calculationRequested, setCalculationRequested] = useState(false)
   const isExpansionControlled =
     controlledIsExpanded !== undefined && onToggleExpand !== undefined
   const hasExpansionPropMismatch =
@@ -161,16 +302,6 @@ export default function ModelItem(props: ModelItemProps) {
   const isExpanded = isExpansionControlled
     ? controlledIsExpanded
     : uncontrolledIsExpanded
-  useEffect(() => {
-    if (calculationRequested && isExpanded && detailsRef.current) {
-      revealNavigationTarget(detailsRef.current, {
-        block: "nearest",
-        focus: true,
-      })
-      setCalculationRequested(false)
-    }
-  }, [calculationRequested, isExpanded])
-
   useEffect(() => {
     if (!hasExpansionPropMismatch || isProdBuild()) {
       return
@@ -199,50 +330,18 @@ export default function ModelItem(props: ModelItemProps) {
       await navigator.clipboard.writeText(model.model_name)
       toast.success(t("messages.modelNameCopied"))
     } catch {
-      toast.error(t("messages.copyFailed"))
+      toast.error(t("common:feedback.copyFailed"))
     }
   }
 
-  const sourceBaseUrl =
-    source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT
-      ? source.account.baseUrl?.trim()
-      : source.profile.baseUrl.trim()
   const isProviderCatalogSource =
     sourceIdentity?.kind === MODEL_LIST_SOURCE_IDENTITY_KINDS.PROVIDER_CATALOG
-  const canUseSourceUrl = !isProviderCatalogSource && Boolean(sourceBaseUrl)
-  const parsedSourceUrl = tryParseUrl(sourceBaseUrl)
-  const canOpenSourceUrl =
-    parsedSourceUrl?.protocol === "http:" ||
-    parsedSourceUrl?.protocol === "https:"
 
-  const handleCopySourceUrl = async () => {
-    if (!sourceBaseUrl) return
-
-    try {
-      await navigator.clipboard.writeText(sourceBaseUrl)
-      toast.success(t("messages.siteUrlCopied"))
-    } catch {
-      toast.error(t("messages.copyFailed"))
-    }
-  }
-
-  const handleOpenSourceUrl = () => {
-    if (!canOpenSourceUrl || !parsedSourceUrl) return
-
-    void createTab(parsedSourceUrl.toString(), true)
-  }
-
-  const sourceLabel = formatModelListSourceLabel(
+  const sourceLabel = modelOfferSourceLabel(
+    t,
     source,
-    {
-      formatProfileLabel: ({ name, host }) =>
-        t("sourceLabels.profileBadge", { name, host }),
-      formatProviderCatalogLabel: ({ providerName }) =>
-        t("sourceLabels.providerCatalogBadge", { provider: providerName }),
-      formatPersonalizedCatalogLabel: ({ accountName }) =>
-        t("sourceLabels.personalizedCatalogBadge", { account: accountName }),
-    },
     sourceIdentity,
+    showSourceHost,
   )
   const handleFilterAccount =
     !isProviderCatalogSource &&
@@ -251,235 +350,371 @@ export default function ModelItem(props: ModelItemProps) {
       ? () => onFilterAccount(source.account.id)
       : undefined
 
-  const effectiveCapabilities: ModelManagementSourceCapabilities = {
-    supportsPricing:
-      source.capabilities.supportsPricing &&
-      displayCapabilities.supportsPricing,
-    supportsGroupFiltering:
-      source.capabilities.supportsGroupFiltering &&
-      displayCapabilities.supportsGroupFiltering,
-    supportsAccountSummary:
-      source.capabilities.supportsAccountSummary &&
-      displayCapabilities.supportsAccountSummary,
-    supportsTokenCompatibility: source.capabilities.supportsTokenCompatibility,
-    supportsCredentialVerification:
-      source.capabilities.supportsCredentialVerification,
-    supportsBatchCredentialVerification:
-      source.capabilities.supportsBatchCredentialVerification,
-    supportsCliVerification: source.capabilities.supportsCliVerification,
-  }
-
-  const showPricing =
-    source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT &&
-    effectiveCapabilities.supportsPricing
-  const hasGroupSemantics =
-    groupContext.accessState !== MODEL_GROUP_ACCESS_STATES.NOT_APPLICABLE
-  const showGroupDetails =
-    source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT &&
-    effectiveCapabilities.supportsGroupFiltering &&
-    hasGroupSemantics
-  const hasPresentationDetails = Boolean(
-    model.presentation?.sections?.some((section) => section.facts.length > 0),
+  const effectiveCapabilities = source.capabilities
+  const hasAccountActions =
+    source.groupSemantics !== MODEL_LIST_GROUP_SEMANTICS.PUBLISHED_CATALOG ||
+    (isProviderCatalogSource && sourceIdentity.hasSelectedAccount === true)
+  // Switchable routes place fallback guidance beside the route list.
+  // Single routes keep it in the header.
+  const usesRouteQuoteLayout =
+    effectiveOffer?.scope.kind === OFFER_SCOPE.ROUTE && !!quotes
+  const routePrice =
+    usesRouteQuoteLayout &&
+    (summary.amount !== null || summary.rates.length > 0)
+      ? summary
+      : undefined
+  const hasRouteSwitches =
+    usesRouteQuoteLayout && canSelect && quotes.groups.length > 1
+  // A manual route stays locked independently of the comparison scenario.
+  const routeMode: AccountRouteMode | undefined =
+    isSelectedAccountRow && hasRouteSwitches
+      ? {
+          browsing: !isPriceComparisonActive,
+          locked: canReset,
+          candidateCount: quotes.groups.length,
+        }
+      : undefined
+  const hasGroupChips =
+    !!quotes && canSelect && !hasRouteOffer && quotes.groups.length > 1
+  const optimalGroup =
+    hasGroupChips &&
+    showsOptimalGroup &&
+    !candidateOnly &&
+    effectiveGroup &&
+    quotes.groups.includes(effectiveGroup)
+      ? {
+          ratio: resolveKnownGroupRatio(effectiveGroup, accountRatios),
+          allAccounts:
+            groupSelectionScope ===
+            MODEL_LIST_GROUP_SELECTION_SCOPES.ALL_ACCOUNTS,
+          lowest: isLowestPrice,
+        }
+      : undefined
+  const groupQuoteProps = quotes
+    ? {
+        ...quotes,
+        groupDisplayNames: model.groupDisplayNames,
+        publishedOffers: model.publishedOffers,
+        currentGroup: currentQuoteGroup,
+        currentOffer: effectiveOffer,
+        currentPrice: routePrice,
+        preview: sections.preview,
+        onSelect: canSelect ? props.onModelGroupChange : undefined,
+        onReset: canReset
+          ? () => props.onModelGroupChange?.(undefined)
+          : undefined,
+        priceDisplay,
+        exchangeRate,
+        showQuickSwitch: true,
+        hasRouteOffer,
+        routeMode,
+        optimalGroup,
+        candidateOnly,
+        isStartingTier: calculatedPrice.isStartingTier,
+        isLowestPrice,
+      }
+    : undefined
+  const detailSourceUrl = isExpanded
+    ? (sections.modelDetails?.quote?.source.url ??
+      (sections.modelDetails?.showPricingDetails
+        ? calculatedPrice.publishedPricing?.source.url
+        : undefined))
+    : undefined
+  const referenceQuoteContent = reference && (
+    <ModelGroupQuotes
+      {...reference}
+      {...props.referenceExpansion}
+      pricingSourceUrl={
+        detailSourceUrl === model.price_metadata?.source_url
+          ? undefined
+          : model.price_metadata?.source_url
+      }
+      priceDisplay={priceDisplay}
+      exchangeRate={exchangeRate}
+    />
   )
-  const hasLegacyDetails =
-    showGroupDetails ||
-    (showEndpointTypes &&
-      (effectiveCapabilities.supportsPricing ||
-        effectiveCapabilities.supportsGroupFiltering)) ||
-    (showPricing && !model.quotaPricing)
-  const canExpand =
-    source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT &&
-    (hasLegacyDetails || hasPresentationDetails)
-
-  const hasRuntimeDiscoveredPricingGap =
-    isModelPriceUnavailable(model) ||
-    calculatedPrice.kind === CALCULATED_PRICE_KINDS.UNAVAILABLE
-  const hasKnownNoUsableGroup =
-    groupContext.accessState === MODEL_GROUP_ACCESS_STATES.KNOWN &&
-    groupContext.usableGroups.length === 0
-  const isAvailableForUser =
-    model.availability?.available === false || hasKnownNoUsableGroup
-      ? false
-      : hasRuntimeDiscoveredPricingGap ||
-          groupContext.accessState === MODEL_GROUP_ACCESS_STATES.UNKNOWN
-        ? true
-        : showGroupDetails
-          ? activeGroupContext.activeUsableGroups.length > 0
-          : true
-  const usableGroupLabels = (
-    props.comparisonGroup === undefined
-      ? groupContext.usableGroups
-      : [props.comparisonGroup]
-  ).map((group) =>
+  const groupRatios =
+    effectiveGroup && current.includedMultiplier !== undefined
+      ? { ...accountRatios, [effectiveGroup]: current.includedMultiplier }
+      : accountRatios
+  const usableGroupLabels = selection.labelGroups.map((group) =>
     formatGroupLabelFromRatios(group, groupRatios, model.groupDisplayNames),
   )
   const [primaryUsableGroupLabel] = usableGroupLabels
   const [switchableGroup] = groupContext.usableGroups
+  const groupTitle = candidateOnly
+    ? t("candidateGroups")
+    : t("currentUsableGroups")
+  const groupDetails =
+    showGroupDetails && usableGroupLabels.length
+      ? `${groupTitle}: ${usableGroupLabels.join(", ")}`
+      : undefined
   const groupSummary =
-    showGroupDetails && primaryUsableGroupLabel
+    !isSelectedAccountRow &&
+    !routeCount &&
+    !sections.bound &&
+    groupDetails &&
+    primaryUsableGroupLabel
       ? {
           label: primaryUsableGroupLabel,
           ...(usableGroupLabels.length > 1
             ? { overflowCount: usableGroupLabels.length - 1 }
             : {}),
-          title: `${t("currentUsableGroups")}: ${usableGroupLabels.join(", ")}`,
+          title: groupDetails,
         }
       : undefined
 
-  const modelActionEnableGroups = hasGroupSemantics
-    ? activeGroupContext.actionGroups
-    : undefined
-
-  const sourceBadge = sourceLabel.label ? (
-    handleFilterAccount ? (
+  const showGroupControl = canSelect && groupContext.usableGroups.length > 0
+  const isScopePair = Boolean(
+    showGroupControl && sourceLabel.compactLabel && !isProviderCatalogSource,
+  )
+  const groupControl = showGroupControl && (
+    <AccountModelGroupSelect
+      segmented={isScopePair}
+      selectedGroup={selectorGroup}
+      routeMode={routeMode}
+      groups={groupContext.usableGroups}
+      excludedGroups={props.excludedAccountGroups ?? []}
+      groupRatios={groupRatios}
+      displayNames={model.groupDisplayNames}
+      selectionKind={hasRouteOffer ? OFFER_SCOPE.ROUTE : OFFER_SCOPE.GROUP}
+      onChange={(selection) =>
+        props.onModelGroupChange?.(
+          selection.kind === OFFER_SCOPE.ROUTE
+            ? selection.route
+            : selection.group,
+        )
+      }
+    />
+  )
+  const sourceContent = !isProviderCatalogSource ? (
+    <ModelSourceUrlActions
+      segmented={isScopePair}
+      source={source}
+      accountFilter={
+        handleFilterAccount
+          ? {
+              label: sourceLabel.compactLabel,
+              active: isAccountFilterActive,
+              onToggle: handleFilterAccount,
+            }
+          : undefined
+      }
+      sourceBadge={
+        !handleFilterAccount && sourceLabel.compactLabel
+          ? {
+              label: sourceLabel.compactLabel,
+              title: sourceLabel.title ?? sourceLabel.label,
+            }
+          : undefined
+      }
+    />
+  ) : sourceLabel.publicCatalogUrl ? (
+    <>
       <Badge
         asChild
         variant="outline"
         size="default"
         className="max-w-full min-w-0"
       >
-        <button
-          type="button"
-          onClick={handleFilterAccount}
-          title={sourceLabel.title ?? sourceLabel.label}
-          aria-label={sourceLabel.label}
-          className="hover:border-theme-300 hover:text-theme-700 dark:hover:border-theme-400 dark:hover:text-theme-300 max-w-full min-w-0 cursor-pointer"
+        <ModelExternalLink
+          href={sourceLabel.publicCatalogUrl}
+          target="_blank"
+          rel="noreferrer noopener"
         >
-          <span className="min-w-0 truncate">{sourceLabel.label}</span>
-        </button>
+          <span className="min-w-0 truncate">{sourceLabel.compactLabel}</span>
+        </ModelExternalLink>
       </Badge>
-    ) : (
-      <Badge
-        variant="outline"
-        size="default"
-        className="max-w-full min-w-0"
-        title={sourceLabel.title ?? sourceLabel.label}
-      >
-        <span className="min-w-0 truncate">{sourceLabel.label}</span>
-      </Badge>
-    )
-  ) : null
-  const sourceUrlActions = canUseSourceUrl ? (
-    <>
-      <IconButton
-        variant="ghost"
-        size="sm"
-        onClick={handleCopySourceUrl}
-        title={t("actions.copySiteUrl")}
-        aria-label={t("actions.copySiteUrl")}
-        className="shrink-0"
-        analyticsAction={
-          source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT
-            ? PRODUCT_ANALYTICS_ACTION_IDS.CopyAccountSiteUrl
-            : PRODUCT_ANALYTICS_ACTION_IDS.CopyBaseUrl
-        }
-      >
-        <Copy className="text-muted-foreground dark:text-secondary-foreground h-3 w-3 sm:h-3.5 sm:w-3.5" />
-      </IconButton>
-      {canOpenSourceUrl ? (
-        <IconButton
-          variant="ghost"
-          size="sm"
-          onClick={handleOpenSourceUrl}
-          title={t("actions.openSite")}
-          aria-label={t("actions.openSite")}
-          className="shrink-0"
-          analyticsAction={
-            source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT
-              ? PRODUCT_ANALYTICS_ACTION_IDS.OpenAccountSite
-              : undefined
-          }
-        >
-          <WorkflowTransitionIcon className="text-muted-foreground dark:text-secondary-foreground h-3 w-3 sm:h-3.5 sm:w-3.5" />
-        </IconButton>
-      ) : null}
+      {isProviderCatalogSource && sourceIdentity.hasSelectedAccount && (
+        <ModelSourceUrlActions source={source} />
+      )}
     </>
+  ) : sourceLabel.compactLabel ? (
+    <Badge
+      variant="outline"
+      size="default"
+      className="shrink-0 whitespace-nowrap"
+      title={sourceLabel.title ?? sourceLabel.label}
+    >
+      <span>{sourceLabel.compactLabel}</span>
+    </Badge>
   ) : null
+
+  const scopeControl = (
+    <div
+      role="group"
+      aria-label={
+        hasRouteOffer
+          ? t("sourceLabels.siteAndRoute")
+          : t("sourceLabels.siteAndGroup")
+      }
+      className="inline-flex h-6.25 max-w-full min-w-0 items-center rounded-full border border-border-strong bg-card"
+    >
+      {sourceContent}
+      <span
+        aria-hidden="true"
+        className="h-3.5 w-px shrink-0 bg-border-strong"
+      />
+      {groupControl}
+    </div>
+  )
+  const showStandalonePricing =
+    !hasRouteSwitches && !(usesRouteQuoteLayout && sections.preview)
+  const inlineRequestPrice =
+    showStandalonePricing && hasNativeRequestPrice(model.presentation)
+  const pricingContent = (!routePrice || sections.preview) && (
+    <div
+      className={usesRouteQuoteLayout ? "model-header-pricing" : "empty:hidden"}
+    >
+      <ModelItemPricing
+        sourceLabel={sourceLabel.label}
+        usesCardDisclosure={canExpand || sections.missingCatalogPrice}
+        model={model}
+        calculatedPrice={calculatedPrice}
+        preview={sections.preview}
+        publishedSchedule={sections.summarySchedule}
+        unitRates={summary.unitRates}
+        exchangeRate={exchangeRate}
+        priceDisplay={priceDisplay}
+        showPricing={sections.showPricingSummary}
+        groupPriceNotice={groupPriceNotice}
+        isAvailableForUser={isAvailableForUser}
+        isLowestPrice={isLowestPrice}
+        effectiveGroup={effectiveGroup}
+        isRouteOffer={hasRouteOffer}
+        groupRatios={groupRatios}
+        showsOptimalGroup={showsOptimalGroup && !candidateOnly && !optimalGroup}
+        groupSelectionScope={groupSelectionScope}
+      />
+    </div>
+  )
+
+  const details = hasDetails && isExpanded && (
+    <div
+      data-testid="model-list-model-details"
+      className={cn(
+        "space-y-density-3",
+        showQuoteRows && "border-t border-border-subtle pt-density-3",
+      )}
+    >
+      {sections.modelDetails && (
+        <ModelItemDetails
+          sourceLabel={sourceLabel.label}
+          model={model}
+          calculatedPrice={calculatedPrice}
+          publishedSchedule={sections.baseSchedule ?? sections.remaining}
+          calculationSchedule={sections.calculationSchedule}
+          exchangeRate={exchangeRate}
+          priceDisplay={priceDisplay}
+          details={sections.modelDetails}
+          groupRatios={groupRatios}
+          effectiveGroup={effectiveGroup}
+          groupTitle={groupTitle}
+          onGroupClick={
+            !fixed && isGroupSelectionInteractive ? onGroupClick : undefined
+          }
+        />
+      )}
+      {model.presentation?.descriptionInDetails && (
+        <ModelItemDescription
+          model={model}
+          isAvailableForUser={isAvailableForUser}
+          full
+        />
+      )}
+      <ModelPresentationDetails presentation={model.presentation} />
+    </div>
+  )
 
   return (
     <Card
       variant={isComparisonOffer ? "ghost" : "interactive"}
       className={cn(
         isComparisonOffer
-          ? "hover:bg-surface-subtle/80 dark:hover:bg-foreground/[0.025] rounded-none border-0 bg-transparent shadow-none transition-colors hover:shadow-none"
+          ? "rounded-none border-0 bg-transparent shadow-none transition-colors hover:bg-surface-subtle/80 hover:shadow-none dark:hover:bg-foreground/[0.025]"
           : isAvailableForUser &&
               "hover:border-theme-300 dark:hover:border-theme-500/50",
         !isAvailableForUser && "bg-surface-subtle dark:bg-card/50",
       )}
     >
-      <CardContent padding="default" spacing="default">
-        <div className="gap-y-density-2 flex min-w-0 flex-wrap items-start gap-x-2">
-          <ModelItemHeader
-            model={model}
-            resolvedVendor={resolvedVendor}
-            isAvailableForUser={isAvailableForUser}
-            handleCopyModelName={handleCopyModelName}
-            showPricingMetadata={showPricing}
-            groupSummary={groupSummary}
-            groupControl={
-              props.onModelGroupChange &&
-              showGroupDetails &&
-              groupContext.usableGroups.length > 0 && (
-                <AccountModelGroupSelect
-                  selectedGroup={props.selectedModelGroup}
-                  groups={groupContext.usableGroups}
-                  excludedGroups={props.excludedAccountGroups ?? []}
-                  groupRatios={groupRatios}
-                  displayNames={model.groupDisplayNames}
-                  onChange={props.onModelGroupChange}
-                />
-              )
-            }
-            verificationSummary={verificationSummary}
-            onOpenKeyDialog={
-              source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT &&
-              effectiveCapabilities.supportsTokenCompatibility &&
-              onOpenModelKeyDialog
-                ? () =>
-                    onOpenModelKeyDialog(
-                      source.account,
-                      model.model_name,
-                      modelActionEnableGroups,
-                    )
-                : undefined
-            }
-            onVerifyApi={
-              effectiveCapabilities.supportsCredentialVerification &&
-              onVerifyModel
-                ? () => {
-                    if (
-                      Array.isArray(model.supported_endpoint_types) &&
-                      model.supported_endpoint_types.length > 0
-                    ) {
-                      onVerifyModel(
-                        source,
-                        model.model_name,
-                        modelActionEnableGroups,
-                        model.supported_endpoint_types,
+      <CardContent padding="default" spacing="none">
+        <div className="flex min-w-0 flex-col gap-3">
+          <div className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-density-2">
+            <ModelItemHeader
+              model={model}
+              resolvedVendor={resolvedVendor}
+              isComparisonOffer={isComparisonOffer}
+              isAvailableForUser={isAvailableForUser}
+              handleCopyModelName={handleCopyModelName}
+              groupSummary={groupSummary}
+              capabilityControl={
+                <ModelCapabilityPopover modelMetadata={modelMetadata} />
+              }
+              groupControl={
+                isScopePair ? (
+                  hasRouteSwitches ? (
+                    <div className="flex min-w-0 flex-1">{scopeControl}</div>
+                  ) : (
+                    scopeControl
+                  )
+                ) : (
+                  groupControl || undefined
+                )
+              }
+              verificationSummary={verificationSummary}
+              onOpenKeyDialog={
+                source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT &&
+                hasAccountActions &&
+                effectiveCapabilities.supportsTokenCompatibility &&
+                onOpenModelKeyDialog
+                  ? () =>
+                      onOpenModelKeyDialog(
+                        source.account,
+                        verification.modelId,
+                        verification.groups,
                       )
-                    } else {
-                      onVerifyModel(
-                        source,
-                        model.model_name,
-                        modelActionEnableGroups,
-                      )
+                  : undefined
+              }
+              onVerifyApi={
+                hasAccountActions &&
+                effectiveCapabilities.supportsCredentialVerification &&
+                onVerifyModel
+                  ? () => {
+                      if (
+                        Array.isArray(verification.endpoints) &&
+                        verification.endpoints.length > 0
+                      ) {
+                        onVerifyModel(
+                          source,
+                          verification.modelId,
+                          verification.groups,
+                          verification.endpoints,
+                        )
+                      } else {
+                        onVerifyModel(
+                          source,
+                          verification.modelId,
+                          verification.groups,
+                        )
+                      }
                     }
-                  }
-                : undefined
-            }
-            onVerifyCliSupport={
-              effectiveCapabilities.supportsCliVerification &&
-              onVerifyCliSupport
-                ? () => onVerifyCliSupport(source, model.model_name)
-                : undefined
-            }
-            trailingContent={
-              sourceBadge ||
-              sourceUrlActions ||
-              canExpand ||
-              isProviderCatalogFallback ? (
+                  : undefined
+              }
+              onVerifyCliSupport={
+                hasAccountActions &&
+                effectiveCapabilities.supportsCliVerification &&
+                onVerifyCliSupport
+                  ? () =>
+                      onVerifyCliSupport(
+                        source,
+                        verification.modelId,
+                        verification.groups,
+                      )
+                  : undefined
+              }
+              trailingContent={
                 <>
-                  {sourceBadge}
+                  {!isScopePair && sourceContent}
                   {isProviderCatalogFallback && (
                     <Badge
                       variant="warning"
@@ -488,142 +723,122 @@ export default function ModelItem(props: ModelItemProps) {
                       {t("providerCatalogFallbackNotice.badge")}
                     </Badge>
                   )}
-                  {sourceUrlActions}
-                  {canExpand && (
-                    <ModelItemExpandButton
-                      isExpanded={isExpanded}
-                      onToggleExpand={handleToggleExpand}
-                      analyticsAction={{
-                        featureId: PRODUCT_ANALYTICS_FEATURE_IDS.ModelList,
-                        actionId:
-                          PRODUCT_ANALYTICS_ACTION_IDS.ToggleModelDetails,
-                        surfaceId:
-                          PRODUCT_ANALYTICS_SURFACE_IDS.OptionsModelListRowActions,
-                        entrypoint: PRODUCT_ANALYTICS_ENTRYPOINTS.Options,
-                      }}
-                    />
-                  )}
                 </>
-              ) : undefined
-            }
-          />
-        </div>
-        <ModelAvailabilityNotice
-          availability={model.availability}
-          unavailable={!isAvailableForUser}
-          unknown={
-            model.availability?.available === null ||
-            groupContext.accessState === MODEL_GROUP_ACCESS_STATES.UNKNOWN
-          }
-          groupHint={
-            showGroupDetails && !isAvailableForUser
-              ? hasKnownNoUsableGroup || !switchableGroup
-                ? t("noUsableGroupsForModel")
-                : t("clickSwitchGroup", {
-                    group: formatGroupLabelFromRatios(
-                      switchableGroup,
-                      groupRatios,
-                    ),
-                  })
-              : undefined
-          }
-          groupDetails={
-            showGroupDetails &&
-            !hasKnownNoUsableGroup &&
-            usableGroupLabels.length > 0
-              ? `${t("currentUsableGroups")}: ${usableGroupLabels.join(", ")}`
-              : undefined
-          }
-        />
-        <ModelItemDescription
-          model={model}
-          isAvailableForUser={isAvailableForUser}
-        />
-        <ModelPresentationSummary presentation={model.presentation} />
-        {model.providerGroup &&
-          source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT &&
-          getSiteTypeCapabilities(source.account.siteType).account?.modelPricing
-            ?.updateGroup && (
-            <ProviderGroupSelector
-              key={`${source.account.id}:${model.model_name}`}
-              group={model.providerGroup}
-              onSave={async (group) => {
-                const capability = getSiteTypeCapabilities(
-                  source.account.siteType,
-                ).account?.modelPricing
-                if (!capability?.updateGroup) return
-                await capability.updateGroup(
-                  createDisplayAccountRequestContext(source.account).request,
-                  model.model_name,
-                  group,
-                )
-                await onCatalogChanged?.()
-              }}
-            />
-          )}
-
-        <div className="gap-y-density-2 flex min-w-0 flex-col gap-x-2 sm:flex-row sm:items-end sm:justify-between">
-          <div className="min-w-0 flex-1">
-            <ModelItemPricing
-              sourceLabel={sourceLabel.label}
-              onShowDetails={
-                canExpand && hasLegacyDetails
-                  ? () => {
-                      setCalculationRequested(true)
-                      if (!isExpanded) handleToggleExpand()
-                    }
-                  : undefined
               }
-              model={model}
-              calculatedPrice={calculatedPrice}
-              exchangeRate={exchangeRate}
-              showRealPrice={showRealPrice}
-              showPricing={showPricing}
-              isAvailableForUser={isAvailableForUser}
-              isLowestPrice={isLowestPrice}
-              effectiveGroup={effectiveGroup}
-              groupRatios={groupRatios}
-              showsOptimalGroup={showsOptimalGroup}
-              groupSelectionScope={groupSelectionScope}
             />
           </div>
-          <ModelCapabilityBadges
-            modelMetadata={modelMetadata}
-            className="mt-density-1 sm:ml-auto sm:max-w-[48%]"
+          <ModelAvailabilityNotice
+            availability={model.availability}
+            unavailable={!isAvailableForUser}
+            unknown={availabilityUnknown}
+            groupHint={
+              showGroupDetails && !isAvailableForUser
+                ? hasKnownNoUsableGroup || !switchableGroup
+                  ? t("noUsableGroupsForModel")
+                  : t("clickSwitchGroup", {
+                      group: formatGroupLabelFromRatios(
+                        switchableGroup,
+                        groupRatios,
+                      ),
+                    })
+                : undefined
+            }
+            groupDetails={
+              hasGroupChips && quotes.groups.length === usableGroupLabels.length
+                ? undefined
+                : groupDetails
+            }
           />
-        </div>
+          {!model.presentation?.descriptionInDetails && (
+            <ModelItemDescription
+              model={model}
+              isAvailableForUser={isAvailableForUser}
+            />
+          )}
+          {inlineRequestPrice ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-density-1">
+              <ModelPresentationSummary presentation={model.presentation} />
+              {pricingContent}
+            </div>
+          ) : (
+            <ModelPresentationSummary presentation={model.presentation} />
+          )}
+          {providerGroup &&
+            source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT &&
+            onSaveProviderGroup && (
+              <ProviderGroupSelector
+                key={`${source.account.id}:${model.model_name}`}
+                group={providerGroup}
+                onSave={onSaveProviderGroup}
+              />
+            )}
 
-        {canExpand &&
-          isExpanded &&
-          source.kind === MODEL_MANAGEMENT_SOURCE_KINDS.ACCOUNT && (
-            <div
-              ref={detailsRef}
-              tabIndex={-1}
-              className="dark:border-border pt-density-4 border-t"
-            >
-              <div className="space-y-density-4">
-                {hasLegacyDetails && (
-                  <ModelItemDetails
-                    sourceLabel={sourceLabel.label}
-                    model={model}
-                    calculatedPrice={calculatedPrice}
-                    exchangeRate={exchangeRate}
-                    showEndpointTypes={showEndpointTypes}
-                    groupRatios={groupRatios}
-                    groupContext={groupContext}
-                    effectiveGroup={effectiveGroup}
-                    showGroupDetails={showGroupDetails}
-                    showPricingDetails={showPricing && !model.quotaPricing}
-                    onGroupClick={
-                      isGroupSelectionInteractive ? onGroupClick : undefined
-                    }
-                  />
-                )}
-                <ModelPresentationDetails presentation={model.presentation} />
-              </div>
+          {showStandalonePricing && !inlineRequestPrice && pricingContent}
+          {groupQuoteProps && (
+            <ModelGroupQuotes
+              {...groupQuoteProps}
+              fallbackPricing={
+                (hasRouteSwitches || !!sections.preview) && pricingContent
+              }
+              part={QUOTE_PARTS.SUMMARY}
+              expanded={isExpanded}
+            />
+          )}
+          {sections.comparisonPreview && (
+            <div className="min-w-0 space-y-density-1 border-t border-border-subtle pt-density-2">
+              <p className="text-xs text-muted-foreground">
+                {t("scenario.publishedPrices")}
+              </p>
+              <ModelPublishedPricing
+                pricing={
+                  calculatedPrice.publishedPricing ?? {
+                    source: calculatedPrice.quote!.source,
+                    schedule: summary.schedule,
+                  }
+                }
+                schedule={sections.summarySchedule}
+                preview={sections.comparisonPreview}
+                priceDisplay={priceDisplay}
+                exchangeRate={exchangeRate}
+                isAvailableForUser={isAvailableForUser}
+                tiersDisplayedInDrawer
+              />
             </div>
           )}
+          {referenceQuoteContent}
+        </div>
       </CardContent>
+      {canExpand && (
+        <ModelItemDisclosure
+          isExpanded={isExpanded}
+          routeCount={routeCount}
+          groupCount={sections.groupCount}
+          bound={sections.bound}
+          specs={sections.specs}
+          analyticsAction={disclosureAnalyticsAction}
+          onToggle={handleToggleExpand}
+        >
+          {groupQuoteProps && showQuoteRows && (
+            <ModelGroupQuotes
+              {...groupQuoteProps}
+              part={QUOTE_PARTS.ROWS}
+              expanded
+              selectedRouteDetails={sections.selectedRouteDetails}
+              showRouteList={sections.showRouteList}
+              route={sections.route}
+              pricingSourceUrl={sections.route?.source?.url}
+            />
+          )}
+          {sections.boundSource && (
+            <ModelPricingSchedule
+              schedule={[]}
+              source={sections.boundSource}
+              sourceLabel={sourceLabel.label}
+            />
+          )}
+          {details}
+        </ModelItemDisclosure>
+      )}
     </Card>
   )
-}
+}, isEqual)

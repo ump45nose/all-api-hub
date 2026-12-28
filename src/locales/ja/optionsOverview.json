@@ -19,6 +19,7 @@
       "addAccount": "アカウントを追加",
       "addProfile": "API 認証情報を追加",
       "editAccount": "アカウントを編集",
+      "filterUnknown": "未認識で絞り込む",
       "fixAccount": "アカウントを修正",
       "handleCheckIn": "チェックインを処理",
       "manageAccounts": "アカウントを管理",
@@ -76,8 +77,12 @@
       "title": "{{name}} のサイト種別が正しくない可能性があります"
     },
     "siteTypeUnknown": {
-      "description": "自動チェックインでこのサイトのプロトコルを判定できません。アカウントを編集して正しいサイト種別を選択するか、自動検出を再実行してください。",
-      "title": "{{name}} のサイト種別が不明です"
+      "description": "自動チェックインは有効ですが、プロトコルを判別できません。他の機能にも影響する場合があります。種別を再検出するか手動で選択してください。",
+      "info": "互換モードで保存済みです。キー管理やモデル一覧が使えない場合があります。再検出するか手動で選択してください。",
+      "title": "{{name}} のサイト種別が未認識です"
+    },
+    "siteTypeUnknownGroup": {
+      "title_other": "{{count}} 件のアカウントでサイト種別が未認識です"
     },
     "sortHint": "影響度順",
     "summary_other": "{{count}} 件の未処理",
@@ -301,15 +306,6 @@
     }
   },
   "title": "概要",
-  "todayMetricAvailability": {
-    "coverage": "完全 {{complete}}・一部 {{partial}}・対象 {{eligible}}",
-    "coverageWithRefresh": "完全 {{complete}}・一部 {{partial}}・更新待ち {{refresh}}・対象 {{eligible}}",
-    "includesPendingRefresh": "更新待ちを含む",
-    "partial": "一部の日次統計",
-    "pendingRefresh": "更新待ち",
-    "pendingRefreshHelp": "今日の統計はまだ確認されていません。アカウント一覧で対象のアカウントを更新してください。",
-    "unavailable": "利用不可"
-  },
   "unifiedApiGuidance": {
     "actions": {
       "addAccount": "アカウントを追加",
@@ -379,14 +375,48 @@
   },
   "usage": {
     "activityMix": "最近の傾向",
+    "allSitesNoUsage_one": "{{count}} 件のサイトで使用量がありません。詳細を表示",
+    "allSitesNoUsage_other": "{{count}} 件のサイトで使用量がありません。詳細を表示",
     "empty": {
       "description": "リクエストを送信するか利用履歴を同期すると、今日のリクエスト、Token、消費量、直近 7 日間の傾向がここに自動でまとまります。",
       "title": "利用記録はまだありません"
     },
+    "hideAllSites": "サイトの詳細を閉じる",
+    "hotspot": {
+      "details_one": "{{count}} 件のサイト",
+      "details_other": "{{count}} 件のサイト",
+      "leader": "最多",
+      "noUsage": "使用量の報告はありません",
+      "noUsageWithExceptions_one": "{{count}} 件のサイトで使用量がありません",
+      "noUsageWithExceptions_other": "{{count}} 件のサイトで使用量がありません",
+      "pendingRefresh": "更新待ち {{number}} 件",
+      "requestFailed": "取得失敗 {{number}} 件"
+    },
     "noRecentActivity": "最近の利用記録はありません。",
+    "noSiteDayUsage": "サイト日次の使用量はありません",
+    "noSiteSearchResults": "一致するサイトはありません",
+    "providerReportingDay": "プロバイダーの集計日",
+    "referenceCostExplanation": "基準通貨での推定です。プロバイダーの報告額とは異なる場合があります。",
     "requestShare": "リクエスト比率",
+    "searchSites": "サイトまたはアカウントを検索",
     "sevenDayRequests": "7日間のリクエスト",
     "sevenDayTokens": "7日間のトークン",
+    "showAllSites_one": "{{count}} 件のサイトを表示",
+    "showAllSites_other": "{{count}} 件のサイトをすべて表示",
+    "showZeroSites_one": "使用量がゼロのサイトを表示（{{count}}）",
+    "showZeroSites_other": "使用量がゼロのサイトを表示（{{count}}）",
+    "siteDay": "サイト基準日の使用量",
+    "siteDayFocus": "注目サイトの使用量",
+    "siteGroups": {
+      "active": "使用あり {{number}}",
+      "activeHeading": "利用のあるサイト",
+      "all": "すべて {{number}}",
+      "label": "サイトグループ",
+      "unknown": "データなし {{number}}",
+      "unknownHeading": "利用可能なデータなし",
+      "zero": "使用量ゼロ {{number}}",
+      "zeroHeading": "使用量ゼロ"
+    },
     "todayCost": "今日の消費",
     "todayRequests": "今日のリクエスト",
     "todayShare": "直近7日間に占める今日の割合",

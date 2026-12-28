@@ -24,14 +24,22 @@ class AccountQueries {
     return accountConfigStore.readAccounts()
   }
 
+  /** Return the accounts and their saved layout from the same storage read. */
+  async getAccountsWithOrderOrThrow() {
+    const { accounts, orderedAccountIds } =
+      await accountConfigStore.readMigratedEnvelope()
+    return { accounts, orderedAccountIds }
+  }
+
   async getEnabledAccounts(): Promise<SiteAccount[]> {
     return (await this.getAllAccounts()).filter((account) => !account.disabled)
   }
 
-  async getAccountById(id: string): Promise<SiteAccount | null> {
-    return (
-      (await this.getAllAccounts()).find((account) => account.id === id) || null
-    )
+  async getAccountById(
+    id: string,
+    readAccounts = () => this.getAllAccounts(),
+  ): Promise<SiteAccount | null> {
+    return (await readAccounts()).find((account) => account.id === id) || null
   }
 
   async getAccountByBaseUrlAndUserId(
@@ -62,10 +70,10 @@ class AccountQueries {
         })
         return Boolean(
           requestedOriginKey &&
-            normalizeAccountSiteProfileUrlForOriginKey({
-              siteType: candidate.site_type,
-              url: candidate.site_url,
-            }) === requestedOriginKey,
+          normalizeAccountSiteProfileUrlForOriginKey({
+            siteType: candidate.site_type,
+            url: candidate.site_url,
+          }) === requestedOriginKey,
         )
       })
 

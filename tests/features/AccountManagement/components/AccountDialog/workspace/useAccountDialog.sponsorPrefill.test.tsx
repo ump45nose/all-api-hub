@@ -2,6 +2,7 @@ import type { ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import { DIALOG_MODES } from "~/constants/dialogModes"
+import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { SITE_TYPES } from "~/constants/siteType"
 import {
   ACCOUNT_DIALOG_FORM_SOURCES,
@@ -10,7 +11,10 @@ import {
 } from "~/features/AccountManagement/components/AccountDialog/models"
 import { useAccountDialog } from "~/features/AccountManagement/components/AccountDialog/workspace/useAccountDialog"
 import { BOOKMARK_IMPORT_ADD_ACCOUNT_PREFILL_SOURCE } from "~/features/AccountManagement/sponsors/types"
+import { AutoDetectErrorType } from "~/services/accounts/utils/autoDetectUtils"
 import { AuthTypeEnum } from "~/types"
+import { sendRuntimeMessage } from "~/utils/browser/runtimeMessages"
+import { isRecord } from "~/utils/core/object"
 import { buildDisplaySiteData } from "~~/tests/test-utils/factories"
 import { testI18n } from "~~/tests/test-utils/i18n"
 import { act, renderHook, waitFor } from "~~/tests/test-utils/render"
@@ -70,6 +74,89 @@ vi.mock("~/utils/browser/runtimeMessages", async (importOriginal) => {
 })
 
 describe("useAccountDialog sponsor prefill", () => {
+  it.each([DIALOG_MODES.ADD, DIALOG_MODES.EDIT])(
+    "continues a carried Cookie recovery once and retains the unsaved %s draft",
+    async (mode) => {
+      vi.mocked(sendRuntimeMessage).mockImplementation(async (message) => {
+        if (
+          isRecord(message) &&
+          message.action === RuntimeActionIds.AccountDialogRecoverCookieSession
+        )
+          return {
+            status: "authenticated",
+            identity: "42",
+            credential: { cookie: "session=fresh" },
+          }
+        return undefined
+      })
+      const recoveryState = {
+        recoveryAction: "cookie" as const,
+        ...(mode === DIALOG_MODES.EDIT
+          ? { accountId: "recovered-account" }
+          : {}),
+        url: "https://anyrouter.example.com",
+        draft: {
+          ...createEmptyAccountDialogDraft(SITE_TYPES.ANYROUTER),
+          authType: AuthTypeEnum.Cookie,
+          userId: "42",
+          notes: "unsaved notes",
+          cookieAuthSessionCookie: "session=expired",
+          login: {
+            methodId: "password",
+            credentials: { username: "member", password: "unsaved-password" },
+            automaticRecovery: false,
+          },
+          loginChanged: true,
+        },
+        checkInSelectionChanged: false,
+        checkInDiscoveryBaseSelection: null,
+      }
+      const { result, rerender } = renderAccountDialogHook({
+        mode,
+        ...(mode === DIALOG_MODES.EDIT
+          ? {
+              account: buildDisplaySiteData({
+                id: "recovered-account",
+                siteType: SITE_TYPES.ANYROUTER,
+              }),
+            }
+          : {}),
+        isOpen: true,
+        onClose: vi.fn(),
+        recoveryState,
+      })
+      await waitFor(() =>
+        expect(result.current.state.cookieAuthSessionCookie).toBe(
+          "session=fresh",
+        ),
+      )
+      expect(result.current.state.draft).toMatchObject({
+        ...recoveryState.draft,
+        cookieAuthSessionCookie: "session=fresh",
+      })
+      expect(result.current.state.detectionError).toBeNull()
+      expect(result.current.state.cookieRecoveryState?.accountId).toBe(
+        recoveryState.accountId,
+      )
+      rerender()
+      const requests = vi
+        .mocked(sendRuntimeMessage)
+        .mock.calls.filter(
+          ([message]) =>
+            isRecord(message) &&
+            message.action ===
+              RuntimeActionIds.AccountDialogRecoverCookieSession,
+        )
+      expect(requests).toHaveLength(1)
+      expect(requests[0]?.[0]).toMatchObject({
+        account: {
+          site_url: recoveryState.url,
+          account_info: { id: "42" },
+          login: recoveryState.draft.login,
+        },
+      })
+    },
+  )
   const renderAccountDialogHook = (
     props: Parameters<typeof useAccountDialog>[0],
   ) =>
@@ -123,7 +210,7 @@ describe("useAccountDialog sponsor prefill", () => {
   })
 
   it.each([DIALOG_MODES.ADD, DIALOG_MODES.EDIT])(
-    "resumes %s token recovery without replacing the carried form with the active tab",
+    "resumes %s token recovery with the carried token and no synthetic detection error",
     async (mode) => {
       const account =
         mode === DIALOG_MODES.EDIT
@@ -163,9 +250,7 @@ describe("useAccountDialog sponsor prefill", () => {
         )
         expect(result.current.state.url).toBe(recoveryState.url)
         expect(result.current.state.draft).toEqual(recoveryState.draft)
-        expect(result.current.state.detectionError?.type).toBe(
-          "access_token_verification_required",
-        )
+        expect(result.current.state.detectionError).toBeNull()
       })
       expect(result.current.state.showAccessToken).toBe(false)
       expect(result.current.state.formSource).toBe(
@@ -173,9 +258,40 @@ describe("useAccountDialog sponsor prefill", () => {
           ? ACCOUNT_DIALOG_FORM_SOURCES.EXISTING_ACCOUNT
           : ACCOUNT_DIALOG_FORM_SOURCES.MANUAL,
       )
-      expect(result.current.state.tokenRecoveryState).toEqual(recoveryState)
+      expect(result.current.state.tokenRecoveryState).toMatchObject(
+        recoveryState,
+      )
     },
   )
+
+  it("restores the original detection error with token recovery", async () => {
+    const detectionError = {
+      type: AutoDetectErrorType.SERVER_ERROR,
+      message: "Server error. Please try again later",
+    }
+    const { result } = renderAccountDialogHook({
+      mode: DIALOG_MODES.ADD,
+      isOpen: true,
+      onClose: vi.fn(),
+      onSuccess: vi.fn(),
+      recoveryState: {
+        url: "https://original-site.example.com",
+        draft: createEmptyAccountDialogDraft(SITE_TYPES.NEW_API),
+        detectionError,
+        checkInSelectionChanged: false,
+        checkInDiscoveryBaseSelection: null,
+      },
+    })
+    await waitFor(() =>
+      expect(result.current.state.detectionError).toMatchObject({
+        ...detectionError,
+        recoveryAction: "access_token",
+      }),
+    )
+    expect(result.current.state.tokenRecoveryState).toMatchObject({
+      detectionError,
+    })
+  })
 
   it("keeps edits made after token recovery when the language changes", async () => {
     const originalLanguage = testI18n.language
@@ -376,7 +492,7 @@ describe("useAccountDialog sponsor prefill", () => {
     await waitFor(() => {
       expect(result.current.state.url).toBe("https://anyrouter.top")
       expect(result.current.state.siteType).toBe(SITE_TYPES.ANYROUTER)
-      expect(result.current.state.authType).toBe(AuthTypeEnum.Cookie)
+      expect(result.current.state.authType).toBe(AuthTypeEnum.AccessToken)
       expect(result.current.state.formSource).toBe(
         ACCOUNT_DIALOG_FORM_SOURCES.SPONSOR,
       )

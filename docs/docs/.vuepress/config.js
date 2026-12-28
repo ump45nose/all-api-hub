@@ -67,7 +67,6 @@ export default defineUserConfig({
               '/add-account',
               '/account-management',
               '/service-guides',
-              '/service-guides/fenno',
               '/service-guides/suixiang',
               '/api-credential-profiles',
               '/key-management',
@@ -130,6 +129,7 @@ export default defineUserConfig({
               '/privacy',
               '/auto-detect',
               '/developer-tools',
+              '/dev-bridge',
               '/faq',
             ]
           },
@@ -166,7 +166,6 @@ export default defineUserConfig({
               '/en/add-account',
               '/en/account-management',
               '/en/service-guides',
-              '/en/service-guides/fenno',
               '/en/service-guides/suixiang',
               '/en/api-credential-profiles',
               '/en/key-management',
@@ -229,6 +228,7 @@ export default defineUserConfig({
               '/en/privacy',
               '/en/auto-detect',
               '/en/developer-tools',
+              '/en/dev-bridge',
               '/en/faq',
             ]
           },
@@ -265,7 +265,6 @@ export default defineUserConfig({
               '/ja/add-account',
               '/ja/account-management',
               '/ja/service-guides',
-              '/ja/service-guides/fenno',
               '/ja/service-guides/suixiang',
               '/ja/api-credential-profiles',
               '/ja/key-management',
@@ -328,6 +327,7 @@ export default defineUserConfig({
               '/ja/privacy',
               '/ja/auto-detect',
               '/ja/developer-tools',
+              '/ja/dev-bridge',
               '/ja/faq',
             ]
           },

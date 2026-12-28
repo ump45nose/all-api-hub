@@ -16,9 +16,11 @@ import { type useSub2ApiAccountSession } from "~/features/AccountManagement/comp
 import { type AccountDialogDraft } from "~/features/AccountManagement/components/AccountDialog/models"
 import { type useAccountDuplicateConfirmation } from "~/features/AccountManagement/components/AccountDialog/saving/useAccountDuplicateConfirmation"
 import { isAccountAuthType } from "~/features/AccountManagement/utils/accountAuthType"
+import { getAccountSiteProductProfile } from "~/services/accounts/accountSiteProfile"
 import { normalizeAccountIdentity } from "~/services/accounts/identity/accountIdentity"
 import { invalidateCheckInDiscovery } from "~/services/checkin/autoCheckin/state"
 import { AuthTypeEnum } from "~/types"
+import { hasSameHttpOrigin } from "~/utils/core/urlParsing"
 
 type IdentityChanges = {
   draftModel: ReturnType<typeof useAccountDialogDraft>
@@ -35,7 +37,7 @@ type IdentityChanges = {
     sub2api: Pick<ReturnType<typeof useSub2ApiAccountSession>, "invalidate">
     detection: Pick<
       ReturnType<typeof useAccountAutoDetection>,
-      "invalidate" | "clearVerificationError"
+      "invalidate" | "clearAccessTokenRecovery" | "clearDetectionError"
     >
     openRouter: Pick<
       ReturnType<typeof useOpenRouterAccountOnboarding>,
@@ -68,7 +70,11 @@ export function useAccountDialogIdentityChanges({
     duplicate: { invalidate: invalidateDuplicateConfirmation },
     cookie: { invalidate: invalidateCookieSession },
     sub2api: { invalidate: invalidateSub2ApiSession },
-    detection: { invalidate: invalidateAutoDetection, clearVerificationError },
+    detection: {
+      invalidate: invalidateAutoDetection,
+      clearAccessTokenRecovery,
+      clearDetectionError,
+    },
     openRouter: {
       notifyUrlChange: notifyOpenRouterUrlChange,
       notifySiteChange: notifyOpenRouterSiteChange,
@@ -96,16 +102,24 @@ export function useAccountDialogIdentityChanges({
       notifyCurrentTabUrlChanged(value)
       invalidateAutoDetection()
       if (value !== selectedSiteUrlRef.current) {
-        clearVerificationError()
+        clearDetectionError()
       }
       resetCheckInRedetection()
       notifyOpenRouterUrlChange(value)
       if (selectedSiteUrlRef.current.trim() !== value.trim()) {
+        const sameOrigin = hasSameHttpOrigin(selectedSiteUrlRef.current, value)
         setDraft((prev) => ({
           ...prev,
-          checkIn: invalidateCheckInDiscovery(prev.checkIn, {
-            siteUrlChanged: true,
-          }),
+          cookieAuthSessionCookie: sameOrigin
+            ? prev.cookieAuthSessionCookie
+            : "",
+          checkIn:
+            sameOrigin &&
+            getAccountSiteProductProfile(prev.siteType).urls.storeOriginOnly
+              ? prev.checkIn
+              : invalidateCheckInDiscovery(prev.checkIn, {
+                  siteUrlChanged: true,
+                }),
         }))
       }
       selectedSiteUrlRef.current = value
@@ -113,7 +127,7 @@ export function useAccountDialogIdentityChanges({
     },
     [
       invalidateCredentialSessions,
-      clearVerificationError,
+      clearDetectionError,
       invalidateAutoDetection,
       notifyCurrentTabUrlChanged,
       notifyOpenRouterUrlChange,
@@ -148,7 +162,7 @@ export function useAccountDialogIdentityChanges({
       invalidateCredentialSessions(nextSiteType === selectedSiteTypeRef.current)
       resetCheckInRedetection()
       if (nextSiteType !== selectedSiteTypeRef.current) {
-        clearVerificationError()
+        clearAccessTokenRecovery()
       }
       const nextPolicy = getAccountDialogSitePolicy(nextSiteType)
       selectedSiteTypeRef.current = nextSiteType
@@ -162,7 +176,7 @@ export function useAccountDialogIdentityChanges({
     },
     [
       invalidateCredentialSessions,
-      clearVerificationError,
+      clearAccessTokenRecovery,
       setDialogUrl,
       notifyOpenRouterSiteChange,
       resetCheckInRedetection,
@@ -177,11 +191,11 @@ export function useAccountDialogIdentityChanges({
       invalidateCredentialSessions(true)
 
       if (value !== AuthTypeEnum.AccessToken) {
-        clearVerificationError()
+        clearAccessTokenRecovery()
       }
       setAuthTypeDraft(value)
     },
-    [invalidateCredentialSessions, clearVerificationError, setAuthTypeDraft],
+    [invalidateCredentialSessions, clearAccessTokenRecovery, setAuthTypeDraft],
   )
   const setCookieAuthSessionCookie = useCallback(
     (value: string) => {

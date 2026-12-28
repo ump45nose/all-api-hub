@@ -1,4 +1,4 @@
-import type { AccountSiteType } from "~/constants/siteType"
+import type { SiteType } from "~/constants/siteType"
 import type { SortField } from "~/types"
 
 export const ACCOUNT_MANAGEMENT_TEST_IDS = {
@@ -16,6 +16,7 @@ export const ACCOUNT_MANAGEMENT_TEST_IDS = {
   accountListUtilities: "account-management-account-list-utilities",
   accountListClearSortButton:
     "account-management-account-list-clear-sort-button",
+  accountListBulkToolbar: "account-bulk-toolbar",
   accountListBulkManageButton:
     "account-management-account-list-bulk-manage-button",
   accountListReorderButton: "account-management-account-list-reorder-button",
@@ -31,6 +32,9 @@ export const ACCOUNT_MANAGEMENT_TEST_IDS = {
   manualAddButton: "account-management-manual-add-button",
   autoConfigButton: "account-management-auto-config-button",
   siteNameInput: "account-management-site-name-input",
+  siteTypeGuidance: "account-site-type-unknown",
+  siteTypeFilter: "account-filter-site-type",
+  siteTypeDetection: "account-site-type-detection",
   siteTypeTrigger: "account-management-site-type-trigger",
   usernameInput: "account-management-username-input",
   userIdInput: "account-management-user-id-input",
@@ -41,6 +45,7 @@ export const ACCOUNT_MANAGEMENT_TEST_IDS = {
   autoCreateAccessTokenError:
     "account-management-auto-create-access-token-error",
   aimlApiKeyInput: "account-management-aiml-api-key-input",
+  gptGodBackupKeyInput: "account-management-gptgod-backup-key-input",
   accountFormSectionSiteInfo:
     "account-management-account-form-section-site-info",
   accountFormSectionLogin: "account-management-account-form-section-login",
@@ -49,9 +54,16 @@ export const ACCOUNT_MANAGEMENT_TEST_IDS = {
     "account-management-account-form-section-tags-notes",
   accountFormSectionCheckIn: "account-management-account-form-section-check-in",
   accountFormSectionBalance: "account-management-account-form-section-balance",
-  sub2apiRefreshTokenSwitch: "account-management-sub2api-refresh-token-switch",
+  sub2apiManualDisclosure: "account-management-sub2api-manual-disclosure",
+  sub2apiBrowserSessionOption:
+    "account-management-sub2api-browser-session-option",
+  sub2apiIndependentSessionOption:
+    "account-management-sub2api-independent-session-option",
+  sub2apiLoginSectionAcquireButton:
+    "account-management-sub2api-login-section-acquire",
   sub2apiImportSessionButton:
     "account-management-sub2api-import-session-button",
+  sub2apiLoginSessionButton: "account-management-sub2api-login-session-button",
   sub2apiRefreshTokenInput: "account-management-sub2api-refresh-token-input",
   cookiePermissionRecommendation:
     "account-management-cookie-permission-recommendation",
@@ -145,9 +157,7 @@ export function getAccountManagementSortButtonTestId(field: SortField) {
 }
 
 /** Returns a stable test id for a site-type option in the account form. */
-export function getAccountManagementSiteTypeOptionTestId(
-  siteType: AccountSiteType,
-) {
+export function getAccountManagementSiteTypeOptionTestId(siteType: SiteType) {
   return `account-management-site-type-option-${siteType}`
 }
 
@@ -171,3 +181,8 @@ export function getAccountManagementSelectionCheckboxTestId(accountId: string) {
 export function getCopyKeyDialogRuntimeKeyItemTestId(runtimeKeyId: string) {
   return `${ACCOUNT_MANAGEMENT_TEST_IDS.copyKeyDialogRuntimeKeyItem}-${runtimeKeyId}`
 }
+
+export const ACCOUNT_SUMMARY_ZONES = {
+  Primary: "primary",
+  Telemetry: "telemetry",
+} as const

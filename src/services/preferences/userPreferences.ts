@@ -1,9 +1,11 @@
 import { SITE_TYPES, type ManagedSiteType } from "~/constants/siteType"
 import { getManagedSiteConfigRegistration } from "~/services/managedSites/configuration/configRegistration"
+import { getCurrencyDisplayUpdates } from "~/services/preferences/currencyDisplay"
 import {
   createDefaultSortingPriorityConfig,
   DEFAULT_SORTING_PRIORITY_CONFIG,
 } from "~/services/preferences/utils/sortingPriority"
+import type { QuestionAnswerSettings } from "~/services/verification/modelQuality/questionAnswer"
 import {
   matchesSitePattern,
   resolveWebAiApiCheckSiteAccess,
@@ -60,6 +62,29 @@ import {
 
 /** Domain preference commands share store-owned transaction and metadata rules. */
 class UserPreferencesService extends PreferencesStore {
+  /** Merge each batch choice under the store's cross-context write lock. */
+  async updateVerificationConcurrency(
+    updates: import("~/services/verification/concurrency").VerificationConcurrency,
+  ): Promise<PreferenceWriteResult> {
+    return this.savePreferencesWithResult({ verificationConcurrency: updates })
+  }
+  /** Patch only edited question fields under the existing preference write lock. */
+  async updateQuestionAnswerTest(
+    updates: Partial<QuestionAnswerSettings>,
+  ): Promise<PreferenceWriteResult> {
+    return this.savePreferencesWithResult({ questionAnswerTest: updates })
+  }
+
+  /** Replace saved question overrides after restoring the active locale defaults. */
+  async resetQuestionAnswerTest(
+    overrides: Partial<QuestionAnswerSettings> = {},
+  ): Promise<PreferenceWriteResult> {
+    return this.savePreferencesWithResult(
+      { questionAnswerTest: overrides },
+      { replaceKeys: ["questionAnswerTest"] },
+    )
+  }
+
   /**
    * Update active tab preference.
    */
@@ -125,7 +150,14 @@ class UserPreferencesService extends PreferencesStore {
   async updateCurrencyType(
     currencyType: CurrencyType,
   ): Promise<PreferenceWriteResult> {
-    return this.savePreferences({ currencyType })
+    return this.updateCurrencyDisplay(currencyType)
+  }
+
+  /** Select a display mode without changing the reference currency in original mode. */
+  async updateCurrencyDisplay(
+    currencyDisplay: import("~/types").CurrencyDisplay,
+  ): Promise<PreferenceWriteResult> {
+    return this.savePreferences(getCurrencyDisplayUpdates(currencyDisplay))
   }
 
   /**
@@ -250,6 +282,7 @@ class UserPreferencesService extends PreferencesStore {
     return this.savePreferences({
       activeTab: DEFAULT_PREFERENCES.activeTab,
       currencyType: DEFAULT_PREFERENCES.currencyType,
+      currencyDisplay: DEFAULT_PREFERENCES.currencyDisplay,
       showTodayCashflow: DEFAULT_PREFERENCES.showTodayCashflow,
     })
   }

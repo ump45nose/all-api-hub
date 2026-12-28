@@ -13,6 +13,7 @@ import {
 import { ForeignCheckInContractError } from "~/services/apiService/sub2api/checkin/foreignCheckInContract"
 import { ApiError } from "~/services/apiTransport/errors"
 import { fetchApiResponse } from "~/services/apiTransport/request"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import type {
   ApiServiceRequest,
   ApiTransportResponse,
@@ -55,6 +56,7 @@ const response = (
   body: { code: 0, message: "success", data },
 })
 const request: ApiServiceRequest = {
+  directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
   baseUrl: "https://api.clawhud.com",
   auth: {
     authType: AuthTypeEnum.AccessToken,
@@ -222,7 +224,11 @@ describe("Clawhud check-in protocol", () => {
       ),
     ).toEqual({
       kind: CLAWHUD_DAILY_CHECK_IN_RESULT_KINDS.Applied,
-      data: { rewardAmount: 1.14 },
+      data: {
+        rewardAmount: 1.14,
+        checkinDate: "2026-10-11",
+        checkedInAt: "2026-10-11T12:52:08.131448304+08:00",
+      },
     })
   })
 
@@ -345,7 +351,7 @@ describe("Clawhud check-in protocol", () => {
     expect(fetchApiResponse).toHaveBeenCalledTimes(1)
     expect(fetchApiResponse).toHaveBeenCalledWith(expect.anything(), {
       endpoint: "/api/v1/user/checkin",
-      options: { method: "POST", cache: "no-store" },
+      options: { method: "POST", cache: "no-store", redirect: "error" },
     })
   })
 

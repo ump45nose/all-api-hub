@@ -1,5 +1,13 @@
 import { http, HttpResponse } from "msw"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
 
 import { RuntimeActionIds } from "~/constants/runtimeActions"
 import { SITE_TYPES } from "~/constants/siteType"
@@ -10,17 +18,23 @@ import {
   ApiError,
   API_ERROR_CODES as ApiErrorCodes,
 } from "~/services/apiTransport/errors"
+import { HTTP_METHODS } from "~/services/apiTransport/httpMethods"
 import {
   fetchApi,
   fetchApiData,
   fetchApiResponse,
 } from "~/services/apiTransport/request"
+import { fetchPreparedJsonResponse } from "~/services/apiTransport/requestExecution"
 import {
   API_AUTH_TOKEN_MODES,
+  API_DIRECT_REQUEST_REASONS,
+  API_OPERATION_SEMANTICS,
   API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES,
   API_TRANSPORT_FETCH_CONTEXT_KINDS,
 } from "~/services/apiTransport/type"
+import { readPricingAudit } from "~/services/modelPricing/audit/session"
 import { DEFAULT_AUTOMATIC_FEATURE_BYPASS } from "~/services/preferences/tempWindowFallbackPreferences"
+import { createUserCommandProtectionBypassExecution } from "~/services/protectionBypass/client"
 import {
   getTempContextTaskMetadata,
   isProtectionBypassTaskPermitted,
@@ -28,13 +42,18 @@ import {
   PROTECTION_BYPASS_EXECUTION_VERSION,
   PROTECTION_BYPASS_FEATURES,
   PROTECTION_BYPASS_SURFACES,
+  PROTECTION_BYPASS_USER_COMMANDS,
 } from "~/services/protectionBypass/contracts"
 import { AuthTypeEnum, TEMP_WINDOW_HEALTH_STATUS_CODES } from "~/types"
-import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
+import {
+  TEMP_WINDOW_REQUEST_SOURCES,
+  TEMP_WINDOW_RESPONSE_TYPES,
+} from "~/types/tempWindowFetch"
 import {
   COOKIE_AUTH_HEADER_NAME,
   COOKIE_SESSION_OVERRIDE_HEADER_NAME,
 } from "~/utils/browser/cookieHelper"
+import { registerBackgroundProtectionBypassExecutor } from "~/utils/browser/tempWindowFetch"
 import { server } from "~~/tests/msw/server"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 import { runMockSiteRequestTask } from "~~/tests/test-utils/siteRequestLease"
@@ -123,9 +142,8 @@ vi.mock("~/services/permissions/permissionManager", () => ({
 }))
 
 vi.mock("~/services/preferences/userPreferences", async () => {
-  const { DEFAULT_AUTOMATIC_FEATURE_BYPASS } = await import(
-    "~/services/preferences/tempWindowFallbackPreferences"
-  )
+  const { DEFAULT_AUTOMATIC_FEATURE_BYPASS } =
+    await import("~/services/preferences/tempWindowFallbackPreferences")
 
   return {
     DEFAULT_PREFERENCES: {
@@ -216,6 +234,855 @@ async function expectTempWindowDisabledFallback(
 }
 
 describe("apiTransport request helpers", () => {
+  it("isolates response inspection from HTTP and envelope decisions", async () => {
+    server.use(
+      http.get(API_URL, () =>
+        HttpResponse.json(
+          { success: false, message: "denied" },
+          { status: 401 },
+        ),
+      ),
+    )
+    const result = fetchApiData(
+      {
+        baseUrl: BASE_URL,
+        auth: { authType: AuthTypeEnum.None },
+        directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
+      },
+      {
+        endpoint: ENDPOINT,
+        errorResponseDecoder: decodeNewApiResponseError,
+        onParsedResponse(response) {
+          Object.assign(response, { ok: true, status: 200 })
+          Object.assign(response.body as object, {
+            success: true,
+            data: "changed",
+          })
+        },
+      },
+    )
+    await expect(result).rejects.toMatchObject({
+      statusCode: 401,
+      message: "denied",
+    })
+  })
+
+  it.each([false, true])(
+    "runs the endpoint guard only if the operation guard remains active (abort %s)",
+    async (abort) => {
+      const controller = new AbortController()
+      const calls: string[] = []
+      const onDispatch = vi.fn()
+      await expect(
+        fetchApiData(
+          {
+            baseUrl: BASE_URL,
+            auth: { authType: AuthTypeEnum.None },
+            directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
+            abortSignal: controller.signal,
+            observer: { onDispatch, onResponse: vi.fn() },
+            beforeDispatch: async () => {
+              calls.push("operation")
+              if (abort) controller.abort()
+            },
+          },
+          {
+            endpoint: ENDPOINT,
+            beforeDispatch: async () => {
+              calls.push("endpoint")
+              throw new Error("Endpoint expired")
+            },
+          },
+        ),
+      ).rejects.toThrow()
+      expect(calls).toEqual(abort ? ["operation"] : ["operation", "endpoint"])
+      expect(onDispatch).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each(["direct", "current-tab", "temp-window"])(
+    "audits the raw pricing response exactly once before extracting data through %s",
+    async (route) => {
+      const body = { success: true, data: [{ model_ratio: 0 }] }
+      server.use(
+        http.get(BASE_URL + "api/pricing", () => HttpResponse.json(body)),
+      )
+      const response = { success: true, status: 200, data: body }
+      mockSendTabMessageWithRetry.mockResolvedValue(response)
+      mockSendRuntimeMessage.mockResolvedValue(response)
+      const count = () =>
+        readPricingAudit().find(
+          (row) =>
+            row.site === SITE_TYPES.NEW_API &&
+            row.path === "data[].model_ratio",
+        )?.count ?? 0
+      const before = count()
+      await expect(
+        fetchApiData(
+          {
+            baseUrl: BASE_URL,
+            siteType: SITE_TYPES.NEW_API,
+            auth: { authType: AuthTypeEnum.None },
+            protectionBypassExecution: backgroundProtectionBypassExecution,
+            ...(route === "current-tab"
+              ? {
+                  currentTabFallback:
+                    API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES.Forbid,
+                  fetchContext: {
+                    kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.CURRENT_TAB,
+                    tabId: 456,
+                    origin: "https://example.com",
+                  },
+                }
+              : { forceTempWindow: route === "temp-window" }),
+          },
+          { endpoint: "/api/pricing" },
+        ),
+      ).resolves.toEqual(body.data)
+      expect(mockSendTabMessageWithRetry).toHaveBeenCalledTimes(
+        route === "current-tab" ? 1 : 0,
+      )
+      expect(mockSendRuntimeMessage).toHaveBeenCalledTimes(
+        route === "temp-window" ? 1 : 0,
+      )
+      expect(count()).toBe(before + 1)
+    },
+  )
+
+  it("rejects an unbound recovery policy before dispatching a site request", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(Response.json({ success: true }))
+    await expect(
+      fetchApiResponse(
+        // @ts-expect-error Exercise an untyped caller that omitted the required policy.
+        { baseUrl: BASE_URL, auth: { authType: AuthTypeEnum.None } },
+        { endpoint: ENDPOINT },
+      ),
+    ).rejects.toMatchObject({
+      code: "REQUEST_RECOVERY_POLICY_MISSING",
+      message: "messages:errors.api.missingRecoveryPolicy",
+    })
+    expect(fetchSpy).not.toHaveBeenCalled()
+    expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+  })
+  it("recognizes Cloudflare's explicit challenge header before HTTP authentication handling", async () => {
+    server.use(
+      http.get(
+        API_URL,
+        () =>
+          new HttpResponse("challenge", {
+            status: 401,
+            headers: { "cf-mitigated": "challenge" },
+          }),
+      ),
+    )
+    await expect(
+      fetchApiData(
+        {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
+          baseUrl: BASE_URL,
+          auth: { authType: AuthTypeEnum.None },
+        },
+        { endpoint: ENDPOINT },
+      ),
+    ).rejects.toMatchObject({
+      code: ApiErrorCodes.ROBOT_CHALLENGE,
+      unattributedMessage: true,
+    })
+  })
+  it("recognizes WAF before direct prepared JSON consumers lose the response body", async () => {
+    server.use(
+      http.get(API_URL, () => new HttpResponse('<meta name="aliyun_waf_aa">')),
+    )
+    await expect(
+      fetchPreparedJsonResponse(
+        { baseUrl: BASE_URL },
+        { url: API_URL, options: {} },
+      ),
+    ).rejects.toMatchObject({ code: ApiErrorCodes.ROBOT_CHALLENGE })
+  })
+  it("recognizes WAF for raw JSON consumers using a temporary page", async () => {
+    mockSendRuntimeMessage.mockResolvedValueOnce({
+      success: true,
+      status: 200,
+      data: '<meta name="aliyun_waf_aa">',
+    })
+    await expect(
+      fetchApiResponse(
+        {
+          baseUrl: BASE_URL,
+          auth: { authType: AuthTypeEnum.None },
+          forceTempWindow: true,
+          protectionBypassExecution: backgroundProtectionBypassExecution,
+        },
+        { endpoint: ENDPOINT },
+      ),
+    ).rejects.toMatchObject({ code: ApiErrorCodes.ROBOT_CHALLENGE })
+  })
+  it.each(["application/json", ""])(
+    "identifies WAF HTML even with content-type %s",
+    async (contentType) => {
+      server.use(
+        http.get(
+          API_URL,
+          () =>
+            new HttpResponse('<meta name="aliyun_waf_aa">', {
+              headers: { "content-type": contentType },
+            }),
+        ),
+      )
+      await expect(
+        fetchApiData(
+          {
+            directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
+            baseUrl: BASE_URL,
+            auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+          },
+          { endpoint: ENDPOINT },
+        ),
+      ).rejects.toMatchObject({ code: ApiErrorCodes.ROBOT_CHALLENGE })
+    },
+  )
+
+  it.each(["current-tab", "temp-window"])(
+    "identifies WAF returned through %s",
+    async (route) => {
+      const response = {
+        success: true,
+        status: 200,
+        headers: { "content-type": "text/html" },
+        data: '<meta name="aliyun_waf_bb">',
+      }
+      mockSendTabMessageWithRetry.mockResolvedValue(response)
+      mockSendRuntimeMessage.mockResolvedValue(response)
+      await expect(
+        fetchApiData(
+          {
+            baseUrl: BASE_URL,
+            auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+            currentTabFallback: API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES.Forbid,
+            protectionBypassExecution: backgroundProtectionBypassExecution,
+            ...(route === "current-tab"
+              ? {
+                  fetchContext: {
+                    kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.CURRENT_TAB,
+                    tabId: 456,
+                    origin: "https://example.com",
+                  },
+                }
+              : { forceTempWindow: true }),
+          },
+          { endpoint: ENDPOINT },
+        ),
+      ).rejects.toMatchObject({
+        code: ApiErrorCodes.ROBOT_CHALLENGE,
+        unattributedMessage: true,
+      })
+    },
+  )
+
+  it("recovers a challenged read through the configured temporary page", async () => {
+    server.use(
+      http.get(
+        API_URL,
+        () =>
+          new HttpResponse('<meta name="aliyun_waf_aa">', {
+            headers: { "content-type": "text/html" },
+          }),
+      ),
+    )
+    mockSendRuntimeMessage.mockResolvedValueOnce({
+      success: true,
+      status: 200,
+      data: { success: true, data: { ok: true } },
+    })
+    await expect(
+      fetchApiData(
+        {
+          baseUrl: BASE_URL,
+          auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+          protectionBypassExecution: backgroundProtectionBypassExecution,
+        },
+        { endpoint: ENDPOINT },
+      ),
+    ).resolves.toEqual({ ok: true })
+    expect(mockSendRuntimeMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    { name: "original account", headers: undefined, isolated: true },
+    {
+      name: "caller authorization",
+      headers: new Headers({ Authorization: "Bearer other" }),
+    },
+    {
+      name: "caller session",
+      headers: new Headers({ Cookie: "session=other" }),
+    },
+  ])(
+    "only signals isolated script recovery for a JSON GET using the original Bearer ($name)",
+    async ({ headers, isolated }) => {
+      server.use(
+        http.get(API_URL, () =>
+          HttpResponse.html(
+            '<html><script type="text/javascript" src="/edge.js"></script><script>const marker="acw_sc__v2"</script></html>',
+          ),
+        ),
+      )
+      mockSendRuntimeMessage.mockResolvedValueOnce({
+        success: true,
+        status: 200,
+        data: { success: true, data: { ok: true } },
+      })
+      await expect(
+        fetchApiData(
+          {
+            baseUrl: BASE_URL,
+            auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+            protectionBypassExecution: backgroundProtectionBypassExecution,
+          },
+          { endpoint: ENDPOINT, options: { headers } },
+        ),
+      ).resolves.toEqual({ ok: true })
+      const message = mockSendRuntimeMessage.mock.calls[0]?.[0]
+      expect(message?.task.params.scriptChallengeRead).toBe(isolated)
+    },
+  )
+
+  it.each(["GET", "POST"])(
+    "uses the same authenticated browser fallback for an opted-in %s",
+    async (method) => {
+      const initialFetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(
+          '<html><script>const marker = "acw_sc__v2";</script></html>',
+          {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          },
+        ),
+      )
+      const recover = vi.fn().mockResolvedValue({
+        success: true,
+        status: 200,
+        data: { success: true, data: { ok: true } },
+      })
+      onTestFinished(
+        registerBackgroundProtectionBypassExecutor({ execute: recover }),
+      )
+
+      await expect(
+        fetchApiData(
+          {
+            baseUrl: BASE_URL,
+            auth: {
+              authType: AuthTypeEnum.AccessToken,
+              accessToken: "token",
+              userId: "1",
+            },
+            protectionBypassExecution: backgroundProtectionBypassExecution,
+          },
+          {
+            endpoint: ENDPOINT,
+            options: { method },
+            browserSessionFallback: {
+              ...(method === "POST"
+                ? {
+                    beforeMutationReplay: async () => {},
+                    shouldReplayMutation: async () => true,
+                  }
+                : {}),
+            },
+          },
+        ),
+      ).resolves.toEqual({ ok: true })
+      expect(initialFetch).toHaveBeenCalledOnce()
+      expect(initialFetch.mock.calls[0]?.[1]).toMatchObject({
+        credentials: "omit",
+      })
+      expect(recover).toHaveBeenCalledOnce()
+      expect(
+        recover.mock.calls[0]?.[0].task.params.fetchOptions,
+      ).not.toHaveProperty("dispatchDeadlineAt")
+      expect(recover.mock.calls[0]?.[0]).toMatchObject({
+        task: {
+          params: {
+            fetchOptions: {
+              method,
+              credentials: "include",
+              redirect: "error",
+              useNativeSessionCookies: true,
+              headers: { Authorization: "Bearer token", "New-API-User": "1" },
+            },
+          },
+        },
+      })
+    },
+  )
+
+  it.each([
+    { baseUrl: BASE_URL, managementApiBaseUrl: "https://api.example.com" },
+    { baseUrl: "http://example.com", managementApiBaseUrl: undefined },
+    {
+      baseUrl: "https://user:password@example.com",
+      managementApiBaseUrl: BASE_URL,
+    },
+  ])(
+    "does not recover a challenged claim outside the same credential-free HTTPS origin ($baseUrl / $managementApiBaseUrl)",
+    async ({ baseUrl, managementApiBaseUrl }) => {
+      const initialFetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(
+          '<html><script>const marker = "acw_sc__v2";</script></html>',
+          {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          },
+        ),
+      )
+      const recover = vi.fn()
+      onTestFinished(
+        registerBackgroundProtectionBypassExecutor({ execute: recover }),
+      )
+      const beforeMutationReplay = vi.fn(async () => {})
+
+      await expect(
+        fetchApiData(
+          {
+            baseUrl,
+            managementApiBaseUrl,
+            auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+            protectionBypassExecution: backgroundProtectionBypassExecution,
+          },
+          {
+            endpoint: ENDPOINT,
+            options: { method: "POST" },
+            browserSessionFallback: { beforeMutationReplay },
+          },
+        ),
+      ).rejects.toMatchObject({ code: ApiErrorCodes.ROBOT_CHALLENGE })
+
+      expect(initialFetch).toHaveBeenCalledOnce()
+      expect(beforeMutationReplay).not.toHaveBeenCalled()
+      expect(recover).not.toHaveBeenCalled()
+    },
+  )
+
+  it("keeps a temporary page's signing failure distinct from an HTTP response", async () => {
+    mockSendRuntimeMessage.mockResolvedValueOnce({
+      success: false,
+      error: "The website signing key changed",
+      code: ApiErrorCodes.HTTP_401,
+      localError: { statusCode: 401, upstreamCode: "PANEL_PROOF_KEY_MISMATCH" },
+      transportLifecycle: {
+        upstreamRequestDispatched: false,
+        upstreamResponseReceived: false,
+      },
+    })
+    await expect(
+      fetchApiResponse(
+        {
+          baseUrl: BASE_URL,
+          auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+          protectionBypassExecution: backgroundProtectionBypassExecution,
+          forceTempWindow: true,
+        },
+        { endpoint: ENDPOINT },
+      ),
+    ).rejects.toMatchObject({
+      statusCode: 401,
+      code: ApiErrorCodes.HTTP_401,
+      upstreamCode: "PANEL_PROOF_KEY_MISMATCH",
+    })
+  })
+
+  it.each([
+    {
+      html: "<html>Verification</html>",
+      code: ApiErrorCodes.CONTENT_TYPE_MISMATCH,
+    },
+    {
+      html: '<html><script>const marker = "acw_sc__v2";</script></html>',
+      code: ApiErrorCodes.ROBOT_CHALLENGE,
+    },
+    {
+      html: '<html><script>const marker = "acw_sc__v2";</script></html>',
+      code: ApiErrorCodes.ROBOT_CHALLENGE,
+      browserSessionFallback: {},
+    },
+  ])(
+    "does not retry a POST without a replay guard ($code, read recovery: $browserSessionFallback)",
+    async ({ html, code, browserSessionFallback }) => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+        new Response(html, {
+          status: 200,
+          headers: { "content-type": "text/html" },
+        }),
+      )
+      mockGetPreferences.mockResolvedValue({
+        tempWindowFallback: {
+          enabled: true,
+          automaticFeatureBypass: DEFAULT_AUTOMATIC_FEATURE_BYPASS,
+        },
+      })
+      mockSendRuntimeMessage.mockResolvedValueOnce({
+        success: true,
+        status: 200,
+        data: { success: true, data: { saved: true } },
+      })
+      await expect(
+        fetchApiData(
+          {
+            baseUrl: BASE_URL,
+            auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+            protectionBypassExecution: backgroundProtectionBypassExecution,
+          },
+          {
+            endpoint: ENDPOINT,
+            options: { method: "POST", body: "{}" },
+            browserSessionFallback,
+          },
+        ),
+      ).rejects.toMatchObject({
+        statusCode: 200,
+        code,
+      })
+
+      expect(fetchSpy).toHaveBeenCalledOnce()
+      expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    { status: 200, challenge: true, redirected: true },
+    { status: 403, challenge: true, redirected: false },
+  ])(
+    "does not retry an ambiguous write response ($status, challenge=$challenge, redirect=$redirected)",
+    async ({ status, challenge, redirected }) => {
+      const response = new Response("<html>Verification</html>", {
+        status,
+        headers: {
+          "content-type": "text/html",
+          ...(challenge ? { "cf-mitigated": "challenge" } : {}),
+        },
+      })
+      vi.spyOn(response, "redirected", "get").mockReturnValue(redirected)
+      const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(response)
+      mockGetPreferences.mockResolvedValue({
+        tempWindowFallback: {
+          enabled: true,
+          automaticFeatureBypass: DEFAULT_AUTOMATIC_FEATURE_BYPASS,
+        },
+      })
+      await expect(
+        fetchApiData(
+          {
+            baseUrl: BASE_URL,
+            auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+            protectionBypassExecution: backgroundProtectionBypassExecution,
+          },
+          { endpoint: ENDPOINT, options: { method: "POST", body: "{}" } },
+        ),
+      ).rejects.toMatchObject({ statusCode: status })
+      expect(fetchSpy).toHaveBeenCalledOnce()
+      expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    { scenario: "explicit read", recover: true },
+    { scenario: "fallback disabled", tempWindowFallback: {} },
+    {
+      scenario: "explicit challenge allowlist",
+      tempWindowFallback: { codes: [ApiErrorCodes.ROBOT_CHALLENGE] },
+      recover: true,
+    },
+    {
+      scenario: "authorization override",
+      headers: new Headers({ authorization: "Basic other" }),
+    },
+    {
+      scenario: "cookie override",
+      headers: new Headers({ Cookie: "session=other" }),
+    },
+    {
+      scenario: "cookie interceptor override",
+      headers: new Headers({ [COOKIE_AUTH_HEADER_NAME]: "cookie" }),
+    },
+    {
+      scenario: "native session override",
+      useNativeSessionCookies: true as const,
+    },
+    { scenario: "redirect", redirected: true },
+    { scenario: "mutation", semantics: API_OPERATION_SEMANTICS.Mutation },
+    { scenario: "raw token", authTokenMode: API_AUTH_TOKEN_MODES.Raw },
+    { scenario: "browser session fallback", browserSessionFallback: {} },
+    {
+      scenario: "separate browser context",
+      fetchContext: { kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.BROWSER_CONTEXT },
+    },
+  ])(
+    "limits script challenge recovery on POST ($scenario)",
+    async (testCase) => {
+      const {
+        recover = false,
+        redirected = false,
+        semantics = API_OPERATION_SEMANTICS.Read,
+        tempWindowFallback,
+        useNativeSessionCookies,
+        headers,
+        authTokenMode,
+        browserSessionFallback,
+        fetchContext,
+      } = testCase
+      mockGetPreferences.mockResolvedValue({
+        tempWindowFallback: {
+          enabled: true,
+          automaticFeatureBypass: DEFAULT_AUTOMATIC_FEATURE_BYPASS,
+        },
+      })
+      mockSendRuntimeMessage.mockResolvedValueOnce({
+        success: true,
+        status: 200,
+        data: { success: true, data: { recovered: true } },
+      })
+      const response = HttpResponse.html(
+        '<html><script>const marker = "acw_sc__v2";</script></html>',
+      )
+      vi.spyOn(response, "redirected", "get").mockReturnValue(redirected)
+      const direct = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(response)
+      const result = fetchApiData(
+        {
+          baseUrl: BASE_URL,
+          auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+          protectionBypassExecution: backgroundProtectionBypassExecution,
+          fetchContext,
+        },
+        {
+          endpoint: ENDPOINT,
+          operationSemantics: semantics,
+          tempWindowFallback,
+          authTokenMode,
+          browserSessionFallback,
+          options: {
+            method: HTTP_METHODS.Post,
+            headers,
+            useNativeSessionCookies,
+          },
+        },
+      )
+      if (recover) {
+        await expect(result).resolves.toEqual({ recovered: true })
+        expect(mockSendRuntimeMessage).toHaveBeenCalledOnce()
+      } else {
+        await expect(result).rejects.toMatchObject({
+          code: ApiErrorCodes.ROBOT_CHALLENGE,
+        })
+        expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+      }
+      expect(direct).toHaveBeenCalledOnce()
+    },
+  )
+
+  it.each([
+    { scenario: "explicit GET read", recover: true },
+    {
+      scenario: "explicit POST read",
+      method: HTTP_METHODS.Post,
+      recover: true,
+    },
+    { scenario: "raw page inspection", rawPage: true },
+    { scenario: "mutation", mutation: true },
+    { scenario: "redirect", redirected: true },
+    { scenario: "non-200", status: 201 },
+    { scenario: "plain text", mediaType: "text/plain" },
+    { scenario: "ordinary frontend", html: "<html><body>Login</body></html>" },
+    {
+      scenario: "other origin",
+      managementApiBaseUrl: "https://api.example.org",
+    },
+    { scenario: "disabled fallback", disabled: true },
+  ])(
+    "preserves text API semantics for $scenario",
+    async ({
+      recover,
+      method = HTTP_METHODS.Get,
+      rawPage,
+      mutation,
+      redirected,
+      status = 200,
+      mediaType = "text/html",
+      html = '<html><script>let marker="acw_sc__v2"</script></html>',
+      managementApiBaseUrl,
+      disabled,
+    }) => {
+      const response = new Response(html, {
+        status,
+        headers: { "content-type": mediaType },
+      })
+      vi.spyOn(response, "redirected", "get").mockReturnValue(
+        Boolean(redirected),
+      )
+      const direct = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(response)
+      mockSendRuntimeMessage.mockResolvedValueOnce({
+        success: true,
+        status: 200,
+        data: '{"items":[]}',
+      })
+      const result = await fetchApiResponse<string>(
+        {
+          baseUrl: BASE_URL,
+          managementApiBaseUrl,
+          auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+          protectionBypassExecution: backgroundProtectionBypassExecution,
+        },
+        {
+          endpoint: ENDPOINT,
+          responseType: TEMP_WINDOW_RESPONSE_TYPES.Text,
+          operationSemantics: rawPage
+            ? undefined
+            : mutation
+              ? API_OPERATION_SEMANTICS.Mutation
+              : API_OPERATION_SEMANTICS.Read,
+          options: { method },
+          tempWindowFallback: disabled ? {} : undefined,
+        },
+      )
+      expect(result.body).toBe(recover ? '{"items":[]}' : html)
+      expect(direct).toHaveBeenCalledOnce()
+      expect(mockSendRuntimeMessage).toHaveBeenCalledTimes(recover ? 1 : 0)
+    },
+  )
+
+  it("reports a repeated script challenge instead of returning it as text API data", async () => {
+    const html = '<html><script>let marker="acw_sc__v2"</script></html>'
+    const direct = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(HttpResponse.html(html))
+    mockSendRuntimeMessage.mockResolvedValueOnce({
+      success: true,
+      status: 200,
+      data: html,
+      headers: { "content-type": "text/html" },
+    })
+    await expect(
+      fetchApiResponse<string>(
+        {
+          baseUrl: BASE_URL,
+          auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+          protectionBypassExecution: backgroundProtectionBypassExecution,
+        },
+        {
+          endpoint: ENDPOINT,
+          responseType: TEMP_WINDOW_RESPONSE_TYPES.Text,
+          operationSemantics: API_OPERATION_SEMANTICS.Read,
+        },
+      ),
+    ).rejects.toMatchObject({ code: ApiErrorCodes.ROBOT_CHALLENGE })
+    expect(direct).toHaveBeenCalledOnce()
+    expect(mockSendRuntimeMessage).toHaveBeenCalledOnce()
+  })
+
+  it("keeps browser cookies out of a POST carrying read recovery options", async () => {
+    const capture = vi.fn(({ request }: { request: Request }) =>
+      HttpResponse.json({ success: true, data: request.credentials }),
+    )
+    server.use(http.post(API_URL, capture))
+
+    await expect(
+      fetchApiData(
+        {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
+          baseUrl: BASE_URL,
+          auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+        },
+        {
+          endpoint: ENDPOINT,
+          options: { method: "POST" },
+          operationSemantics: API_OPERATION_SEMANTICS.Read,
+          browserSessionFallback: {},
+        },
+      ),
+    ).resolves.toBe("omit")
+    expect(capture).toHaveBeenCalledOnce()
+  })
+
+  it.each(["POST", "GET"] as const)(
+    "replays a direct HTTP 200 WAF HTML response for a %s mutation",
+    async (method) => {
+      let count = 0
+      mockGetPreferences.mockResolvedValue({
+        tempWindowFallback: {
+          enabled: true,
+          automaticFeatureBypass: DEFAULT_AUTOMATIC_FEATURE_BYPASS,
+        },
+      })
+      mockSendRuntimeMessage.mockResolvedValueOnce({
+        success: true,
+        status: 200,
+        data: { success: true, data: { replayed: true }, message: "ok" },
+      })
+      server.use(
+        http.all(API_URL, () => {
+          count += 1
+          return new HttpResponse('<meta name="aliyun_waf_aa">', {
+            headers: { "content-type": "text/html" },
+          })
+        }),
+      )
+      await expect(
+        fetchApiData(
+          {
+            baseUrl: BASE_URL,
+            auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+            protectionBypassExecution: backgroundProtectionBypassExecution,
+          },
+          {
+            endpoint: ENDPOINT,
+            options: { method },
+            operationSemantics: API_OPERATION_SEMANTICS.Mutation,
+          },
+        ),
+      ).resolves.toEqual({ replayed: true })
+      expect(count).toBe(1)
+      expect(mockSendRuntimeMessage).toHaveBeenCalledOnce()
+    },
+  )
+  it.each([200, 403])(
+    "identifies an Aliyun WAF response before JSON decoding (HTTP %s)",
+    async (status) => {
+      server.use(
+        http.get(
+          API_URL,
+          () =>
+            new HttpResponse(
+              '<!doctype html><html><head><meta name="aliyun_waf_aa" content="private-challenge"></head></html>',
+              { status, headers: { "content-type": "text/html" } },
+            ),
+        ),
+      )
+      await expect(
+        fetchApiData(
+          {
+            directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
+            baseUrl: BASE_URL,
+            auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+          },
+          { endpoint: ENDPOINT },
+        ),
+      ).rejects.toMatchObject({
+        code: ApiErrorCodes.ROBOT_CHALLENGE,
+        statusCode: status,
+        unattributedMessage: true,
+      })
+    },
+  )
+
   beforeEach(() => {
     vi.restoreAllMocks()
     server.resetHandlers()
@@ -267,6 +1134,7 @@ describe("apiTransport request helpers", () => {
 
     const result = await fetchApiData<{ foo: string }>(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: BASE_URL,
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -307,6 +1175,7 @@ describe("apiTransport request helpers", () => {
     )
 
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
       baseUrl: accountUrl,
       fetchContext: {
         kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.CURRENT_TAB,
@@ -334,6 +1203,51 @@ describe("apiTransport request helpers", () => {
     expect(request.fetchContext.origin).toBe(accountUrl)
   })
 
+  it.each([
+    { policy: "direct", incognito: false },
+    { policy: "authorized recovery", incognito: false },
+    { policy: "authorized recovery", incognito: true },
+  ])(
+    "keeps an AI-ROUTER console-bound claim off the split API origin ($policy, incognito=$incognito)",
+    async ({ policy, incognito }) => {
+      const consoleOrigin = "https://ai-router.dev"
+      const endpoint = "/api/v1/user/daily-checkin"
+      const upstream = vi.fn(() => HttpResponse.json({ code: 0 }))
+      server.use(http.post(`https://api.ai-router.dev${endpoint}`, upstream))
+      mockSendRuntimeMessage.mockResolvedValue({ success: true, data: {} })
+
+      await expect(
+        fetchApiResponse(
+          {
+            baseUrl: consoleOrigin,
+            auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+            fetchContext: {
+              kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.CURRENT_TAB,
+              tabId: 7,
+              origin: consoleOrigin,
+              incognito,
+            },
+            currentTabFallback: API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES.Forbid,
+            ...(policy === "direct"
+              ? {
+                  directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
+                }
+              : {
+                  protectionBypassExecution:
+                    backgroundProtectionBypassExecution,
+                }),
+          },
+          { endpoint, options: { method: "POST" } },
+        ),
+      ).rejects.toMatchObject({
+        code: ApiErrorCodes.TEMP_WINDOW_POLICY_CONTEXT_INVALID,
+      })
+      expect(upstream).not.toHaveBeenCalled()
+      expect(mockSendTabMessageWithRetry).not.toHaveBeenCalled()
+      expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+    },
+  )
+
   it("leaves unregistered request origins byte-for-byte unchanged", async () => {
     const calls: string[] = []
 
@@ -350,6 +1264,7 @@ describe("apiTransport request helpers", () => {
 
     await fetchApiData<{ ok: boolean }>(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://other.example.com/base/",
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
       },
@@ -378,6 +1293,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.AccessToken,
@@ -412,6 +1328,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.AccessToken,
@@ -454,6 +1371,7 @@ describe("apiTransport request helpers", () => {
 
     await fetchApi(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: BASE_URL,
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -483,6 +1401,7 @@ describe("apiTransport request helpers", () => {
 
     await fetchApi(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: BASE_URL,
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -515,6 +1434,7 @@ describe("apiTransport request helpers", () => {
 
     await fetchApi(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: BASE_URL,
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -547,6 +1467,7 @@ describe("apiTransport request helpers", () => {
     }
     await fetchApiData(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://priority.example",
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         requestScheduling,
@@ -572,6 +1493,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: "https://console.example.com",
           managementApiBaseUrl: "https://api.example.com",
           siteType: SITE_TYPES.SUB2API,
@@ -591,6 +1513,62 @@ describe("apiTransport request helpers", () => {
     expect(mockWithSiteApiRequestLease.mock.calls[0]?.[4]).toBe("sub2api")
   })
 
+  it.each([
+    {
+      method: "GET",
+      headerChallenge: true,
+      html: "<html>Verification required</html>",
+    },
+    {
+      method: "POST",
+      headerChallenge: false,
+      html: '<html><script>const marker = "acw_sc__v2";</script></html>',
+    },
+  ])(
+    "honors a challenged 429 without replaying a $method",
+    async ({ method, headerChallenge, html }) => {
+      const requests = vi.fn(() =>
+        HttpResponse.html(html, {
+          status: 429,
+          headers: {
+            "retry-after": "60",
+            ...(headerChallenge ? { "cf-mitigated": "challenge" } : {}),
+          },
+        }),
+      )
+      server.use(http.all(API_URL, requests))
+      const recover = vi.fn().mockResolvedValue({
+        success: true,
+        status: 200,
+        data: { success: true, data: { ok: true } },
+      })
+      onTestFinished(
+        registerBackgroundProtectionBypassExecutor({ execute: recover }),
+      )
+
+      await expect(
+        fetchApiData(
+          {
+            baseUrl: BASE_URL,
+            auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+            protectionBypassExecution: backgroundProtectionBypassExecution,
+          },
+          {
+            endpoint: ENDPOINT,
+            options: { method },
+            browserSessionFallback: { beforeMutationReplay: async () => {} },
+          },
+        ),
+      ).rejects.toMatchObject({ statusCode: 429, code: ApiErrorCodes.HTTP_429 })
+      expect(requests).toHaveBeenCalledOnce()
+      expect(recover).not.toHaveBeenCalled()
+      expect(mockReportSiteRateLimit).toHaveBeenCalledExactlyOnceWith(
+        new URL(BASE_URL).origin,
+        "60",
+      )
+    },
+  )
+
   it("shares a current-tab 429 with the origin queue", async () => {
     mockSendTabMessageWithRetry.mockResolvedValueOnce({
       success: false,
@@ -601,6 +1579,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.Cookie,
@@ -637,6 +1616,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: "HTTPS://Example.com/base/",
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -694,6 +1674,7 @@ describe("apiTransport request helpers", () => {
 
       await fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: "https://example.invalid/base/",
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           abortSignal: requestSignal,
@@ -781,6 +1762,7 @@ describe("apiTransport request helpers", () => {
     try {
       const request = fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: "https://example.invalid/base/",
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           abortSignal: abortController.signal,
@@ -851,6 +1833,7 @@ describe("apiTransport request helpers", () => {
 
     const request = fetchApiData(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://example.invalid/base/",
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         observer: {
@@ -884,6 +1867,7 @@ describe("apiTransport request helpers", () => {
 
     await fetchApiData(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://example.invalid/base/",
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         abortSignal: abortController.signal,
@@ -921,6 +1905,7 @@ describe("apiTransport request helpers", () => {
     try {
       const request = fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: "https://example.invalid/base/",
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           abortDeadline,
@@ -962,6 +1947,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: "https://example.invalid/base/",
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           abortSignal: abortController.signal,
@@ -986,9 +1972,13 @@ describe("apiTransport request helpers", () => {
     const response = new Response(null, {
       headers: { "content-type": "application/json" },
     })
-    vi.spyOn(response, "json").mockImplementation(async () => {
+    vi.spyOn(response, "text").mockImplementation(async () => {
       lifecycle.push("parse")
-      return { success: true, data: { ok: true }, message: "ok" }
+      return JSON.stringify({
+        success: true,
+        data: { ok: true },
+        message: "ok",
+      })
     })
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
       lifecycle.push("fetch")
@@ -998,6 +1988,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: "https://example.invalid/base/",
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           observer: {
@@ -1023,6 +2014,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: "https://example.invalid/base/",
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           observer,
@@ -1049,6 +2041,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: "https://example.invalid/base/",
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           observer: {
@@ -1078,6 +2071,7 @@ describe("apiTransport request helpers", () => {
 
     await fetchApiData(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://example.com/base/",
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
       },
@@ -1085,6 +2079,7 @@ describe("apiTransport request helpers", () => {
     )
     await fetchApiData(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: "https://example.com/admin/",
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
       },
@@ -1124,6 +2119,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.Cookie,
@@ -1157,6 +2153,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.Cookie,
@@ -1189,6 +2186,7 @@ describe("apiTransport request helpers", () => {
         fetchUrl: API_URL,
         responseType: "json",
       }),
+      expect.any(Object),
     )
     expect(
       atIndex(mockSendTabMessageWithRetry.mock.calls, 0)[1].fetchOptions,
@@ -1238,6 +2236,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.Cookie,
@@ -1291,6 +2290,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           fetchContext: {
@@ -1330,6 +2330,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           fetchContext: {
@@ -1372,6 +2373,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           fetchContext: {
@@ -1390,6 +2392,88 @@ describe("apiTransport request helpers", () => {
     expect(observer.onResponse).toHaveBeenCalledTimes(1)
   })
 
+  it.each([{ incognito: true }, { cookieStoreId: "firefox-container-2" }])(
+    "submits in the pinned tab when its session has a browser partition %j",
+    async (partition) => {
+      mockSendTabMessageWithRetry.mockResolvedValue({
+        success: true,
+        data: { claimed: true },
+      })
+      mockSendRuntimeMessage.mockResolvedValue({
+        success: false,
+        error: "The pinned tab already owns this session",
+      })
+      const upstream = vi.fn(() => HttpResponse.json({ claimed: false }))
+      server.use(http.post(API_URL, upstream))
+
+      await expect(
+        fetchApiResponse(
+          {
+            baseUrl: BASE_URL,
+            auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+            protectionBypassExecution: backgroundProtectionBypassExecution,
+            fetchContext: {
+              kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.CURRENT_TAB,
+              tabId: 7,
+              origin: "https://example.com",
+              ...partition,
+            },
+            currentTabFallback: API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES.Forbid,
+          },
+          { endpoint: ENDPOINT, options: { method: "POST" } },
+        ),
+      ).resolves.toMatchObject({ body: { claimed: true } })
+      expect(mockSendTabMessageWithRetry).toHaveBeenCalledWith(
+        7,
+        expect.objectContaining({ fetchUrl: API_URL }),
+        expect.any(Object),
+      )
+      expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+      expect(upstream).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    { requestHeaders: { "X-Client": "fixture" } },
+    {
+      cookieSession: {
+        origin: "https://example.com",
+        cookieHeader: "s=fixture",
+      },
+    },
+  ])(
+    "stops before dispatch when a pinned request needs direct-only credentials %j",
+    async (isolation) => {
+      const observer = { onDispatch: vi.fn(), onResponse: vi.fn() }
+      const upstream = vi.fn(() => HttpResponse.json({ success: true }))
+      server.use(http.get(API_URL, upstream))
+      await expect(
+        fetchApiResponse(
+          {
+            baseUrl: BASE_URL,
+            auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
+            protectionBypassExecution: backgroundProtectionBypassExecution,
+            fetchContext: {
+              kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.CURRENT_TAB,
+              tabId: 7,
+              origin: "https://example.com",
+            },
+            currentTabFallback: API_TRANSPORT_CURRENT_TAB_FALLBACK_MODES.Forbid,
+            ...isolation,
+            observer,
+          },
+          { endpoint: ENDPOINT },
+        ),
+      ).rejects.toMatchObject({
+        code: ApiErrorCodes.TEMP_WINDOW_POLICY_CONTEXT_INVALID,
+      })
+      expect(upstream).not.toHaveBeenCalled()
+      expect(mockSendTabMessageWithRetry).not.toHaveBeenCalled()
+      expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+      expect(observer.onDispatch).not.toHaveBeenCalled()
+    },
+  )
+
   it("does not leave a required current-tab context after a pre-dispatch receiver failure", async () => {
     const receiverUnavailable = new Error(
       "Could not establish connection. Receiving end does not exist.",
@@ -1406,6 +2490,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           fetchContext: {
@@ -1462,6 +2547,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           fetchContext: {
@@ -1501,6 +2587,7 @@ describe("apiTransport request helpers", () => {
       await expect(
         fetchApiData<{ ok: boolean }>(
           {
+            directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
             baseUrl: BASE_URL,
             auth: {
               authType: AuthTypeEnum.AccessToken,
@@ -1542,6 +2629,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           fetchContext: {
@@ -1584,6 +2672,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           fetchContext: {
@@ -1629,6 +2718,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           fetchContext: {
@@ -1678,6 +2768,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           fetchContext: {
@@ -1731,6 +2822,7 @@ describe("apiTransport request helpers", () => {
     try {
       const request = fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           fetchContext: {
@@ -1800,6 +2892,7 @@ describe("apiTransport request helpers", () => {
     try {
       const request = fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           fetchContext: {
@@ -1867,6 +2960,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           fetchContext: {
@@ -1899,6 +2993,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.Cookie,
@@ -1935,6 +3030,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.Cookie,
@@ -1980,6 +3076,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.Cookie,
@@ -2023,6 +3120,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.Cookie,
@@ -2053,6 +3151,7 @@ describe("apiTransport request helpers", () => {
         fetchUrl: API_URL,
         responseType: "json",
       }),
+      expect.any(Object),
     )
     expect(
       atIndex(mockSendTabMessageWithRetry.mock.calls, 0)[1].fetchOptions,
@@ -2079,6 +3178,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.AccessToken,
@@ -2111,6 +3211,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.AccessToken,
@@ -2143,6 +3244,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.AccessToken,
@@ -2181,6 +3283,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.AccessToken,
@@ -2217,6 +3320,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.AccessToken,
@@ -2374,6 +3478,7 @@ describe("apiTransport request helpers", () => {
       await expect(
         fetchApiData<{ ok: boolean }>(
           {
+            directRequestReason: API_DIRECT_REQUEST_REASONS.CredentialIsolation,
             baseUrl: BASE_URL,
             requestHeaders,
             auth: {
@@ -2520,6 +3625,154 @@ describe("apiTransport request helpers", () => {
     })
   }
 
+  it.each(["direct", "current-tab", "temp-window"] as const)(
+    "stops a superseded identity read at the last local %s dispatch",
+    async (route) => {
+      let current = true
+      const sent = vi.fn()
+      const handoff = {
+        success: true,
+        status: 200,
+        data: { success: true, data: 42 },
+      }
+      mockSendTabMessageWithRetry.mockImplementation(
+        async (_tab, _message, options) => {
+          current = false
+          await options.beforeSend?.()
+          sent()
+          return handoff
+        },
+      )
+      mockSendRuntimeMessage.mockResolvedValue(handoff)
+      server.use(
+        http.get(API_URL, () => {
+          if (route === "temp-window") {
+            current = false
+            return HttpResponse.json({}, { status: 403 })
+          }
+          sent()
+          return HttpResponse.json(handoff.data)
+        }),
+      )
+      await expect(
+        fetchApiData(
+          {
+            baseUrl: BASE_URL,
+            auth: { authType: AuthTypeEnum.Cookie },
+            protectionBypassExecution: backgroundProtectionBypassExecution,
+            isRequestCurrent: () => current,
+            ...(route === "current-tab"
+              ? {
+                  fetchContext: {
+                    kind: API_TRANSPORT_FETCH_CONTEXT_KINDS.CURRENT_TAB,
+                    tabId: 456,
+                    origin: "https://example.com",
+                  },
+                }
+              : {}),
+          },
+          {
+            endpoint: ENDPOINT,
+            ...(route === "direct"
+              ? {
+                  beforeDispatch: async () => {
+                    current = false
+                  },
+                }
+              : {}),
+          },
+        ),
+      ).rejects.toMatchObject({ name: "AbortError" })
+      expect(current).toBe(false)
+      expect(sent).not.toHaveBeenCalled()
+      expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+    },
+  )
+
+  it("can hand off a current draft without sending its local predicate", async () => {
+    mockSendRuntimeMessage.mockResolvedValueOnce({
+      success: true,
+      status: 200,
+      data: { success: true, data: 42 },
+    })
+    await expect(
+      fetchApiData(
+        {
+          baseUrl: BASE_URL,
+          auth: { authType: AuthTypeEnum.Cookie },
+          protectionBypassExecution: backgroundProtectionBypassExecution,
+          forceTempWindow: true,
+          isRequestCurrent: () => true,
+        },
+        { endpoint: ENDPOINT },
+      ),
+    ).resolves.toBe(42)
+    expect(mockSendRuntimeMessage).toHaveBeenCalledOnce()
+    expect(() =>
+      structuredClone(mockSendRuntimeMessage.mock.calls[0]),
+    ).not.toThrow()
+  })
+
+  it.each(["endpoint", "operation"] as const)(
+    "keeps a local %s guard from being dropped during a key repair",
+    async (scope) => {
+      forceTempWindowRoute()
+      const repairHandoff = vi.fn(async () => ({
+        repairFingerprint: "a".repeat(64),
+      }))
+      const local = vi.fn(async () => {})
+      await expect(
+        fetchApiData(
+          {
+            baseUrl: BASE_URL,
+            accountId: "saved",
+            auth: { authType: AuthTypeEnum.None },
+            protectionBypassExecution: backgroundProtectionBypassExecution,
+            forceTempWindow: true,
+            beforeDispatch: scope === "operation" ? local : undefined,
+            beforeMutationDispatch: Object.assign(async () => {}, {
+              repairHandoff,
+            }),
+          },
+          {
+            endpoint: ENDPOINT,
+            options: { method: HTTP_METHODS.Post },
+            beforeDispatch: scope === "endpoint" ? local : undefined,
+          },
+        ),
+      ).rejects.toThrow("Browser fetch guards require background execution")
+      expect(repairHandoff).not.toHaveBeenCalled()
+      expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+    },
+  )
+
+  it("does not forward a saved read when a local endpoint guard would be lost", async () => {
+    forceTempWindowRoute()
+    const fingerprint = vi.fn(async () => "unused")
+    const beforeDispatch = Object.assign(async () => {}, {
+      savedRead: {
+        fingerprint,
+        supersede(): never {
+          throw new Error("Superseded")
+        },
+      },
+    })
+    await expect(
+      fetchApiData(
+        {
+          baseUrl: BASE_URL,
+          auth: { authType: AuthTypeEnum.None },
+          protectionBypassExecution: backgroundProtectionBypassExecution,
+          forceTempWindow: true,
+          beforeDispatch,
+        },
+        { endpoint: ENDPOINT, beforeDispatch: vi.fn(async () => {}) },
+      ),
+    ).rejects.toThrow("Browser fetch guards require background execution")
+    expect(fingerprint).not.toHaveBeenCalled()
+    expect(mockSendRuntimeMessage).not.toHaveBeenCalled()
+  })
+
   const createLifecycleObserver = () => ({
     onDispatch: vi.fn(),
     onResponse: vi.fn(),
@@ -2620,6 +3873,70 @@ describe("apiTransport request helpers", () => {
       expect(mockSendRuntimeMessage).toHaveBeenCalledTimes(1)
     },
   )
+
+  it("keeps forced migration probes in Firefox token mode even when browser session fallback is available", async () => {
+    forceTempWindowRoute()
+    mockSendRuntimeMessage.mockResolvedValueOnce({
+      success: true,
+      status: 200,
+      headers: { "content-type": "application/json" },
+      data: { success: true, data: { id: 42 }, message: "success" },
+    })
+    const protectionBypassExecution =
+      createUserCommandProtectionBypassExecution(
+        PROTECTION_BYPASS_USER_COMMANDS.ReauthenticateAccount,
+        PROTECTION_BYPASS_SURFACES.Options,
+      )
+
+    await expect(
+      fetchApiData(
+        {
+          baseUrl: "https://anyrouter.top",
+          siteType: SITE_TYPES.NEW_API,
+          auth: {
+            authType: AuthTypeEnum.AccessToken,
+            userId: "42",
+            accessToken: "fixture-token",
+          },
+          forceTempWindow: true,
+          protectionBypassExecution,
+        },
+        {
+          endpoint: "/api/user/self",
+          browserSessionFallback: {},
+          options: { method: "GET", credentials: "omit" },
+        },
+      ),
+    ).resolves.toEqual({ id: 42 })
+
+    expect(mockSendRuntimeMessage).toHaveBeenCalledOnce()
+    const options =
+      mockSendRuntimeMessage.mock.calls[0]?.[0].task.params.fetchOptions
+    expect(options).not.toHaveProperty("useNativeSessionCookies")
+    expect(options.headers).not.toHaveProperty(
+      COOKIE_SESSION_OVERRIDE_HEADER_NAME,
+    )
+    expect(mockSendRuntimeMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: RuntimeActionIds.ProtectionBypassExecuteTask,
+        task: expect.objectContaining({
+          kind: "explicit_page_fetch",
+          params: expect.objectContaining({
+            originUrl: "https://anyrouter.top",
+            fetchUrl: "https://anyrouter.top/api/user/self",
+            fetchOptions: expect.objectContaining({
+              credentials: "omit",
+              headers: expect.objectContaining({
+                [COOKIE_AUTH_HEADER_NAME]: "token",
+                Authorization: "Bearer fixture-token",
+                "New-API-User": "42",
+              }),
+            }),
+          }),
+        }),
+      }),
+    )
+  })
 
   it("shares a temp-window 429 without replaying the dispatched write", async () => {
     forceTempWindowRoute()
@@ -3247,6 +4564,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData<{ ok: boolean }>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: {
             authType: AuthTypeEnum.AccessToken,
@@ -3279,6 +4597,7 @@ describe("apiTransport request helpers", () => {
 
     const result = await fetchApi<ArrayBuffer>(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
         baseUrl: BASE_URL,
         auth: {
           authType: AuthTypeEnum.AccessToken,
@@ -3311,6 +4630,7 @@ describe("apiTransport request helpers", () => {
 
     const result = await fetchApi<{ nested: string }>(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
         baseUrl: BASE_URL,
         auth: { authType: AuthTypeEnum.Cookie, cookie: "session=abc123" },
         fetchContext: {
@@ -3335,6 +4655,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApi<string>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.Cookie, cookie: "session=abc123" },
           fetchContext: {
@@ -3353,6 +4674,7 @@ describe("apiTransport request helpers", () => {
       expect.objectContaining({
         responseType: "text",
       }),
+      expect.any(Object),
     )
   })
 
@@ -3370,6 +4692,7 @@ describe("apiTransport request helpers", () => {
 
     const result = await fetchApi<{ models: Array<{ name: string }> }>(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: BASE_URL,
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
       },
@@ -3395,6 +4718,7 @@ describe("apiTransport request helpers", () => {
 
     const result = await fetchApi<typeof pricingLikeResponse>(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: BASE_URL,
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
       },
@@ -3419,6 +4743,7 @@ describe("apiTransport request helpers", () => {
 
     const result = await fetchApi<{ nested: string }>(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: BASE_URL,
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
       },
@@ -3438,6 +4763,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApi<string>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -3450,6 +4776,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -3471,6 +4798,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -3494,6 +4822,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -3521,6 +4850,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiResponse(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -3551,6 +4881,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiResponse<typeof body>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -3579,6 +4910,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiResponse<typeof body>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.CallerManaged,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.Cookie },
           fetchContext: {
@@ -3646,6 +4978,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.Cookie },
         },
@@ -3672,6 +5005,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.Cookie },
         },
@@ -3702,6 +5036,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.Cookie },
         },
@@ -3737,6 +5072,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.Cookie },
         },
@@ -3769,6 +5105,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -3802,6 +5139,7 @@ describe("apiTransport request helpers", () => {
       await expect(
         fetchApiData(
           {
+            directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
             baseUrl: BASE_URL,
             auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           },
@@ -3835,6 +5173,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: "https://openrouter.ai/api/v1",
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -3864,6 +5203,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -3893,6 +5233,7 @@ describe("apiTransport request helpers", () => {
       await expect(
         fetchApiData(
           {
+            directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
             baseUrl: BASE_URL,
             auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           },
@@ -3918,6 +5259,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -3945,6 +5287,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -3974,6 +5317,7 @@ describe("apiTransport request helpers", () => {
       await expect(
         fetchApiData(
           {
+            directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
             baseUrl: BASE_URL,
             auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           },
@@ -4002,6 +5346,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -4028,6 +5373,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -4054,6 +5400,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -4084,6 +5431,7 @@ describe("apiTransport request helpers", () => {
       await expect(
         fetchApiData(
           {
+            directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
             baseUrl: BASE_URL,
             auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
           },
@@ -4113,6 +5461,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -4131,6 +5480,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -4154,6 +5504,7 @@ describe("apiTransport request helpers", () => {
     )
 
     const request = {
+      directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
       baseUrl: BASE_URL,
       auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
     }
@@ -4186,6 +5537,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApi(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -4210,6 +5562,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -4243,6 +5596,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -4283,6 +5637,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -4322,6 +5677,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -4447,6 +5803,7 @@ describe("apiTransport request helpers", () => {
 
       await fetchApiData(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -4485,6 +5842,7 @@ describe("apiTransport request helpers", () => {
 
     await fetchApiData(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: BASE_URL,
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         bypassSiteRequestLimit: true,
@@ -4505,6 +5863,7 @@ describe("apiTransport request helpers", () => {
     await expect(
       fetchApi<string>(
         {
+          directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
           baseUrl: BASE_URL,
           auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
         },
@@ -4512,6 +5871,29 @@ describe("apiTransport request helpers", () => {
         true,
       ),
     ).resolves.toBe("hello world")
+  })
+
+  it("retains challenge HTML when a caller explicitly requests text through a temporary context", async () => {
+    const html = '<html><meta name="aliyun_waf_aa"></html>'
+    mockSendRuntimeMessage.mockResolvedValueOnce({
+      success: true,
+      status: 200,
+      headers: { "content-type": "text/html" },
+      data: html,
+    })
+
+    await expect(
+      fetchApi<string>(
+        {
+          baseUrl: BASE_URL,
+          auth: { authType: AuthTypeEnum.None },
+          forceTempWindow: true,
+          protectionBypassExecution: backgroundProtectionBypassExecution,
+        },
+        { endpoint: "/", responseType: "text" },
+      ),
+    ).resolves.toBe(html)
+    expect(mockSendRuntimeMessage).toHaveBeenCalledOnce()
   })
 
   it("fetchApi supports arrayBuffer responses", async () => {
@@ -4525,6 +5907,7 @@ describe("apiTransport request helpers", () => {
 
     const result = await fetchApi<ArrayBuffer>(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: BASE_URL,
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
       },
@@ -4546,6 +5929,7 @@ describe("apiTransport request helpers", () => {
 
     const result = await fetchApi<Blob>(
       {
+        directRequestReason: API_DIRECT_REQUEST_REASONS.Passive,
         baseUrl: BASE_URL,
         auth: { authType: AuthTypeEnum.AccessToken, accessToken: "token" },
       },

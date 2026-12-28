@@ -2,6 +2,10 @@ import { API_ERROR_CODES, ApiError } from "~/services/apiTransport/errors"
 import type { CookieRequestSession } from "~/services/apiTransport/headerOverrides"
 import type { ApiTransportRequest } from "~/services/apiTransport/type"
 import { AuthTypeEnum } from "~/types"
+import {
+  assertFetchDispatchDeadline,
+  type DispatchBoundRequestInit,
+} from "~/utils/browser/requestInitMessage"
 import { getSafariNativeMessagingApi } from "~/utils/browser/safariNativeMessaging"
 import { t } from "~/utils/i18n/core"
 
@@ -89,7 +93,7 @@ interface NativeReply {
 /** Buffered, isolated transport. Never falls back to browser cookies or DNR. */
 export async function fetchSafariNativeCookie(
   input: RequestInfo | URL,
-  init: RequestInit | undefined,
+  init: DispatchBoundRequestInit | undefined,
   headers: Headers,
   session: CookieRequestSession,
   onDispatch?: () => void,
@@ -227,6 +231,7 @@ export async function fetchSafariNativeCookie(
       if (name.startsWith("all-api-hub")) headers.delete(name)
     headers.set("cookie", session.cookieHeader)
     headers.set("origin", session.origin)
+    assertFetchDispatchDeadline(init)
     onDispatch?.()
     let result: NativeReply
     try {
@@ -251,9 +256,21 @@ export async function fetchSafariNativeCookie(
     }
     signal?.throwIfAborted()
     if (cancelled) throw permissionError()
+    if (result?.version !== 3 || result.id !== id) throw unavailableError()
+    // The native handler blocks the next hop and returns no response body.
     if (
-      result?.version !== 3 ||
-      result.id !== id ||
+      result.ok === false &&
+      result.code === "redirect-rejected" &&
+      init?.redirect === "manual"
+    ) {
+      throw new ApiError(
+        "HTTP redirect",
+        undefined,
+        url.pathname,
+        API_ERROR_CODES.HTTP_REDIRECT,
+      )
+    }
+    if (
       !result.ok ||
       !Number.isInteger(result.status) ||
       result.status! < 200 ||

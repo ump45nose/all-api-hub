@@ -1,7 +1,10 @@
-import { useId, useMemo, useState } from "react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import { ACCOUNT_SITE_TITLE_RULES } from "~/constants/siteType"
+import {
+  ACCOUNT_SITE_TITLE_RULES,
+  isUnknownAccountSiteType,
+} from "~/constants/siteType"
 import { useUserPreferencesContext } from "~/contexts/UserPreferencesContext"
 import { useAccountActionsContext } from "~/features/AccountManagement/actions/AccountActionsContext"
 import { useAccountListBulkActions } from "~/features/AccountManagement/components/AccountList/bulk/useAccountListBulkActions"
@@ -31,6 +34,7 @@ import {
   useAccountListReordering,
 } from "~/features/AccountManagement/components/AccountList/ordering/useAccountListReordering"
 import { useAccountDataContext } from "~/features/AccountManagement/data/AccountDataContext"
+import { useBalanceAsOf } from "~/features/AccountManagement/data/useBalanceAsOf"
 import { useAddAccountHandler } from "~/features/AccountManagement/opening/useAddAccountHandler"
 import { getAccountSortGroup } from "~/services/preferences/utils/sortingPriority"
 import { trackProductAnalyticsActionStarted } from "~/services/productAnalytics/actions"
@@ -42,7 +46,6 @@ import {
 } from "~/services/productAnalytics/contracts"
 import type { DisplaySiteData } from "~/types"
 import {
-  calculateTotalBalanceForSites,
   calculateTotalConsumption,
   calculateTotalIncomeForSites,
 } from "~/utils/core/formatters"
@@ -50,6 +53,7 @@ import { getHealthStatusDisplay } from "~/utils/healthStatus"
 
 export interface AccountListViewModelOptions {
   initialSearchQuery?: string
+  initialSiteTypeFilter?: string
   /**
    * External revision for {@link initialSearchQuery}; a change re-applies the
    * query even when its text is unchanged (e.g. popup detected-site filter).
@@ -62,6 +66,7 @@ export interface AccountListViewModelOptions {
 /** Compose list filtering, summaries and existing selection/reorder owners for the view. */
 export function useAccountListViewModel({
   initialSearchQuery,
+  initialSiteTypeFilter,
   initialSearchQueryRevision,
   onAddAccount,
   reorderUnavailableReason,
@@ -86,10 +91,23 @@ export function useAccountListViewModel({
   const [copyKeyDialogAccount, setCopyKeyDialogAccount] =
     useState<DisplaySiteData | null>(null)
   const [isBulkMode, setIsBulkMode] = useState(false)
-  const [filtersOpen, setFiltersOpen] = useState(false)
+  const routeFilter =
+    initialSiteTypeFilter && isUnknownAccountSiteType(initialSiteTypeFilter)
+      ? initialSiteTypeFilter
+      : null
+  const [filtersOpen, setFiltersOpen] = useState(Boolean(routeFilter))
   const filterPanelId = useId()
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>([])
-  const [siteTypeFilter, setSiteTypeFilter] = useState<string | null>(null)
+  const [siteTypeFilter, setSiteTypeFilter] = useState<string | null>(
+    routeFilter,
+  )
+  const lastRouteFilter = useRef(routeFilter)
+  useEffect(() => {
+    if (lastRouteFilter.current === routeFilter) return
+    lastRouteFilter.current = routeFilter
+    setSiteTypeFilter(routeFilter)
+    if (routeFilter) setFiltersOpen(true)
+  }, [routeFilter])
   const [refreshStatusFilter, setRefreshStatusFilter] =
     useState<AccountRefreshFilterValue | null>(null)
   const [checkInFilter, setCheckInFilter] =
@@ -191,15 +209,27 @@ export function useAccountListViewModel({
   }, [tags, tagCountsById])
 
   const siteTypeFilterOptions = useMemo(() => {
-    const availableSiteTypes = Array.from(
-      new Set(displayData.map((account) => account.siteType)),
+    const availableSiteTypes = new Set(
+      displayData.map((account) => account.siteType),
     )
+    const unknownType = Array.from(availableSiteTypes).find(
+      isUnknownAccountSiteType,
+    )
+    if (unknownType) availableSiteTypes.delete(unknownType)
     const knownSiteTypes = ACCOUNT_SITE_TITLE_RULES.map(
       (rule) => rule.name,
-    ).filter((siteType) => availableSiteTypes.includes(siteType))
-    const extraSiteTypes = availableSiteTypes
+    ).filter((siteType) => availableSiteTypes.has(siteType))
+    const extraSiteTypes = Array.from(availableSiteTypes)
       .filter((siteType) => !knownSiteTypes.includes(siteType))
       .sort((a, b) => a.localeCompare(b))
+
+    const siteTypes: string[] = [...knownSiteTypes, ...extraSiteTypes]
+    if (unknownType) {
+      siteTypes.push(unknownType)
+    } else if (siteTypeFilter && isUnknownAccountSiteType(siteTypeFilter)) {
+      // Keep the active filter labelled after the last account is corrected.
+      siteTypes.push(siteTypeFilter)
+    }
 
     return [
       {
@@ -210,13 +240,15 @@ export function useAccountListViewModel({
           0,
         ),
       },
-      ...[...knownSiteTypes, ...extraSiteTypes].map((siteType) => ({
+      ...siteTypes.map((siteType) => ({
         value: siteType,
-        label: siteType,
+        label: isUnknownAccountSiteType(siteType)
+          ? t("filter.siteType.unknown")
+          : siteType,
         count: filterAggregation.siteTypeCounts.get(siteType) ?? 0,
       })),
     ]
-  }, [displayData, filterAggregation.siteTypeCounts, t])
+  }, [displayData, filterAggregation.siteTypeCounts, siteTypeFilter, t])
 
   const refreshFilterOptions = useMemo(() => {
     return [
@@ -258,6 +290,8 @@ export function useAccountListViewModel({
           return t("filter.checkIn.manual")
         case ACCOUNT_CHECK_IN_FILTER_VALUES.Configuration:
           return t("filter.checkIn.configuration")
+        case ACCOUNT_CHECK_IN_FILTER_VALUES.RewardUnavailable:
+          return t("filter.checkIn.reward-unavailable")
         case ACCOUNT_CHECK_IN_FILTER_VALUES.SiteDisabled:
           return t("filter.checkIn.site-disabled")
         case ACCOUNT_CHECK_IN_FILTER_VALUES.Unsupported:
@@ -275,13 +309,18 @@ export function useAccountListViewModel({
           0,
         ),
       },
-      ...ACCOUNT_CHECK_IN_FILTER_OPTION_ORDER.map((checkInStatus) => ({
+      ...ACCOUNT_CHECK_IN_FILTER_OPTION_ORDER.filter(
+        (value) =>
+          value !== ACCOUNT_CHECK_IN_FILTER_VALUES.RewardUnavailable ||
+          checkInFilter === value ||
+          filterAggregation.checkInCounts.has(value),
+      ).map((checkInStatus) => ({
         value: checkInStatus,
         label: getCheckInFilterLabel(checkInStatus),
         count: filterAggregation.checkInCounts.get(checkInStatus) ?? 0,
       })),
     ]
-  }, [filterAggregation.checkInCounts, t])
+  }, [checkInFilter, filterAggregation.checkInCounts, t])
 
   const disabledFilterOptions = useMemo(() => {
     return [
@@ -315,18 +354,14 @@ export function useAccountListViewModel({
     onEnterBulkMode: resetReorderMode,
   })
 
-  const filteredBalance = useMemo(
-    () => calculateTotalBalanceForSites(filteredSites),
-    [filteredSites],
-  )
-
+  const asOf = useBalanceAsOf(filteredSites)
   const filteredConsumption = useMemo(
-    () => calculateTotalConsumption(filteredSites),
-    [filteredSites],
+    () => calculateTotalConsumption(filteredSites, asOf),
+    [filteredSites, asOf],
   )
   const filteredIncome = useMemo(
-    () => calculateTotalIncomeForSites(filteredSites),
-    [filteredSites],
+    () => calculateTotalIncomeForSites(filteredSites, asOf),
+    [filteredSites, asOf],
   )
 
   const hasAccounts = displayData.length > 0
@@ -398,6 +433,7 @@ export function useAccountListViewModel({
   return {
     status: { isInitialLoad, hasAccounts },
     display: {
+      displayData,
       groupedDisplayItems,
       sortField,
       sortOrder,
@@ -434,8 +470,8 @@ export function useAccountListViewModel({
       onCheckInChange,
     },
     totals: {
+      filteredSites,
       showFilteredSummary,
-      filteredBalance,
       filteredConsumption,
       filteredIncome,
     },

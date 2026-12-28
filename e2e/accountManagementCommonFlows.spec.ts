@@ -9,9 +9,14 @@ import {
   getAccountManagementListItemTestId,
 } from "~/features/AccountManagement/testIds"
 import {
+  accountBalanceScope,
+  accountBalanceSnapshot,
+} from "~/services/accounts/balanceSnapshot"
+import {
   createDefaultAccountStorageConfig,
   normalizeAccountStorageConfigForWrite,
 } from "~/services/accounts/editing/accountDefaults"
+import { balancePosition } from "~/services/amounts/balance"
 import { createCompatibilityCheckInConfig } from "~/services/checkin/autoCheckin/configuration/compatibilityConfig"
 import { STORAGE_KEYS } from "~/services/core/storageKeys"
 import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
@@ -33,7 +38,8 @@ import {
   setPlasmoStorageValue,
 } from "~~/e2e/utils/extensionState"
 import { waitForExtensionRoot } from "~~/e2e/utils/lazyLoading"
-import { atIndex } from "~~/tests/test-utils/indexedAccess"
+import { captureVisualViews } from "~~/e2e/utils/visualCapture"
+import { buildFinancialPeriodFact } from "~~/tests/test-utils/accountTodayStats"
 
 const ACCOUNT_QUICK_CHECKIN_E2E_STATE_KEY =
   "__aah_account_quick_checkin_e2e_state__"
@@ -216,13 +222,13 @@ async function readAccountQuickCheckinRuntimeState(
 }
 
 test.beforeEach(async ({ context, page }) => {
+  await stubLlmMetadataIndex(context, { rejectUnmatchedRequests: true })
   await seedUserPreferences(
     await getServiceWorker(context),
     ISOLATED_ACCOUNT_PREFERENCES,
   )
   installExtensionPageGuards(page)
   await forceExtensionLanguage(page, "en")
-  await stubLlmMetadataIndex(context)
 })
 
 test("keeps account management controls reachable across constrained widths", async ({
@@ -230,8 +236,7 @@ test("keeps account management controls reachable across constrained widths", as
   extensionId,
   page,
 }) => {
-  const viewportSizes = [DESKTOP_VIEWPORT_SIZE, MOBILE_VIEWPORT_SIZE]
-  await page.setViewportSize(atIndex(viewportSizes, 0))
+  await page.setViewportSize(DESKTOP_VIEWPORT_SIZE)
 
   const serviceWorker = await getServiceWorker(context)
   await seedStoredAccounts(serviceWorker, [
@@ -273,10 +278,10 @@ test("keeps account management controls reachable across constrained widths", as
   const contentCard = page.getByTestId(OPTIONS_TEST_IDS.contentCard)
   await expect(contentCard).toBeVisible()
 
-  async function expectHeaderActionsContained(viewportSize: {
-    width: number
-    height: number
-  }) {
+  async function expectHeaderActionsContained(
+    viewportSize: { width: number; height: number },
+    alignment: "left" | "right",
+  ) {
     await page.setViewportSize(viewportSize)
 
     await expect
@@ -286,9 +291,7 @@ test("keeps account management controls reachable across constrained widths", as
         const boxes = await readElementBounds(headerActions)
 
         const rowEdges = new Map<number, number>()
-        const alignsRight = await headerActionGroup.evaluate(
-          (element) => getComputedStyle(element).justifyContent === "flex-end",
-        )
+        const alignsRight = alignment === "right"
         for (const box of boxes) {
           const rowCenter = Math.round(box.y + box.height / 2)
           rowEdges.set(
@@ -312,9 +315,7 @@ test("keeps account management controls reachable across constrained widths", as
           hasLayout: Boolean(contentCardBox && headerActionGroupBox),
           actionsContained: Boolean(
             contentCardBox &&
-              boxes.every((box) =>
-                isHorizontallyContained(box, contentCardBox),
-              ),
+            boxes.every((box) => isHorizontallyContained(box, contentCardBox)),
           ),
           actionsWrapped: rowEdges.size > 1,
           rowsAligned: rowAlignmentError <= 1,
@@ -336,9 +337,8 @@ test("keeps account management controls reachable across constrained widths", as
     ).toBe(true)
   }
 
-  for (const viewportSize of viewportSizes) {
-    await expectHeaderActionsContained(viewportSize)
-  }
+  await expectHeaderActionsContained(DESKTOP_VIEWPORT_SIZE, "right")
+  await expectHeaderActionsContained(MOBILE_VIEWPORT_SIZE, "left")
 
   const accountList = page.getByTestId(
     ACCOUNT_MANAGEMENT_TEST_IDS.accountListView,
@@ -403,9 +403,7 @@ test("keeps account management controls reachable across constrained widths", as
           ),
           buttonsContained: Boolean(
             listBox &&
-              controlBoxes.every((box) =>
-                isHorizontallyContained(box, listBox),
-              ),
+            controlBoxes.every((box) => isHorizontallyContained(box, listBox)),
           ),
           hasOverlappingControls,
         }
@@ -462,7 +460,7 @@ test("keeps account management controls reachable across constrained widths", as
       exact: true,
     }),
   ).toBeVisible()
-  await expectHeaderActionsContained(MOBILE_VIEWPORT_SIZE)
+  await expectHeaderActionsContained(MOBILE_VIEWPORT_SIZE, "left")
 })
 
 test("keeps the add account dialog open when text selection ends over its backdrop", async ({
@@ -803,8 +801,7 @@ test("runs quick check-in for the selected eligible account from account managem
       patchRuntime(globalThis.chrome?.runtime)
 
       const browserRuntime = globalThis.browser?.runtime as
-        | RuntimeLike
-        | undefined
+        RuntimeLike | undefined
 
       if (browserRuntime && browserRuntime !== globalThis.chrome?.runtime) {
         patchRuntime(browserRuntime)
@@ -999,9 +996,22 @@ test("shows the empty duplicate-cleanup state when no duplicate accounts are fou
 test("cleans duplicate accounts after preview confirmation and prunes stale references", async ({
   context,
   extensionId,
+  extensionDir,
   page,
 }) => {
   const serviceWorker = await getServiceWorker(context)
+  const nativeConsumption = buildFinancialPeriodFact({
+    accountId: "dup-delete",
+    value: "0.123456789123456789",
+    coverage: "partial",
+  })
+  nativeConsumption.scope.authority = "https://duplicate.example.com"
+  const now = nativeConsumption.window.start + 12 * 60 * 60_000
+  await page.clock.setFixedTime(now)
+  const duplicateScope = accountBalanceScope({
+    baseUrl: "https://duplicate.example.com/panel",
+    accountId: "dup-keep",
+  })
   await seedStoredAccountConfig(serviceWorker, {
     accounts: [
       createStoredAccount({
@@ -1014,6 +1024,29 @@ test("cleans duplicate accounts after preview confirmation and prunes stale refe
           id: "55",
           username: "keep-user",
           access_token: "keep-token",
+          today_quota_consumption: 1_625_000,
+          today_income: undefined,
+          balance: accountBalanceSnapshot(
+            duplicateScope,
+            [
+              balancePosition({
+                id: "expiring-credit",
+                scope: duplicateScope,
+                asset: { kind: "currency", code: "USD" },
+                value: "80",
+                observedAt: now - 2000,
+                validity: { kind: "expires", at: now - 1000 },
+                source: {
+                  adapter: "fixture",
+                  operation: "wallet",
+                  contractVersion: "1",
+                  kind: "reported",
+                },
+              }),
+            ],
+            now,
+            "partial",
+          ),
         },
       }),
       createStoredAccount({
@@ -1026,6 +1059,7 @@ test("cleans duplicate accounts after preview confirmation and prunes stale refe
           id: "55",
           username: "delete-user",
           access_token: "delete-token",
+          settledConsumption: [nativeConsumption],
         },
       }),
       createStoredAccount({
@@ -1059,6 +1093,98 @@ test("cleans duplicate accounts after preview confirmation and prunes stale refe
     .locator("fieldset")
     .filter({ hasText: "https://duplicate.example.com" })
   await expect(duplicateGroup).toHaveCount(1)
+  await captureVisualViews({
+    page,
+    ready: duplicateGroup,
+    captureTarget: dialog,
+    id: "dedupe-financial-cards",
+    extensionDir,
+    views: [
+      { id: "light", width: 1280, height: 900, theme: "light" },
+      { id: "dark", width: 390, height: 900, theme: "dark" },
+    ],
+  })
+  const detailsToggle = dialog.locator(
+    'button[aria-controls="dedupe-account-details-dup-keep"]',
+  )
+  await detailsToggle.click()
+  const accountDetails = dialog.locator("#dedupe-account-details-dup-keep")
+  await expect(accountDetails).toContainText("Balance")
+  await expect(accountDetails).toContainText("3.25")
+  await expect(accountDetails).toContainText("Expired")
+  await expect(
+    accountDetails.getByText("Partial", { exact: true }),
+  ).toBeVisible()
+  await expect(accountDetails).toContainText("Older record; refresh to confirm")
+  await expect(
+    accountDetails.getByText("dup-keep", { exact: true }),
+  ).toHaveCount(0)
+  await expect(
+    accountDetails.getByText("access_token", { exact: true }),
+  ).toHaveCount(0)
+  await captureVisualViews({
+    page,
+    ready: accountDetails,
+    captureTarget: accountDetails,
+    id: "dedupe-financial-details",
+    extensionDir,
+    views: [
+      { id: "light", width: 1280, height: 900, theme: "light" },
+      { id: "dark", width: 390, height: 900, theme: "dark" },
+    ],
+  })
+  const referenceAmount = accountDetails.getByText(/USD\s*3\.25/).last()
+  await referenceAmount.scrollIntoViewIfNeeded()
+  await captureVisualViews({
+    page,
+    ready: referenceAmount,
+    captureTarget: referenceAmount.locator("..").locator(".."),
+    id: "dedupe-financial-reference-lower",
+    extensionDir,
+    views: [
+      { id: "light", width: 1280, height: 900, theme: "light" },
+      { id: "dark", width: 390, height: 900, theme: "dark" },
+    ],
+  })
+  await detailsToggle.click()
+
+  const nativeToggle = dialog.locator(
+    'button[aria-controls="dedupe-account-details-dup-delete"]',
+  )
+  await nativeToggle.click()
+  const nativeDetails = dialog.locator("#dedupe-account-details-dup-delete")
+  await expect(
+    nativeDetails.getByRole("definition").filter({
+      hasText: /USD\s*0\.123456789123456789(?=\s*·)/u,
+    }),
+  ).toBeVisible()
+  await expect(nativeDetails).toContainText("Partial daily statistic")
+  await nativeToggle.click()
+
+  await page.evaluate(() => {
+    localStorage.setItem("aah_dev_features_unlocked", "true")
+    window.dispatchEvent(new CustomEvent("aah_dev_features_changed"))
+  })
+  await detailsToggle.click()
+  const technical = accountDetails
+    .locator("details")
+    .filter({ hasText: "Account ID" })
+  await expect(technical.getByText("dup-keep", { exact: true })).toBeHidden()
+  await technical.locator("summary").click()
+  await expect(technical.getByText("dup-keep", { exact: true })).toBeVisible()
+  await captureVisualViews({
+    page,
+    extensionDir,
+    ready: technical,
+    captureTarget: technical,
+    id: "dedupe-technical-expanded",
+  })
+  await technical.locator("summary").click()
+  await detailsToggle.click()
+  await page.evaluate(() => {
+    localStorage.removeItem("aah_dev_features_unlocked")
+    window.dispatchEvent(new CustomEvent("aah_dev_features_changed"))
+  })
 
   const radios = duplicateGroup.getByRole("radio")
   await expect(radios).toHaveCount(2)
@@ -1229,15 +1355,22 @@ test("excludes recovered internal tabs while preserving ordinary same-site brows
   await openAccountManagement(page, extensionId)
   // Seed only the durable ownership marker, as after a worker restart. The live
   // background memory set deliberately has no ownership entry for this tab.
-  const temporaryId = await worker.evaluate(async (url) => {
-    const tab = await chrome.tabs.create({ url: "about:blank", active: false })
-    if (tab.id == null) throw new Error("Missing fixture tab ID")
-    await chrome.storage.local.set({
-      [`internalBrowsingTab:${tab.id}`]: true,
-    })
-    await chrome.tabs.update(tab.id, { url })
-    return tab.id
-  }, siteUrl)
+  const [temporaryPage, temporaryId] = await Promise.all([
+    context.waitForEvent("page"),
+    worker.evaluate(async () => {
+      const tab = await chrome.tabs.create({
+        url: "about:blank",
+        active: false,
+      })
+      if (tab.id == null) throw new Error("Missing fixture tab ID")
+      await chrome.storage.local.set({
+        [`internalBrowsingTab:${tab.id}`]: true,
+      })
+      return tab.id
+    }),
+  ])
+  // Complete the fixture navigation before polling its content-script identity.
+  await temporaryPage.goto(siteUrl)
   const rows = page.getByTestId(/^account-management-account-list-item-/)
   const ownedRow = page.getByTestId(
     getAccountManagementListItemTestId("context-owned"),

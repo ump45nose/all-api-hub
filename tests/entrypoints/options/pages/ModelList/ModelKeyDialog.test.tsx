@@ -7,13 +7,19 @@ import { useModelKeyDialog } from "~/features/ModelList/keySelection/hooks/useMo
 import { TOKEN_PROVISIONING_TEST_IDS } from "~/features/TokenProvisioning/testIds"
 import type { AccountKeyCreationResult } from "~/services/accounts/keys/accountKeyCreation"
 import {
+  buildAccountKeyResourceRuntimeKeyFromFacts,
+  getAccountRuntimeKeyLocator,
+} from "~/services/accounts/keys/accountRuntimeKeys"
+import {
   createAccountKeyResourceCreatedRuntimeSecret,
   createUnattributedAccountCreatedRuntimeSecret,
 } from "~/services/accounts/keys/createdRuntimeSecret"
+import * as apiServiceRequest from "~/services/accounts/utils/apiServiceRequest"
 import {
   AccountKeyResourceError,
   ACCOUNT_KEY_DEFAULT_CREATION_POLICIES as creationPolicies,
 } from "~/services/apiAdapters/contracts/accountKeyResource"
+import { createPointsKeyEditor } from "~/services/apiAdapters/newApi/keys/qulinkEditor"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_ENTRYPOINTS,
@@ -50,6 +56,8 @@ const {
   trackProductAnalyticsActionStartedMock,
   createApiCredentialProfileMock,
   captureApiCredentialProfileMock,
+  useProfilesMock,
+  useLinksMock,
 } = vi.hoisted(() => ({
   fetchAccountTokensMock: vi.fn(),
   createKeyMock: vi.fn(),
@@ -63,7 +71,23 @@ const {
   trackProductAnalyticsActionStartedMock: vi.fn(),
   createApiCredentialProfileMock: vi.fn(),
   captureApiCredentialProfileMock: vi.fn(),
+  useProfilesMock: vi.fn(),
+  useLinksMock: vi.fn(),
 }))
+
+vi.mock(
+  "~/features/ApiCredentialProfiles/associations/useApiCredentialProfileLinks",
+  () => ({
+    useApiCredentialProfileLinks: useLinksMock,
+  }),
+)
+
+vi.mock(
+  "~/features/ApiCredentialProfiles/workspace/useApiCredentialProfiles",
+  () => ({
+    useApiCredentialProfiles: useProfilesMock,
+  }),
+)
 
 vi.mock("~/lib/notify", () => ({
   default: {
@@ -84,13 +108,19 @@ vi.mock(
       fetchDisplayAccountRuntimeKeys: async (account: any) => {
         const inventory = await fetchAccountTokensMock(account)
         if (account.siteType === SITE_TYPES.SHAREDCHAT) {
-          const { buildServiceCredentialRuntimeKey } = await import(
-            "~/services/accounts/keys/accountRuntimeKeys"
-          )
+          const { buildServiceCredentialRuntimeKey } =
+            await import("~/services/accounts/keys/accountRuntimeKeys")
           return [buildServiceCredentialRuntimeKey(account, inventory)]
         }
         if (!Array.isArray(inventory))
           throw new AccountKeyResourceError({ code: "unexpected" })
+        if (
+          account.siteType === SITE_TYPES.QULINK ||
+          account.siteType === SITE_TYPES.GPTGOD
+        )
+          return inventory.map((facts) =>
+            buildAccountKeyResourceRuntimeKeyFromFacts(account, facts),
+          )
         return inventory.map((token) => buildNewApiRuntimeKey(account, token))
       },
       resolveDisplayAccountRuntimeKeySecret: (...args: any[]) =>
@@ -113,7 +143,8 @@ vi.mock("~/services/apiAdapters/registry", () => ({
             keyResourceManagement: {
               defaultCreation: creationPolicies.EditorDefaults,
               inventorySecretAvailability:
-                siteType === SITE_TYPES.AIHUBMIX
+                siteType === SITE_TYPES.AIHUBMIX ||
+                siteType === SITE_TYPES.GPTGOD
                   ? "create-response-only"
                   : "recoverable",
             },
@@ -130,8 +161,21 @@ vi.mock(
   }),
 )
 vi.mock("~/features/TokenProvisioning/creation/AddTokenDialog", () => ({
-  default: ({ isOpen }: { isOpen: boolean }) =>
-    isOpen ? <div>Native key editor</div> : null,
+  default: ({
+    isOpen,
+    createPrefill,
+  }: {
+    isOpen: boolean
+    createPrefill: { allowedGroups?: string[]; defaultName?: string }
+  }) =>
+    isOpen ? (
+      <div
+        data-groups={createPrefill.allowedGroups?.join(",")}
+        data-name={createPrefill.defaultName}
+      >
+        Native key editor
+      </div>
+    ) : null,
 }))
 
 vi.mock("~/utils/navigation", () => ({
@@ -177,6 +221,29 @@ const AIHUBMIX_ACCOUNT = {
   siteType: SITE_TYPES.AIHUBMIX,
   baseUrl: "https://aihubmix.com",
 }
+
+const pointsAccount = { ...ACCOUNT, siteType: SITE_TYPES.QULINK }
+const unreadableKey = {
+  ref: {
+    accountId: pointsAccount.id,
+    siteType: SITE_TYPES.QULINK,
+    scopeKey: "account",
+    resourceId: "free:1",
+  },
+  displayName: "Archive",
+  maskedLabel: "sk-****",
+  status: "enabled",
+  runtimeKey: {
+    secretAvailable: false,
+    modelAccess: {
+      groups: ["default"],
+      allowedModelIds: ["gpt-4"],
+      suggestedModelIds: [],
+    },
+  },
+  fields: [],
+  actions: { canUpdate: true, canDelete: true },
+} satisfies NonNullable<AccountKeyCreationResult["facts"]>
 
 const TOKEN = {
   id: 1,
@@ -226,6 +293,10 @@ describe("ModelKeyDialog", () => {
     trackProductAnalyticsActionStartedMock.mockReset()
     createApiCredentialProfileMock.mockReset()
     captureApiCredentialProfileMock.mockReset()
+    useProfilesMock
+      .mockReset()
+      .mockReturnValue({ profiles: [], isLoading: false })
+    useLinksMock.mockReset().mockReturnValue({ links: [], isLoading: false })
     startProductAnalyticsActionMock.mockReturnValue({
       complete: completeProductAnalyticsActionMock,
     })
@@ -297,6 +368,120 @@ describe("ModelKeyDialog", () => {
     })
   })
 
+  it("warns before copying a GPT-GOD profile that contradicts the visible key suffix", async () => {
+    const account = {
+      ...ACCOUNT,
+      authType: AuthTypeEnum.Cookie,
+      siteType: SITE_TYPES.GPTGOD,
+      baseUrl: "https://gptgod.online",
+    }
+    const ref = {
+      accountId: account.id,
+      siteType: account.siteType,
+      resourceId: "123",
+      scopeKey: "account",
+    }
+    fetchAccountTokensMock.mockResolvedValue([
+      {
+        ref,
+        displayName: "Saved key",
+        status: "enabled",
+        maskedLabel: "***tail",
+        keyMask: { prefix: "", suffix: "tail" },
+        runtimeKey: {
+          baseUrl: "https://api.gptgod.online/v1",
+          modelAccess: {
+            groups: null,
+            allowedModelIds: null,
+            suggestedModelIds: [],
+          },
+        },
+        actions: { canDelete: true, canUpdate: true },
+        displayFacts: [],
+      },
+    ])
+    useProfilesMock.mockReturnValue({
+      profiles: [{ id: "local", apiKey: "sk-wrong-secret" }],
+      isLoading: false,
+    })
+    useLinksMock.mockReturnValue({
+      links: [
+        {
+          id: "link",
+          profileId: "local",
+          state: "active",
+          locator: { source: "account_key_resource", ref },
+        },
+      ],
+      isLoading: false,
+    })
+    render(
+      <ModelKeyDialog
+        isOpen
+        onClose={vi.fn()}
+        account={account}
+        modelId="gpt-4"
+      />,
+    )
+    expect(
+      await screen.findByText(
+        "apiCredentialProfiles:association.needsConfirmation",
+      ),
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "common:actions.copyKey" }),
+    ).toBeDisabled()
+  })
+
+  it("lists a compatible masked key and offers copy only with an exact local link", async () => {
+    const maskedToken = { ...TOKEN, key: "", name: "masked key" }
+    const runtimeKey = buildNewApiRuntimeKey(AIHUBMIX_ACCOUNT, maskedToken)
+    fetchAccountTokensMock.mockResolvedValue([maskedToken])
+    resolveDisplayAccountRuntimeKeySecretMock.mockResolvedValue({
+      ...runtimeKey,
+      secret: "saved-full-key",
+    })
+    const user = userEvent.setup()
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue(undefined)
+    const dialog = () => (
+      <ModelKeyDialog
+        isOpen={true}
+        onClose={() => {}}
+        account={AIHUBMIX_ACCOUNT}
+        modelId="gpt-4"
+      />
+    )
+    const { rerender } = render(dialog())
+    expect(await screen.findByText(/^masked key/)).toBeInTheDocument()
+    const copy = screen.getByRole("button", { name: "common:actions.copyKey" })
+    expect(copy).toBeDisabled()
+    expect(
+      screen.getByText("keyManagement:keyDetails.createResponseOnlySecret"),
+    ).toBeInTheDocument()
+
+    useProfilesMock.mockReturnValue({
+      profiles: [{ id: "saved-profile", apiKey: "saved-full-key" }],
+      isLoading: false,
+    })
+    useLinksMock.mockReturnValue({
+      links: [
+        {
+          id: "exact-link",
+          profileId: "saved-profile",
+          state: "active",
+          locator: getAccountRuntimeKeyLocator(runtimeKey),
+        },
+      ],
+      isLoading: false,
+    })
+    rerender(dialog())
+    expect(copy).toBeEnabled()
+    await user.click(copy)
+    expect(writeText).toHaveBeenCalledWith("saved-full-key")
+  })
+
   it("shows the resolver error message when copying the selected key fails", async () => {
     fetchAccountTokensMock.mockResolvedValueOnce([TOKEN])
     resolveDisplayAccountRuntimeKeySecretMock.mockRejectedValueOnce(
@@ -354,6 +539,320 @@ describe("ModelKeyDialog", () => {
 
     expect(screen.getByText("shared key · default")).toBeInTheDocument()
     expect(screen.getByText("shared key · vip")).toBeInTheDocument()
+  })
+
+  it("distinguishes same-named keys even when one group alias matches another ID", async () => {
+    fetchAccountTokensMock.mockResolvedValueOnce([
+      { ...TOKEN, id: 1, name: "shared key", group: "default" },
+      { ...TOKEN, id: 2, name: "shared key", group: "vip" },
+    ])
+    const user = userEvent.setup()
+    render(
+      <ModelKeyDialog
+        isOpen
+        onClose={() => {}}
+        account={ACCOUNT}
+        modelId="gpt-4"
+        modelEnableGroups={["default", "vip"]}
+        groupDisplayNames={{ default: "vip" }}
+      />,
+    )
+    await user.click(await screen.findByRole("combobox"))
+    expect(
+      screen.getByRole("option", { name: "shared key · vip (default)" }),
+    ).toBeVisible()
+    expect(
+      screen.getByRole("option", { name: "shared key · vip" }),
+    ).toBeVisible()
+  })
+
+  it("uses the selected ID for both automatic and custom key name hints", async () => {
+    fetchAccountTokensMock.mockResolvedValueOnce([])
+    prepareCreationMock.mockResolvedValueOnce({ kind: "input-required" })
+    const user = userEvent.setup()
+    render(
+      <ModelKeyDialog
+        isOpen
+        onClose={() => {}}
+        account={ACCOUNT}
+        modelId="gpt-4"
+        modelEnableGroups={["standard", "premium"]}
+        groupDisplayNames={{ standard: "premium", premium: "standard" }}
+      />,
+    )
+    await user.click(await screen.findByRole("combobox"))
+    await user.click(screen.getByRole("option", { name: "standard (premium)" }))
+    await user.click(
+      screen.getByRole("button", { name: "modelList:keyDialog.createKey" }),
+    )
+    expect(await screen.findByText("Native key editor")).toHaveAttribute(
+      "data-name",
+      "premium group (auto)",
+    )
+    expect(prepareCreationMock).toHaveBeenCalledWith(
+      ACCOUNT,
+      expect.objectContaining({
+        intent: expect.objectContaining({
+          nameHint: "premium group (auto)",
+          preferredGroup: "premium",
+        }),
+      }),
+    )
+  })
+
+  it.each(["🟢".repeat(27), "route-" + "🟢".repeat(40) + "-end"])(
+    "keeps Qulink default and custom name hints within the native limit for route %s",
+    async (id) => {
+      fetchAccountTokensMock.mockResolvedValueOnce([])
+      prepareCreationMock.mockResolvedValueOnce({ kind: "input-required" })
+      const user = userEvent.setup()
+      render(
+        <ModelKeyDialog
+          isOpen
+          onClose={() => {}}
+          account={pointsAccount}
+          modelId="gpt-4"
+          modelEnableGroups={[id]}
+          groupDisplayNames={{ [id]: "Alpha" }}
+        />,
+      )
+      await user.click(
+        await screen.findByRole("button", {
+          name: "modelList:keyDialog.createKey",
+        }),
+      )
+      const editorView = await screen.findByText("Native key editor")
+      const { intent } = prepareCreationMock.mock.calls[0]![1]
+      expect(intent.preferredGroup).toBe(id)
+      expect(editorView).toHaveAttribute("data-name", intent.nameHint)
+      expect([...intent.nameHint]).toHaveLength(40)
+      expect(intent.nameHint).toBe(
+        id.startsWith("route-")
+          ? "route-" +
+              "🟢".repeat(7) +
+              "…" +
+              "🟢".repeat(9) +
+              "-end group (auto)"
+          : id + " group (auto)",
+      )
+      const editor = createPointsKeyEditor(
+        {
+          maxPoints: 100,
+          routes: [
+            { id, asset: "free", public_code: "Alpha", models: ["gpt-4"] },
+          ],
+        },
+        intent,
+      )
+      expect(editor.validate(editor.initialValues)).toEqual({ valid: true })
+      expect(editor.buildCommand(editor.initialValues)).toMatchObject({
+        routeChoice: id,
+        name: intent.nameHint,
+      })
+      expect(
+        editor.validate({ ...editor.initialValues, name: "🟢".repeat(41) }),
+      ).toMatchObject({ valid: false })
+    },
+  )
+
+  it("shows the original ID for duplicate aliases and creates in the chosen group", async () => {
+    fetchAccountTokensMock.mockResolvedValueOnce([])
+    prepareCreationMock.mockResolvedValueOnce({ kind: "input-required" })
+    const user = userEvent.setup()
+    render(
+      <ModelKeyDialog
+        isOpen
+        onClose={() => {}}
+        account={ACCOUNT}
+        modelId="gpt-4"
+        modelEnableGroups={["default", "vip"]}
+        groupDisplayNames={{ default: "Shared", vip: "Shared" }}
+      />,
+    )
+    const picker = await screen.findByRole("combobox")
+    await user.click(picker)
+    expect(
+      screen.getByRole("option", { name: "Shared (default)" }),
+    ).toBeVisible()
+    await user.click(screen.getByRole("option", { name: "Shared (vip)" }))
+    expect(picker).toHaveTextContent("Shared (vip)")
+    await user.click(
+      screen.getByRole("button", { name: "modelList:keyDialog.createKey" }),
+    )
+    expect(prepareCreationMock).toHaveBeenCalledWith(
+      ACCOUNT,
+      expect.objectContaining({
+        intent: expect.objectContaining({ preferredGroup: "vip" }),
+      }),
+    )
+  })
+
+  it.each([false, true])(
+    "reserves literal group IDs before appending IDs to aliases (existing keys: %s)",
+    async (existing) => {
+      const groups = [
+        "default",
+        "vip (default)",
+        "other",
+        "one",
+        "Gold  (one)",
+        "two",
+        "Gold\u200b (two)",
+      ]
+      fetchAccountTokensMock.mockResolvedValueOnce(
+        existing
+          ? groups.map((group, i) => ({
+              ...TOKEN,
+              id: i + 1,
+              name: "same",
+              group,
+            }))
+          : [],
+      )
+      const user = userEvent.setup()
+      render(
+        <ModelKeyDialog
+          isOpen
+          onClose={() => {}}
+          account={ACCOUNT}
+          modelId="gpt-4"
+          modelEnableGroups={groups}
+          groupDisplayNames={{
+            default: "vip",
+            other: "Standard",
+            one: "Gold",
+            two: "Gold",
+          }}
+        />,
+      )
+      await user.click(await screen.findByRole("combobox"))
+      const prefix = existing ? "same · " : ""
+      for (const label of [
+        "default",
+        "vip (default)",
+        "Standard (other)",
+        "one",
+        "Gold (one)",
+        "two",
+        "Gold\u200b (two)",
+      ]) {
+        expect(
+          screen.getByRole("option", { name: prefix + label }),
+        ).toBeVisible()
+      }
+      if (!existing) {
+        prepareCreationMock.mockResolvedValueOnce({ kind: "input-required" })
+        await user.click(screen.getByRole("option", { name: "Gold (one)" }))
+        await user.click(
+          screen.getByRole("button", { name: "modelList:keyDialog.createKey" }),
+        )
+        expect(prepareCreationMock).toHaveBeenCalledWith(
+          ACCOUNT,
+          expect.objectContaining({
+            intent: expect.objectContaining({ preferredGroup: "Gold  (one)" }),
+          }),
+        )
+      }
+    },
+  )
+
+  it("disambiguates the complete key label when an alias includes the key separator", async () => {
+    fetchAccountTokensMock.mockResolvedValueOnce([
+      { ...TOKEN, id: 1, name: "Client", group: "default", key: "sk-first" },
+      {
+        ...TOKEN,
+        id: 2,
+        name: "Client · Pro",
+        group: "vip (default)",
+        key: "sk-second",
+      },
+    ])
+    const user = userEvent.setup()
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue(undefined)
+    render(
+      <ModelKeyDialog
+        isOpen
+        onClose={() => {}}
+        account={ACCOUNT}
+        modelId="gpt-4"
+        modelEnableGroups={["default", "vip (default)"]}
+        groupDisplayNames={{ default: "Pro · vip" }}
+      />,
+    )
+    await user.click(await screen.findByRole("combobox"))
+    expect(
+      screen.getByRole("option", { name: "Client · default" }),
+    ).toBeVisible()
+    await user.click(
+      screen.getByRole("option", { name: "Client · Pro · vip (default)" }),
+    )
+    await user.click(
+      screen.getByRole("button", { name: "common:actions.copyKey" }),
+    )
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("sk-second"))
+  })
+
+  it("identifies keys when even their unaliased labels collide", async () => {
+    fetchAccountTokensMock.mockResolvedValueOnce([
+      { ...TOKEN, id: 31, name: "A", group: "x · y", key: "sk-first" },
+      { ...TOKEN, id: 42, name: "A · x", group: "y", key: "sk-second" },
+      { ...TOKEN, id: 53, name: "A · B", group: "C (x · y)" },
+    ])
+    const user = userEvent.setup()
+    const writeText = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockResolvedValue(undefined)
+    render(
+      <ModelKeyDialog
+        isOpen
+        onClose={() => {}}
+        account={ACCOUNT}
+        modelId="gpt-4"
+        modelEnableGroups={["x · y", "y", "C (x · y)"]}
+        groupDisplayNames={{ "x · y": "B · C", "C (x · y)": "D" }}
+      />,
+    )
+    await user.click(await screen.findByRole("combobox"))
+    expect(
+      screen.getByRole("option", { name: "#31 · A · B · C (x · y)" }),
+    ).toBeVisible()
+    await user.click(screen.getByRole("option", { name: "#42 · A · x · y" }))
+    await user.click(
+      screen.getByRole("button", { name: "common:actions.copyKey" }),
+    )
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("sk-second"))
+  })
+
+  it("distinguishes visually identical group IDs without aliases and keeps the selected ID", async () => {
+    fetchAccountTokensMock.mockResolvedValueOnce([])
+    prepareCreationMock.mockResolvedValueOnce({ kind: "input-required" })
+    const user = userEvent.setup()
+    render(
+      <ModelKeyDialog
+        isOpen
+        onClose={() => {}}
+        account={ACCOUNT}
+        modelId="gpt-4"
+        modelEnableGroups={["default", "de\u200bfault", "#1 · default"]}
+      />,
+    )
+    await user.click(await screen.findByRole("combobox"))
+    const labels = screen
+      .getAllByRole("option")
+      .map((option) => option.textContent?.replaceAll("\u200b", ""))
+    expect(new Set(labels).size).toBe(3)
+    await user.click(screen.getByRole("option", { name: "#2 · de\u200bfault" }))
+    await user.click(
+      screen.getByRole("button", { name: "modelList:keyDialog.createKey" }),
+    )
+    expect(prepareCreationMock).toHaveBeenCalledWith(
+      ACCOUNT,
+      expect.objectContaining({
+        intent: expect.objectContaining({ preferredGroup: "de\u200bfault" }),
+      }),
+    )
   })
 
   it("copies the runtime key selected from multiple compatible options", async () => {
@@ -421,6 +920,45 @@ describe("ModelKeyDialog", () => {
         name: "modelList:keyDialog.createCustomKey",
       }),
     ).toBeInTheDocument()
+  })
+
+  it("filters existing keys by model support without claiming or provisioning those groups", async () => {
+    const user = userEvent.setup()
+    fetchAccountTokensMock.mockResolvedValueOnce([{ ...TOKEN, group: "other" }])
+    prepareCreationMock.mockResolvedValueOnce({ kind: "input-required" })
+
+    render(
+      <ModelKeyDialog
+        isOpen
+        onClose={() => {}}
+        account={ACCOUNT}
+        modelId="gpt-4"
+        compatibleGroups={["standard", "plus"]}
+      />,
+    )
+
+    expect(
+      await screen.findByText("modelList:keyDialog.noCompatibleTitle"),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("modelList:keyDialog.createGroupAutoSelectedHint"),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByText("modelList:availability.unknownHint"),
+    ).toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "modelList:keyDialog.createKey" }),
+    )
+    expect(prepareCreationMock).toHaveBeenCalledWith(
+      ACCOUNT,
+      expect.objectContaining({
+        intent: expect.objectContaining({
+          preferredGroup: "default",
+          allowedGroups: undefined,
+        }),
+      }),
+    )
+    expect(createKeyMock).not.toHaveBeenCalled()
   })
 
   it("shows a read-only auto-selected group when only one create group is available", async () => {
@@ -501,6 +1039,125 @@ describe("ModelKeyDialog", () => {
     )
     return { user, writeText, ...view }
   }
+
+  it.each(["default", "other"])(
+    "explains an unreadable Qulink key only when the selected route matches (%s)",
+    async (route) => {
+      fetchAccountTokensMock.mockResolvedValue([unreadableKey])
+      render(
+        <ModelKeyDialog
+          isOpen
+          onClose={() => {}}
+          account={pointsAccount}
+          modelId="gpt-4"
+          modelEnableGroups={[route]}
+        />,
+      )
+      expect(
+        await screen.findByText("modelList:keyDialog.selectedRouteHint"),
+      ).toBeVisible()
+      if (route === "default") {
+        expect(
+          screen.getByText("modelList:keyDialog.secretUnavailable"),
+        ).toBeVisible()
+        expect(
+          screen.queryByText("modelList:keyDialog.noCompatibleDescription"),
+        ).toBeNull()
+      } else {
+        expect(
+          screen.queryByText("modelList:keyDialog.secretUnavailable"),
+        ).toBeNull()
+      }
+      expect(
+        screen.getByRole("button", { name: "modelList:keyDialog.createKey" }),
+      ).toBeEnabled()
+      expect(
+        screen.getByRole("button", {
+          name: "modelList:keyDialog.createCustomKey",
+        }),
+      ).toBeEnabled()
+      expect(
+        screen.queryByRole("button", { name: "common:actions.copyKey" }),
+      ).toBeNull()
+    },
+  )
+
+  it("does not label a confirmed write as failed when the returned key has a different scope", async () => {
+    fetchAccountTokensMock.mockResolvedValue([])
+    createKeyMock.mockResolvedValue({
+      ref: unreadableKey.ref,
+      facts: {
+        ...unreadableKey,
+        runtimeKey: {
+          ...unreadableKey.runtimeKey,
+          modelAccess: {
+            ...unreadableKey.runtimeKey.modelAccess,
+            allowedModelIds: ["another-model"],
+          },
+        },
+      },
+    })
+    await beginCreate(pointsAccount)
+    expect(
+      await screen.findByText(
+        "modelList:keyDialog.noCompatibleFoundAfterCreate",
+      ),
+    ).toBeVisible()
+    expect(
+      screen.queryByText("modelList:keyDialog.createErrorTitle"),
+    ).toBeNull()
+    expect(
+      screen.queryByText("modelList:keyDialog.createdSecretUnavailable"),
+    ).toBeNull()
+    expect(createKeyMock).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(["detail", "reference"])(
+    "confirms an unreadable Qulink key created by %s without inviting a duplicate write",
+    async (source) => {
+      fetchAccountTokensMock
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([unreadableKey])
+      createKeyMock.mockResolvedValue({
+        ref: unreadableKey.ref,
+        facts: source === "detail" ? unreadableKey : null,
+      })
+      const { user, writeText } = await beginCreate(pointsAccount)
+      expect(
+        await screen.findByText(
+          "modelList:keyDialog.createSuccess",
+          {},
+          { timeout: 6000 },
+        ),
+      ).toBeVisible()
+      expect(
+        screen.getByText("modelList:keyDialog.createdSecretUnavailable"),
+      ).toBeVisible()
+      expect(
+        screen.queryByText("modelList:keyDialog.createErrorTitle"),
+      ).toBeNull()
+      expect(
+        screen.queryByText("modelList:keyDialog.noCompatibleDescription"),
+      ).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "common:actions.copyKey" }),
+      ).toBeNull()
+      expect(
+        screen.queryByRole("button", { name: "modelList:keyDialog.createKey" }),
+      ).toBeNull()
+      await user.click(
+        screen.getByRole("button", {
+          name: "modelList:keyDialog.openKeyManagement",
+        }),
+      )
+      expect(openKeysPageMock).toHaveBeenCalledWith(pointsAccount.id)
+      expect(writeText).not.toHaveBeenCalled()
+      expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
+        PRODUCT_ANALYTICS_RESULTS.Success,
+      )
+      expect(createKeyMock).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it.each(["sk-created-full-secret", "created-full-secret"])(
     "preserves a provider-native one-time secret unchanged: %s",
@@ -589,20 +1246,177 @@ describe("ModelKeyDialog", () => {
   it("waits for the returned reference rather than accepting an unrelated compatible key", async () => {
     const token = { ...TOKEN, id: 8, name: "Returned key" }
     const creation = buildNewApiKeyCreationResult(ACCOUNT, token)
+    const pending = createDeferred<AccountKeyCreationResult>()
     fetchAccountTokensMock
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce([{ ...TOKEN, id: 9, name: "Other key" }])
       .mockResolvedValueOnce([token])
-    createKeyMock.mockResolvedValue({ ref: creation.ref, facts: null })
+    createKeyMock.mockReturnValue(pending.promise)
     await beginCreate(ACCOUNT)
-    await waitFor(() => expect(fetchAccountTokensMock).toHaveBeenCalledTimes(3))
+
+    // Keep the click on real timers and run the 1s retry on a controlled clock.
+    vi.useFakeTimers()
+    try {
+      await act(async () => {
+        pending.resolve({ ref: creation.ref, facts: null })
+        await vi.runAllTimersAsync()
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+
+    expect(fetchAccountTokensMock).toHaveBeenCalledTimes(3)
     expect(
-      await screen.findByRole("button", { name: "common:actions.copyKey" }),
-    ).toBeVisible()
+      screen.getByRole("combobox", { name: "modelList:keyDialog.selectLabel" }),
+    ).toHaveTextContent("Returned key")
+    const copyButton = screen.getByRole("button", {
+      name: "common:actions.copyKey",
+    })
+    expect(copyButton).toBeVisible()
+    expect(copyButton).toBeEnabled()
     expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
       PRODUCT_ANALYTICS_RESULTS.Success,
     )
   })
+
+  it("explains an existing unreadable key without offering to copy it", async () => {
+    const key = buildNewApiRuntimeKey(ACCOUNT, { ...TOKEN, key: "" })
+    const inventory = vi
+      .spyOn(apiServiceRequest, "fetchDisplayAccountRuntimeKeys")
+      .mockResolvedValue([
+        { ...key, capabilities: { ...key.capabilities, copy: false } },
+      ])
+    try {
+      render(
+        <ModelKeyDialog
+          isOpen
+          onClose={vi.fn()}
+          account={ACCOUNT}
+          modelId="gpt-4"
+        />,
+      )
+      expect(
+        await screen.findByText("modelList:keyDialog.unreadableTitle"),
+      ).toBeVisible()
+      expect(
+        screen.getByText("modelList:keyDialog.secretUnavailable"),
+      ).toBeVisible()
+      expect(
+        screen.queryByRole("button", { name: "common:actions.copyKey" }),
+      ).toBeNull()
+      expect(createKeyMock).not.toHaveBeenCalled()
+    } finally {
+      inventory.mockRestore()
+    }
+  })
+
+  it("rejects an empty group before preparing a write", async () => {
+    fetchAccountTokensMock.mockResolvedValue([])
+    const { result } = renderHook(() =>
+      useModelKeyDialog({ isOpen: true, account: ACCOUNT, modelId: "model" }),
+    )
+    await waitFor(() => expect(fetchAccountTokensMock).toHaveBeenCalledOnce())
+    await act(async () => {
+      expect(await result.current.createDefaultKey(" ")).toBe("skipped")
+    })
+    expect(result.current.createNotice?.description).toBe(
+      "modelList:keyDialog.createGroupRequired",
+    )
+    expect(prepareCreationMock).not.toHaveBeenCalled()
+  })
+
+  it("keeps a confirmed creation visible when its secret cannot be retrieved", async () => {
+    const created = createdKey({ key: "" })
+    fetchAccountTokensMock.mockResolvedValue([])
+    createKeyMock.mockResolvedValue({
+      ...created,
+      facts: {
+        ...created.facts,
+        runtimeKey: { ...created.facts!.runtimeKey, secretAvailable: false },
+      },
+    })
+    const { writeText } = await beginCreate()
+    expect(
+      await screen.findByText("modelList:keyDialog.createdSecretUnavailable"),
+    ).toBeVisible()
+    expect(screen.getByText("modelList:keyDialog.createSuccess")).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "modelList:keyDialog.createKey" }),
+    ).toBeNull()
+    expect(writeText).not.toHaveBeenCalled()
+    expect(createKeyMock).toHaveBeenCalledOnce()
+  })
+
+  it.each(["prepare", "write", "read", "read-error", "retry"] as const)(
+    "discards stale %s results after switching the model",
+    async (phase) => {
+      const pending = createDeferred<unknown>()
+      const started = createDeferred<void>()
+      const suspend = () => {
+        started.resolve()
+        return pending.promise
+      }
+      fetchAccountTokensMock.mockResolvedValue([])
+      const created = { ref: createdKey().ref, facts: null }
+      createKeyMock.mockResolvedValue(created)
+      const { result, rerender } = renderHook(
+        ({ modelId }) =>
+          useModelKeyDialog({ isOpen: true, account: ACCOUNT, modelId }),
+        { initialProps: { modelId: "first" } },
+      )
+      await waitFor(() => expect(result.current.isLoading).toBe(false))
+      if (phase === "prepare")
+        prepareCreationMock.mockImplementationOnce(suspend)
+      else if (phase === "write") createKeyMock.mockImplementationOnce(suspend)
+      else fetchAccountTokensMock.mockImplementationOnce(suspend)
+      let creation!: ReturnType<typeof result.current.createDefaultKey>
+      await act(async () => {
+        creation = result.current.createDefaultKey("default")
+        await started.promise
+      })
+      if (phase === "retry")
+        await act(async () => {
+          pending.resolve([])
+        })
+      rerender({ modelId: "second" })
+      await act(async () => {
+        if (phase === "read-error" || phase === "write")
+          pending.reject(new Error("abandoned"))
+        else
+          pending.resolve(
+            phase === "prepare" ? { kind: "ready", create: createKeyMock } : [],
+          )
+        expect(await creation).toBe("skipped")
+      })
+      expect(result.current.createNotice).toBeNull()
+      expect(result.current.selectedRuntimeKeyId).toBeNull()
+      expect(createKeyMock).toHaveBeenCalledTimes(phase === "prepare" ? 0 : 1)
+      expect(fetchAccountTokensMock).toHaveBeenCalledTimes(
+        phase === "prepare" || phase === "write" ? 2 : 3,
+      )
+    },
+  )
+
+  it.each([null, { ...ACCOUNT, disabled: true }])(
+    "rejects create and refresh actions for an ineligible account",
+    async (account) => {
+      const { result } = renderHook(() =>
+        useModelKeyDialog({ isOpen: true, account, modelId: "model" }),
+      )
+      await waitFor(() => expect(result.current).not.toBeNull())
+      await act(async () => {
+        expect(await result.current.createDefaultKey("default")).toBe("skipped")
+        expect(
+          await result.current.refreshRuntimeKeysAfterCreate(createdKey()),
+        ).toBe("skipped")
+      })
+      expect(prepareCreationMock).not.toHaveBeenCalled()
+      if (account)
+        expect(result.current.createNotice?.description).toBe(
+          "modelList:keyDialog.createNotSupported",
+        )
+    },
+  )
 
   it("reports an unreconciled creation without issuing another write", async () => {
     fetchAccountTokensMock
@@ -628,7 +1442,7 @@ describe("ModelKeyDialog", () => {
         await vi.advanceTimersByTimeAsync(5000)
         expect(await creation).toBe("failure")
       })
-      expect(result.current.createError).toBe(
+      expect(result.current.createNotice?.description).toBe(
         "modelList:keyDialog.noCompatibleFoundAfterCreate",
       )
       expect(fetchAccountTokensMock).toHaveBeenCalledTimes(6)
@@ -658,8 +1472,11 @@ describe("ModelKeyDialog", () => {
       await screen.findByLabelText("keyManagement:oneTimeKey.keyLabel"),
     ).toHaveValue(original.secret)
     expect(
-      await screen.findByText("modelList:keyDialog.createFailed"),
+      await screen.findByText("modelList:keyDialog.loadFailed"),
     ).toBeInTheDocument()
+    expect(
+      screen.queryByText("modelList:keyDialog.createErrorTitle"),
+    ).toBeNull()
     expect(createKeyMock).toHaveBeenCalledTimes(1)
   })
 
@@ -745,7 +1562,7 @@ describe("ModelKeyDialog", () => {
       "modelList:keyDialog.createSuccess",
     )
     await user.click(
-      screen.getByRole("button", { name: "keyManagement:oneTimeKey.close" }),
+      screen.getByText("common:actions.close", { selector: "button" }),
     )
     expect(
       screen.queryByText("keyManagement:oneTimeKey.title"),
@@ -1052,6 +1869,9 @@ describe("ModelKeyDialog", () => {
     expect(
       await screen.findByText("modelList:keyDialog.createFailed"),
     ).toBeInTheDocument()
+    expect(
+      screen.getByText("modelList:keyDialog.createErrorTitle"),
+    ).toBeVisible()
     expect(createKeyMock).not.toHaveBeenCalled()
     expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
       PRODUCT_ANALYTICS_RESULTS.Failure,
@@ -1145,6 +1965,27 @@ describe("ModelKeyDialog", () => {
     expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
       PRODUCT_ANALYTICS_RESULTS.Failure,
       { errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unknown },
+    )
+  })
+
+  it("leaves native group discovery open for compatible fallback offers", async () => {
+    fetchAccountTokensMock.mockResolvedValue([])
+    render(
+      <ModelKeyDialog
+        isOpen
+        onClose={vi.fn()}
+        account={ACCOUNT}
+        modelId="gpt-4"
+        compatibleGroups={["vip"]}
+      />,
+    )
+    await userEvent.setup().click(
+      await screen.findByRole("button", {
+        name: "modelList:keyDialog.createCustomKey",
+      }),
+    )
+    expect(await screen.findByText("Native key editor")).not.toHaveAttribute(
+      "data-groups",
     )
   })
 

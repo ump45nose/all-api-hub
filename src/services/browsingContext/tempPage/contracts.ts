@@ -2,16 +2,53 @@ import {
   TEMP_CONTEXT_MODES,
   type TempContextMode,
 } from "~/constants/tempContextMode"
+import type {
+  ApiServiceRequest,
+  ApiTransportBrowserFetchContext,
+  ApiTransportFetchContext,
+} from "~/services/apiTransport/type"
 import {
   type AuthorizedTempContextOutcome,
   type TempContextTask,
 } from "~/services/protectionBypass/contracts"
 import { type ProtectionBypassPolicyDecision } from "~/services/protectionBypass/policy"
+import type { TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS } from "~/types/tempWindowFetch"
 
 export type TaskParams<TKind extends TempContextTask["kind"]> = Extract<
   TempContextTask,
   { kind: TKind }
 >["params"]
+
+/** Report a tab reply before awaiting any per-delivery cleanup. */
+export type TempContextFetchDelivery<T> = (
+  recheckAdmission: () => Promise<void>,
+  onReply: (reply: T) => void,
+) => Promise<T>
+
+/** Process-local guards; never part of a serialized protected-task request. */
+export interface TempContextTaskLocalHooks {
+  /** Only the verified document may submit a session-bound request. */
+  boundCheckIn?: {
+    request: ApiServiceRequest
+    beforeResume: () => Promise<void>
+    prepareDispatch: (
+      fetchContext: ApiTransportFetchContext,
+    ) => Promise<() => Promise<void>>
+  }
+  beforeFetchDispatch?: () => Promise<void>
+  /** Acquire the provider's budget only once verification has completed. */
+  withFetchDispatch?: <T>(send: TempContextFetchDelivery<T>) => Promise<T>
+  /** Wait for the actionable selector before checking assistance and identity. */
+  waitForTargetBeforeGuard?: boolean
+  /** Verify identity on every delivery and recheck admission before resending. */
+  recheckNativePageActionOnRetry?: boolean
+  dispatchDeadlineAt?: number
+  beforeNativePageAction?: () => Promise<
+    | typeof TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS.AccountUnavailable
+    | typeof TEMP_WINDOW_CHECKIN_PAGE_ACTION_REASONS.VerificationContinuationDisabled
+    | undefined
+  >
+}
 
 export const TEMP_CONTEXT_TYPES = {
   Window: TEMP_CONTEXT_MODES.Window,
@@ -21,6 +58,11 @@ export const TEMP_CONTEXT_TYPES = {
 export interface TempContextTabSnapshot {
   url?: string
   status?: string
+}
+
+export type TempContextAcquireOptions = ApiTransportBrowserFetchContext & {
+  signal?: AbortSignal
+  allowInteractive?: boolean
 }
 
 export type ReportAuthorizedTempContextOutcome = (

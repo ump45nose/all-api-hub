@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import { SITE_TYPES } from "~/constants/siteType"
+import { FEEDBACK_EXECUTION_SOURCES } from "~/services/checkin/feedback/executionTypes"
 import {
   buildCheckInFeedbackDetails,
   buildCheckInFeedbackIssue,
@@ -11,6 +12,109 @@ import { AuthTypeEnum, SiteHealthStatus } from "~/types"
 import type { CheckInConfig } from "~/types/checkIn"
 
 describe("check-in feedback report", () => {
+  it("includes browser version in diagnostics and the optional GitHub form field", () => {
+    const body = buildCheckInFeedbackDetails(
+      { siteType: SITE_TYPES.NEW_API, baseUrl: "https://example.com", checkIn },
+      {
+        version: "4.10.1",
+        platform: "firefox",
+        browserInfo: "Firefox 132.0.2",
+      },
+    )
+    expect(body).toContain("browser: Firefox 132.0.2")
+    const url = new URL(
+      buildCheckInFeedbackIssue(body, "[Check-in]", {
+        origin: null,
+        version: "4.10.1",
+        notes: "",
+        browserInfo: "Firefox 132.0.2",
+      }).url,
+    )
+    expect(url.searchParams.get("browser-info")).toBe("Firefox 132.0.2")
+  })
+  it.each([
+    ["https://api.abc.top", "api.abc.top"],
+    ["https://api.abc.co.uk", "api.abc.co.uk"],
+  ])(
+    "uses the full shared hostname and first line of the summary for %s",
+    (origin, hostname) => {
+      const notes = "Website works\nAutomatic check-in is unavailable"
+      const issue = buildCheckInFeedbackIssue(
+        `## What happened\n\n${notes}\n\n## Site\n\n${origin}\n\nDetails`,
+        "[Check-in]",
+        {
+          origin,
+          version: "4.10.1",
+          notes,
+          titleSummary: "Last check-in (Timed out)",
+          feedbackBody: "Details",
+        },
+      )
+      const url = new URL(issue.url)
+      expect(url.searchParams.get("title")).toBe(
+        `[Check-in] ${hostname} · Website works`,
+      )
+      expect(url.searchParams.get("site-url")).toBe(origin)
+      expect(url.searchParams.get("summary")).toBe(notes)
+      expect(url.searchParams.get("feedback")).toBe("Details")
+      expect(issue.needsCopy).toBe(false)
+    },
+  )
+
+  it("keeps the preview identical to the encoded, length-limited title", () => {
+    const prefix = "[Check-in]"
+    const notes = "x".repeat(200 - prefix.length - 2) + "🚀"
+    const issue = buildCheckInFeedbackIssue("Details", prefix, {
+      origin: null,
+      version: "4.11.0",
+      notes,
+    })
+
+    expect(issue.title).toHaveLength(200)
+    expect(issue.title).toMatch(/�$/)
+    expect(new URL(issue.url).searchParams.get("title")).toBe(issue.title)
+  })
+
+  it("keeps the description in the required feedback field when diagnostics were removed", () => {
+    const body = "## What happened\n\nWebsite works"
+    const issue = buildCheckInFeedbackIssue(body, "[Check-in]", {
+      origin: null,
+      version: "4.10.1",
+      notes: "Website works",
+      feedbackBody: "",
+    })
+    const url = new URL(issue.url)
+    expect(url.searchParams.get("feedback")).toBe(body)
+    expect(url.searchParams.has("summary")).toBe(false)
+    expect(issue.needsCopy).toBe(false)
+  })
+
+  it.each(["description", "diagnostics"] as const)(
+    "preserves the full report without duplicate form sections for a long %s",
+    (section) => {
+      const notes =
+        section === "description"
+          ? "Full description ".repeat(30)
+          : "Website works"
+      const details =
+        section === "diagnostics" ? "Evidence ".repeat(1000) : "Details"
+      const fullReport = `## What happened\n\n${notes}\n\n## Site\n\nhttps://example.com\n\n${details}`
+      const issue = buildCheckInFeedbackIssue(fullReport, "[Check-in]", {
+        origin: "https://example.com",
+        version: "4.10.1",
+        notes,
+        feedbackBody: details,
+      })
+      const url = new URL(issue.url)
+      expect(url.searchParams.has("site-url")).toBe(false)
+      expect(url.searchParams.has("summary")).toBe(false)
+      expect(url.searchParams.get("feedback")).toBe(
+        section === "diagnostics" ? null : fullReport,
+      )
+      expect(issue.needsCopy).toBe(section === "diagnostics")
+    },
+  )
+
   const labels = {
     site: "Site",
     problem: "What happened",
@@ -22,6 +126,128 @@ describe("check-in feedback report", () => {
     selection: { mode: "automatic" },
     methodKnowledge: { methods: {} },
   }
+
+  it("collects saved execution facts without adding quick-checkin command diagnostics", () => {
+    const input = {
+      siteType: SITE_TYPES.NEW_API,
+      baseUrl: "https://example.com",
+      checkIn,
+      executionSource: FEEDBACK_EXECUTION_SOURCES.SavedHistory,
+      execution: { status: "success" as const, timestamp: 1 },
+      commandAttempt: {
+        startedAt: 2,
+        finishedAt: 3,
+        stage: "request",
+        outcome: "unconfirmed",
+        reason: "no_response",
+      },
+    }
+    const report = buildCheckInFeedbackDetails(input, {
+      version: "1",
+      platform: "chromium",
+    })
+    expect(report).toContain("executionRecord: available")
+    expect(report).toContain("execution: success")
+    expect(report).not.toContain("commandOutcome:")
+    expect(report).not.toContain("commandStage:")
+    expect(report).not.toContain("commandReason:")
+    expect(report).not.toContain("commandStartedAt:")
+  })
+
+  it.each([404, 405] as const)(
+    "includes only safe endpoint facts for HTTP %s in provided and saved results",
+    (httpStatus) => {
+      for (const executionSource of [
+        FEEDBACK_EXECUTION_SOURCES.ProvidedResult,
+        FEEDBACK_EXECUTION_SOURCES.SavedHistory,
+      ]) {
+        const execution = {
+          status: "failed" as const,
+          reasonCode: "endpoint_unavailable" as const,
+          requestFailure: {
+            httpStatus,
+            stage: "auth_preflight" as const,
+            url: "https://secret.invalid/private",
+            headers: { Authorization: "secret" },
+            body: "private payload",
+          },
+        }
+        const report = buildCheckInFeedbackDetails(
+          {
+            siteType: SITE_TYPES.ANYROUTER,
+            baseUrl: "https://example.com",
+            checkIn,
+            executionSource,
+            execution,
+          },
+          { version: "1", platform: "chromium" },
+        )
+        expect(report).toContain(`executionHttpStatus: ${httpStatus}`)
+        expect(report).toContain("executionRequestStage: auth_preflight")
+        expect(report).toContain(`executionSource: ${executionSource}`)
+        expect(report).not.toMatch(/secret|private|Authorization/)
+      }
+    },
+  )
+
+  it("retains safe endpoint facts from a legacy message key", () => {
+    const report = buildCheckInFeedbackDetails(
+      {
+        siteType: SITE_TYPES.ANYROUTER,
+        baseUrl: "https://example.com",
+        checkIn,
+        execution: {
+          status: "failed",
+          messageKey: "autoCheckin:providerFallback.endpointNotSupported",
+          requestFailure: { httpStatus: 404, stage: "claim" },
+        },
+      },
+      { version: "1", platform: "chromium" },
+    )
+
+    expect(report).toContain("executionHttpStatus: 404")
+    expect(report).toContain("executionRequestStage: claim")
+  })
+
+  it("preserves legacy reports without deriving missing request facts from copy", () => {
+    const report = buildCheckInFeedbackDetails(
+      {
+        siteType: SITE_TYPES.ANYROUTER,
+        baseUrl: "https://example.com",
+        checkIn,
+        execution: {
+          status: "failed",
+          reasonCode: "no_provider",
+          messageKey: "autoCheckin:providerFallback.endpointNotSupported",
+        },
+      },
+      { version: "1", platform: "chromium" },
+    )
+    expect(report).not.toContain("executionHttpStatus:")
+    expect(report).not.toContain("executionRequestStage:")
+  })
+
+  it("rejects invalid persisted status and arbitrary stage text", () => {
+    const report = buildCheckInFeedbackDetails(
+      {
+        siteType: SITE_TYPES.ANYROUTER,
+        baseUrl: "https://example.com",
+        checkIn,
+        execution: {
+          status: "failed",
+          reasonCode: "endpoint_unavailable",
+          requestFailure: {
+            httpStatus: "404 secret",
+            stage: "https://secret.invalid/path",
+          } as never,
+        },
+      },
+      { version: "1", platform: "chromium" },
+    )
+    expect(report).toContain("executionHttpStatus: unknown")
+    expect(report).toContain("executionRequestStage: unknown")
+    expect(report).not.toContain("secret")
+  })
 
   it.each([SITE_TYPES.NEW_API, SITE_TYPES.UNKNOWN])(
     "groups diagnosis before execution, refresh and environment for %s",
@@ -119,6 +345,38 @@ describe("check-in feedback report", () => {
     expect(report).toContain("executionRecordedAt: 1970-01-01T00:00:00.001Z")
   })
 
+  it.each([
+    [1, "matched"],
+    [2, "unknown (timeout)"],
+    [3, "unknown (timeout)"],
+  ] as const)(
+    "reports only current detection failures for an attempt at %i",
+    (attemptedAt, expected) => {
+      const report = buildCheckInFeedbackDetails(
+        {
+          siteType: SITE_TYPES.NEW_API,
+          baseUrl: "https://example.com",
+          checkIn: {
+            ...checkIn,
+            methodKnowledge: {
+              methods: {
+                "new-api:daily-checkin": {
+                  detection: {
+                    outcome: "matched",
+                    evidence: { source: "probe", observedAt: 2 },
+                    lastUnknownAttempt: { reason: "timeout", attemptedAt },
+                  },
+                },
+              },
+            },
+          },
+        },
+        { version: "1", platform: "chromium" },
+      )
+      expect(report).toContain("new-api:daily-checkin: " + expected + "\n")
+    },
+  )
+
   it("retains unknown detection and status reasons without inventing an execution timestamp", () => {
     const report = buildCheckInFeedbackDetails(
       {
@@ -192,7 +450,8 @@ describe("check-in feedback report", () => {
     expect(report).toContain(
       "savedStatus: known; availability: enabled; today: checked; recordedAt: 1970-01-01T00:00:00.003Z",
     )
-    expect(report).toContain("execution: unavailable")
+    expect(report).toContain("executionRecord: not_linked")
+    expect(report).not.toContain("execution: unavailable")
     expect(report).not.toContain("private.example")
     expect(
       buildCheckInFeedbackDetails(
@@ -280,6 +539,7 @@ describe("check-in feedback report", () => {
     expect(origin).toBe("https://example.com:8443")
     expect(getFeedbackOrigin("javascript:alert(1)")).toBeNull()
     expect(getFeedbackOrigin("not a URL")).toBeNull()
+    expect(getFeedbackOrigin("\u00a0https://example.com\u00a0")).toBeNull()
     const body = composeCheckInFeedback({
       labels,
       origin,

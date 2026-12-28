@@ -1,4 +1,4 @@
-import { FlaskConical } from "lucide-react"
+import { BookMarked, FolderInput } from "lucide-react"
 import { useMemo, useState } from "react"
 
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
@@ -9,9 +9,11 @@ import type { DevPanelSection } from "~/features/DevPanel/types"
 import { AuthTypeEnum } from "~/types"
 import { isDevelopmentMode } from "~/utils/core/environment"
 
-import type {
-  BookmarkAccountImportFailureCategory,
-  BookmarkAccountImportRowResult,
+import { summarizeBookmarkAccountImport } from "./importAccounts"
+import {
+  BOOKMARK_IMPORT_ROW_STATUS,
+  type BookmarkAccountImportFailureCategory,
+  type BookmarkAccountImportRowResult,
 } from "./types"
 import type { BookmarkAccountImportDialogRuntime } from "./useBookmarkAccountImportDialog"
 
@@ -59,16 +61,16 @@ function createFixtureRuntime(): BookmarkAccountImportDialogRuntime {
             ? {
                 candidateId: candidate.id,
                 url: candidate.url,
-                status: "failed",
+                status: BOOKMARK_IMPORT_ROW_STATUS.Failed,
                 failureCategory: category,
-                safeMessageKey: `ui:dialog.bookmarkAccountImport.failures.${category}`,
+                safeMessageKey: `account:bookmarkImport.failures.${category}`,
                 siteType: SITE_TYPES.NEW_API,
                 authType: AuthTypeEnum.AccessToken,
               }
             : {
                 candidateId: candidate.id,
                 url: candidate.url,
-                status: "success",
+                status: BOOKMARK_IMPORT_ROW_STATUS.Success,
                 accountId: `dev:${candidate.id}`,
               },
         )
@@ -82,12 +84,7 @@ function createFixtureRuntime(): BookmarkAccountImportDialogRuntime {
           requestAnimationFrame(() => resolve()),
         )
       }
-      return {
-        rows,
-        successCount: rows.filter((row) => row.status === "success").length,
-        failureCount: rows.filter((row) => row.status === "failed").length,
-        skippedCount: 0,
-      }
+      return summarizeBookmarkAccountImport(rows, 0)
     },
     loadAccountData: async () => {},
     startAnalytics: () => ({ complete() {} }),
@@ -115,7 +112,7 @@ function DevPreviewContent() {
     () => ({
       id: "bookmark-import-fixtures",
       title: "Bookmark import fixtures",
-      icon: FlaskConical,
+      icon: BookMarked,
       description:
         "Pure-local mixed results. Retry twice to simulate recovery; reopen to reset. No bookmark permissions, network requests, account writes, or analytics.",
       surfaces: ["options"],
@@ -124,7 +121,7 @@ function DevPreviewContent() {
         {
           id: "open-bookmark-import-fixtures",
           label: "Dev: Open bookmark import fixtures",
-          icon: FlaskConical,
+          icon: FolderInput,
           run: () => {
             setSession((value) => value + 1)
             setIsOpen(true)

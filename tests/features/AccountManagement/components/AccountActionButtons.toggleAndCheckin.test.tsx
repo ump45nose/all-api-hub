@@ -9,6 +9,8 @@ import { describe, expect, it, vi } from "vitest"
 import { SITE_TYPES } from "~/constants/siteType"
 import AccountActionButtons from "~/features/AccountManagement/components/AccountActionButtons"
 import { useAccountRowActions } from "~/features/AccountManagement/components/AccountActionButtons/useAccountRowActions"
+import { ACCOUNT_FORM_SECTIONS } from "~/features/AccountManagement/components/AccountDialog/form/accountFormSections"
+import { ACCOUNT_MANAGEMENT_TEST_IDS } from "~/features/AccountManagement/testIds"
 import {
   PRODUCT_ANALYTICS_ACTION_IDS,
   PRODUCT_ANALYTICS_ENTRYPOINTS,
@@ -21,6 +23,7 @@ import {
 } from "~/services/productAnalytics/contracts"
 import { PROTECTION_BYPASS_USER_COMMANDS } from "~/services/protectionBypass/contracts"
 import { AutoCheckinMessageTypes } from "~/services/runtimeMessaging/messageTypes"
+import { AuthTypeEnum } from "~/types"
 import { CHECKIN_RESULT_STATUS } from "~/types/autoCheckin"
 import { TEMP_WINDOW_REQUEST_SOURCES } from "~/types/tempWindowFetch"
 import { act, render, renderHook } from "~~/tests/test-utils/render"
@@ -39,6 +42,7 @@ import {
   toastErrorMock,
   toastLoadingMock,
   toastSuccessMock,
+  toastWarningMock,
   withProtectionBypassUserCommandMock,
 } from "./accountActionButtonsMocks"
 import {
@@ -47,8 +51,77 @@ import {
   setupAccountActionButtonsTest,
 } from "./accountActionButtonsTestSupport"
 
+const openFeedback = vi.hoisted(() => vi.fn())
+vi.mock("~/features/CheckInFeedback/useCheckInFeedback", () => ({
+  useCheckInFeedback: () => ({ openFeedback, feedbackDialog: null }),
+}))
+
 describe("AccountActionButtons", () => {
   setupAccountActionButtonsTest()
+
+  it("opens the account site from a same-day login failure without repeating quick check-in", async () => {
+    const { openAccountBaseUrl } = await import("~/utils/navigation/sitePages")
+    vi.mocked(openAccountBaseUrl).mockResolvedValue(undefined)
+    const site = buildDisplaySiteData({
+      id: "daily",
+      authType: AuthTypeEnum.Cookie,
+      checkIn: createEnabledCheckIn(),
+    })
+    sendRuntimeMessageMock
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce({
+        success: true,
+        data: {
+          perAccount: {
+            daily: {
+              status: "failed",
+              reasonCode: "authentication_required",
+              messageKey: "autoCheckin:providerFallback.dailyLoginRequired",
+              retryable: false,
+            },
+          },
+        },
+      })
+    const { result } = renderHook(() =>
+      useAccountRowActions({
+        site,
+        onCopyKey: vi.fn(),
+        onDeleteAccount: vi.fn(),
+      }),
+    )
+    await act(async () => {
+      await result.current.handleQuickCheckin()
+    })
+    expect(openAccountBaseUrl).not.toHaveBeenCalled()
+    expect(toastWarningMock).toHaveBeenCalledWith(
+      expect.stringContaining("autoCheckin:providerFallback.dailyLoginCookie"),
+      expect.objectContaining({ duration: 10_000, banner: true }),
+    )
+    const action = toastWarningMock.mock.calls[0]?.[1]?.action
+    expect(toastWarningMock.mock.calls[0]?.[1]?.secondaryAction?.label).toBe(
+      "accountDialog:title.edit",
+    )
+    expect(action?.label).toBe("autoCheckin:execution.actions.openSite")
+    await action.onClick()
+    expect(openAccountBaseUrl).toHaveBeenCalledExactlyOnceWith(site)
+    vi.mocked(openAccountBaseUrl).mockRejectedValueOnce(new Error("No tab"))
+    await expect(action.onClick()).rejects.toThrow("No tab")
+    expect(toastErrorMock).toHaveBeenCalledWith(
+      expect.stringContaining("autoCheckin:messages.error.openSiteFailed"),
+    )
+    const settings =
+      await import("~/features/AccountManagement/credentialRecovery/accountLoginSettings")
+    const edit = vi
+      .spyOn(settings, "openAccountLoginSettings")
+      .mockResolvedValue(undefined)
+    await toastWarningMock.mock.calls[0]?.[1]?.secondaryAction.onClick()
+    expect(edit).toHaveBeenCalledExactlyOnceWith(
+      site.id,
+      ACCOUNT_FORM_SECTIONS.AUTH,
+    )
+    edit.mockRestore()
+    expect(sendRuntimeMessageMock).toHaveBeenCalledTimes(2)
+  })
 
   it.each([
     [
@@ -80,9 +153,21 @@ describe("AccountActionButtons", () => {
     ],
     [
       CHECKIN_RESULT_STATUS.SKIPPED,
+      { reasonCode: "manual_checkin_required" },
+      "autoCheckin:messages.warning.quickWebsiteCheckIn",
+      PRODUCT_ANALYTICS_RESULTS.Skipped,
+    ],
+    [
+      CHECKIN_RESULT_STATUS.SKIPPED,
       {},
       "autoCheckin:providerFallback.unknownError",
       PRODUCT_ANALYTICS_RESULTS.Skipped,
+    ],
+    [
+      CHECKIN_RESULT_STATUS.UNCERTAIN,
+      { reasonCode: "checkin_unconfirmed", reconciliation: "unavailable" },
+      "autoCheckin:execution.uncertainUnavailable",
+      PRODUCT_ANALYTICS_RESULTS.Success,
     ],
     [
       "future-status",
@@ -122,7 +207,9 @@ describe("AccountActionButtons", () => {
       const toastMock =
         status === CHECKIN_RESULT_STATUS.SUCCESS || status === "future-status"
           ? toastSuccessMock
-          : toastErrorMock
+          : status === CHECKIN_RESULT_STATUS.FAILED
+            ? toastErrorMock
+            : toastWarningMock
       expect(toastMock).toHaveBeenCalledWith(expectedMessage)
       expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
         analyticsResult,
@@ -187,6 +274,29 @@ describe("AccountActionButtons", () => {
     )
   })
 
+  it("keeps the WorkBuddy menu free of key and check-in actions", async () => {
+    const user = userEvent.setup()
+    render(
+      <AccountActionButtons
+        site={buildDisplaySiteData({ siteType: SITE_TYPES.WORKBUDDY })}
+        onCopyKey={vi.fn()}
+        onDeleteAccount={vi.fn()}
+      />,
+    )
+    expect(
+      screen.queryByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.rowCopyKeyButton),
+    ).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "common:actions.more" }),
+    )
+    expect(
+      screen.getByRole("menuitem", { name: "common:actions.delete" }),
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("menuitem", { name: /accountDialog:checkInFeedback/ }),
+    ).not.toBeInTheDocument()
+  })
+
   it.each([
     [SITE_TYPES.NEW_API, "feedback"],
     [SITE_TYPES.UNKNOWN, "request"],
@@ -196,7 +306,7 @@ describe("AccountActionButtons", () => {
       const user = userEvent.setup()
       render(
         <AccountActionButtons
-          site={buildDisplaySiteData({ siteType })}
+          site={buildDisplaySiteData({ siteType, id: siteType })}
           onCopyKey={vi.fn()}
           onDeleteAccount={vi.fn()}
         />,
@@ -204,11 +314,12 @@ describe("AccountActionButtons", () => {
       await user.click(
         screen.getByRole("button", { name: "common:actions.more" }),
       )
-      expect(
-        screen.getByRole("menuitem", {
-          name: `accountDialog:checkInFeedback.${action}`,
-        }),
-      ).toBeVisible()
+      const feedback = screen.getByRole("menuitem", {
+        name: `accountDialog:checkInFeedback.${action}`,
+      })
+      expect(feedback).toBeVisible()
+      await user.click(feedback)
+      expect(openFeedback).toHaveBeenCalledWith({ accountId: siteType })
     },
   )
 
@@ -553,57 +664,64 @@ describe("AccountActionButtons", () => {
     })
   })
 
-  it("shows a failure toast when quick check-in status lookup fails", async () => {
-    toastLoadingMock.mockReturnValue("toast-quick-checkin-status-failed")
-    sendRuntimeMessageMock
-      .mockResolvedValueOnce({ success: true })
-      .mockResolvedValueOnce({ success: false, error: "status unavailable" })
+  it.each([
+    { success: false, error: "status unavailable" },
+    { success: false },
+    undefined,
+  ])(
+    "shows a failure toast when quick check-in status lookup fails: %j",
+    async (response) => {
+      toastLoadingMock.mockReturnValue("toast-quick-checkin-status-failed")
+      sendRuntimeMessageMock
+        .mockResolvedValueOnce({ success: true })
+        .mockResolvedValueOnce(response)
 
-    const user = userEvent.setup()
+      const user = userEvent.setup()
 
-    render(
-      <AccountActionButtons
-        site={buildDisplaySiteData({
-          id: "acc-quick-status-failed",
-          disabled: false,
-          name: "Status Failed Site",
-          siteType: SITE_TYPES.NEW_API,
-          checkIn: createEnabledCheckIn(),
-        })}
-        onCopyKey={vi.fn()}
-        onDeleteAccount={vi.fn()}
-      />,
-    )
-
-    await user.click(
-      screen.getByRole("button", { name: "common:actions.more" }),
-    )
-
-    const menu = await screen.findByRole("menu")
-    const button = await within(menu).findByRole("menuitem", {
-      name: "account:actions.quickCheckin",
-    })
-
-    await user.click(button)
-
-    await waitFor(() => {
-      expect(toastDismissMock).toHaveBeenCalledWith(
-        "toast-quick-checkin-status-failed",
+      render(
+        <AccountActionButtons
+          site={buildDisplaySiteData({
+            id: "acc-quick-status-failed",
+            disabled: false,
+            name: "Status Failed Site",
+            siteType: SITE_TYPES.NEW_API,
+            checkIn: createEnabledCheckIn(),
+          })}
+          onCopyKey={vi.fn()}
+          onDeleteAccount={vi.fn()}
+        />,
       )
-      expect(toastErrorMock).toHaveBeenCalledWith(
-        "autoCheckin:messages.error.runFailed",
+
+      await user.click(
+        screen.getByRole("button", { name: "common:actions.more" }),
       )
-      expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
-        PRODUCT_ANALYTICS_RESULTS.Failure,
-        {
-          errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unknown,
-          insights: {
-            statusKind: PRODUCT_ANALYTICS_STATUS_KINDS.Error,
+
+      const menu = await screen.findByRole("menu")
+      const button = await within(menu).findByRole("menuitem", {
+        name: "account:actions.quickCheckin",
+      })
+
+      await user.click(button)
+
+      await waitFor(() => {
+        expect(toastDismissMock).toHaveBeenCalledWith(
+          "toast-quick-checkin-status-failed",
+        )
+        expect(toastErrorMock).toHaveBeenCalledWith(
+          "autoCheckin:messages.error.runFailed",
+        )
+        expect(completeProductAnalyticsActionMock).toHaveBeenCalledWith(
+          PRODUCT_ANALYTICS_RESULTS.Failure,
+          {
+            errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unknown,
+            insights: {
+              statusKind: PRODUCT_ANALYTICS_STATUS_KINDS.Error,
+            },
           },
-        },
-      )
-    })
-  })
+        )
+      })
+    },
+  )
 
   it("shows a quick-checkin failure toast when the background run fails", async () => {
     toastLoadingMock.mockReturnValue("toast-quick-checkin-error")

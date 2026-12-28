@@ -1,7 +1,10 @@
+import { isA6ApiBaseUrl } from "~/services/accountSiteDefinitions/deployments"
+import { A6API_FREE_TOKEN_CHECK_IN_PAGE } from "~/services/accountSiteDefinitions/identifiers"
 import {
   resolveRixApiMajorVersion,
   RIX_API_V6_MIN_MAJOR_VERSION,
 } from "~/services/apiService/newApiFamily/variants/rixApiDialects"
+import { API_DIRECT_REQUEST_REASONS } from "~/services/apiTransport/type"
 import {
   createDeploymentProbeMemory,
   normalizeDeploymentScope,
@@ -21,6 +24,7 @@ import {
 
 const NEW_API_FRONTEND_THEMES = {
   Default: "default",
+  NewLlma: "newllma",
 } as const
 
 type DynamicRouteKind = Exclude<
@@ -40,6 +44,21 @@ const NEW_API_DEFAULT_THEME_ROUTE_PATHS: Record<
   [SITE_ROUTE_KINDS.Usage]: "/usage-logs",
   [SITE_ROUTE_KINDS.CheckIn]: "/profile",
   [SITE_ROUTE_KINDS.Redeem]: "/wallet",
+}
+
+/**
+ * A6API's default console is a hash-router SPA. Its legacy non-hash paths either
+ * redirect or render the generic landing shell; the verified screens live under
+ * these hash routes (observed 2026-12-27, r1039-7fb38a95f).
+ */
+const A6API_SETTINGS_PATH = "/#/user/settings"
+const A6API_ROUTE_PATHS: Partial<Record<DynamicRouteKind, string>> = {
+  [SITE_ROUTE_KINDS.Login]: "/#/login",
+  [SITE_ROUTE_KINDS.Usage]: "/#/console/logs",
+  [SITE_ROUTE_KINDS.CheckIn]: A6API_FREE_TOKEN_CHECK_IN_PAGE,
+  [SITE_ROUTE_KINDS.AdminCredentials]: A6API_SETTINGS_PATH,
+  [SITE_ROUTE_KINDS.AccessToken]: A6API_SETTINGS_PATH,
+  [SITE_ROUTE_KINDS.Redeem]: "/#/user/wallet",
 }
 
 const SITE_ROUTE_FACTS_CACHE_TTL_MS = 5 * 60 * 1000
@@ -87,6 +106,7 @@ async function fetchCachedBootstrapRouteFacts(
 
   try {
     const facts = await accountBootstrap.loadBootstrapFacts({
+      directRequestReason: API_DIRECT_REQUEST_REASONS.ProviderProtocol,
       baseUrl: normalizeDeploymentScope(baseUrl),
       auth: { authType: AuthTypeEnum.None },
     })
@@ -119,6 +139,8 @@ export const resolveNewApiThemeRoute: DynamicAccountRouteResolver = async (
   accountBootstrap,
   staticPath,
 ) => {
+  if (isA6ApiBaseUrl(target.baseUrl))
+    return A6API_ROUTE_PATHS[route] ?? staticPath
   // Account onboarding and administrator configuration share this credential.
   if (
     route === SITE_ROUTE_KINDS.AdminCredentials ||
@@ -134,8 +156,15 @@ export const resolveNewApiThemeRoute: DynamicAccountRouteResolver = async (
     target.baseUrl,
     accountBootstrap,
   )
+  // newllma keeps its own theme name but serves check-in at /profile.
+  // Verified on novaapi.ai v0.6.6-custom for issue #1853, 2026-11-16.
+  if (
+    facts.theme === NEW_API_FRONTEND_THEMES.NewLlma &&
+    route === SITE_ROUTE_KINDS.CheckIn
+  )
+    return "/profile"
   return facts.theme === NEW_API_FRONTEND_THEMES.Default
-    ? NEW_API_DEFAULT_THEME_ROUTE_PATHS[route] ?? staticPath
+    ? (NEW_API_DEFAULT_THEME_ROUTE_PATHS[route] ?? staticPath)
     : staticPath
 }
 
@@ -152,7 +181,7 @@ export const resolveRixApiConsoleRoute: DynamicAccountRouteResolver = async (
     majorVersion = resolveRixApiMajorVersion(target.baseUrl)
   }
   return (majorVersion ?? 0) >= RIX_API_V6_MIN_MAJOR_VERSION
-    ? RIX_API_V6_ROUTE_PATHS[route] ?? staticPath
+    ? (RIX_API_V6_ROUTE_PATHS[route] ?? staticPath)
     : staticPath
 }
 

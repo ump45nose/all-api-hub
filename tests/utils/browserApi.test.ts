@@ -16,6 +16,7 @@ import {
 } from "~/utils/browser/action"
 import {
   clearAlarm,
+  clearAllAlarms,
   createAlarm,
   getAlarm,
   hasAlarmsAPI,
@@ -73,6 +74,7 @@ import {
   setNativeSidePanelActionClick,
 } from "~/utils/browser/sidePanel"
 import {
+  clearSessionStorage,
   getSessionStorageValues,
   hasSessionStorageArea,
   hasStorageChangedListener,
@@ -442,6 +444,11 @@ describe("browserApi alarms helpers", () => {
     cleanup()
   })
 
+  it("allows clearing schedules when the alarms API is unavailable", async () => {
+    ;(globalThis as any).browser = {}
+    await expect(clearAllAlarms()).resolves.toBeUndefined()
+  })
+
   it("onAlarm should register and unregister listener when supported", () => {
     const addListenerMock = vi.fn()
     const removeListenerMock = vi.fn()
@@ -487,14 +494,17 @@ describe("browserApi session storage helpers", () => {
 
   it("returns compatibility fallbacks when storage.session is unavailable", async () => {
     const removeLocal = vi.fn()
+    const clearLocal = vi.fn()
     ;(globalThis as any).browser = {
-      storage: { local: { remove: removeLocal } },
+      storage: { local: { remove: removeLocal, clear: clearLocal } },
     }
     expect(hasSessionStorageArea()).toBe(false)
     await expect(getSessionStorageValues("key")).resolves.toEqual({})
     await expect(setSessionStorageValues({ key: "value" })).resolves.toBe(false)
     await expect(removeSessionStorageValues("key")).resolves.toBeUndefined()
+    await expect(clearSessionStorage()).resolves.toBeUndefined()
     expect(removeLocal).not.toHaveBeenCalled()
+    expect(clearLocal).not.toHaveBeenCalled()
   })
 
   it("reads, writes, and removes ephemeral data only through storage.session", async () => {
@@ -767,6 +777,25 @@ describe("browserApi isMessageReceiverUnavailableError", () => {
 })
 
 describe("browserApi sendTabMessageWithRetry", () => {
+  it("does not dispatch a retry after its caller cancels", async () => {
+    const controller = new AbortController()
+    const send = vi
+      .fn()
+      .mockImplementationOnce(async () => {
+        controller.abort()
+        throw new Error("Receiving end does not exist")
+      })
+      .mockResolvedValue({ ok: true })
+    ;(globalThis as any).browser = { tabs: { sendMessage: send } }
+    await expect(
+      sendTabMessageWithRetry(
+        123,
+        {},
+        { abortSignal: controller.signal, delayMs: 0 },
+      ),
+    ).rejects.toMatchObject({ name: "AbortError" })
+    expect(send).toHaveBeenCalledTimes(1)
+  })
   beforeEach(() => {
     vi.restoreAllMocks()
     ;(globalThis as any).browser = undefined
@@ -837,6 +866,24 @@ describe("browserApi sendTabMessageWithRetry", () => {
         return result
       })(),
     ).resolves.toEqual({ ok: true })
+  })
+
+  it("cancels a queued tab send before the browser receives it", async () => {
+    const sendMessage = vi.fn().mockResolvedValue({ ok: true })
+    ;(globalThis as any).browser = { tabs: { sendMessage } }
+    const retry = new AbortController()
+    const pending = sendTabMessageWithRetry(
+      123,
+      { action: RuntimeActionIds.PermissionsCheck },
+      {
+        abortSignal: new AbortController().signal,
+        retrySignal: retry.signal,
+      },
+    )
+
+    retry.abort()
+    await expect(pending).rejects.toBe(retry.signal.reason)
+    expect(sendMessage).not.toHaveBeenCalled()
   })
 
   it("forwards tab message targeting options", async () => {
@@ -1215,9 +1262,8 @@ describe("browserApi getSidePanelSupport", () => {
       .mockResolvedValueOnce(undefined)
     ;(globalThis as any).browser = { sidebarAction: { open } }
     ;(globalThis as any).chrome = {}
-    const { getSidePanelSupport, openSidePanel } = await import(
-      "~/utils/browser/sidePanel"
-    )
+    const { getSidePanelSupport, openSidePanel } =
+      await import("~/utils/browser/sidePanel")
     await expect(openSidePanel()).rejects.toThrow("user gesture expired")
     expect(getSidePanelSupport().supported).toBe(true)
     await expect(openSidePanel()).resolves.toBeUndefined()
@@ -1228,9 +1274,8 @@ describe("browserApi getSidePanelSupport", () => {
     ;(globalThis as any).browser = {}
     ;(globalThis as any).chrome = {}
 
-    const { getSidePanelSupport, openSidePanel } = await import(
-      "~/utils/browser/sidePanel"
-    )
+    const { getSidePanelSupport, openSidePanel } =
+      await import("~/utils/browser/sidePanel")
     const result = getSidePanelSupport()
 
     expect(result.supported).toBe(false)
@@ -1377,9 +1422,8 @@ describe("browserApi getSidePanelSupport", () => {
       },
     }
 
-    const { openSidePanel, getSidePanelSupport } = await import(
-      "~/utils/browser/sidePanel"
-    )
+    const { openSidePanel, getSidePanelSupport } =
+      await import("~/utils/browser/sidePanel")
 
     await expect(openSidePanel()).rejects.toThrow(
       "Side panel open failed: active tab/window not found",
@@ -1394,9 +1438,8 @@ describe("browserApi getSidePanelSupport", () => {
     const open = vi.fn().mockRejectedValue(failure)
     ;(globalThis as any).browser = {}
     ;(globalThis as any).chrome = { sidePanel: { open } }
-    const { openSidePanel, getSidePanelSupport } = await import(
-      "~/utils/browser/sidePanel"
-    )
+    const { openSidePanel, getSidePanelSupport } =
+      await import("~/utils/browser/sidePanel")
     await expect(
       openSidePanel({ windowId: 9 } as browser.tabs.Tab),
     ).rejects.toBe(failure)
@@ -1703,6 +1746,19 @@ describe("browserApi window and manifest helpers", () => {
     })
 
     expect(() => reloadRuntime()).not.toThrow()
+  })
+
+  it("reports reload failures when the caller needs an explicit completion result", () => {
+    ;(globalThis as any).browser.runtime.reload = vi.fn(() => {
+      throw new Error("reload unavailable")
+    })
+    expect(() => reloadRuntime({ throwOnError: true })).toThrow(
+      "reload unavailable",
+    )
+    delete (globalThis as any).browser.runtime.reload
+    expect(() => reloadRuntime({ throwOnError: true })).toThrow(
+      "reload is unavailable",
+    )
   })
 
   it("sets the uninstall URL through the runtime API", async () => {

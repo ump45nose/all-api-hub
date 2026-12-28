@@ -6,6 +6,7 @@ import {
 } from "~/features/CredentialExport/DeeplinkExportDialog"
 import { KEY_MANAGEMENT_ALL_ACCOUNTS_VALUE } from "~/features/KeyManagement/constants"
 import type { TokenListProps } from "~/features/KeyManagement/inventory/TokenList.types"
+import { KEY_RESOURCE_CARD_STATUSES } from "~/features/KeyManagement/presentation/keyResourceCard"
 import { isBatchSelectableEntry } from "~/features/KeyManagement/runtimeKeyExportEligibility"
 import {
   KEY_MANAGEMENT_DISPLAY_ROW_KINDS,
@@ -20,13 +21,16 @@ import {
   type AccountRuntimeKey,
 } from "~/services/accounts/keys/accountRuntimeKeys"
 import { createAccountRuntimeKeyExportSource } from "~/services/accounts/utils/credentialExport"
+import { hasUsableApiTokenKey } from "~/services/accountTokens/apiTokenKey"
 import { ACCOUNT_KEY_RESOURCE_STATUSES } from "~/services/apiAdapters/contracts/accountKeyResource"
+import { getLinkedProfileSnapshot } from "~/services/apiCredentialProfiles/accountImport/accountRuntimeKeyRecovery"
 import type { DisplaySiteData } from "~/types"
 
 type TokenInventoryInputs = Pick<
   TokenListProps,
   | "entries"
   | "filteredEntries"
+  | "searchTerm"
   | "nativeRows"
   | "nativeUnfilteredRows"
   | "displayData"
@@ -44,6 +48,7 @@ type TokenInventoryInputs = Pick<
 export function useTokenListInventoryViewModel({
   entries,
   filteredEntries,
+  searchTerm = "",
   nativeRows = [],
   nativeUnfilteredRows = nativeRows,
   displayData,
@@ -70,10 +75,13 @@ export function useTokenListInventoryViewModel({
         nativeUnfilteredRows.flatMap((row) => {
           const account = accountById.get(row.accountId)
           if (!account) return []
-          const profile = getCredentialProfileForLocator?.({
-            source: ACCOUNT_RUNTIME_KEY_SOURCES.AccountKeyResource,
-            ref: row.facts.ref,
-          })
+          const profile = getCredentialProfileForLocator?.(
+            {
+              source: ACCOUNT_RUNTIME_KEY_SOURCES.AccountKeyResource,
+              ref: row.facts.ref,
+            },
+            row.facts,
+          )
           const runtimeKey = buildAccountKeyResourceRuntimeKeyFromFacts(
             account,
             row.facts,
@@ -84,7 +92,13 @@ export function useTokenListInventoryViewModel({
               row.rowKey,
               {
                 id: runtimeKey.id,
-                runtimeKey,
+                runtimeKey:
+                  profile && hasUsableApiTokenKey(profile.apiKey)
+                    ? {
+                        ...runtimeKey,
+                        linkedProfile: getLinkedProfileSnapshot(profile),
+                      }
+                    : runtimeKey,
                 uiState: {},
               } satisfies KeyManagementEntry,
             ] as const,
@@ -133,24 +147,20 @@ export function useTokenListInventoryViewModel({
 
   const displayRows = useMemo<readonly KeyManagementDisplayRow[]>(
     () => [
-      ...entries.map(
-        (entry): KeyManagementDisplayRow => ({
-          kind: KEY_MANAGEMENT_DISPLAY_ROW_KINDS.RuntimeKey,
-          entry,
-        }),
-      ),
+      ...entries.map((entry): KeyManagementDisplayRow => ({
+        kind: KEY_MANAGEMENT_DISPLAY_ROW_KINDS.RuntimeKey,
+        entry,
+      })),
       ...nativeUnfilteredRows,
     ],
     [entries, nativeUnfilteredRows],
   )
   const filteredDisplayRows = useMemo<readonly KeyManagementDisplayRow[]>(
     () => [
-      ...filteredEntries.map(
-        (entry): KeyManagementDisplayRow => ({
-          kind: KEY_MANAGEMENT_DISPLAY_ROW_KINDS.RuntimeKey,
-          entry,
-        }),
-      ),
+      ...filteredEntries.map((entry): KeyManagementDisplayRow => ({
+        kind: KEY_MANAGEMENT_DISPLAY_ROW_KINDS.RuntimeKey,
+        entry,
+      })),
       ...nativeRows,
     ],
     [filteredEntries, nativeRows],
@@ -197,6 +207,21 @@ export function useTokenListInventoryViewModel({
     hasInitializedCollapseRef.current = true
     setCollapsedAccountIds(new Set(displayData.map((account) => account.id)))
   }, [displayData, isAllAccountsMode])
+
+  useEffect(() => {
+    if (!isAllAccountsMode || !searchTerm.trim()) return
+    setCollapsedAccountIds((previous) => {
+      const next = new Set(previous)
+      for (const row of filteredDisplayRows) {
+        next.delete(
+          row.kind === KEY_MANAGEMENT_DISPLAY_ROW_KINDS.RuntimeKey
+            ? row.entry.runtimeKey.accountId
+            : row.accountId,
+        )
+      }
+      return next.size === previous.size ? previous : next
+    })
+  }, [filteredDisplayRows, isAllAccountsMode, searchTerm])
 
   useEffect(() => {
     if (!isAllAccountsMode) return
@@ -290,8 +315,10 @@ export function useTokenListInventoryViewModel({
             filteredAccountRows.length,
           ),
           enabledCount:
-            total.filter((entry) => entry.runtimeKey.status === "active")
-              .length + totalEnabledNativeRows,
+            total.filter(
+              (entry) =>
+                entry.runtimeKey.status === KEY_RESOURCE_CARD_STATUSES.Active,
+            ).length + totalEnabledNativeRows,
           showingCount: filteredAccountRows.length,
         }
       })

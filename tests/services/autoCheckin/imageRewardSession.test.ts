@@ -76,16 +76,14 @@ describe("Image Playground passive session observation", () => {
 
   it("retains the direct read for an image site that supports it", async () => {
     vi.mocked(getAllTabs).mockResolvedValue([])
-    const fetch = vi
-      .fn()
-      .mockResolvedValue(
-        Response.json({
-          id: userId,
-          username: "Example user",
-          checked_in_today: true,
-          enabled: true,
-        }),
-      )
+    const fetch = vi.fn().mockResolvedValue(
+      Response.json({
+        id: userId,
+        username: "Example user",
+        checked_in_today: true,
+        enabled: true,
+      }),
+    )
     vi.stubGlobal("fetch", fetch)
 
     await expect(readImageRewardSession("lupi", userId)).resolves.toMatchObject(
@@ -279,7 +277,9 @@ describe("Image Playground provider transport classification", () => {
   }
 
   async function classify(message: string): Promise<string | undefined> {
-    return (await import("~/services/personalSites/checkInProviders")).PERSONAL_AUTO_CHECKIN_PROVIDERS[
+    return (
+      await import("~/services/personalSites/checkInProviders")
+    ).PERSONAL_AUTO_CHECKIN_PROVIDERS[
       "image-playground:browser-checkin"
     ].classifyStatusError?.(new Error(message))
   }
@@ -297,12 +297,10 @@ describe("Image Playground provider transport classification", () => {
   )
 
   it("maps an Image provider status check failing with WAF block to source_unavailable", async () => {
-    const { PERSONAL_AUTO_CHECKIN_PROVIDERS } = await import(
-      "~/services/personalSites/checkInProviders"
-    )
-    const provider = PERSONAL_AUTO_CHECKIN_PROVIDERS[
-      "image-playground:browser-checkin"
-    ]
+    const { PERSONAL_AUTO_CHECKIN_PROVIDERS } =
+      await import("~/services/personalSites/checkInProviders")
+    const provider =
+      PERSONAL_AUTO_CHECKIN_PROVIDERS["image-playground:browser-checkin"]
     expect(provider.getStatus).toBeDefined()
     vi.mocked(getAllTabs).mockResolvedValue([tab])
     vi.mocked(sendTabMessageWithRetry).mockResolvedValue({

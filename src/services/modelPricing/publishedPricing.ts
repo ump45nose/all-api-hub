@@ -1,12 +1,22 @@
 import {
   PRICE_RATE_UNITS,
   PRICING_GROUP_MULTIPLIERS,
+  PRICING_ISSUE_CODES,
   TOKENS_PER_MILLION,
 } from "./pricingConstants"
 import type { PricingPlan } from "./pricingPlan"
 
-export type PublishedPricing = Pick<PricingPlan, "source"> & {
-  issues?: PricingPlan["issues"]
+export type PublishedPricing = Pick<
+  PricingPlan,
+  "source" | "requiresRuleMatch"
+> & {
+  issues?: (Omit<PricingPlan["issues"][number], "code"> & {
+    code:
+      | PricingPlan["issues"][number]["code"]
+      | typeof PRICING_ISSUE_CODES.GROUP_RATE_MISSING
+  })[]
+  /** Whether the published rates reflect a known, non-unit group multiplier. */
+  groupRateBasis?: { multiplier: number; included: boolean }
   schedule: PricingPlan["rules"]
 }
 
@@ -15,16 +25,28 @@ export function readPublishedPricing(
   plan: PricingPlan,
   groupMultiplier: number,
 ): PublishedPricing {
+  const missingMultiplier =
+    plan.groupMultiplier === PRICING_GROUP_MULTIPLIERS.PENDING &&
+    (!Number.isFinite(groupMultiplier) || groupMultiplier < 0)
   // Unverified rules expose the source schedule; they do not justify deriving account rates.
-  const multiplier =
+  const keepSourceRates =
     plan.groupMultiplier === PRICING_GROUP_MULTIPLIERS.INCLUDED ||
     plan.issues.length > 0 ||
-    plan.source.rulesUnavailable
-      ? 1
-      : groupMultiplier
+    plan.source.rulesUnavailable ||
+    missingMultiplier
+  const multiplier = keepSourceRates ? 1 : groupMultiplier
   return {
     source: plan.source,
-    issues: plan.issues,
+    requiresRuleMatch: plan.requiresRuleMatch,
+    groupRateBasis:
+      plan.groupMultiplier === PRICING_GROUP_MULTIPLIERS.PENDING &&
+      !missingMultiplier &&
+      groupMultiplier !== 1
+        ? { multiplier: groupMultiplier, included: !keepSourceRates }
+        : undefined,
+    issues: missingMultiplier
+      ? [...plan.issues, { code: PRICING_ISSUE_CODES.GROUP_RATE_MISSING }]
+      : plan.issues,
     schedule: [
       { id: "base", conditions: [], rates: plan.rates },
       ...plan.rules,

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import { Button, Notice } from "~/components/ui"
+import { Button, InlineMessage } from "~/components/ui"
 import { Modal } from "~/components/ui/Dialog/Modal"
 import { CHECK_IN_METHOD_DETECTION_OUTCOMES } from "~/constants/checkIn"
 import {
@@ -12,6 +12,7 @@ import {
 import toast from "~/lib/notify"
 import { accountCheckInState } from "~/services/accounts/accountStorage/accountCheckInState"
 import { redetectSavedAccountCheckIn } from "~/services/checkin/autoCheckin/discovery/accountDiscovery"
+import type { CheckInSelectionChange } from "~/services/checkin/autoCheckin/discovery/accountDiscovery"
 import { inspectAccountCheckIn } from "~/services/checkin/autoCheckin/discovery/inspection"
 import { withProtectionBypassUserCommand } from "~/services/protectionBypass/client"
 import { PROTECTION_BYPASS_USER_COMMANDS } from "~/services/protectionBypass/contracts"
@@ -28,9 +29,12 @@ export function useCheckInRedetection(
   accountId: string,
   onUpdated?: () => void | Promise<unknown>,
 ) {
-  const { t } = useTranslation("accountDialog")
+  const { t } = useTranslation(["accountDialog", "autoCheckin"])
   const [isPending, setIsPending] = useState(false)
   const [choiceAccount, setChoiceAccount] = useState<SiteAccount | null>(null)
+  const [choiceSelectionChange, setChoiceSelectionChange] = useState<
+    CheckInSelectionChange | undefined
+  >(undefined)
   const [choiceError, setChoiceError] = useState<string | null>(null)
   const [terminalCloseRequested, setTerminalCloseRequested] = useState(false)
   const openerRef = useRef<HTMLElement | null>(null)
@@ -41,6 +45,7 @@ export function useCheckInRedetection(
   useEffect(() => {
     activeRef.current = true
     setChoiceAccount(null)
+    setChoiceSelectionChange(undefined)
     setChoiceError(null)
     setTerminalCloseRequested(false)
     setIsPending(false)
@@ -53,6 +58,12 @@ export function useCheckInRedetection(
     }
   }, [accountId])
 
+  const selectionChangeLabels = (change: CheckInSelectionChange) => ({
+    previous: getCheckInMethodPresentation(t, change.previousMethodId).label,
+    replacement: change.replacementMethodIds
+      .map((id) => getCheckInMethodPresentation(t, id).label)
+      .join(", "),
+  })
   const refresh = async () => {
     try {
       await onUpdated?.()
@@ -75,6 +86,7 @@ export function useCheckInRedetection(
     controllerRef.current = controller
     setIsPending(true)
     setChoiceAccount(null)
+    setChoiceSelectionChange(undefined)
     selectionOpenRef.current = false
     setChoiceError(null)
     setTerminalCloseRequested(false)
@@ -103,7 +115,16 @@ export function useCheckInRedetection(
       if (result.requiresSelection) {
         selectionOpenRef.current = true
         setChoiceAccount(result.account)
+        setChoiceSelectionChange(result.selectionChange)
       } else {
+        if (result.selectionChange?.automatic) {
+          toast.info(
+            t(
+              "messages.checkInRedetectAutomaticMigration",
+              selectionChangeLabels(result.selectionChange),
+            ),
+          )
+        }
         const feedback = getCheckInRedetectionFeedbackPresentation(
           t,
           createCheckInRedetectionFeedback({
@@ -113,6 +134,7 @@ export function useCheckInRedetection(
               config: result.account.checkIn,
               siteType: result.account.site_type,
               siteUrl: result.account.site_url,
+              authType: result.account.authType,
             }),
             detections: result.discovery.detections,
             saveRequired: false,
@@ -132,7 +154,9 @@ export function useCheckInRedetection(
     } catch (error) {
       if (!controller.signal.aborted)
         toast.error(
-          t("messages.operationFailed", { error: getErrorMessage(error) }),
+          t("common:feedback.operationFailed", {
+            error: getErrorMessage(error),
+          }),
         )
     } finally {
       if (controllerRef.current === controller) {
@@ -165,7 +189,9 @@ export function useCheckInRedetection(
     } catch (error) {
       if (!controller.signal.aborted)
         setChoiceError(
-          t("messages.operationFailed", { error: getErrorMessage(error) }),
+          t("common:feedback.operationFailed", {
+            error: getErrorMessage(error),
+          }),
         )
     } finally {
       if (controllerRef.current === controller) {
@@ -180,6 +206,7 @@ export function useCheckInRedetection(
         config: choiceAccount.checkIn,
         siteType: choiceAccount.site_type,
         siteUrl: choiceAccount.site_url,
+        authType: choiceAccount.authType,
       }).choices.filter(
         (choice) =>
           choice.detectionOutcome ===
@@ -190,6 +217,7 @@ export function useCheckInRedetection(
     if (!choosingRef.current) {
       selectionOpenRef.current = false
       setChoiceAccount(null)
+      setChoiceSelectionChange(undefined)
     }
   }
   return {
@@ -211,7 +239,7 @@ export function useCheckInRedetection(
           )
             openerRef.current?.focus()
         }}
-        title={t("form.checkInMethod")}
+        title={t("accountDialog:form.checkIn.method.label")}
         size="sm"
         footer={
           <Button
@@ -224,12 +252,21 @@ export function useCheckInRedetection(
         }
       >
         <div className="space-y-density-3">
-          <p className="text-muted-foreground text-sm">
+          <p className="text-sm text-muted-foreground">
             {choiceAccount.site_name}
           </p>
-          <Notice tone="info" title={t("messages.checkInRedetectAmbiguous")} />
+          <InlineMessage tone="info" role="note" size="sm">
+            {choiceSelectionChange
+              ? t(
+                  "messages.checkInRedetectReplacement",
+                  selectionChangeLabels(choiceSelectionChange),
+                )
+              : t("messages.checkInRedetectAmbiguous")}
+          </InlineMessage>
           {choiceError && (
-            <Notice tone="destructive" title={choiceError} role="alert" />
+            <InlineMessage tone="destructive" role="alert" size="sm">
+              {choiceError}
+            </InlineMessage>
           )}
           {choices.map(({ methodId }) => {
             const presentation = getCheckInMethodPresentation(t, methodId)
@@ -240,6 +277,9 @@ export function useCheckInRedetection(
                 className="w-full"
                 disabled={isPending}
                 onClick={() => void choose(methodId)}
+                aria-label={t("messages.checkInRedetectSwitch", {
+                  method: presentation.label,
+                })}
                 title={presentation.disclosure ?? undefined}
               >
                 {presentation.label}

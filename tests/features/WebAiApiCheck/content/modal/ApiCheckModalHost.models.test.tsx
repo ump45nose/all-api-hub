@@ -1,4 +1,8 @@
-import type { ApiCheckFetchModelsResponse } from "~/services/verification/webAiApiCheck/types"
+import type {
+  ApiCheckFetchModelsResponse,
+  ApiCheckRunProbeResponse,
+} from "~/services/verification/webAiApiCheck/types"
+import { getVerificationHeader } from "~~/tests/test-utils/verificationWorkspace"
 
 import "./apiCheckModalHostMocks"
 
@@ -47,6 +51,46 @@ import {
 
 describe("ApiCheckModalHost", () => {
   setupApiCheckModalHostTest()
+
+  it("locks the request model selector while an individual probe runs", async () => {
+    const user = userEvent.setup()
+    const pending = createDeferred<ApiCheckRunProbeResponse>()
+    const original = vi
+      .mocked(sendWebAiApiCheckMessage)
+      .getMockImplementation()!
+    vi.mocked(sendWebAiApiCheckMessage).mockImplementation((type, payload) =>
+      type === WebAiApiCheckMessageTypes.RunProbe
+        ? pending.promise
+        : original(type, payload),
+    )
+    await openModal()
+    await pasteIntoField(
+      user,
+      await screen.findByPlaceholderText("https://example.com/api"),
+      "https://proxy.example.com",
+    )
+    await pasteIntoField(
+      user,
+      await screen.findByPlaceholderText("sk-..."),
+      "fixture-key",
+    )
+    const models = screen.getByTestId(getWebAiApiCheckProbeTestId("models"))
+    await user.click(
+      within(models).getByRole("button", {
+        name: "aiApiVerification:verifyDialog.actions.runOne",
+      }),
+    )
+    expect(
+      await screen.findByRole("button", {
+        name: "webAiApiCheck:modal.actions.stopTest",
+      }),
+    ).toBeVisible()
+    expect(screen.getByTestId(WEB_AI_API_CHECK_TEST_IDS.modelId)).toBeDisabled()
+    await act(async () =>
+      pending.resolve({ success: false, error: "fixture failure" }),
+    )
+    expect(screen.getByTestId(WEB_AI_API_CHECK_TEST_IDS.modelId)).toBeEnabled()
+  })
 
   it("guides manual model input before credentials start discovery", async () => {
     await openModal()
@@ -500,7 +544,7 @@ describe("ApiCheckModalHost", () => {
     })
   })
 
-  it("switches api types, clears stale probe results, and refetches provider models", async () => {
+  async function openWithTextResult() {
     const user = userEvent.setup()
     vi.mocked(sendWebAiApiCheckMessage).mockImplementation(
       async (type: any, message: any) => {
@@ -510,7 +554,7 @@ describe("ApiCheckModalHost", () => {
             modelIds:
               message.apiType === "anthropic"
                 ? ["claude-3-5-sonnet"]
-                : ["gpt-4o-mini"],
+                : ["gpt-4o-mini", "gpt-4o"],
           }
         }
 
@@ -553,12 +597,61 @@ describe("ApiCheckModalHost", () => {
     )
     await user.click(
       within(probeCard).getByRole("button", {
-        name: "webAiApiCheck:modal.actions.runOne",
+        name: "aiApiVerification:verifyDialog.actions.runOne",
       }),
     )
 
-    expect(await within(probeCard).findByText("OpenAI result")).toBeVisible()
+    await user.click(
+      within(probeCard).getByRole("button", {
+        name: "aiApiVerification:verifyDialog.probes.text-generation",
+      }),
+    )
+    expect(
+      await within(getVerificationHeader(probeCard)).findByText(
+        "OpenAI result",
+      ),
+    ).toBeVisible()
 
+    return { user, baseUrlInput, apiKeyInput }
+  }
+
+  it.each(["Base URL", "API key", "model ID"])(
+    "hides the previous text result when changing the %s",
+    async (field) => {
+      const { user, baseUrlInput, apiKeyInput } = await openWithTextResult()
+      if (field === "model ID") {
+        await user.click(screen.getByTestId(WEB_AI_API_CHECK_TEST_IDS.modelId))
+        await user.click(screen.getByRole("option", { name: "gpt-4o" }))
+      } else if (field === "Base URL") {
+        fireEvent.change(baseUrlInput, {
+          target: { value: "https://other.example.com/api" },
+        })
+      } else {
+        fireEvent.change(apiKeyInput, {
+          target: { value: "sk-another-fixture" },
+        })
+      }
+      expect(screen.queryByText("OpenAI result")).not.toBeInTheDocument()
+    },
+  )
+
+  it("does not count closing as a dismissal when clearing the key hides a finished probe", async () => {
+    const { user, apiKeyInput } = await openWithTextResult()
+    await user.clear(apiKeyInput)
+    expect(screen.queryByText("OpenAI result")).not.toBeInTheDocument()
+    await user.click(
+      screen.getByRole("button", { name: "common:actions.close" }),
+    )
+    expect(startProductAnalyticsActionMock).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionId:
+          PRODUCT_ANALYTICS_ACTION_IDS.DismissDetectedApiCredentialCheck,
+      }),
+    )
+  })
+
+  it("switches api types, clears stale probe results, and refetches provider models", async () => {
+    const { user } = await openWithTextResult()
     await user.click(
       screen.getByRole("combobox", {
         name: "webAiApiCheck:modal.fields.apiType",
@@ -625,7 +718,7 @@ describe("ApiCheckModalHost", () => {
       "webAiApiCheck:modal.fields.apiKey",
     )
     await user.clear(apiKeyInput)
-    await user.type(apiKeyInput, "sk-test-second-fixture")
+    await pasteIntoField(user, apiKeyInput, "sk-test-second-fixture")
 
     await waitFor(() => {
       expect(secondFetchDeferred).toBeDefined()

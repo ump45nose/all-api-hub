@@ -11,7 +11,13 @@ import {
   observeRemoteFetchLifecycle,
   type RemoteFetchLifecycleAssessment,
 } from "~/services/apiTransport/remoteLifecycle"
-import { extractDataFromApiResponseBody } from "~/services/apiTransport/response"
+import {
+  extractDataFromApiResponseBody,
+  isClassifiedProtectionResponseError,
+  isReadScriptChallengeError,
+  isReplaySafeDirectHtmlResponseError,
+} from "~/services/apiTransport/response"
+import type { TempContextTaskLocalHooks } from "~/services/browsingContext/tempPage/contracts"
 import {
   COOKIE_INTERCEPTOR_PERMISSIONS,
   hasCookieInterceptorPermissions,
@@ -32,6 +38,7 @@ import {
   type TempWindowHealthStatusCode,
 } from "~/types/tempWindow"
 import {
+  TEMP_WINDOW_RESPONSE_TYPES,
   type TempWindowCheckinPageAction,
   type TempWindowCheckinPageActionParams,
   type TempWindowFallbackAllowlist,
@@ -43,7 +50,6 @@ import {
   type TempWindowTurnstileFetch,
   type TempWindowTurnstileFetchParams,
 } from "~/types/tempWindowFetch"
-import { isExtensionBackground } from "~/utils/browser/index"
 import { isProtectionBypassFirefoxEnv } from "~/utils/browser/protectionBypass"
 import { normalizeRequestInitForMessage } from "~/utils/browser/requestInitMessage"
 import {
@@ -64,6 +70,15 @@ const TEMP_WINDOW_POLICY_BLOCK_CODES = new Set<ApiErrorCode>([
   API_ERROR_CODES.TEMP_WINDOW_POLICY_CONTEXT_INVALID,
 ])
 
+/** A policy or platform restriction prevented the requested page from opening. */
+export function isTempWindowUnavailableCode(code?: ApiErrorCode): boolean {
+  return (
+    !!code &&
+    (TEMP_WINDOW_POLICY_BLOCK_CODES.has(code) ||
+      isTempWindowUnsupportedErrorCode(code))
+  )
+}
+
 /** Recognizes remote failures that structurally prove fetch was never reached. */
 function hasAffirmativeTempWindowPreDispatchEvidence(
   response: TempWindowFetch,
@@ -73,11 +88,7 @@ function hasAffirmativeTempWindowPreDispatchEvidence(
   if (lifecycleAssessment.affirmativePreDispatch) return true
   if (lifecycleAssessment.hasTransportLifecycle) return false
 
-  return Boolean(
-    response.code &&
-      (TEMP_WINDOW_POLICY_BLOCK_CODES.has(response.code) ||
-        isTempWindowUnsupportedErrorCode(response.code)),
-  )
+  return isTempWindowUnavailableCode(response.code)
 }
 
 /** Copies the controlled temp-window response fields from an unknown boundary. */
@@ -90,9 +101,32 @@ function snapshotTempWindowFetchResponse(value: unknown): TempWindowFetch {
     success: response.success,
     status: response.status,
     code: response.code,
+    localError: response.localError,
     headers: response.headers,
     data: response.data,
     error: response.error,
+  }
+}
+
+interface BackgroundProtectionBypassExecutor {
+  execute<TTask extends TempContextTask>(
+    request: ProtectionBypassExecuteRequest<TTask>,
+    localHooks?: TempContextTaskLocalHooks,
+  ): Promise<TempContextTaskResult<TTask>>
+}
+
+let backgroundProtectionBypassExecutor:
+  BackgroundProtectionBypassExecutor | undefined
+
+/** Installs the local coordinator before the background begins handling events. */
+export function registerBackgroundProtectionBypassExecutor(
+  executor: BackgroundProtectionBypassExecutor,
+): () => void {
+  backgroundProtectionBypassExecutor = executor
+  return () => {
+    if (backgroundProtectionBypassExecutor === executor) {
+      backgroundProtectionBypassExecutor = undefined
+    }
   }
 }
 
@@ -101,13 +135,23 @@ export async function executeProtectionBypassTask<
   TTask extends TempContextTask,
 >(
   request: ProtectionBypassExecuteRequest<TTask>,
+  localHooks?: TempContextTaskLocalHooks,
 ): Promise<TempContextTaskResult<TTask>> {
-  if (isExtensionBackground()) {
-    const { protectionBypassCoordinator } = await import(
-      "~/entrypoints/background/protectionBypassCoordinator"
-    )
-    return await protectionBypassCoordinator.execute(request)
+  // Shared Firefox chunks can carry another entrypoint's build-time value.
+  const executor = backgroundProtectionBypassExecutor
+  if (executor) {
+    return localHooks
+      ? await executor.execute(request, localHooks)
+      : await executor.execute(request)
   }
+  if (localHooks?.beforeNativePageAction)
+    throw new Error("Native mutation guards require background execution")
+  if (
+    localHooks?.beforeFetchDispatch ||
+    localHooks?.withFetchDispatch ||
+    localHooks?.boundCheckIn
+  )
+    throw new Error("Browser fetch guards require background execution")
   return await sendRuntimeMessage({
     action: RuntimeActionIds.ProtectionBypassExecuteTask,
     ...request,
@@ -215,6 +259,7 @@ export async function getTempWindowFallbackBlockStatus(params: {
  */
 export async function tempWindowFetch(
   params: TempWindowFetchParams,
+  localHooks?: TempContextTaskLocalHooks,
 ): Promise<TempWindowFetch> {
   const payload: TempWindowFetchParams = {
     ...params,
@@ -230,32 +275,41 @@ export async function tempWindowFetch(
   if (
     payload.tempContextTaskKind === TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch
   ) {
-    return await executeProtectionBypassTask({
-      execution,
-      task: {
-        kind: TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch,
-        params: taskParams,
+    return await executeProtectionBypassTask(
+      {
+        execution,
+        task: {
+          kind: TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch,
+          params: taskParams,
+        },
       },
-    })
+      localHooks,
+    )
   }
   if (
     payload.tempContextTaskKind === TEMP_CONTEXT_TASK_KINDS.ProfileIsolatedFetch
   ) {
-    return await executeProtectionBypassTask({
+    return await executeProtectionBypassTask(
+      {
+        execution,
+        task: {
+          kind: TEMP_CONTEXT_TASK_KINDS.ProfileIsolatedFetch,
+          params: taskParams,
+        },
+      },
+      localHooks,
+    )
+  }
+  return await executeProtectionBypassTask(
+    {
       execution,
       task: {
-        kind: TEMP_CONTEXT_TASK_KINDS.ProfileIsolatedFetch,
+        kind: TEMP_CONTEXT_TASK_KINDS.ApiFallbackFetch,
         params: taskParams,
       },
-    })
-  }
-  return await executeProtectionBypassTask({
-    execution,
-    task: {
-      kind: TEMP_CONTEXT_TASK_KINDS.ApiFallbackFetch,
-      params: taskParams,
     },
-  })
+    localHooks,
+  )
 }
 
 /** Executes the closed New API cookie-session read through the Coordinator. */
@@ -281,6 +335,7 @@ export async function tempWindowNewApiSessionRead(
  */
 export async function tempWindowTurnstileFetch(
   params: TempWindowTurnstileFetchParams,
+  localHooks?: TempContextTaskLocalHooks,
 ): Promise<TempWindowTurnstileFetch> {
   const payload: TempWindowTurnstileFetchParams = {
     ...params,
@@ -293,10 +348,16 @@ export async function tempWindowTurnstileFetch(
     tempWindowRequestSource: _ignoredSource,
     ...taskParams
   } = payload
-  return await executeProtectionBypassTask({
-    execution,
-    task: { kind: TEMP_CONTEXT_TASK_KINDS.TurnstileFetch, params: taskParams },
-  })
+  return await executeProtectionBypassTask(
+    {
+      execution,
+      task: {
+        kind: TEMP_CONTEXT_TASK_KINDS.TurnstileFetch,
+        params: taskParams,
+      },
+    },
+    localHooks,
+  )
 }
 
 /**
@@ -305,19 +366,23 @@ export async function tempWindowTurnstileFetch(
  */
 export async function tempWindowTriggerCheckinPageAction(
   params: TempWindowCheckinPageActionParams,
+  localHooks?: TempContextTaskLocalHooks,
 ): Promise<TempWindowCheckinPageAction> {
   const {
     protectionBypassExecution: execution,
     tempWindowRequestSource: _ignoredSource,
     ...taskParams
   } = params
-  return await executeProtectionBypassTask({
-    execution,
-    task: {
-      kind: TEMP_CONTEXT_TASK_KINDS.NativePageAction,
-      params: taskParams,
+  return await executeProtectionBypassTask(
+    {
+      execution,
+      task: {
+        kind: TEMP_CONTEXT_TASK_KINDS.NativePageAction,
+        params: taskParams,
+      },
     },
-  })
+    localHooks,
+  )
 }
 
 /**
@@ -344,6 +409,7 @@ const TEMP_WINDOW_FALLBACK_STATUS = new Set([403])
 const TEMP_WINDOW_FALLBACK_CODES = new Set<ApiErrorCode>([
   API_ERROR_CODES.HTTP_403,
   API_ERROR_CODES.CONTENT_TYPE_MISMATCH,
+  API_ERROR_CODES.ROBOT_CHALLENGE,
 ])
 
 /**
@@ -448,7 +514,29 @@ export async function executeWithTempWindowFallback<TResult>(
   try {
     return await primaryRequest()
   } catch (primaryError) {
-    if (!isReplaySafeRemoteFetch(context.fetchOptions)) {
+    const replaySafe = isReplaySafeRemoteFetch(
+      context.fetchOptions,
+      context.operationSemantics,
+    )
+    const browserFallback = isClassifiedProtectionResponseError(primaryError)
+      ? context.browserSessionFallback
+      : undefined
+    const beforeMutationReplay = replaySafe
+      ? undefined
+      : browserFallback?.beforeMutationReplay
+    if (
+      !replaySafe &&
+      !beforeMutationReplay &&
+      !isReplaySafeDirectHtmlResponseError(primaryError)
+    ) {
+      throw primaryError
+    }
+    if (!(primaryError instanceof ApiError)) {
+      logSkipTempWindowFallback(
+        "Error is not an ApiError instance; treating as normal network/other error.",
+        context,
+        { error: primaryError },
+      )
       throw primaryError
     }
     if (!(await shouldUseTempWindowFallback(primaryError, context))) {
@@ -456,16 +544,30 @@ export async function executeWithTempWindowFallback<TResult>(
     }
 
     try {
+      const beforeDispatch = context.beforeDispatch
       return await fetchViaTempWindow<TResult>(
-        context,
+        browserFallback && (replaySafe || beforeMutationReplay)
+          ? {
+              ...context,
+              beforeDispatch: beforeMutationReplay
+                ? async () => {
+                    await beforeDispatch?.()
+                    await beforeMutationReplay()
+                  }
+                : beforeDispatch,
+              fetchOptions: {
+                ...context.fetchOptions,
+                credentials: "include",
+                redirect: "error",
+                useNativeSessionCookies: true,
+              },
+            }
+          : context,
         mapTempWindowResponse,
-        primaryError instanceof ApiError
-          ? { statusCode: primaryError.statusCode, code: primaryError.code }
-          : undefined,
+        primaryError,
       )
     } catch (fallbackError) {
       if (
-        primaryError instanceof ApiError &&
         fallbackError instanceof ApiError &&
         fallbackError.code &&
         TEMP_WINDOW_POLICY_BLOCK_CODES.has(fallbackError.code)
@@ -484,14 +586,13 @@ export async function executeWithTempWindowFallback<TResult>(
  * @param context Network context describing endpoint, URL, and fetch options.
  */
 async function shouldUseTempWindowFallback(
-  error: unknown,
+  error: ApiError,
   context: TempWindowFallbackContext,
 ): Promise<boolean> {
-  if (!(error instanceof ApiError)) {
+  if (error.statusCode === 429) {
     logSkipTempWindowFallback(
-      "Error is not an ApiError instance; treating as normal network/other error.",
+      "Site rate limited the request; skipping automatic replay.",
       context,
-      { error },
     )
     return false
   }
@@ -508,15 +609,26 @@ async function shouldUseTempWindowFallback(
     return false
   }
 
+  if (
+    context.tempWindowFallback?.scriptChallengeReadOnly &&
+    !isReadScriptChallengeError(error)
+  )
+    return false
+
   const matchesAllowlist = matchesTempWindowFallbackAllowlist(
     error,
     context.tempWindowFallback,
   )
+  const isReplaySafeDirectHtml = isReplaySafeDirectHtmlResponseError(error)
   const matchesDefaultCookieAuthFallback =
     typeof context.tempWindowFallback === "undefined" &&
     isCookieAuthUnauthorizedFallback(error, context)
 
-  if (!matchesAllowlist && !matchesDefaultCookieAuthFallback) {
+  if (
+    !matchesAllowlist &&
+    !matchesDefaultCookieAuthFallback &&
+    !isReplaySafeDirectHtml
+  ) {
     logSkipTempWindowFallback(
       "Error does not match any temp window fallback codes or statuses.",
       context,
@@ -573,7 +685,7 @@ async function shouldUseTempWindowFallback(
 async function fetchViaTempWindow<TResult>(
   context: TempWindowFallbackContext,
   mapResponse?: (response: TempWindowFetch) => TResult | Promise<TResult>,
-  fallbackDiagnostic?: TempWindowFetchParams["fallbackDiagnostic"],
+  primaryError?: ApiError,
 ): Promise<TResult> {
   const { fetchOptions, responseType } = context
 
@@ -586,7 +698,12 @@ async function fetchViaTempWindow<TResult>(
   }
 
   const requestId = safeRandomUUID()
+  // Apply the operation's trusted deployment and profile only to the page
+  // request. They do not force a page or change the reason for the retry.
+  const binding = context.firefoxCookieBinding
+  const siteType = binding?.siteType ?? context.siteType
   const payload: TempWindowFetchParams = {
+    ...(siteType ? { siteType } : {}),
     originUrl: context.baseUrl,
     fetchUrl: context.url,
     fetchOptions,
@@ -602,13 +719,50 @@ async function fetchViaTempWindow<TResult>(
         : context.forceTempWindow
           ? TEMP_CONTEXT_TASK_KINDS.ExplicitPageFetch
           : TEMP_CONTEXT_TASK_KINDS.ApiFallbackFetch,
-    ...(fallbackDiagnostic ? { fallbackDiagnostic } : {}),
+    ...(primaryError
+      ? {
+          fallbackDiagnostic: {
+            statusCode: primaryError.statusCode,
+            code: primaryError.code,
+          },
+        }
+      : {}),
+    ...(isReadScriptChallengeError(primaryError)
+      ? { scriptChallengeRead: true }
+      : {}),
     accountId: context.accountId,
     authType: context.authType,
-    cookieAuthSessionCookie: context.cookieAuthSessionCookie,
-    useIncognito: context.useIncognito,
-    cookieStoreId: context.cookieStoreId,
+    cookieAuthSessionCookie:
+      binding?.cookieHeader ?? context.cookieAuthSessionCookie,
+    useIncognito: binding?.incognito ?? context.useIncognito,
+    cookieStoreId: binding?.storeId ?? context.cookieStoreId,
   }
+
+  // Only guards the background can reconstruct may cross the message boundary.
+  const replaySafe = isReplaySafeRemoteFetch(
+    fetchOptions,
+    context.operationSemantics,
+  )
+  const guard = context.beforeDispatch
+  const remoteRead =
+    !backgroundProtectionBypassExecutor && replaySafe
+      ? context.savedRead
+      : undefined
+  const remoteRepair =
+    !backgroundProtectionBypassExecutor && !replaySafe
+      ? context.repairHandoff
+      : undefined
+  if (guard && (remoteRead || remoteRepair)) {
+    if (remoteRead)
+      payload.savedReadFingerprint = await remoteRead.fingerprint(requestId)
+    if (remoteRepair) {
+      const handoff = await remoteRepair(requestId)
+      payload.repairFingerprint = handoff.repairFingerprint
+      payload.repairRequirementKey = handoff.repairRequirementKey
+    }
+    await guard()
+  }
+  context.beforeHandoff?.()
 
   logger.debug("Using temp window fetch fallback", {
     endpoint: context.endpoint,
@@ -618,7 +772,6 @@ async function fetchViaTempWindow<TResult>(
   const lifecycle = context.transportLifecycleObserver
     ? observeRemoteFetchLifecycle(requestId, context.transportLifecycleObserver)
     : null
-  const replaySafe = isReplaySafeRemoteFetch(fetchOptions)
   const abortSignal = fetchOptions.signal
   let hasAffirmativePreDispatchEvidence = false
   const disposeLifecycle = () => lifecycle?.dispose()
@@ -630,16 +783,35 @@ async function fetchViaTempWindow<TResult>(
   }
   abortSignal?.addEventListener("abort", disposeAfterAbort, { once: true })
   let response: TempWindowFetch
+  let guardRejected: { error: unknown } | undefined
+  const localHooks =
+    guard && !remoteRead && !remoteRepair
+      ? {
+          beforeFetchDispatch: async () => {
+            try {
+              await guard()
+            } catch (error) {
+              guardRejected = { error }
+              throw error
+            }
+          },
+        }
+      : undefined
   try {
     let remoteResponse: unknown
     try {
-      remoteResponse = await tempWindowFetch(payload)
+      const result = await tempWindowFetch(payload, localHooks)
+      if (remoteRead && result?.savedReadSuperseded === true)
+        remoteRead.supersede()
+      remoteResponse = result
     } catch (error) {
+      if (guardRejected) throw guardRejected.error
       if (!replaySafe && !isMessageReceiverUnavailableError(error)) {
         lifecycle?.markPossiblyDispatched()
       }
       throw error
     }
+    if (guardRejected) throw guardRejected.error
     try {
       const lifecycleAssessment = lifecycle
         ? lifecycle.applyResultEvidence(remoteResponse)
@@ -681,15 +853,16 @@ async function fetchViaTempWindow<TResult>(
   if (!response.success) {
     throw new ApiError(
       response.error || "Temp window fetch failed",
-      response.status,
+      response.localError?.statusCode ?? response.status,
       context.endpoint,
       response.code,
+      response.localError?.upstreamCode,
     )
   }
 
   const responseBody = response.data
 
-  if (responseType === "json") {
+  if (responseType === TEMP_WINDOW_RESPONSE_TYPES.Json) {
     if (context.onlyData) {
       return extractDataFromApiResponseBody<TResult>(
         responseBody,

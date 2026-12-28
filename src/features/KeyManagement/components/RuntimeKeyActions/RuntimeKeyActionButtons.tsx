@@ -1,4 +1,12 @@
-import { Copy, Pencil, Terminal, Trash2, Wrench } from "lucide-react"
+import {
+  Ban,
+  CircleCheck,
+  Copy,
+  Pencil,
+  Terminal,
+  Trash2,
+  Wrench,
+} from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import { IconButton } from "~/components/ui"
@@ -13,7 +21,10 @@ import type { KeyResourceActionPolicy } from "~/features/KeyManagement/presentat
 import { getKeyResourcePresentationPolicy } from "~/features/KeyManagement/presentation/keyResourcePresentationPolicy"
 import { VerifyCliSupportDialog } from "~/features/Verification/cli"
 import type { AccountRuntimeKey } from "~/services/accounts/keys/accountRuntimeKeys"
-import type { AccountKeyResourceEditAction } from "~/services/apiAdapters/contracts/accountKeyResource"
+import {
+  ACCOUNT_KEY_RESOURCE_EDIT_ACTIONS as editActions,
+  type AccountKeyResourceEditAction,
+} from "~/services/apiAdapters/contracts/accountKeyResource"
 import type { ManagedSiteTokenChannelStatus } from "~/services/managedSites/matching/tokenChannelStatus"
 import type { DisplaySiteData } from "~/types"
 
@@ -29,7 +40,9 @@ import { useRuntimeKeyVerificationActions } from "./useRuntimeKeyVerificationAct
 export interface RuntimeKeyActionButtonsProps {
   association?: KeyResourceCredentialAssociation
   actionPolicy: KeyResourceActionPolicy
+  pendingAction?: AccountKeyResourceEditAction | null
   runtimeKey: AccountRuntimeKey
+  copyDisabled?: boolean
   copyKey: (
     account: DisplaySiteData,
     runtimeKey: AccountRuntimeKey,
@@ -55,7 +68,9 @@ export interface RuntimeKeyActionButtonsProps {
  * @param props.association Current API credential-library relationship.
  * @param props.runtimeKey Token being acted upon.
  * @param props.copyKey Clipboard copy handler.
+ * @param props.copyDisabled Whether a key disclosure is already in progress.
  * @param props.handleEditKey Edit action callback.
+ * @param props.pendingAction Native action awaiting confirmation.
  * @param props.handleDeleteKey Delete action callback.
  * @param props.account Account context for integrations.
  * @param props.managedSiteStatus Current managed-site status used to reuse duplicate-review results when available.
@@ -67,7 +82,9 @@ export function RuntimeKeyActionButtons({
   actionPolicy,
   runtimeKey,
   copyKey,
+  copyDisabled,
   handleEditKey,
+  pendingAction,
   handleDeleteKey,
   account,
   managedSiteStatus,
@@ -144,9 +161,10 @@ export function RuntimeKeyActionButtons({
                 aria-label={t("common:actions.copyKey")}
                 size="sm"
                 variant="ghost"
+                disabled={copyDisabled}
                 onClick={() => void copyKey(account, runtimeKey)}
               >
-                <Copy className="text-muted-foreground h-4 w-4" />
+                <Copy className="h-4 w-4 text-muted-foreground" />
               </IconButton>
             ) : null}
           </KeyResourceActionGroup>
@@ -171,24 +189,54 @@ export function RuntimeKeyActionButtons({
               data-testid={KEY_MANAGEMENT_TEST_IDS.verifyTokenApiButton}
               onClick={() => void handleVerifyApi()}
             >
-              <Wrench className="text-link h-4 w-4" />
+              <Wrench className="h-4 w-4 text-link" />
             </IconButton>
             <IconButton
               aria-label={t("keyManagement:actions.verifyCliSupport")}
+              tooltip={t(
+                "aiApiVerification:verifyDialog.requestProfiles.shortcutTooltip",
+              )}
               size="sm"
               variant="ghost"
               data-testid={KEY_MANAGEMENT_TEST_IDS.verifyTokenCliSupportButton}
               onClick={() => void handleVerifyCliSupport()}
             >
-              <Terminal className="text-link h-4 w-4" />
+              <Terminal className="h-4 w-4 text-link" />
             </IconButton>
           </KeyResourceActionGroup>
         ) : null}
-        {actionPolicy.edit || actionPolicy.delete ? (
+        {actionPolicy.edit ||
+        actionPolicy.delete ||
+        actionPolicy.enable ||
+        actionPolicy.disable ? (
           <KeyResourceActionGroup
             label={t("keyManagement:actionToolbar.management")}
             separated={hasQuickActions || hasIntegrations || hasDiagnostics}
           >
+            {actionPolicy.enable ? (
+              <IconButton
+                aria-label={t("keyManagement:native.actions.enable")}
+                data-testid="key-management-native-enable-button"
+                loading={pendingAction === editActions.Enable}
+                size="sm"
+                variant="ghost"
+                onClick={() => handleEditKey(runtimeKey, editActions.Enable)}
+              >
+                <CircleCheck className="h-4 w-4 text-muted-foreground" />
+              </IconButton>
+            ) : null}
+            {actionPolicy.disable ? (
+              <IconButton
+                aria-label={t("keyManagement:native.actions.disable")}
+                data-testid="key-management-native-disable-button"
+                loading={pendingAction === editActions.Disable}
+                size="sm"
+                variant="warningGhost"
+                onClick={() => handleEditKey(runtimeKey, editActions.Disable)}
+              >
+                <Ban className="h-4 w-4" />
+              </IconButton>
+            ) : null}
             {actionPolicy.edit ? (
               labels?.editActions ? (
                 labels.editActions.map(({ intent, label, icon: Icon }) => (
@@ -199,7 +247,7 @@ export function RuntimeKeyActionButtons({
                     variant="ghost"
                     onClick={() => handleEditKey(runtimeKey, intent)}
                   >
-                    <Icon className="text-muted-foreground h-4 w-4" />
+                    <Icon className="h-4 w-4 text-muted-foreground" />
                   </IconButton>
                 ))
               ) : (
@@ -209,7 +257,7 @@ export function RuntimeKeyActionButtons({
                   variant="ghost"
                   onClick={() => handleEditKey(runtimeKey)}
                 >
-                  <Pencil className="text-theme-500 dark:text-theme-400 h-4 w-4" />
+                  <Pencil className="h-4 w-4 text-theme-500 dark:text-theme-400" />
                 </IconButton>
               )
             ) : null}

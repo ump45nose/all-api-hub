@@ -4,13 +4,17 @@ import { Storage } from "@plasmohq/storage"
 
 import { OPENROUTER_WEB_ORIGIN, SITE_TYPES } from "~/constants/siteType"
 import { autoProvisionKeyOnAccountAdd } from "~/services/accounts/accountKeyAutoProvisioning/autoProvisionOnAccountAdd"
+import { prepareAccountPersistenceIdentity } from "~/services/accounts/accountPersistence/shared"
 import { validateAndSaveAccount } from "~/services/accounts/editing/accountCreation"
+import { validateAndUpdateAccount } from "~/services/accounts/editing/accountUpdate"
+import { SHAREDCHAT_WEB_ORIGIN } from "~/services/accountSiteDefinitions/identifiers"
 import { ACCOUNT_KEY_DEFAULT_CREATION_POLICIES as creationPolicies } from "~/services/apiAdapters/contracts/accountKeyResource"
 import type { AccountKeyResourceSession } from "~/services/apiAdapters/contracts/accountKeyResource"
 import { USER_PREFERENCES_STORAGE_KEYS } from "~/services/core/storageKeys"
 import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
 import { userPreferences } from "~/services/preferences/userPreferences"
 import { AuthTypeEnum, type DisplaySiteData } from "~/types"
+import { ACCOUNT_KEY_AUTO_PROVISION_MODES as Modes } from "~/types/accountKeyAutoProvisioning"
 import { accountStorageTestSurface as accountStorage } from "~~/tests/test-utils/accountStorageTestSurface"
 import { buildCheckInConfig } from "~~/tests/test-utils/checkIn"
 
@@ -129,6 +133,202 @@ describe("accountPersistence auto-provision key on add", () => {
     expect(toastSuccessMock).not.toHaveBeenCalled()
     expect(toastWarningMock).not.toHaveBeenCalled()
     expect(toastErrorMock).not.toHaveBeenCalled()
+  })
+
+  const luna = {
+    url: "https://luna-ai.shop",
+    siteName: "Luna",
+    username: "tester",
+    userId: "42",
+    accessToken: "",
+    exchangeRate: "7",
+    notes: "",
+    tagIds: [],
+    checkInConfig: CHECK_IN_DISABLED,
+    siteType: SITE_TYPES.SUB2API,
+    authType: AuthTypeEnum.Cookie,
+    cookieAuthSessionCookie: "",
+  }
+  function mockLunaIdentity(id: string) {
+    const { account } = getSiteTypeCapabilitiesMock()
+    account.bootstrap = {
+      fetchUserInfo: vi.fn().mockResolvedValue({ id, username: "tester" }),
+    }
+  }
+
+  it.each([true, false])(
+    "honors Luna provisioning preferences after identity verification (deferred=%s)",
+    async (deferDataRefresh) => {
+      mockLunaIdentity("42")
+      const result = await validateAndSaveAccount({
+        ...luna,
+        options: { deferDataRefresh },
+      })
+      expect(result.success).toBe(true)
+      await vi.waitFor(() =>
+        expect(ensureAccountKeyMock).toHaveBeenCalledOnce(),
+      )
+    },
+  )
+
+  it.each([
+    ["", luna.url],
+    ["42", undefined],
+    ["42", "https://other.invalid"],
+  ])(
+    "requires a saved identity and registered origin for browser authentication (%s, %s)",
+    async (userId, baseUrl) => {
+      mockLunaIdentity("42")
+      await expect(
+        prepareAccountPersistenceIdentity({
+          userId: userId ?? "",
+          siteType: SITE_TYPES.SUB2API,
+          baseUrl,
+          accessToken: "",
+          browserOwnedCookieSession: true,
+        }),
+      ).rejects.toThrow()
+      expect(
+        getSiteTypeCapabilitiesMock().account.bootstrap.fetchUserInfo,
+      ).not.toHaveBeenCalled()
+    },
+  )
+  it("accepts a verified identity without a display name", async () => {
+    mockLunaIdentity("42")
+    getSiteTypeCapabilitiesMock().account.bootstrap.fetchUserInfo.mockResolvedValue(
+      { id: "42" },
+    )
+    expect(
+      await prepareAccountPersistenceIdentity({
+        userId: "42",
+        siteType: SITE_TYPES.SUB2API,
+        baseUrl: luna.url,
+        accessToken: "",
+        browserOwnedCookieSession: true,
+      }),
+    ).toEqual({ id: "42", username: undefined })
+  })
+
+  it("persists a local job with the new account without starting a document write", async () => {
+    const result = await validateAndSaveAccount({
+      ...luna,
+      url: "https://example.com",
+      siteType: SITE_TYPES.NEW_API,
+      authType: AuthTypeEnum.AccessToken,
+      accessToken: "fixture-access",
+      options: {
+        deferDataRefresh: true,
+        backgroundProvisioning: Modes.AllGroups,
+      },
+    })
+    expect(result.success).toBe(true)
+    const storage = new Storage({ area: "local" })
+    const tasks = await storage.get("accountKeyProvisioning_jobs")
+    expect(tasks).toMatchObject([
+      { accountId: result.accountId, mode: "all-groups", status: "queued" },
+    ])
+    expect(JSON.stringify(tasks).includes("fixture-access")).toBe(false)
+    expect(ensureAccountKeyMock).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])(
+    "queues opted-in creation once after an immediate APIONE wallet read (available=%s)",
+    async (available) => {
+      if (!available)
+        fetchAccountDataMock.mockRejectedValueOnce(new Error("offline"))
+      const result = await validateAndSaveAccount({
+        ...luna,
+        url: "https://apione.ai",
+        siteName: "APIONE",
+        siteType: SITE_TYPES.APIONE,
+        userId: "alice@example.org",
+        options: {
+          deferDataRefresh: false,
+          backgroundProvisioning: Modes.Default,
+        },
+      })
+      expect(fetchAccountDataMock).toHaveBeenCalledOnce()
+      expect(result).toMatchObject({ success: true, provisioningQueued: true })
+      const storage = new Storage({ area: "local" })
+      expect(await storage.get("accountKeyProvisioning_jobs")).toMatchObject([
+        { accountId: result.accountId, mode: Modes.Default, status: "queued" },
+      ])
+      expect(ensureAccountKeyMock).not.toHaveBeenCalled()
+    },
+  )
+
+  it("still saves the account when its local provisioning queue cannot be read", async () => {
+    const storage = new Storage({ area: "local" })
+    await storage.set("accountKeyProvisioning_jobs", "malformed")
+    try {
+      const result = await validateAndSaveAccount({
+        ...luna,
+        url: "https://example.com",
+        siteType: SITE_TYPES.NEW_API,
+        authType: AuthTypeEnum.AccessToken,
+        accessToken: "fixture-access",
+        options: {
+          deferDataRefresh: true,
+          backgroundProvisioning: Modes.Default,
+        },
+      })
+      expect(result).toMatchObject({ success: true, provisioningQueued: false })
+      expect(
+        Boolean(await accountStorage.getAccountById(result.accountId!)),
+      ).toBe(true)
+      expect(await storage.get("accountKeyProvisioning_jobs")).toBe("malformed")
+      expect(ensureAccountKeyMock).not.toHaveBeenCalled()
+    } finally {
+      await storage.remove("accountKeyProvisioning_jobs")
+    }
+  })
+
+  it("honors opt-out for a Luna account saved without a refresh", async () => {
+    mockLunaIdentity("42")
+    const result = await validateAndSaveAccount({
+      ...luna,
+      options: {
+        deferDataRefresh: true,
+        skipAutoProvisionKeyOnAccountAdd: true,
+      },
+    })
+    expect(result.success).toBe(true)
+    await flushPromises()
+    expect(ensureAccountKeyMock).not.toHaveBeenCalled()
+  })
+
+  it("rejects a mismatched Luna session before saving or provisioning", async () => {
+    mockLunaIdentity("12")
+    expect((await validateAndSaveAccount(luna)).success).toBe(false)
+    expect(ensureAccountKeyMock).not.toHaveBeenCalled()
+  })
+
+  it("clears saved refresh credentials only when switching to a browser session", async () => {
+    const result = await validateAndSaveAccount({
+      ...luna,
+      authType: AuthTypeEnum.AccessToken,
+      accessToken: "access",
+      sub2apiAuth: { refreshToken: "old-refresh" },
+      options: {
+        deferDataRefresh: true,
+        skipAutoProvisionKeyOnAccountAdd: true,
+      },
+    })
+    const accountId = result.accountId!
+    expect(
+      (await accountStorage.getAccountById(accountId))?.sub2apiAuth
+        ?.refreshToken,
+    ).toBe("old-refresh")
+    mockLunaIdentity("42")
+    const updated = await validateAndUpdateAccount({
+      ...luna,
+      accountId,
+      options: { deferDataRefresh: true },
+    })
+    expect(updated.success).toBe(true)
+    expect(
+      (await accountStorage.getAccountById(accountId))?.sub2apiAuth,
+    ).toBeUndefined()
   })
 
   it("runs auto-provision after saving when enabled and eligible", async () => {
@@ -268,6 +468,28 @@ describe("accountPersistence auto-provision key on add", () => {
     expect(toastWarningMock).toHaveBeenCalledTimes(1)
     expect(toastSuccessMock).not.toHaveBeenCalled()
     expect(toastErrorMock).not.toHaveBeenCalled()
+  })
+
+  it("respects a disabled preference even if a stale add dialog requested background creation", async () => {
+    const storage = new Storage({ area: "local" })
+    await storage.set(USER_PREFERENCES_STORAGE_KEYS.USER_PREFERENCES, {
+      ...DEFAULT_PREFERENCES,
+      autoProvisionKeyOnAccountAdd: false,
+    })
+    const saved = await validateAndSaveAccount({
+      ...luna,
+      url: "https://example.com",
+      siteType: SITE_TYPES.NEW_API,
+      authType: AuthTypeEnum.AccessToken,
+      accessToken: "fixture-access",
+      options: {
+        deferDataRefresh: true,
+        backgroundProvisioning: Modes.Default,
+      },
+    })
+    expect(saved.success).toBe(true)
+    expect(saved.provisioningQueued).toBeUndefined()
+    expect(ensureAccountKeyMock).not.toHaveBeenCalled()
   })
 
   it("does not run auto-provision when the preference is disabled", async () => {
@@ -523,7 +745,7 @@ describe("accountPersistence auto-provision key on add", () => {
     })
 
     const result = await validateAndSaveAccount({
-      url: "https://sharedchat.example.invalid",
+      url: SHAREDCHAT_WEB_ORIGIN,
       siteName: "SharedChat",
       username: "tester",
       accessToken: "",

@@ -4,6 +4,7 @@ import path from "node:path"
 import { test as base, expect as baseExpect, chromium } from "@playwright/test"
 
 import {
+  stubBackgroundRemoteFeeds,
   stubCommunityRemoteCatalog,
   stubSponsorRemoteCatalog,
 } from "~~/e2e/utils/commonUserFlows"
@@ -18,13 +19,16 @@ import {
   buildExtensionLaunchOptions,
   launchExtensionContextWithStartupRetry,
 } from "~~/e2e/utils/extensionLaunch"
+import { removeTemporaryExtensionProfile } from "~~/e2e/utils/extensionProfile"
 
 type ExtensionFixtures = {
   extensionId: string
   extensionDir: string
+  isolatedProfile: boolean
 }
 
 export const test = base.extend<ExtensionFixtures>({
+  isolatedProfile: [false, { option: true }],
   extensionDir: async ({ browserName }, run) => {
     void browserName
     const extensionDir = process.env.AAH_EXTENSION_DIR
@@ -39,6 +43,7 @@ export const test = base.extend<ExtensionFixtures>({
       contextOptions,
       deviceScaleFactor,
       extensionDir,
+      isolatedProfile,
       locale,
       timezoneId,
       viewport,
@@ -47,9 +52,10 @@ export const test = base.extend<ExtensionFixtures>({
     testInfo,
   ) => {
     const headless = testInfo.project.use.headless ?? true
-    const reusableUserDataDir = process.env.AAH_E2E_USER_DATA_DIR
-      ? path.resolve(process.cwd(), process.env.AAH_E2E_USER_DATA_DIR)
-      : null
+    const reusableUserDataDir =
+      !isolatedProfile && process.env.AAH_E2E_USER_DATA_DIR
+        ? path.resolve(process.cwd(), process.env.AAH_E2E_USER_DATA_DIR)
+        : null
     const temporaryUserDataDirs: string[] = []
 
     const chromeExecutablePath = process.env.AAH_E2E_CHROME_EXECUTABLE_PATH
@@ -65,16 +71,15 @@ export const test = base.extend<ExtensionFixtures>({
     const originalTestTimeoutMs = testInfo.timeout
 
     // Preserve unlimited timeouts while extending finite test-body budgets for
-    // one bounded fresh-context retry during extension startup.
+    // two attempts, each with a browser-launch and service-worker budget.
     if (originalTestTimeoutMs > 0) {
       testInfo.setTimeout(
-        originalTestTimeoutMs + extensionServiceWorkerTimeoutMs * 2,
+        originalTestTimeoutMs + extensionServiceWorkerTimeoutMs * 4,
       )
     }
 
     let context:
-      | Awaited<ReturnType<typeof chromium.launchPersistentContext>>
-      | undefined
+      Awaited<ReturnType<typeof chromium.launchPersistentContext>> | undefined
 
     try {
       const startupStartedAt = Date.now()
@@ -97,14 +102,21 @@ export const test = base.extend<ExtensionFixtures>({
           return await chromium.launchPersistentContext(userDataDir, {
             ...contextOptions,
             ...launchOptions,
+            // Bound the launch itself so its timeout can reach the retry helper
+            // before the enclosing fixture/test timeout aborts the worker.
+            timeout: extensionServiceWorkerTimeoutMs,
             deviceScaleFactor,
             locale,
             timezoneId,
             viewport,
           })
         },
+        // A timed-out launch exposes no context/process to await. Even a missing
+        // lock file can precede Chromium acquiring the profile during startup.
+        retryLaunchTimeouts: !reusableUserDataDir,
         waitForReady: async (candidateContext) => {
           await Promise.all([
+            stubBackgroundRemoteFeeds(candidateContext),
             stubSponsorRemoteCatalog(candidateContext),
             stubCommunityRemoteCatalog(candidateContext),
             getExtensionServiceWorker(candidateContext, {
@@ -112,9 +124,15 @@ export const test = base.extend<ExtensionFixtures>({
             }),
           ])
         },
+        onReadinessFailure: (error, attempt) => {
+          console.warn(
+            `Extension service-worker readiness failed on attempt ${attempt}; closing browser context`,
+            error,
+          )
+        },
         onRetry: (error, attempt) => {
           console.warn(
-            `Extension service worker startup failed on attempt ${attempt}; retrying with a fresh context`,
+            `Extension startup failed on attempt ${attempt}; retrying browser context startup`,
             error,
           )
         },
@@ -136,7 +154,7 @@ export const test = base.extend<ExtensionFixtures>({
 
       for (const userDataDir of temporaryUserDataDirs) {
         try {
-          await fs.rm(userDataDir, { recursive: true, force: true })
+          await removeTemporaryExtensionProfile(userDataDir)
         } catch (error) {
           console.warn(`Failed to remove userDataDir '${userDataDir}'`, error)
         }

@@ -1,4 +1,5 @@
 import type { Locator, Page, Worker } from "@playwright/test"
+import { addDays, format } from "date-fns"
 
 import { OPTIONS_PAGE_PATH } from "~/constants/extensionPages"
 import { MENU_ITEM_IDS } from "~/constants/optionsMenuIds"
@@ -8,6 +9,7 @@ import { TOKEN_PROVISIONING_TEST_IDS } from "~/features/TokenProvisioning/testId
 import { API_CREDENTIAL_PROFILES_STORAGE_KEYS } from "~/services/core/storageKeys"
 import { AuthTypeEnum } from "~/types"
 import { expect, test } from "~~/e2e/fixtures/extensionTest"
+import { expectTokenCreatedInKeyManagementPage } from "~~/e2e/utils/accountLifecycle"
 import {
   createStoredAccount,
   forceExtensionLanguage,
@@ -29,10 +31,74 @@ import {
 import { captureVisualViews } from "~~/e2e/utils/visualCapture"
 import {
   openNativeKeyEditor,
+  setNativeKeyEditorDateTime,
   submitNativeKeyEditor,
 } from "~~/scripts/flows/native-key-editor.mjs"
 
 const CLIPBOARD_WRITES_KEY = "__aah_e2e_openrouter_key_clipboard_writes__"
+
+test("keeps unlinked key header separators between controls and hides wrapped boundaries", async ({
+  context,
+  extensionId,
+  page,
+}, testInfo) => {
+  installExtensionPageGuards(page)
+  await forceExtensionLanguage(page, "en")
+  await stubLlmMetadataIndex(context)
+  await installOpenRouterKeyManagementRoutes(context)
+  await seedStoredAccounts(await getServiceWorker(context), [
+    createStoredAccount({
+      id: OPENROUTER_KEY_MANAGEMENT_E2E.accountId,
+      site_name: "Example OpenRouter account",
+      site_url: "https://openrouter.ai",
+      site_type: SITE_TYPES.OPENROUTER,
+      authType: AuthTypeEnum.AccessToken,
+      account_info: {
+        id: "user-example",
+        username: "Example user",
+        access_token: OPENROUTER_KEY_MANAGEMENT_E2E.managementKey,
+      },
+    }),
+  ])
+  await page.goto(
+    `chrome-extension://${extensionId}/${OPTIONS_PAGE_PATH}#${MENU_ITEM_IDS.KEYS}?accountId=${OPENROUTER_KEY_MANAGEMENT_E2E.accountId}&workspace=${OPENROUTER_KEY_MANAGEMENT_E2E.teamWorkspaceSlug}`,
+  )
+  await waitForExtensionRoot(page)
+  const row = page
+    .getByTestId(KEY_MANAGEMENT_TEST_IDS.nativeKeyRow)
+    .filter({ hasText: "Paged active key 1" })
+    .first()
+  const management = row.getByRole("group", { name: "Management", exact: true })
+  const divider = management.locator(
+    "xpath=preceding-sibling::span[@aria-hidden='true']",
+  )
+  const details = row.getByRole("button", {
+    name: "View details for Paged active key 1",
+    exact: true,
+  })
+  await expect(divider).toBeVisible()
+  await row.screenshot({
+    path: testInfo.outputPath("unlinked-header-wide.png"),
+  })
+  const dividerBounds = (await divider.boundingBox())!
+  const detailsBounds = (await details.boundingBox())!
+  expect(dividerBounds.x).toBeGreaterThan(detailsBounds.x + detailsBounds.width)
+  expect(dividerBounds.x + dividerBounds.width).toBeLessThan(
+    (await management.boundingBox())!.x,
+  )
+  // Constrain the actual container without crossing a viewport breakpoint.
+  await management.evaluate((element) => {
+    element.parentElement!.parentElement!.style.width = `${element.getBoundingClientRect().width}px`
+  })
+  await expect(divider).not.toBeVisible()
+  await row.screenshot({
+    path: testInfo.outputPath("unlinked-header-wrapped.png"),
+  })
+  await management.evaluate((element) => {
+    element.parentElement!.parentElement!.style.width = ""
+  })
+  await expect(divider).toBeVisible()
+})
 
 async function installClipboardRecorder(page: Page) {
   await page.addInitScript((storageKey) => {
@@ -100,7 +166,7 @@ async function chooseOption(page: Page, trigger: Locator, optionText: string) {
   await option.click()
 }
 
-for (const status of [400, 409, 503]) {
+for (const status of [400, 409, 429, 503]) {
   test(`native key mutation handles ${status} through shared feedback`, async ({
     context,
     page,
@@ -125,6 +191,7 @@ for (const status of [400, 409, 503]) {
       writes += 1
       await route.fulfill({
         status,
+        headers: status === 429 ? { "Retry-After": "2" } : undefined,
         contentType: "application/json",
         body: JSON.stringify({
           error: { message: "Fixture key refusal", code: status },
@@ -165,8 +232,8 @@ for (const status of [400, 409, 503]) {
     await editor
       .getByTestId(KEY_MANAGEMENT_TEST_IDS.nativeEditorSubmitButton)
       .click()
-    if (status < 500) {
-      await expect(editor.getByText(/Fixture key refusal/)).toBeVisible()
+    if (status < 500 && status !== 429) {
+      await expect(page.getByText(/Fixture key refusal/)).toBeVisible()
       await expect(editor.getByLabel("Key name")).toHaveValue("Review failure")
       expect(listReads()).toBe(initialReads)
       await captureVisualViews({
@@ -178,10 +245,20 @@ for (const status of [400, 409, 503]) {
     } else {
       await expect(editor).toBeHidden()
       await expect.poll(listReads).toBeGreaterThan(initialReads)
-      const warning = page
-        .getByRole("status")
-        .filter({ hasText: "The service may have applied this change" })
+      const warning = page.getByRole("status").filter({
+        hasText:
+          status === 429
+            ? "The site rate-limited this request, but the change may have been applied. Refresh and verify before retrying."
+            : "The service may have applied this change",
+      })
       await expect(warning).toBeVisible()
+      if (status === 429)
+        await captureVisualViews({
+          page,
+          ready: warning,
+          id: "key-rate-limited-uncertain",
+          extensionDir,
+        })
       // A second user refresh must not clear the unresolved mutation warning.
       const readsBeforeRefresh = listReads()
       await page
@@ -204,6 +281,7 @@ for (const status of [400, 409, 503]) {
 
 test("manages an OpenRouter key through its native one-time-secret lifecycle", async ({
   context,
+  extensionDir,
   extensionId,
   page,
 }) => {
@@ -256,6 +334,36 @@ test("manages an OpenRouter key through its native one-time-secret lifecycle", a
     )
     .toEqual(expect.arrayContaining([0, 100]))
 
+  const finiteBudgetRow = page
+    .getByTestId(KEY_MANAGEMENT_TEST_IDS.nativeKeyRow)
+    .filter({
+      has: page.getByRole("heading", {
+        name: "Paged disabled key",
+        exact: true,
+      }),
+    })
+  const finiteBudgetSummary = finiteBudgetRow.getByTestId(
+    KEY_MANAGEMENT_TEST_IDS.keyResourceSummaryFacts,
+  )
+  await expect(finiteBudgetSummary).toContainText(/USD\s*25(?:\.00)?/u)
+  // This source reports 8 remaining while lifetime usage is 101; do not derive 25 - 101.
+  await expect(finiteBudgetSummary).toContainText(/USD\s*8(?:\.00)?/u)
+  await expect(finiteBudgetSummary).toContainText(/USD\s*101(?:\.00)?/u)
+  await finiteBudgetRow
+    .getByRole("button", { name: "View details for Paged disabled key" })
+    .click()
+  await expect(finiteBudgetRow).toContainText("BYOK usage")
+  await expect(finiteBudgetRow).toContainText("Monthly")
+  await page.emulateMedia({ reducedMotion: "reduce" })
+  await captureVisualViews({
+    page,
+    ready: finiteBudgetRow,
+    captureTarget: finiteBudgetRow,
+    id: "openrouter-budget-authoritative-remaining",
+    extensionDir,
+    views: [{ id: "desktop", width: 1280, height: 900, theme: "light" }],
+  })
+
   await page.reload()
   await waitForExtensionRoot(page)
   await expect(page).toHaveURL((url) => {
@@ -285,9 +393,13 @@ test("manages an OpenRouter key through its native one-time-secret lifecycle", a
   await chooseOption(page, editor.getByLabel("Spending limit"), "Limited")
   await editor.getByLabel("Limit", { exact: true }).fill("50")
   await chooseOption(page, editor.getByLabel("Reset cadence"), "Monthly")
-  const selectedExpiry = "2026-12-31T12:30"
-  await editor.getByLabel("Expires at").fill(selectedExpiry)
-  await editor.getByText("Advanced", { exact: true }).click()
+  const selectedExpiry = `${format(addDays(new Date(), 1), "yyyy-MM-dd")}T12:30`
+  await setNativeKeyEditorDateTime(
+    page,
+    editor.getByRole("button", { name: "Expires at", exact: true }),
+    selectedExpiry,
+  )
+  await editor.getByRole("button", { name: "Advanced", exact: true }).click()
   const createByokSwitch = editor.getByRole("switch", {
     name: "Include BYOK usage",
   })
@@ -338,9 +450,10 @@ test("manages an OpenRouter key through its native one-time-secret lifecycle", a
   await expect
     .poll(() => hasSavedApiCredential(serviceWorker, "Lifecycle key"))
     .toBe(true)
-  await page
-    .getByTestId(TOKEN_PROVISIONING_TEST_IDS.oneTimeKeyCloseButton)
-    .click()
+  await expectTokenCreatedInKeyManagementPage({
+    page,
+    tokenName: "Lifecycle key",
+  })
   await expect(secretInput).toBeHidden()
   await expect.poll(routeState.getCreatedSecretIssueCount).toBe(1)
 

@@ -7,6 +7,7 @@ import { SPONSOR_REMOTE_CATALOG_V5_URL } from "~/features/AccountManagement/spon
 import {
   ACCOUNT_MANAGEMENT_TEST_IDS,
   getAccountManagementListItemTestId,
+  getAccountManagementSiteTypeOptionTestId,
 } from "~/features/AccountManagement/testIds"
 import { ACCOUNT_STORAGE_KEYS } from "~/services/core/storageKeys"
 import { DEFAULT_PREFERENCES } from "~/services/preferences/preferencesDefaults"
@@ -26,8 +27,28 @@ import {
   getServiceWorker,
 } from "~~/e2e/utils/extensionState"
 import { waitForExtensionRoot } from "~~/e2e/utils/lazyLoading"
+import { parallelizeShardableSpec } from "~~/e2e/utils/parallelizeShardableSpec"
 import { captureVisualViews } from "~~/e2e/utils/visualCapture"
 import sponsorCatalog from "~~/public/sponsor-catalog.v5.json" with { type: "json" }
+
+// Every scenario seeds its own context and owns its routes and capture IDs.
+parallelizeShardableSpec({ preserveSharedProfileOrder: true })
+
+function accountSectionMenuTrigger(navigation: Locator, name?: string) {
+  return navigation
+    .getByRole("button", {
+      name: name
+        ? `${name}, Account settings sections`
+        : "Account settings sections",
+    })
+    .and(navigation.locator('button[aria-haspopup="menu"]'))
+}
+
+function accountSectionButton(navigation: Locator, name: string) {
+  return navigation
+    .getByRole("button", { name })
+    .and(navigation.locator('button:not([aria-haspopup="menu"])'))
+}
 
 async function chooseAccountSection(
   page: Page,
@@ -35,12 +56,10 @@ async function chooseAccountSection(
   name: string,
 ) {
   if (page.viewportSize()!.width < 640) {
-    await navigation
-      .getByRole("button", { name: /, Account settings sections$/ })
-      .click()
-    await page.getByRole("menuitem", { name, exact: true }).click()
+    await accountSectionMenuTrigger(navigation).click()
+    await page.getByRole("menuitem", { name }).click()
   } else {
-    await navigation.getByRole("button", { name, exact: true }).click()
+    await accountSectionButton(navigation, name).click()
   }
 }
 
@@ -50,16 +69,14 @@ async function expectAccountSection(
   name: string,
 ) {
   if (page.viewportSize()!.width < 640) {
-    await expect(
-      navigation.getByRole("button", {
-        name: `${name}, Account settings sections`,
-        exact: true,
-      }),
-    ).toContainText(name)
+    await expect(accountSectionMenuTrigger(navigation, name)).toContainText(
+      name,
+    )
   } else {
-    await expect(
-      navigation.getByRole("button", { name, exact: true }),
-    ).toHaveAttribute("aria-current", "location")
+    await expect(accountSectionButton(navigation, name)).toHaveAttribute(
+      "aria-current",
+      "location",
+    )
   }
 }
 
@@ -118,22 +135,31 @@ test("failed account detection keeps recovery readable on narrow screens", async
     await page.setViewportSize({ width, height: 700 })
     expect((await message.boundingBox())!.width).toBeGreaterThan(150)
     expect((await message.boundingBox())!.height).toBeLessThan(200)
+    const cancel = dialog.getByRole("button", { name: "Cancel", exact: true })
+    if (width >= 640) await expect(cancel).toBeVisible()
+    else await expect(cancel).toBeHidden()
     await expect(
-      dialog.getByRole("button", { name: "Cancel", exact: true }),
-    ).toHaveCount(0)
-    const detect = (await dialog
-      .getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.autoDetectButton)
-      .boundingBox())!
-    const manual = (await dialog
-      .getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.manualAddButton)
-      .boundingBox())!
-    expect(Math.abs(detect.y - manual.y)).toBeLessThanOrEqual(1)
-    expect(Math.abs(detect.width - manual.width)).toBeLessThanOrEqual(1)
-    expect(
-      await dialog
-        .locator('[data-slot="modal-body"]')
-        .evaluate((element) => element.scrollWidth - element.clientWidth),
-    ).toBeLessThanOrEqual(1)
+      dialog.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.autoDetectButton),
+    ).toBeVisible()
+    await expect(
+      dialog.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.confirmAddButton),
+    ).toBeVisible()
+    const body = dialog.locator('[data-slot="modal-body"]')
+    await expect
+      .poll(
+        () =>
+          body.evaluate((element) => element.scrollWidth - element.clientWidth),
+        { message: `Account form fits the dialog at ${width}px` },
+      )
+      .toBeLessThanOrEqual(1)
+    if (width === 768) {
+      await captureVisualViews({
+        page,
+        ready: message,
+        id: "failed-detection-tablet",
+        extensionDir,
+      })
+    }
   }
   await page.setViewportSize({ width: 360, height: 700 })
   const navigation = dialog.getByRole("navigation", {
@@ -226,101 +252,134 @@ test("popup account recommendations precede general guidance", async ({
   }
 })
 
-test("slow detection hint uses available width", async ({
-  context,
-  page,
-  extensionId,
-  extensionDir,
-}) => {
-  installExtensionPageGuards(page)
-  await forceExtensionLanguage(page, "en")
-  await stubLlmMetadataIndex(context)
-  await context.route(SPONSOR_REMOTE_CATALOG_V5_URL, (route) =>
-    route.fulfill({ json: sponsorCatalog }),
-  )
-  await page.emulateMedia({ reducedMotion: "reduce" })
-  const worker = await getServiceWorker(context)
-  await seedUserPreferences(worker, {
-    preferencesVersion: DEFAULT_PREFERENCES.preferencesVersion,
-    openChangelogOnUpdate: false,
-  })
-  await seedStoredAccounts(worker, [])
-  await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.goto(
-    `chrome-extension://${extensionId}/${OPTIONS_PAGE_PATH}#account`,
-  )
-  await waitForExtensionRoot(page)
-  // Hold the detection transport pending so the real slow-state timer can fire.
-  await page.evaluate((action) => {
-    const runtimes = new Set([
-      globalThis.chrome?.runtime,
-      (globalThis as typeof globalThis & { browser?: typeof chrome }).browser
-        ?.runtime,
-    ])
-    for (const runtime of runtimes) {
-      if (!runtime) continue
-      const original = runtime.sendMessage.bind(runtime)
-      Object.defineProperty(runtime, "sendMessage", {
-        configurable: true,
-        value: (message: { action?: string }) =>
-          message?.action === action
-            ? new Promise(() => {})
-            : original(message),
-      })
-    }
-  }, RuntimeActionIds.CookieInterceptorTrackUrl)
-  await page.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.addAccountButton).click()
-  const dialog = page.getByRole("dialog")
-  await dialog
-    .getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.siteUrlInput)
-    .fill("https://example.com")
-  await dialog.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.autoDetectButton).click()
-  const alert = dialog
-    .getByRole("alert")
-    .filter({ hasText: "Auto-detect is taking longer" })
-  await expect(alert).toBeVisible({ timeout: 15_000 })
-  const help = alert.getByRole("button", {
-    name: "Troubleshooting guide",
-    exact: true,
-  })
-  const message = alert.locator("p")
-  await captureVisualViews({
+for (const language of ["en", "zh-CN"]) {
+  test(`slow detection hint uses available width (${language})`, async ({
+    context,
     page,
-    ready: help,
-    id: "slow-detection",
+    extensionId,
     extensionDir,
-  })
-  for (const width of [1440, 768, 390, 320]) {
-    await page.setViewportSize({ width, height: 1000 })
-    const textBounds = (await message.boundingBox())!
-    const buttonBounds = (await help.boundingBox())!
-    if (width >= 768) {
-      expect(buttonBounds.x).toBeGreaterThan(textBounds.x + textBounds.width)
+  }, testInfo) => {
+    installExtensionPageGuards(page)
+    await forceExtensionLanguage(page, language)
+    await stubLlmMetadataIndex(context)
+    await context.route(SPONSOR_REMOTE_CATALOG_V5_URL, (route) =>
+      route.fulfill({ json: sponsorCatalog }),
+    )
+    await page.emulateMedia({ reducedMotion: "reduce" })
+    const worker = await getServiceWorker(context)
+    await seedUserPreferences(worker, {
+      preferencesVersion: DEFAULT_PREFERENCES.preferencesVersion,
+      openChangelogOnUpdate: false,
+    })
+    await seedStoredAccounts(worker, [])
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.goto(
+      `chrome-extension://${extensionId}/${OPTIONS_PAGE_PATH}#account`,
+    )
+    await waitForExtensionRoot(page)
+    // Hold the detection transport pending so the real slow-state timer can fire.
+    await page.evaluate((action) => {
+      const runtimes = new Set([
+        globalThis.chrome?.runtime,
+        (globalThis as typeof globalThis & { browser?: typeof chrome }).browser
+          ?.runtime,
+      ])
+      for (const runtime of runtimes) {
+        if (!runtime) continue
+        const original = runtime.sendMessage.bind(runtime)
+        Object.defineProperty(runtime, "sendMessage", {
+          configurable: true,
+          value: (message: { action?: string }) =>
+            message?.action === action
+              ? new Promise(() => {})
+              : original(message),
+        })
+      }
+    }, RuntimeActionIds.CookieInterceptorTrackUrl)
+    await page.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.addAccountButton).click()
+    const dialog = page.getByRole("dialog")
+    await dialog
+      .getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.siteUrlInput)
+      .fill("https://example.com")
+    await dialog
+      .getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.autoDetectButton)
+      .click()
+    const alert = dialog.getByRole("status").filter({
+      hasText:
+        language === "en" ? "Auto-detect is taking longer" : "自动识别耗时较长",
+    })
+    await expect(alert).toBeVisible({ timeout: 15_000 })
+    const help = alert.getByRole("button", {
+      name: language === "en" ? "Troubleshooting guide" : "排查指南",
+      exact: true,
+    })
+    const message = alert.locator("p")
+    await captureVisualViews({
+      page,
+      ready: help,
+      id: `slow-detection-${language}`,
+      extensionDir,
+    })
+    for (const width of [1440, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 1000 })
+      await message.scrollIntoViewIfNeeded()
+      const iconError = await alert.evaluate((element) => {
+        const copy = element.querySelector("p")!
+        const icon = element
+          .querySelector("[aria-hidden=true] svg")!
+          .getBoundingClientRect()
+        return Math.abs(
+          icon.y +
+            icon.height / 2 -
+            (copy.getBoundingClientRect().y +
+              parseFloat(getComputedStyle(copy).lineHeight) / 2),
+        )
+      })
       expect(
-        Math.abs(
-          buttonBounds.y +
-            buttonBounds.height / 2 -
-            textBounds.y -
-            textBounds.height / 2,
+        iconError,
+        "slow hint icon follows the first text line",
+      ).toBeLessThanOrEqual(1)
+      if (width === 1440 || width === 390) {
+        await dialog.screenshot({
+          path: testInfo.outputPath(`dialog-${width}.png`),
+          animations: "disabled",
+        })
+        await alert.screenshot({
+          path: testInfo.outputPath(`hint-${width}.png`),
+          animations: "disabled",
+        })
+      }
+      const textBounds = (await message.boundingBox())!
+      const buttonBounds = (await help.boundingBox())!
+      if (width >= 768) {
+        expect(buttonBounds.x).toBeGreaterThan(textBounds.x + textBounds.width)
+        const buttonCenter = buttonBounds.y + buttonBounds.height / 2
+        expect(
+          Math.abs(buttonCenter - (textBounds.y + textBounds.height / 2)),
+          "slow hint copy and action share a center line",
+        ).toBeLessThanOrEqual(1)
+      } else {
+        expect(buttonBounds.y).toBeGreaterThanOrEqual(
+          textBounds.y + textBounds.height,
+        )
+      }
+      expect(
+        await alert.evaluate(
+          (element) => element.scrollWidth - element.clientWidth,
         ),
       ).toBeLessThanOrEqual(1)
-    } else {
-      expect(buttonBounds.y).toBeGreaterThanOrEqual(
-        textBounds.y + textBounds.height,
-      )
     }
-    expect(
-      await alert.evaluate(
-        (element) => element.scrollWidth - element.clientWidth,
-      ),
-    ).toBeLessThanOrEqual(1)
-  }
-  const opened = context.waitForEvent("page")
-  await help.click()
-  await expect.poll(async () => (await opened).url()).toContain("auto-detect")
-})
+    const opened = context.waitForEvent("page")
+    await help.click()
+    await expect.poll(async () => (await opened).url()).toContain("auto-detect")
+  })
+}
 
-for (const siteType of [SITE_TYPES.NEW_API, SITE_TYPES.CUBENCE]) {
+for (const siteType of [
+  SITE_TYPES.NEW_API,
+  SITE_TYPES.CUBENCE,
+  SITE_TYPES.ANYROUTER,
+]) {
   test(`account editor cookie layout ${siteType}`, async ({
     context,
     page,
@@ -414,6 +473,42 @@ for (const siteType of [SITE_TYPES.NEW_API, SITE_TYPES.CUBENCE]) {
       id: `cookie-${siteType}`,
       extensionDir,
     })
+    const help = dialog.getByRole("button", {
+      name:
+        siteType === SITE_TYPES.ANYROUTER
+          ? "About the session Cookie"
+          : "Cookie usage help",
+      exact: true,
+    })
+    if (siteType === SITE_TYPES.ANYROUTER) {
+      await expect(help).toBeVisible()
+      await help.focus()
+      await expect(help).toHaveAccessibleDescription(
+        "A session Cookie is created when you sign in to the website. Paste it here or import it from your browser. Accounts on the same site need separate Cookies.",
+      )
+      await help.blur()
+      await expect(
+        dialog.getByRole("button", { name: "Verify this Cookie", exact: true }),
+      ).toBeEnabled()
+      await expect(
+        dialog.getByRole("button", {
+          name: "Configure login recovery",
+          exact: true,
+        }),
+      ).toBeVisible()
+    } else {
+      await expect(help).toHaveAttribute("aria-expanded", "false")
+      const explanation = dialog.getByText(
+        "Refresh may use an access token or browser session.",
+        { exact: false },
+      )
+      await expect(explanation).toHaveCount(0)
+      await help.focus()
+      await page.keyboard.press("Enter")
+      await expect(help).toHaveAttribute("aria-expanded", "true")
+      await expect(explanation).toBeVisible()
+      await help.click()
+    }
     for (const width of [1440, 390, 320]) {
       await page.setViewportSize({ width, height: 900 })
       await chooseAccountSection(page, navigation, "Account Authentication")
@@ -429,13 +524,81 @@ for (const siteType of [SITE_TYPES.NEW_API, SITE_TYPES.CUBENCE]) {
         exact: true,
       })
       await expect(importButton).toBeVisible()
+      const label = dialog.locator('label[for="account-session-cookie"]')
+      const importAction = await importButton.elementHandle()
+      const helpAction =
+        siteType === SITE_TYPES.ANYROUTER ? await help.elementHandle() : null
+      // Measure the actual controls in one frame while section scrolling settles.
+      const alignment = await label.evaluate(
+        (element, { importAction, helpAction }) => {
+          const centerY = (target: Element) => {
+            const bounds = target.getBoundingClientRect()
+            return bounds.y + bounds.height / 2
+          }
+          const labelCenter = centerY(element)
+          return {
+            importing: Math.abs(labelCenter - centerY(importAction)),
+            help: helpAction
+              ? Math.abs(labelCenter - centerY(helpAction))
+              : null,
+          }
+        },
+        { importAction, helpAction },
+      )
+      await importAction.dispose()
+      await helpAction?.dispose()
+      expect(alignment.importing).toBeLessThanOrEqual(2)
+      if (siteType === SITE_TYPES.ANYROUTER) {
+        const credential = dialog.getByRole("group", {
+          name: "Session Cookie",
+          exact: true,
+        })
+        await expect(credential.getByRole("textbox")).toBeVisible()
+        await expect(
+          credential.getByRole("button", {
+            name: "Verify this Cookie",
+            exact: true,
+          }),
+        ).toBeVisible()
+        await expect(help).toBeVisible()
+        expect(alignment.help).not.toBeNull()
+        expect(alignment.help!).toBeLessThanOrEqual(2)
+        await expect(
+          dialog.getByRole("button", {
+            name: "Configure login recovery",
+            exact: true,
+          }),
+        ).toBeVisible()
+      }
       if (width === 1440) {
         const fieldBounds = await cookie.boundingBox()
         const importBounds = await importButton.boundingBox()
         expect(importBounds!.width).toBeLessThan(fieldBounds!.width / 2)
       }
     }
+    if (siteType === SITE_TYPES.ANYROUTER) {
+      const credential = dialog.getByRole("group", {
+        name: "Session Cookie",
+        exact: true,
+      })
+      await credential
+        .getByRole("button", { name: "Verify this Cookie", exact: true })
+        .click()
+      await expect(credential.getByRole("status")).toBeVisible()
+      expect(
+        await credential.evaluate(
+          (element) => element.scrollWidth - element.clientWidth,
+        ),
+      ).toBeLessThanOrEqual(1)
+    }
     await cookie.fill("session=edited-cookie")
+    if (siteType === SITE_TYPES.ANYROUTER) {
+      await expect(
+        dialog
+          .getByRole("group", { name: "Session Cookie", exact: true })
+          .getByRole("status"),
+      ).toHaveCount(0)
+    }
     const refreshedIdentity = page.waitForResponse(
       (response) =>
         response.url() ===
@@ -461,6 +624,78 @@ for (const siteType of [SITE_TYPES.NEW_API, SITE_TYPES.CUBENCE]) {
       .toBe("session=edited-cookie")
   })
 }
+
+test("clearing a check-in path saves automatic selection without storing the deployment default", async ({
+  context,
+  page,
+  extensionId,
+  extensionDir,
+}) => {
+  const account = createStoredAccount({
+    site_url: "https://ai.facai.cloudns.org",
+    checkIn: { nativePagePath: "/previous" },
+  })
+  installExtensionPageGuards(page)
+  await forceExtensionLanguage(page, "en")
+  await stubLlmMetadataIndex(context)
+  await stubNewApiSiteRoutes(context, { baseUrl: account.site_url })
+  const worker = await getServiceWorker(context)
+  await seedUserPreferences(worker, {
+    preferencesVersion: DEFAULT_PREFERENCES.preferencesVersion,
+    openChangelogOnUpdate: false,
+  })
+  await seedStoredAccounts(worker, [account])
+  await page.goto(
+    `chrome-extension://${extensionId}/${OPTIONS_PAGE_PATH}#account`,
+  )
+  await waitForExtensionRoot(page)
+  const row = page.getByTestId(getAccountManagementListItemTestId(account.id))
+  const dialog = page.getByRole("dialog")
+  const pathField = dialog.getByRole("textbox", {
+    name: "Check-in page path (optional)",
+  })
+  const openCheckInSettings = async () => {
+    await row.hover()
+    await row.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.rowEditButton).click()
+    await chooseAccountSection(
+      page,
+      dialog.getByRole("navigation", { name: "Account settings sections" }),
+      "Check-in Settings",
+    )
+  }
+  await openCheckInSettings()
+  await expect(pathField).toHaveValue("/previous")
+  await pathField.clear()
+  await expect(pathField).toHaveAccessibleDescription(
+    "Leave empty to use /dashboard, the extension's preset check-in page for this site.",
+  )
+  await dialog
+    .getByRole("button", { name: "Save Changes", exact: true })
+    .click()
+  await expect(dialog).toBeHidden()
+  const stored = await getPlasmoStorageJsonValue<AccountStorageConfig>(
+    worker,
+    ACCOUNT_STORAGE_KEYS.ACCOUNTS,
+  )
+  const saved = stored?.accounts.find(({ id }) => id === account.id)
+  expect(saved?.checkIn).toBeDefined()
+  expect(saved?.checkIn).not.toHaveProperty("nativePagePath")
+
+  await openCheckInSettings()
+  await expect(pathField).toHaveValue("")
+  await expect(pathField).toHaveAccessibleDescription(
+    "Leave empty to use /dashboard, the extension's preset check-in page for this site.",
+  )
+  await captureVisualViews({
+    page,
+    ready: pathField,
+    captureTarget: dialog.getByTestId(
+      ACCOUNT_MANAGEMENT_TEST_IDS.accountFormSectionCheckIn,
+    ),
+    id: "facai-deployment-default",
+    extensionDir,
+  })
+})
 
 test("account editor continuous outline", async ({
   context,
@@ -1043,7 +1278,7 @@ test("account creation shared outline", async ({
   await siteName.fill("Added outline account")
   await dialog.getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.siteTypeTrigger).click()
   await page
-    .getByRole("option", { name: SITE_TYPES.NEW_API, exact: true })
+    .getByTestId(getAccountManagementSiteTypeOptionTestId(SITE_TYPES.NEW_API))
     .click()
   await dialog
     .getByTestId(ACCOUNT_MANAGEMENT_TEST_IDS.usernameInput)

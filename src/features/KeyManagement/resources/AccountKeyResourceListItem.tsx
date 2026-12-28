@@ -12,7 +12,10 @@ import {
 } from "~/features/KeyManagement/inventory/KeyResourceCard"
 import type { KeyResourceCredentialAssociation } from "~/features/KeyManagement/inventory/KeyResourceCard"
 import type { AccountKeyResourceCardAdapter } from "~/features/KeyManagement/presentation/accountKeyResourceCardAdapter"
-import type { KeyResourceDetailState } from "~/features/KeyManagement/presentation/keyResourceCard"
+import {
+  KEY_RESOURCE_DETAIL_STATUSES,
+  type KeyResourceDetailState,
+} from "~/features/KeyManagement/presentation/keyResourceCard"
 import { useAccountKeySecretDisclosure } from "~/features/KeyManagement/resources/useAccountKeySecretDisclosure"
 import { KEY_MANAGEMENT_TEST_IDS } from "~/features/KeyManagement/testIds"
 import type {
@@ -20,8 +23,9 @@ import type {
   NativeKeyManagementRowAction,
 } from "~/features/KeyManagement/types"
 import { resolveAccountCredentialIdentity } from "~/services/accounts/keys/accountCredentialIdentity"
+import { getAccountKeyAuthenticationSecret } from "~/services/accounts/keys/accountKeyAuthenticationSecret"
 import { buildAccountKeyResourceRuntimeKeyFromFacts } from "~/services/accounts/keys/accountRuntimeKeys"
-import { supportsRecoverableAccountRuntimeKeySecrets } from "~/services/accounts/keys/keyProductCapabilities"
+import { canRecoverInventorySecret } from "~/services/accounts/keys/keyProductCapabilities"
 import {
   ACCOUNT_KEY_DETAIL_AVAILABILITIES,
   ACCOUNT_KEY_RESOURCE_EDIT_ACTIONS as editActions,
@@ -36,6 +40,7 @@ import type { ApiCredentialProfile } from "~/types/apiCredentialProfiles"
 
 /** Composes one native account-key resource with the shared key-resource card. */
 export function AccountKeyResourceListItem({
+  embedded = false,
   row,
   account,
   cardAdapter,
@@ -62,6 +67,7 @@ export function AccountKeyResourceListItem({
   onManagedSiteVerificationRetry,
   guidedManagedSiteImportRequest,
 }: {
+  embedded?: boolean
   row: NativeKeyManagementRow
   account: DisplaySiteData
   cardAdapter: AccountKeyResourceCardAdapter
@@ -121,13 +127,16 @@ export function AccountKeyResourceListItem({
   // The account's own credential resolves from the stored token, so its
   // plaintext is readable even when the provider only returns it at creation.
   const recoverable =
-    supportsRecoverableAccountRuntimeKeySecrets(account.siteType) ||
-    runtimeKey.accountCredential === true
+    canRecoverInventorySecret(
+      account.siteType,
+      row.facts.runtimeKey?.secretAvailable,
+    ) || runtimeKey.accountCredential === true
   const {
     secret,
     secretControls,
     associatedProfileWithSecret,
     hasAssociatedSecret,
+    resolving,
     copy: copyDisclosedKey,
   } = useAccountKeySecretDisclosure({
     account,
@@ -139,8 +148,10 @@ export function AccountKeyResourceListItem({
   })
   const accountCredentialIdentity = resolveAccountCredentialIdentity({
     provider: row.facts.accountCredentialIdentity,
-    accountCredential: account.token,
-    siteType: account.siteType,
+    accountCredential: getAccountKeyAuthenticationSecret(
+      account.token,
+      account.siteType,
+    ),
     linkedSecret: associatedProfileWithSecret?.apiKey,
   })
   const presentation = cardAdapter.buildPresentation(row, t, {
@@ -163,22 +174,28 @@ export function AccountKeyResourceListItem({
       ].filter(
         (fact) =>
           !presentation.summaryFacts.some(
-            (summary) => summary.id === fact.id && summary.value === fact.value,
+            (summary) =>
+              summary.id === fact.id &&
+              summary.value === fact.value &&
+              !summary.budget,
           ),
       )
     : []
   const detailState: KeyResourceDetailState = completeInventory
-    ? { status: "ready", facts: presentation.detailFacts }
+    ? {
+        status: KEY_RESOURCE_DETAIL_STATUSES.Ready,
+        facts: presentation.detailFacts,
+      }
     : isDetailLoading
-      ? { status: "loading" }
+      ? { status: KEY_RESOURCE_DETAIL_STATUSES.Loading }
       : detailFailure
         ? {
-            status: "error",
+            status: KEY_RESOURCE_DETAIL_STATUSES.Error,
             message: cardAdapter.getDetailsLoadFailedMessage(t),
             onRetry: () => onExpandedChange(true),
           }
         : {
-            status: "ready",
+            status: KEY_RESOURCE_DETAIL_STATUSES.Ready,
             facts: additionalFacts,
           }
   const lifecycleActions = [
@@ -225,11 +242,24 @@ export function AccountKeyResourceListItem({
       <Icon aria-hidden="true" className="h-4 w-4" />
     </IconButton>
   )
+  const revokeAction =
+    row.facts.actions.canRevoke && onRevoke ? (
+      <IconButton
+        type="button"
+        size="sm"
+        variant="warningGhost"
+        aria-label={t("native.actions.revoke")}
+        disabled={pendingAction !== null}
+        onClick={() => onRevoke(row.facts.ref)}
+      >
+        <Ban aria-hidden="true" className="h-4 w-4" />
+      </IconButton>
+    ) : undefined
   const managementActions =
     presentation.actions.edit ||
     presentation.actions.delete ||
     lifecycleActions.length > 0 ||
-    (row.facts.actions.canRevoke && onRevoke) ? (
+    revokeAction ? (
       <>
         {presentation.actions.edit ? (
           <IconButton
@@ -242,24 +272,14 @@ export function AccountKeyResourceListItem({
           >
             <Pencil
               aria-hidden="true"
-              className="text-theme-500 dark:text-theme-400 h-4 w-4"
+              className="h-4 w-4 text-theme-500 dark:text-theme-400"
             />
           </IconButton>
         ) : null}
         {lifecycleActions
           .filter(({ action }) => action !== editActions.Rotate)
           .map(renderLifecycleAction)}
-        {row.facts.actions.canRevoke && onRevoke ? (
-          <IconButton
-            type="button"
-            size="sm"
-            variant="warningGhost"
-            aria-label={t("native.actions.revoke")}
-            onClick={() => onRevoke(row.facts.ref)}
-          >
-            <Ban aria-hidden="true" className="h-4 w-4" />
-          </IconButton>
-        ) : null}
+        {revokeAction}
         {lifecycleActions
           .filter(({ action }) => action === editActions.Rotate)
           .map(renderLifecycleAction)}
@@ -293,10 +313,11 @@ export function AccountKeyResourceListItem({
 
   return (
     <KeyResourceCard
+      embedded={embedded}
       presentation={presentation}
       secret={secret}
       secretControls={secretControls}
-      actions={recoverable ? undefined : actions}
+      actions={recoverable ? revokeAction : actions}
       renderHeader={
         recoverable
           ? (headerProps) => (
@@ -305,9 +326,18 @@ export function AccountKeyResourceListItem({
                 account={account}
                 runtimeKey={runtimeKey}
                 actionPolicy={presentation.actions}
+                pendingAction={pendingAction}
                 association={association}
                 copyKey={copyDisclosedKey}
-                handleEditKey={(_key, intent) => onEdit(row.facts.ref, intent)}
+                copyDisabled={resolving}
+                handleEditKey={(_key, intent) => {
+                  if (
+                    intent === editActions.Enable ||
+                    intent === editActions.Disable
+                  )
+                    return runAction(intent)
+                  return onEdit(row.facts.ref, intent)
+                }}
                 handleDeleteKey={() => onDelete(row.facts.ref)}
                 onOpenDeeplinkExport={onOpenDeeplinkExport}
                 managedSiteStatus={managedSiteStatus}
