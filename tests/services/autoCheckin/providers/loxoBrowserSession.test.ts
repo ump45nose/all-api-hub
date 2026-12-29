@@ -302,7 +302,6 @@ describe("lOXO check-in", () => {
     const loginTab = { ...pageTab, id: 42, url: "https://loxo.cc/login" }
     vi.mocked(getAllTabs)
       .mockResolvedValueOnce([loginTab] as never)
-      .mockResolvedValueOnce([loginTab] as never)
       .mockResolvedValue([pageTab] as never)
     vi.mocked(recoverCheckinBrowserLogin).mockResolvedValue(true)
     vi.mocked(readAccountBrowserIdentityFromTab).mockResolvedValue("534")
@@ -336,6 +335,37 @@ describe("lOXO check-in", () => {
     expect(sendTabMessageWithRetry).toHaveBeenCalledTimes(2)
   })
 
+  it("recovers when a freshly opened check-in page closes or normalizes before open-tab inspection", async () => {
+    vi.mocked(getAllTabs)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValue([pageTab] as never)
+    vi.mocked(recoverCheckinBrowserLogin).mockResolvedValue(true)
+    vi.mocked(readAccountBrowserIdentityFromTab).mockResolvedValue("534")
+    vi.mocked(sendTabMessageWithRetry)
+      .mockResolvedValueOnce({
+        success: true,
+        status: "token_obtained",
+        token: "official",
+      })
+      .mockResolvedValueOnce({ success: true, clicked: true })
+    vi.mocked(fetchLoxoCheckInStatus)
+      .mockRejectedValueOnce(new Error("incomplete readback"))
+      .mockResolvedValueOnce({
+        enabled: true,
+        checkedInToday: true,
+        requiresManualVerification: true,
+        todayReward: 0.0384,
+      })
+    await expect(
+      loxoProvider.checkIn(account, checkContext()),
+    ).resolves.toMatchObject({ status: CHECKIN_RESULT_STATUS.SUCCESS })
+    expect(recoverCheckinBrowserLogin).toHaveBeenCalledExactlyOnceWith({
+      purpose: "loxo",
+      expectedUserId: "534",
+    })
+    expect(prepared).toHaveBeenCalledTimes(2)
+  })
+
   it("does not try OAuth while the same account is merely missing from a stale page", async () => {
     vi.mocked(readAccountBrowserIdentityFromTab).mockResolvedValue(null)
     const result = await loxoProvider.checkIn(account, checkContext())
@@ -351,9 +381,7 @@ describe("lOXO check-in", () => {
 
   it("stops without claiming if official lOXO OAuth recovery does not match the saved account", async () => {
     const loginTab = { ...pageTab, id: 42, url: "https://loxo.cc/login" }
-    vi.mocked(getAllTabs)
-      .mockResolvedValueOnce([loginTab] as never)
-      .mockResolvedValueOnce([loginTab] as never)
+    vi.mocked(getAllTabs).mockResolvedValueOnce([loginTab] as never)
     vi.mocked(recoverCheckinBrowserLogin).mockResolvedValue(false)
     vi.mocked(readAccountBrowserIdentityFromTab).mockResolvedValue(null)
     await expect(

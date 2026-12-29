@@ -133,22 +133,19 @@ async function claimOnCheckInPage(
   }
   try {
     const expectedUserId = normalizeAccountIdentity(account.account_info?.id)
+    if (!expectedUserId) return nativePageIdentityMissing(false)
     const allTabs = await getAllTabs()
-    const candidates = expectedUserId
-      ? allTabs.filter(
-          (candidate): candidate is typeof candidate & { id: number } =>
-            candidate.id != null &&
-            candidate.url === LOXO_CHECKIN_URL &&
-            candidate.incognito !== true,
-        )
-      : []
+    const candidates = allTabs.filter(
+      (candidate): candidate is typeof candidate & { id: number } =>
+        candidate.id != null &&
+        candidate.url === LOXO_CHECKIN_URL &&
+        candidate.incognito !== true,
+    )
     if (!candidates.length) {
-      return {
-        status: CHECKIN_RESULT_STATUS.FAILED,
-        reasonCode: AUTO_CHECKIN_SKIP_REASON.AUTHENTICATION_REQUIRED,
-        messageKey: messages.nativePageIdentityMissing,
-        messageParams: { checkInUrl: LOXO_CHECKIN_URL },
-      }
+      // forceNew prepared a fresh page that resource.release() closes in finally
+      // before recovery inspects open tabs; absence of /check-in means the new
+      // page already normalized away (e.g. to /login) without a session.
+      return nativePageIdentityMissing(true)
     }
     // A stale or extension-reloaded tab can remain listed without a receiver.
     // Check each same-origin page without interacting with it, and operate
@@ -329,6 +326,10 @@ async function claimWithBrowserRecovery(
   // explicit signed-in-page proof triggers an official OAuth re-login; a
   // missing identity caused by a transient messaging failure must not sign
   // the user out. No widget or claim has been touched before this point.
+  // claimOnCheckInPage used a new page, never a pre-existing signed-in tab.
+  // Its identity-missing signal therefore proves that fresh native /check-in
+  // did not have the saved account's session, whether it ended open at that
+  // path or redirected to /login. No widget or claim has been touched.
   const loginPage =
     ("signedOut" in firstAttempt && firstAttempt.signedOut) ||
     (await getAllTabs()).some((tab) => {

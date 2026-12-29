@@ -28,6 +28,8 @@ import { isRecord } from "~/utils/core/object"
 const logger = createLogger("BrowserOAuth")
 const INTERACTIVE_TIMEOUT_MS = 2 * 60 * 1000
 const UNATTENDED_TIMEOUT_MS = 45 * 1000
+const TRUSTED_CONSENT_RETRY_INTERVAL_MS = 1_500
+const TRUSTED_CONSENT_RETRY_BUDGET_MS = 75_000
 export type AuthorizationReminder = Pick<
   NonNullable<VerificationContext["authorization"]>,
   "account" | "checkIn"
@@ -173,15 +175,115 @@ async function waitForAuthorization<Evidence>(
   let authorizationStarted = false
   let approvalStarted = false
   let consentAccepted = false
-  const assist = (url: URL) => {
+  let trustedConsentStarted = false
+  const consentDeadline = Date.now() + TRUSTED_CONSENT_RETRY_BUDGET_MS
+  let trustedConsentStopped = false
+  let trustedConsentTimer: ReturnType<typeof globalThis.setTimeout> | undefined
+  let wakeTrustedConsent: (() => void) | undefined
+  const waitBeforeConsentRetry = () =>
+    new Promise<void>((resolve) => {
+      wakeTrustedConsent = resolve
+      trustedConsentTimer = globalThis.setTimeout(() => {
+        trustedConsentTimer = undefined
+        wakeTrustedConsent = undefined
+        resolve()
+      }, TRUSTED_CONSENT_RETRY_INTERVAL_MS)
+    })
+  const stopTrustedConsent = () => {
+    trustedConsentStopped = true
+    if (trustedConsentTimer !== undefined)
+      globalThis.clearTimeout(trustedConsentTimer)
+    trustedConsentTimer = undefined
+    wakeTrustedConsent?.()
+    wakeTrustedConsent = undefined
+  }
+  const assistance = (url: URL, stage: "authorization" | "approval") => {
+    // This is the same real official checkbox helper used by the standalone
+    // Relay path. Only attach it to our own inactive task tab, after the native
+    // OAuth interaction has been bound to the prepared flow.
     void clickTurnstileWithBrowserRelay({
       pageUrl: url.href,
       preferredTaskTabId: taskTabId,
       signal: challengeAbort.signal,
       timeoutMs: 25_000,
-    }).catch(() =>
-      logger.warn("Provider verification unavailable", { flowId: flow.id }),
-    )
+    })
+      .then((outcome) =>
+        logger.info(
+          stage === "approval"
+            ? "Provider approval verification stage"
+            : "Provider authorization verification stage",
+          { flowId: flow.id, outcome },
+        ),
+      )
+      .catch((error: unknown) =>
+        logger.warn(
+          stage === "approval"
+            ? `${flow.displayName} approval verification failed`
+            : `${flow.displayName} provider verification failed`,
+          { flowId: flow.id, error: String(error) },
+        ),
+      )
+  }
+  const runTrustedConsent = async (
+    interaction: NonNullable<
+      BrowserOAuthFlow<Evidence>["authorizationInteraction"]
+    >,
+    authorizationPageUrl: string,
+    deadline: number,
+  ) => {
+    while (!trustedConsentStopped && Date.now() < deadline) {
+      try {
+        // Use the session's own origin-checked, document-readiness-gated action
+        // rather than bypassing the merged protection lifecycle. One native
+        // consent request is outstanding at a time. The handler waits for its
+        // real Allow control, which LinuxDO may reveal only after a second
+        // official human verification on the approval route.
+        const response = await session.sendAuthorizationAction(
+          interaction.action,
+          authorizationPageUrl,
+          challengeAbort.signal,
+          { authorizationUrl: authorizationPageUrl },
+          guard.approvalMayCheckIn
+            ? BROWSER_LOGIN_FAILURE_REASONS.AuthorizationUnconfirmed
+            : undefined,
+        )
+        if (isRecord(response) && response.success === true) {
+          consentAccepted = true
+          // The native Allow control was clicked successfully. Its pending risk
+          // must not turn an otherwise confirmed authorization into uncertain.
+          session.clearPendingAuthorization()
+          return
+        }
+        if (isRecord(response) && response.success === false)
+          session.clearPendingAuthorization()
+        if (trustedConsentStopped) return
+        // Only an explicit reply proving the allow control was absent (or the
+        // page changed before any click) is safe to check again. Any unknown
+        // reply or lost message could follow a click and must remain pending.
+        if (
+          !isRecord(response) ||
+          response.reason !==
+            BROWSER_OAUTH_CONTENT_FAILURE_REASONS.AuthorizationControlUnavailable
+        )
+          return
+      } catch (error) {
+        if (trustedConsentStopped) return
+        if (
+          !(error instanceof BrowserLoginOriginMismatchError) &&
+          !isMessageReceiverUnavailableError(error)
+        )
+          return
+        // The content receiver or its document was not available, so this
+        // delivery did not receive a native action reply. Wait for the same
+        // prepared task tab and retry the read-only readiness check later.
+        logger.warn(`${flow.displayName} native consent not yet delivered`, {
+          flowId: flow.id,
+          error: String(error),
+        })
+      }
+      if (trustedConsentStopped) return
+      await waitBeforeConsentRetry()
+    }
   }
   const timeout = await session
     .waitForProtectedRedirect({
@@ -197,19 +299,22 @@ async function waitForAuthorization<Evidence>(
       },
       isComplete: (url) => flow.isCompletionUrl(url, input.origin),
       stageFor(url) {
-        if (approvalSent) {
-          if (
-            taskTabId &&
-            consentAccepted &&
-            !approvalStarted &&
-            url.origin === "https://connect.linux.do" &&
-            /^\/oauth2\/approve\/[A-Za-z0-9_-]+$/.test(url.pathname)
-          ) {
-            approvalStarted = true
-            assist(url)
-          }
-          return
+        if (
+          taskTabId &&
+          consentAccepted &&
+          !approvalStarted &&
+          url.protocol === "https:" &&
+          url.origin === "https://connect.linux.do" &&
+          /^\/oauth2\/approve\/[A-Za-z0-9_-]+$/.test(url.pathname)
+        ) {
+          approvalStarted = true
+          // Only after the real native Allow click succeeded can LinuxDO show
+          // its second official human check on this approval route. It belongs
+          // to the same owned task, not a user tab or a previously unrelated
+          // Cloudflare page.
+          assistance(url, "approval")
         }
+        if (approvalSent) return
         if (interaction) {
           interactionUrl = undefined
           if (!interaction.isInteractionUrl(url, authorizationUrl))
@@ -218,9 +323,22 @@ async function waitForAuthorization<Evidence>(
               : undefined
           // Sub2API starts at the site and redirects to the bound provider URL.
           interactionUrl = url
-          if (taskTabId && !authorizationStarted) {
-            authorizationStarted = true
-            assist(url)
+          // A managed widget is interactive only after its document finishes
+          // loading and Chrome has visibility. The old merged branch dispatched
+          // on an incomplete document or an arbitrary redirect query before the
+          // real allow control existed. Only wait for / send it when this is our
+          // explicitly created trusted task and the native OAuth interaction matches.
+          if (taskTabId && url.href === authorizationUrl.href) {
+            if (!authorizationStarted) {
+              authorizationStarted = true
+              assistance(url, "authorization")
+            }
+            // The generic merged guard runs once when a document first reports
+            // ready. On a managed interactive challenge the native Allow link
+            // may not exist yet, and its first response is control-unavailable.
+            // Keep checking the same already-bound official page until that
+            // real control appears; never repeat the native consent action
+            // after a response accepting or possibly having sent a click.
           }
           return LOGIN_REDIRECT_STAGES.Provider
         }
@@ -234,6 +352,24 @@ async function waitForAuthorization<Evidence>(
       },
       async onReady(signal) {
         if (!interaction || !interactionUrl || approvalSent) return
+        // The generic merged interaction normally runs during onReady, when a
+        // challenge can still hide LinuxDO's Allow link. For an explicitly
+        // bound trusted task, the sequential loop below is the only consent
+        // caller. It waits for the actual official Allow control and never
+        // dispatches the same action directly from onReady.
+        if (taskTabId) {
+          if (!trustedConsentStarted) {
+            trustedConsentStarted = true
+            void runTrustedConsent(
+              interaction,
+              interactionUrl.href,
+              consentDeadline,
+            ).finally(() => {
+              if (!consentAccepted) session.clearPendingAuthorization()
+            })
+          }
+          return
+        }
         approvalSent = true
         try {
           const response = await session.sendAuthorizationAction(
@@ -270,7 +406,10 @@ async function waitForAuthorization<Evidence>(
         }
       },
     })
-    .finally(() => challengeAbort.abort())
+    .finally(() => {
+      stopTrustedConsent()
+      challengeAbort.abort()
+    })
   if (!timeout) return
   if (session.pendingAuthorization)
     return {

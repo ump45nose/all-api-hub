@@ -78,6 +78,10 @@ const browserApi = vi.hoisted(() => ({
   updateTab: vi.fn(),
   updateWindow: vi.fn(),
 }))
+const openTrustedTaskForTest = vi.hoisted(() => vi.fn())
+vi.mock("~/services/browserLogin/trustedOAuthTaskTab", () => ({
+  openTrustedOAuthTaskTab: openTrustedTaskForTest,
+}))
 const hasCookieReadPermissionForUrl = vi.hoisted(() => vi.fn())
 const getPreferences = vi.hoisted(() => vi.fn())
 vi.mock("~/services/browsingContext/tempPage/browserAdapter", () => ({
@@ -3756,5 +3760,103 @@ describe("browser OAuth context", () => {
     browserApi.getTab.mockResolvedValue(completedTab)
     await vi.advanceTimersByTimeAsync(20_000)
     await expect(result).resolves.toMatchObject({ status: "authenticated" })
+  })
+
+  describe("explicitly trusted check-in OAuth task", () => {
+    const taskTab = { ...loginTab, id: 77, active: false, url: `${origin}/` }
+    const linuxDo =
+      "https://connect.linux.do/oauth2/authorize?response_type=code&client_id=client&state=signed"
+
+    beforeEach(async () => {
+      openTrustedTaskForTest.mockReset()
+      openTrustedTaskForTest.mockResolvedValue({
+        tabId: 77,
+        publicTabId: "t_our_task",
+      })
+      vi.spyOn(
+        await import("~/services/protectionBypass/browserRelayTurnstile"),
+        "clickTurnstileWithBrowserRelay",
+      )
+        .mockReset()
+        .mockResolvedValue("clicked")
+    })
+
+    it("keeps ordinary logins unattached and never calls the trusted click helper", async () => {
+      const result = await createBrowserOAuthContext({
+        ...testFlow,
+        id: "sub2api-linuxdo",
+        authorizationInteraction: {
+          action: actions.authorize,
+          isInteractionUrl: (current: URL) => current.href === authorizationUrl,
+        },
+      }).authenticate({ origin, requestId: "ordinary" })
+      await expect(Promise.resolve(result)).resolves.toMatchObject({
+        status: "authenticated",
+      })
+      expect(openTrustedTaskForTest).not.toHaveBeenCalled()
+    })
+
+    it("checks the same owned OAuth page again only while the native Allow control is unavailable", async () => {
+      let allows = 0
+      browserApi.sendTabMessageWithRetry
+        .mockReset()
+        .mockImplementation(async (_tab, message) => {
+          if (message.action === actions.prepare)
+            return { success: true, authorizationUrl }
+          if (message.action === actions.authorize) {
+            allows++
+            if (allows <= 2)
+              return {
+                success: false,
+                reason: "authorization_control_unavailable",
+              }
+            return { success: true }
+          }
+          return { success: true, identity: "user-1", completed: true }
+        })
+      browserApi.getTab.mockImplementation(async () => {
+        const calls = browserApi.sendTabMessageWithRetry.mock.calls
+        if (!browserApi.updateTab.mock.calls.length) return taskTab
+        if (calls.some(([, message]) => message.action === actions.authorize))
+          return { ...taskTab, url: linuxDo }
+        return calls.some(([, message]) => message.action === actions.prepare)
+          ? { ...taskTab, url: linuxDo }
+          : taskTab
+      })
+      const controller = new AbortController()
+      const result = createBrowserOAuthContext({
+        ...testFlow,
+        id: "sub2api-linuxdo",
+        authorizationInteraction: {
+          action: actions.authorize,
+          isInteractionUrl: (current: URL) => current.href === linuxDo,
+        },
+      }).authenticate({
+        origin,
+        requestId: "trusted-consent",
+        useTrustedBrowserSupport: true,
+        trustedTaskTabId: "t_our_task",
+        abortSignal: controller.signal,
+      })
+      await vi.waitFor(() => expect(allows).toBe(3), { timeout: 8_000 })
+      expect(
+        browserApi.sendTabMessageWithRetry.mock.calls
+          .filter(([, message]) => message.action === actions.authorize)
+          .map(([tabId, message]) => [tabId, message.authorizationUrl]),
+      ).toEqual([
+        [77, linuxDo],
+        [77, linuxDo],
+        [77, linuxDo],
+      ])
+      // The task tab is backgrounded in this harness. The relay helper may
+      // decline to click without foreground; native reads still run only here.
+      controller.abort()
+      await result
+      expect(
+        browserApi.sendTabMessageWithRetry.mock.calls.filter(
+          ([, message]) => message.action === actions.authorize,
+        ),
+      ).toHaveLength(3)
+    })
   })
 })
