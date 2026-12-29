@@ -26,8 +26,8 @@ export function CookieAuthCompatibilityHint({
   const [open, setOpen] = useState(false)
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="flex flex-wrap items-center justify-between gap-density-2">
-        <CollapsibleTrigger className="flex min-w-0 items-center gap-density-1 rounded-sm py-density-1 text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+      <div className="gap-density-2 flex flex-wrap items-center justify-between">
+        <CollapsibleTrigger className="text-muted-foreground hover:text-foreground focus-visible:ring-ring gap-density-1 py-density-1 flex min-w-0 items-center rounded-sm text-left text-xs outline-none focus-visible:ring-2">
           <span>{t("cookieValidation.help")}</span>
           <ChevronDown
             className={
@@ -38,25 +38,25 @@ export function CookieAuthCompatibilityHint({
         </CollapsibleTrigger>
         {recoveryAction}
       </div>
-      <CollapsibleContent className="mt-density-2 space-y-density-2 border-l-2 border-border pl-3 leading-relaxed">
+      <CollapsibleContent className="border-border space-y-density-2 mt-density-2 border-l-2 pl-3 leading-relaxed">
         {description && (
-          <p className="text-xs text-muted-foreground">{description}</p>
+          <p className="text-muted-foreground text-xs">{description}</p>
         )}
-        <p className="text-xs text-muted-foreground">
+        <p className="text-muted-foreground text-xs">
           {t("cookieValidation.compatibilityExplanation")}
         </p>
         {hasAccessToken && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-muted-foreground text-xs">
             {t("cookieValidation.savedTokenExplanation")}
           </p>
         )}
         {supportsValidation && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-muted-foreground text-xs">
             {t("cookieValidation.verificationGuide")}
           </p>
         )}
         {recovery && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-muted-foreground text-xs">
             {t("login.recoveryGuideDescription")}
           </p>
         )}

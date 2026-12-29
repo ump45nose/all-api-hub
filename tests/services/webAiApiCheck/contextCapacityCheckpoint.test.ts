@@ -98,8 +98,9 @@ it("preserves the in-flight checkpoint and earlier history when a request is can
 })
 
 it("discards abandoned checkpoints while preserving active provider requests", async () => {
-  const checkpoints =
-    await import("~/services/verification/webAiApiCheck/contextCapacityCheckpoint")
+  const checkpoints = await import(
+    "~/services/verification/webAiApiCheck/contextCapacityCheckpoint"
+  )
   const ready = createDeferred<void>()
   const pending = createDeferred<typeof result>()
   await storage.set(WEB_AI_API_CHECK_STORAGE_KEYS.CONTEXT_CHECKPOINTS, {

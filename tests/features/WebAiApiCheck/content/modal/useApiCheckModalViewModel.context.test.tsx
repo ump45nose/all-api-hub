@@ -304,7 +304,8 @@ describe("web context capacity entry", () => {
         expect.objectContaining({ probeId: "text-generation" }),
       ),
     )
-    act(() => result.current.view.verificationTools.contextCapacity!.stop())
+    act(() => result.current.actions.minimize())
+    act(() => result.current.actions.stopActiveTests())
     await act(async () =>
       pending.resolve({ success: true, result: { lowerBoundTokens: 9999 } }),
     )

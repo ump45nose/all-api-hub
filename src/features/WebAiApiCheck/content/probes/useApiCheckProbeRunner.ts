@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
+import type { CliRetry } from "~/features/Verification/api/cliRetry"
 import type { ApiCheckOpenModalDetail } from "~/features/WebAiApiCheck/content/events"
 import {
   buildApiCheckAnalyticsInsights,
@@ -126,7 +127,12 @@ export function useApiCheckProbeRunner({
   const concurrency = useVerificationConcurrency(
     VERIFICATION_CONCURRENCY_KINDS.Routine,
   )
-  const [isRunningAll, setIsRunningAll] = useState(false)
+  const [batchCompleted, setBatchCompleted] = useState(0)
+  const [batchTotal, setBatchTotal] = useState(0)
+  const isRunningAll = batchTotal > 0
+  const [runningProbeIds, setRunningProbeIds] = useState<
+    ApiVerificationProbeId[]
+  >([])
   const probeContextKey = useCallback(
     (probe: ProbeItemState) =>
       getApiCheckProbeContextKey({
@@ -140,12 +146,7 @@ export function useApiCheckProbeRunner({
   const [probeStates, setProbes] = useState<ScopedProbe[]>(() =>
     buildProbeState(apiType, resolveModelTestModality({ modelId })),
   )
-  const probes = useMemo(
-    () =>
-      probeStates.map((probe) => visibleProbe(probe, probeContextKey(probe))),
-    [probeStates, probeContextKey],
-  )
-  const isAnyProbeRunning = probes.some((probe) => probe.isRunning)
+  const isAnyProbeRunning = runningProbeIds.length > 0
   const metadataLookup = useModelMetadataLookup(
     !isRunningAll && !isAnyProbeRunning,
   )
@@ -159,27 +160,24 @@ export function useApiCheckProbeRunner({
     [apiType, modelModality],
   )
 
+  // Keep one row per probe for this session, including results for other modalities.
+  // Only active definitions participate in rendering and batch execution.
   useEffect(() => {
     setProbes((prev) => {
-      const existingById = new Map(prev.map((p) => [p.id, p]))
-      return probeDefinitions.map((def): ScopedProbe => {
-        const existing = existingById.get(def.id)
-        if (existing) {
-          return {
-            ...existing,
-            requiresModelId: def.requiresModelId,
-          }
-        }
-        return {
-          id: def.id,
-          requiresModelId: def.requiresModelId,
-          isRunning: false,
-          attempts: 0,
-          result: null,
-        }
-      })
+      const rows = new Map(prev.map((probe) => [probe.id, probe]))
+      for (const probe of buildProbeState(apiType, modelModality)) {
+        if (!rows.has(probe.id)) rows.set(probe.id, probe)
+      }
+      return Array.from(rows.values())
     })
-  }, [probeDefinitions])
+  }, [apiType, modelModality])
+  const probes = useMemo(() => {
+    const rows = new Map(probeStates.map((probe) => [probe.id, probe]))
+    return probeDefinitions.flatMap(({ id }) => {
+      const probe = rows.get(id)
+      return probe ? [visibleProbe(probe, probeContextKey(probe))] : []
+    })
+  }, [probeDefinitions, probeStates, probeContextKey])
   const [isStoppingRunAll, setIsStoppingRunAll] = useState(false)
   const [testStopPhase, setTestStopPhase] =
     useState<ApiCheckTestStopPhase | null>(null)
@@ -191,6 +189,7 @@ export function useApiCheckProbeRunner({
         : null
   const [session] = useState(() =>
     createApiCheckProbeSession({
+      onRunningChange: setRunningProbeIds,
       cancelRun: (runId) =>
         sendWebAiApiCheckMessage(WebAiApiCheckMessageTypes.CancelRunProbe, {
           runId,
@@ -212,14 +211,18 @@ export function useApiCheckProbeRunner({
       session.reset()
       setProbes(buildProbeState(nextApiType, modelModalityRef.current))
       setTestStopPhase(null)
-      setIsRunningAll(false)
+      setBatchTotal(0)
       setIsStoppingRunAll(false)
     },
     [session],
   )
 
   const startAttempt = useCallback(
-    (id: ApiVerificationProbeId, fallback?: ApiVerificationProbeResult) => {
+    (
+      id: ApiVerificationProbeId,
+      fallback?: ApiVerificationProbeResult,
+      cliRetry?: CliRetry,
+    ) => {
       const startedAt = fallback ? undefined : Date.now()
       setProbes((prev) =>
         prev.map((probe) => {
@@ -228,6 +231,7 @@ export function useApiCheckProbeRunner({
           const current = visibleProbe(probe, contextKey)
           return {
             ...current,
+            cliRetry,
             contextKey,
             attempts: current.attempts + 1,
             isRunning: !fallback,
@@ -248,8 +252,7 @@ export function useApiCheckProbeRunner({
       acceptResult: (result: ApiVerificationProbeResult) => boolean,
     ) => {
       if (!acceptResult(result)) return false
-      // A modality change can recreate this row while the request is pending.
-      // Use the request's inputs even if the new row has no attempt state.
+      // Use the request's inputs even if the user has switched models.
       setProbes((prev) =>
         prev.map((probe) =>
           probe.id === probeId
@@ -297,6 +300,11 @@ export function useApiCheckProbeRunner({
       probeId: ApiVerificationProbeId,
       options: ApiCheckRunProbeOptions = {},
     ): Promise<ApiCheckProbeResultWithAnalyticsCategory | null> => {
+      const requestApiType = options.cliRetry?.request.apiType ?? apiType
+      const requestMode = options.cliRetry?.request.mode ?? verificationMode
+      const insights = buildApiCheckAnalyticsInsights(requestApiType, trigger, {
+        mode: PRODUCT_ANALYTICS_MODE_IDS.Single,
+      })
       const shouldTrack = options.trackIndividual !== false
       const tracker = shouldTrack
         ? startProductAnalyticsAction({
@@ -314,9 +322,7 @@ export function useApiCheckProbeRunner({
         setValidationError(API_CHECK_VALIDATION_ERRORS.MissingCredentials)
         tracker?.complete(PRODUCT_ANALYTICS_RESULTS.Skipped, {
           errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Validation,
-          insights: buildApiCheckAnalyticsInsights(apiType, trigger, {
-            mode: PRODUCT_ANALYTICS_MODE_IDS.Single,
-          }),
+          insights,
         })
         return null
       }
@@ -329,32 +335,44 @@ export function useApiCheckProbeRunner({
       )
       if (probeDefinition?.requiresModelId && !modelId.trim()) {
         const fallback = buildMissingModelResult(
-          apiType,
+          requestApiType,
           trimmedBaseUrl,
           probeId,
-          verificationMode,
+          requestMode,
         )
         setValidationError(API_CHECK_VALIDATION_ERRORS.MissingModel)
         startAttempt(probeId, fallback)
         tracker?.complete(PRODUCT_ANALYTICS_RESULTS.Skipped, {
           errorCategory: PRODUCT_ANALYTICS_ERROR_CATEGORIES.Validation,
-          insights: buildApiCheckAnalyticsInsights(apiType, trigger, {
-            mode: PRODUCT_ANALYTICS_MODE_IDS.Single,
-          }),
+          insights,
         })
         return fallback
       }
 
-      startAttempt(probeId)
+      startAttempt(probeId, undefined, options.cliRetry)
 
       const runId =
         options.runId ?? safeRandomUUID(`web-ai-api-check-${probeId}`)
-      const run = session.beginProbe(probeId, runId, tracker, {
-        apiType,
-        baseUrl,
-        apiKey,
-        modelId,
-      })
+      const run = session.beginProbe(
+        probeId,
+        runId,
+        tracker,
+        {
+          apiType,
+          baseUrl,
+          apiKey,
+          modelId,
+        },
+        {
+          comparison: Boolean(options.cliRetry),
+          cancellationDetails: {
+            insights: {
+              ...insights,
+              failureReason: PRODUCT_ANALYTICS_FAILURE_REASONS.CancelledByUser,
+            },
+          },
+        },
+      )
       const unsubscribe = subscribeGenerationProgress(runId, (progress) => {
         if (run.shouldIgnoreResult() || options.shouldIgnoreResult?.()) return
         setProbes((prev) =>
@@ -381,17 +399,19 @@ export function useApiCheckProbeRunner({
           WebAiApiCheckMessageTypes.RunProbe,
           {
             runId,
-            apiType,
-            mode: verificationMode,
-            ...getVerificationRequestProfileOptions(
-              requestProfile,
-              requestProfileEnhanced,
-            ),
             baseUrl: trimmedBaseUrl,
             apiKey: trimmedApiKey,
-            modelId: modelId.trim() || undefined,
             probeId,
-            probePromptOverrides: getProbePromptOverrides?.(),
+            ...(options.cliRetry?.request ?? {
+              apiType,
+              mode: verificationMode,
+              modelId: modelId.trim() || undefined,
+              probePromptOverrides: getProbePromptOverrides?.(),
+              ...getVerificationRequestProfileOptions(
+                requestProfile,
+                requestProfileEnhanced,
+              ),
+            }),
           },
         )
 
@@ -407,9 +427,7 @@ export function useApiCheckProbeRunner({
                     resolveProductAnalyticsErrorCategoryFromProbeResult(result),
                 }
               : {}),
-            insights: buildApiCheckAnalyticsInsights(apiType, trigger, {
-              mode: PRODUCT_ANALYTICS_MODE_IDS.Single,
-            }),
+            insights,
           })
           return result
         }
@@ -418,10 +436,10 @@ export function useApiCheckProbeRunner({
         const message = failedResponse?.error
 
         const fallback = buildFailedProbeResult(
-          apiType,
+          requestApiType,
           trimmedBaseUrl,
           probeId,
-          verificationMode,
+          requestMode,
           failedResponse?.errorCategory,
           message,
         )
@@ -431,28 +449,24 @@ export function useApiCheckProbeRunner({
           errorCategory:
             failedResponse?.errorCategory ??
             PRODUCT_ANALYTICS_ERROR_CATEGORIES.Unknown,
-          insights: buildApiCheckAnalyticsInsights(apiType, trigger, {
-            mode: PRODUCT_ANALYTICS_MODE_IDS.Single,
-          }),
+          insights,
         })
         return fallback
       } catch (error) {
         const errorCategory =
           resolveProductAnalyticsErrorCategoryFromError(error)
         const fallback = buildFailedProbeResult(
-          apiType,
+          requestApiType,
           trimmedBaseUrl,
           probeId,
-          verificationMode,
+          requestMode,
           errorCategory,
         )
 
         if (!acceptResult(fallback)) return null
         tracker?.complete(PRODUCT_ANALYTICS_RESULTS.Failure, {
           errorCategory,
-          insights: buildApiCheckAnalyticsInsights(apiType, trigger, {
-            mode: PRODUCT_ANALYTICS_MODE_IDS.Single,
-          }),
+          insights,
         })
         return fallback
       } finally {
@@ -481,19 +495,11 @@ export function useApiCheckProbeRunner({
 
   const stopProbe = useCallback(
     (probeId: ApiVerificationProbeId) => {
-      if (
-        !session.stopProbe(probeId, {
-          insights: buildApiCheckAnalyticsInsights(apiType, trigger, {
-            mode: PRODUCT_ANALYTICS_MODE_IDS.Single,
-            failureReason: PRODUCT_ANALYTICS_FAILURE_REASONS.CancelledByUser,
-          }),
-        })
-      )
-        return
+      if (!session.stopProbe(probeId)) return
 
       setProbes((prev) => markProbeStopped(prev, probeId, verificationMode))
     },
-    [apiType, trigger, session, verificationMode],
+    [session, verificationMode],
   )
 
   const stopRunAll = useCallback(() => {
@@ -518,14 +524,16 @@ export function useApiCheckProbeRunner({
         verificationMode,
         session,
         recordMissingModel: startAttempt,
+        onProgress: setBatchCompleted,
         onStart: () => {
+          setBatchCompleted(0)
           setIsStoppingRunAll(false)
           setTestStopPhase(null)
-          setIsRunningAll(true)
+          setBatchTotal(probeDefinitions.length)
         },
         onStopped: () => setTestStopPhase(API_CHECK_TEST_STOP_PHASES.Stopped),
         onFinish: () => {
-          setIsRunningAll(false)
+          setBatchTotal(0)
           setIsStoppingRunAll(false)
         },
       }),
@@ -550,18 +558,26 @@ export function useApiCheckProbeRunner({
     concurrency,
     modelModality,
     probes,
+    // Closing considers hidden rows too. Rendering and history remain target-scoped.
+    draftProbes: probeStates,
     isRunningAll,
+    batchCompleted,
+    batchTotal,
     isStoppingRunAll,
     testStoppedMessage,
     hasAnyResult,
-    hasSessionResult: probeStates.some((probe) => probe.result !== null),
+    // Local validation and stopped results exist only in the row state.
+    hasSessionResult:
+      session.hasAcceptedResult() ||
+      probeStates.some((probe) => probe.result !== null),
     isAnyProbeRunning,
     getCurrentVerificationResultsSnapshot,
     resetProbeState,
-    runProbe: (probeId: ApiVerificationProbeId) => {
-      void runProbe(probeId)
+    runProbe: (probeId: ApiVerificationProbeId, cliRetry?: CliRetry) => {
+      void runProbe(probeId, { cliRetry })
     },
     stopProbe,
+    stopRunningProbes: () => runningProbeIds.forEach(stopProbe),
     runAll: () => {
       void runAll()
     },

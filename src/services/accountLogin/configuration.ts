@@ -34,7 +34,7 @@ export const accountLoginConfiguration = {
     const account = (await accountConfigStore.read()).accounts.find((item) =>
       matches(item, target),
     )
-    return account ? (resolveAccountLogin(account) ?? null) : null
+    return account ? resolveAccountLogin(account) ?? null : null
   },
 
   async configure(

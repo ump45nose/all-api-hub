@@ -82,8 +82,9 @@ describe("background context menu refresh", () => {
   })
 
   it("uses separate page and selection actions with context-specific labels", async () => {
-    const { refreshContextMenus } =
-      await import("~/services/preferences/runtime/contextMenus")
+    const { refreshContextMenus } = await import(
+      "~/services/preferences/runtime/contextMenus"
+    )
 
     await refreshContextMenus({
       redemptionAssist: { enabled: true, contextMenu: { enabled: true } },
@@ -114,8 +115,9 @@ describe("background context menu refresh", () => {
   })
 
   it("skips AI API Check menu creation when visibility is disabled", async () => {
-    const { refreshContextMenus } =
-      await import("~/services/preferences/runtime/contextMenus")
+    const { refreshContextMenus } = await import(
+      "~/services/preferences/runtime/contextMenus"
+    )
 
     await refreshContextMenus({
       redemptionAssist: { enabled: true, contextMenu: { enabled: true } },
@@ -143,8 +145,9 @@ describe("background context menu refresh", () => {
   ])(
     "forwards $menuItemId once across multiple refreshes",
     async ({ menuItemId, selectionText }) => {
-      const { refreshContextMenus } =
-        await import("~/services/preferences/runtime/contextMenus")
+      const { refreshContextMenus } = await import(
+        "~/services/preferences/runtime/contextMenus"
+      )
 
       const preferences = {
         redemptionAssist: { enabled: true, contextMenu: { enabled: true } },
@@ -186,8 +189,9 @@ describe("background context menu refresh", () => {
   )
 
   it("reports a skipped redemption context-menu action when no text is selected", async () => {
-    const { refreshContextMenus } =
-      await import("~/services/preferences/runtime/contextMenus")
+    const { refreshContextMenus } = await import(
+      "~/services/preferences/runtime/contextMenus"
+    )
 
     await refreshContextMenus({
       redemptionAssist: { enabled: true, contextMenu: { enabled: true } },
@@ -221,8 +225,9 @@ describe("background context menu refresh", () => {
   })
 
   it("forwards selected text from the redemption context-menu action", async () => {
-    const { refreshContextMenus } =
-      await import("~/services/preferences/runtime/contextMenus")
+    const { refreshContextMenus } = await import(
+      "~/services/preferences/runtime/contextMenus"
+    )
 
     await refreshContextMenus({
       redemptionAssist: { enabled: true, contextMenu: { enabled: true } },
@@ -262,8 +267,9 @@ describe("background context menu refresh", () => {
 
   it("reports a failed AI API Check context-menu action when forwarding fails", async () => {
     tabsSendMessage.mockRejectedValueOnce(new Error("content unavailable"))
-    const { refreshContextMenus } =
-      await import("~/services/preferences/runtime/contextMenus")
+    const { refreshContextMenus } = await import(
+      "~/services/preferences/runtime/contextMenus"
+    )
 
     await refreshContextMenus({
       redemptionAssist: { enabled: true, contextMenu: { enabled: true } },
@@ -310,8 +316,9 @@ describe("background context menu refresh", () => {
     trackerCompleteMock.mockRejectedValueOnce(
       new Error("analytics unavailable"),
     )
-    const { refreshContextMenus } =
-      await import("~/services/preferences/runtime/contextMenus")
+    const { refreshContextMenus } = await import(
+      "~/services/preferences/runtime/contextMenus"
+    )
 
     await refreshContextMenus({
       redemptionAssist: { enabled: true, contextMenu: { enabled: true } },

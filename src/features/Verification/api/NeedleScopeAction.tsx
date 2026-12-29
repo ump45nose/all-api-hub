@@ -95,7 +95,7 @@ export function NeedleScopeAction({
     <div className="flex items-center gap-1">
       {running && scope.length ? (
         <span
-          className="text-xs font-normal text-muted-foreground tabular-nums"
+          className="text-muted-foreground text-xs font-normal tabular-nums"
           aria-label={t("verifyDialog.tools.needle.scopeProgress", {
             completed,
             total: scope.length,

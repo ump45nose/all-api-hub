@@ -31,6 +31,7 @@ import {
 } from "~/services/verification/webAiApiCheck/messaging"
 import { atIndex } from "~~/tests/test-utils/indexedAccess"
 
+import { upsertVerificationHistorySummaryMock } from "./apiCheckModalHostMocks"
 import {
   createDeferred,
   getApiCheckMessageCalls,
@@ -126,8 +127,8 @@ describe("web API verification modes", () => {
     })
     act(() => result.current.actions.runProbe("models"))
     await waitFor(() => expect(result.current.view.canClose).toBe(false))
-    act(() => result.current.actions.setRequestProfileEnhanced(true))
-    expect(result.current.view.requestProfileEnhanced).toBe(false)
+    act(() => result.current.actions.setRequestProfileEnhanced(false))
+    expect(result.current.view.requestProfileEnhanced).toBe(true)
     await act(async () => {
       pending.resolve({
         success: true,
@@ -209,6 +210,83 @@ describe("web API verification modes", () => {
     await waitFor(() => expect(failure()?.status).toBe(STATUS.Fail))
     return { result, failure, previous: failure()! }
   }
+
+  it("links the original test to its profile when switching to Responses during save", async () => {
+    const { result, previous, failure } = await failCompatibleGeneration()
+    const profile = {
+      success: true,
+      profileId: "chat",
+      apiType: API_TYPES.OPENAI_COMPATIBLE,
+      baseUrl: "https://first.invalid",
+      name: "Chat",
+    } as const
+    const pending = createDeferred<typeof profile>()
+    vi.mocked(sendWebAiApiCheckMessage).mockImplementation(async (type) =>
+      type === WebAiApiCheckMessageTypes.SaveProfile
+        ? pending.promise
+        : { success: false },
+    )
+    act(() => result.current.actions.saveProfile())
+    act(() => result.current.actions.switchToResponses(previous))
+    expect(failure()).toBeFalsy()
+    await act(async () => pending.resolve(profile))
+    expect(
+      upsertVerificationHistorySummaryMock,
+    ).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        apiType: API_TYPES.OPENAI_COMPATIBLE,
+        targetKey: "profile:chat:model:gpt-test",
+        probes: [
+          expect.objectContaining({
+            id: PROBE.TextGeneration,
+            status: STATUS.Fail,
+          }),
+        ],
+      }),
+      { apiKey: "synthetic-key", baseUrl: "https://first.invalid" },
+    )
+    act(() => result.current.actions.close())
+    await act(async () =>
+      dispatchOpenApiCheckModal({
+        trigger: "contextMenu",
+        pageUrl: "https://example.invalid",
+        sourceText: "",
+      }),
+    )
+    expect(result.current.view.restoredDraft).toBe(true)
+    expect(result.current.view.apiType).toBe(API_TYPES.OPENAI)
+  })
+
+  it("keeps Responses and its result only while resuming the same draft", async () => {
+    const { result, previous, failure } = await failCompatibleGeneration()
+    act(() => result.current.actions.switchToResponses(previous))
+    await act(async () => result.current.actions.runProbe(PROBE.TextGeneration))
+    const retry = failure()
+    expect(retry?.input).toMatchObject({ apiType: API_TYPES.OPENAI })
+    act(() => result.current.actions.close())
+    act(() =>
+      dispatchOpenApiCheckModal({
+        trigger: "contextMenu",
+        pageUrl: "https://example.invalid",
+        sourceText: "",
+      }),
+    )
+    expect(result.current.view).toMatchObject({
+      restoredDraft: true,
+      apiType: API_TYPES.OPENAI,
+      modelId: "gpt-test",
+    })
+    expect(failure()).toBe(retry)
+    expect(
+      getApiCheckMessageCalls(WebAiApiCheckMessageTypes.RunProbe),
+    ).toHaveLength(2)
+    expect(
+      getApiCheckMessageCalls(WebAiApiCheckMessageTypes.FetchModels),
+    ).toHaveLength(1)
+    await act(async () => result.current.actions.reextract())
+    expect(result.current.view.apiType).toBe(API_TYPES.OPENAI_COMPATIBLE)
+    expect(failure()).toBeFalsy()
+  })
 
   it("restores the manual protocol when leaving Codex after a Responses switch", async () => {
     const { result, previous } = await failCompatibleGeneration({
@@ -434,13 +512,8 @@ describe("web API verification modes", () => {
       document.querySelector('[data-slot="api-check-portal-container"]'),
     ).toContainElement(option)
     await user.click(option)
-    expect(
-      screen.queryByRole("switch", { name: /enhancedLabel/ }),
-    ).not.toBeInTheDocument()
-    await user.click(screen.getByRole("button", { name: /enhancedLabel/ }))
     const enhanced = screen.getByRole("switch", { name: /enhancedLabel/ })
-    expect(enhanced).not.toBeChecked()
-    await user.click(enhanced)
+    expect(enhanced).toBeChecked()
     await user.click(
       screen.getByRole("combobox", {
         name: "webAiApiCheck:modal.fields.apiType",

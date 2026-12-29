@@ -45,7 +45,7 @@ export function BalanceHistoryDateField({
   }
 
   return (
-    <fieldset className="min-w-0 space-y-density-2">
+    <fieldset className="space-y-density-2 min-w-0">
       <legend className="text-sm font-medium">{label}</legend>
       <Input
         type="date"
@@ -90,7 +90,7 @@ export function BalanceHistoryDateField({
           endMonth={maxDate}
           disabled={[{ before: minDate }, { after: maxDate }]}
           locale={locale}
-          className="w-full rounded-lg border border-border bg-surface-subtle px-2.5 [--cell-size:--spacing(7)] [&_.rdp-month]:gap-y-density-2 [&_.rdp-week]:mt-density-1 [&_.rdp-week]:min-h-(--density-control-sm)"
+          className="border-border bg-surface-subtle [&_.rdp-month]:gap-y-density-2 [&_.rdp-week]:mt-density-1 w-full rounded-lg border px-2.5 [--cell-size:--spacing(7)] [&_.rdp-week]:min-h-(--density-control-sm)"
         />
       )}
     </fieldset>

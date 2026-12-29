@@ -241,8 +241,9 @@ it("keeps a connection observation when an unrelated owner is removed", async ()
 })
 
 it("persists the rejection bound under the actual model of a profile-level target", async () => {
-  const { apiCredentialProfilesStorage } =
-    await import("~/services/apiCredentialProfiles/storage/profiles")
+  const { apiCredentialProfilesStorage } = await import(
+    "~/services/apiCredentialProfiles/storage/profiles"
+  )
   const profile = await apiCredentialProfilesStorage.createProfile({
     name: "Context history test",
     apiType: request.apiType,
@@ -278,10 +279,12 @@ it.each([null, "invalid"])(
 )
 
 it("restores inventory-bound account history as unverified without persisting the inventory identity", async () => {
-  const { stubVerificationOwnerStoresUnavailable } =
-    await import("~~/tests/test-utils/verificationOwnerStores")
-  const { getAccountInventoryContextHistory } =
-    await import("~/services/verification/verificationResultHistory/contextCapacityHistory")
+  const { stubVerificationOwnerStoresUnavailable } = await import(
+    "~~/tests/test-utils/verificationOwnerStores"
+  )
+  const { getAccountInventoryContextHistory } = await import(
+    "~/services/verification/verificationResultHistory/contextCapacityHistory"
+  )
   stubVerificationOwnerStoresUnavailable()
   const target = {
     kind: "account-model" as const,

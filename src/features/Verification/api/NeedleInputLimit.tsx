@@ -95,7 +95,7 @@ export function NeedleInputLimit({
         type="button"
         variant="ghost"
         size="icon-sm"
-        className="shrink-0 text-muted-foreground shadow-none"
+        className="text-muted-foreground shrink-0 shadow-none"
         aria-label={capacityActionLabel}
         aria-describedby={`${id}-limit-reference`}
         disabled={controller.running || (!capacityRunning && !canRunCapacity)}
@@ -112,7 +112,7 @@ export function NeedleInputLimit({
   const contextReference = reference ? (
     <p
       id={`${id}-limit-reference`}
-      className="text-xs leading-relaxed text-muted-foreground"
+      className="text-muted-foreground text-xs leading-relaxed"
       role="status"
     >
       {unknownContext
@@ -139,7 +139,7 @@ export function NeedleInputLimit({
       <div className="grid items-center gap-3 @sm/needle:grid-cols-[minmax(0,1fr)_11rem]">
         <div className="flex min-w-0 items-center gap-1.5">
           <label
-            className="text-sm font-medium text-foreground"
+            className="text-foreground text-sm font-medium"
             htmlFor={`${id}-limit`}
           >
             {t("verifyDialog.tools.needle.limit")}

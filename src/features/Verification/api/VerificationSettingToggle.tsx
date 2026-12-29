@@ -21,13 +21,13 @@ export function VerificationSettingToggle({
       <div className="space-y-1">
         <label
           htmlFor={props.id}
-          className="text-sm font-medium text-foreground"
+          className="text-foreground text-sm font-medium"
         >
           {label}
         </label>
         <p
           id={hintId}
-          className="text-xs leading-relaxed text-muted-foreground"
+          className="text-muted-foreground text-xs leading-relaxed"
         >
           {hint}
         </p>

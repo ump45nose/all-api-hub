@@ -40,6 +40,7 @@ API Key 会以完整值保存在扩展的本地 Storage。列表里的遮罩只�
 
 - [APINEBULA](https://apinebula.cc/ref/97b659cbbcbd035f)：通过一个 API 使用 Claude、GPT、Gemini 等模型，价格低至 0.6 折，6.3 Astra 限时 0.47 折。通过此链接注册并在充值时填写优惠码 `AIHUB` 可享九折优惠。
 - [PackyCode](https://www.packyapi.ai/register?aff=all-api-hub)：注册并充值时填写 `all-api-hub` 优惠码可享 9 折。[使用教程](./sponsor-guides/packycode.md)
+- [Modelflare](https://modelflare.dev/sign-up?utm_source=github&utm_campaign=apihub)：稳定低成本使用 GPT、Claude、Gemini、Grok 及图片、视频等 80+ 模型。专属链接注册即送 US$0.25。
 - [APIONE](https://apione.ai/?source=all-api-hub)：0 掺水、0 注入，支持 Claude、GPT、Gemini，兼容 Claude Code、Codex 等工具。提供专属代理价格，量大更优惠！
 - [随想AI中转站](https://sui-xiang.com/)：提供 Claude、Codex、Gemini 等 API 中继服务，按量付费，支持每日签到测试额度、多线路冗余和自动故障切换。[使用教程](./service-guides/suixiang.md)
 - [88API Token聚合平台](https://88api.net/sign-up?aff=XcTj)：由香港企业运营的一站式多模型 API 平台，通过统一接口接入文本、图片、语音和视频模型，支持在 CC Switch 中添加并切换 Provider、国际主流付款方式及开票。通过专属链接注册可获取赠送额度。
@@ -193,6 +194,8 @@ API Key 会以完整值保存在扩展的本地 Storage。列表里的遮罩只�
 这项检查不会真正启动 Claude Code、Codex、Gemini CLI 等程序，而是按这些 CLI 常用的协议和工具调用方式做一次模拟检查，帮你提前判断兼容性。
 
 选择客户端会设置其默认接口类型，之后仍可手动修改协议并选择测试项目。在 **`测试方式`** 中选择 **`流式`**（默认）或 **`非流式`**；结果会标明测试方式，失败时不会自动切换。打开快捷入口不会自动发起测试。
+
+切换接口类型或客户端模拟时，已有的模型 ID 会保留。列表中找不到该 ID 时，你可以直接测试、选择同族候选或从列表中另选模型。列表为空或获取失败时，可重新获取。切回用过的接口类型时，点击模型下方的上次使用记录即可换回原模型。关闭弹窗后记录清除。
 
 ### 3. 在模型列表中打开
 

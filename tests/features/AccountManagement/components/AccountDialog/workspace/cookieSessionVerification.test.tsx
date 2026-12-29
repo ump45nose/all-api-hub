@@ -248,7 +248,8 @@ it("confirms a matching import and retains existing other-provider import behavi
     {
       initialProps: {
         siteType: SITE_TYPES.ANYROUTER as
-          typeof SITE_TYPES.ANYROUTER | typeof SITE_TYPES.NEW_API,
+          | typeof SITE_TYPES.ANYROUTER
+          | typeof SITE_TYPES.NEW_API,
       },
     },
   )

@@ -1,5 +1,5 @@
 import type { TFunction } from "i18next"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { contentApiCheckAnalyticsScope } from "~/features/WebAiApiCheck/content/modal/apiCheckModalAnalytics"
 import { API_CHECK_VALIDATION_ERRORS } from "~/features/WebAiApiCheck/content/modal/apiCheckModalTypes"
@@ -17,6 +17,7 @@ import {
 import { buildModelListDiagnostics } from "~/services/productAnalytics/diagnostics/modelListDiagnostics"
 import {
   API_TYPES,
+  pickDefaultVerificationModelId,
   type ApiVerificationApiType,
 } from "~/services/verification/aiApiVerification"
 import {
@@ -49,6 +50,7 @@ function modelFetchKey(
 type UseApiCheckModelDiscoveryOptions = {
   t: TFunction<["webAiApiCheck", "common", "aiApiVerification"]>
   isOpen: boolean
+  sessionId: number
   apiType: ApiVerificationApiType
   baseUrl: string
   apiKey: string
@@ -63,6 +65,7 @@ type UseApiCheckModelDiscoveryOptions = {
 export function useApiCheckModelDiscovery({
   t,
   isOpen,
+  sessionId,
   apiType,
   baseUrl,
   apiKey,
@@ -70,7 +73,11 @@ export function useApiCheckModelDiscovery({
   setValidationError,
   recordBaseUrlHistory,
 }: UseApiCheckModelDiscoveryOptions) {
-  const [modelId, setModelId] = useState("")
+  // The first result can also be a deliberate choice made before the list arrived.
+  const [{ id: modelId, chosen: modelChosen }, setModel] = useState({
+    id: "",
+    chosen: false,
+  })
   const [modelIds, setModelIds] = useState<string[]>([])
   const [fetchedModelCount, setFetchedModelCount] = useState<number | null>(
     null,
@@ -93,7 +100,6 @@ export function useApiCheckModelDiscovery({
    * the auto-fetch is debounced and keyed by (apiType + baseUrl + apiKey).
    */
   const lastAutoFetchKeyRef = useRef<string | null>(null)
-  const lastObservedModelFetchKeyRef = useRef<string | null>(null)
   const historyPrefilledFetchKeyRef = useRef<string | null>(null)
   const fetchModelsRequestIdRef = useRef(0)
 
@@ -105,28 +111,16 @@ export function useApiCheckModelDiscovery({
 
   const hasFetchedModels = modelIds.length > 0
   const canFetchModels = !isFetchingModels
-  const modelIdsOptions = useMemo(
-    () => modelIds.map((id) => ({ value: id, label: id })),
-    [modelIds],
-  )
 
-  const resetModelList = useCallback(
-    (options?: { clearSelection?: boolean }) => {
-      fetchModelsRequestIdRef.current += 1
-      lastAutoFetchKeyRef.current = null
-      lastObservedModelFetchKeyRef.current = null
-      historyPrefilledFetchKeyRef.current = null
-      setIsFetchingModels(false)
-      setModelIds([])
-      setFetchModelsDiagnostic(null)
-      setFetchedModelCount(null)
-      if (options?.clearSelection) setModelId("")
-    },
-    [],
-  )
-
-  const resetAutoFetchMarker = useCallback(() => {
+  const resetModelList = useCallback(() => {
+    fetchModelsRequestIdRef.current += 1
     lastAutoFetchKeyRef.current = null
+    historyPrefilledFetchKeyRef.current = null
+    setIsFetchingModels(false)
+    setModelIds([])
+    setFetchModelsDiagnostic(null)
+    setFetchedModelCount(null)
+    setModel({ id: "", chosen: false })
   }, [])
 
   const clearHistoryPrefilledFetchKey = useCallback(() => {
@@ -134,10 +128,10 @@ export function useApiCheckModelDiscovery({
   }, [])
 
   const setHistoryPrefilledFetchKey = useCallback(
-    (url: string, key: string) => {
-      historyPrefilledFetchKeyRef.current = modelFetchKey(apiType, url, key)
+    (nextApiType: ApiVerificationApiType, url: string, key: string) => {
+      historyPrefilledFetchKeyRef.current = modelFetchKey(nextApiType, url, key)
     },
-    [apiType],
+    [],
   )
 
   const fetchModels = useCallback(
@@ -215,9 +209,12 @@ export function useApiCheckModelDiscovery({
           const ids = Array.isArray(response.modelIds) ? response.modelIds : []
           setModelIds(ids)
           setFetchedModelCount(ids.length)
-          if (!modelId.trim() && ids.length > 0) {
-            // Provide a helpful default to reduce friction.
-            setModelId(ids[0] ?? "")
+          const suggested = pickDefaultVerificationModelId(ids)
+          if (suggested) {
+            // A selection carried across protocols or made during discovery wins, even after close.
+            setModel((current) =>
+              current.id.trim() ? current : { id: suggested, chosen: false },
+            )
           }
           if (origin === MODEL_FETCH_ORIGINS.Auto) {
             recordBaseUrlHistory(trimmedBaseUrl)
@@ -280,7 +277,6 @@ export function useApiCheckModelDiscovery({
       apiKey,
       apiType,
       baseUrl,
-      modelId,
       modelListSupported,
       recordBaseUrlHistory,
       setValidationError,
@@ -291,36 +287,28 @@ export function useApiCheckModelDiscovery({
     await fetchModels(MODEL_FETCH_ORIGINS.Manual)
   }, [fetchModels])
 
-  // Keep model list state in sync with credentials so the model picker doesn't
-  // show stale options after the user edits base URL / API key.
+  const trimmedBaseUrl = baseUrl.trim()
+  const trimmedApiKey = apiKey.trim()
+  // Closing keeps the draft. Only new credentials or a session reset clear its model.
   useEffect(() => {
-    if (!isOpen) return
-    const trimmedBaseUrl = baseUrl.trim()
-    const trimmedApiKey = apiKey.trim()
-    const currentFetchKey =
-      trimmedBaseUrl && trimmedApiKey
-        ? modelFetchKey(apiType, trimmedBaseUrl, trimmedApiKey)
-        : null
+    if (sessionId) setModel({ id: "", chosen: false })
+  }, [trimmedBaseUrl, trimmedApiKey, sessionId])
 
+  useEffect(() => {
+    if (!sessionId) return
     fetchModelsRequestIdRef.current += 1
-    if (lastObservedModelFetchKeyRef.current !== currentFetchKey) {
-      lastAutoFetchKeyRef.current = null
-      lastObservedModelFetchKeyRef.current = currentFetchKey
-      setModelId("")
-    }
+    lastAutoFetchKeyRef.current = null
     setIsFetchingModels(false)
     setModelIds([])
     setFetchModelsDiagnostic(null)
     setFetchedModelCount(null)
-  }, [apiType, baseUrl, apiKey, isOpen])
+  }, [apiType, trimmedBaseUrl, trimmedApiKey, sessionId])
 
   // Auto-fetch model list for supported APIs once we have credentials.
   useEffect(() => {
     if (!isOpen) return
     if (!modelListSupported) return
 
-    const trimmedBaseUrl = baseUrl.trim()
-    const trimmedApiKey = apiKey.trim()
     if (!trimmedBaseUrl || !trimmedApiKey) return
 
     const fetchKey = modelFetchKey(apiType, trimmedBaseUrl, trimmedApiKey)
@@ -342,11 +330,12 @@ export function useApiCheckModelDiscovery({
       window.clearTimeout(timeoutId)
     }
   }, [
-    apiKey,
+    trimmedApiKey,
     apiType,
-    baseUrl,
+    trimmedBaseUrl,
     fetchModels,
     historyConfirmationCount,
+    sessionId,
     isFetchingModels,
     isOpen,
     modelListSupported,
@@ -354,8 +343,9 @@ export function useApiCheckModelDiscovery({
 
   return {
     modelId,
-    setModelId,
-    modelIdsOptions,
+    modelChosen,
+    setModelId: (id: string) => setModel({ id, chosen: true }),
+    modelIds,
     isFetchingModels,
     fetchModelsError,
     fetchedModelCount,
@@ -364,7 +354,6 @@ export function useApiCheckModelDiscovery({
     canFetchModels,
     fetchModelsManually,
     resetModelList,
-    resetAutoFetchMarker,
     clearHistoryPrefilledFetchKey,
     setHistoryPrefilledFetchKey,
   }

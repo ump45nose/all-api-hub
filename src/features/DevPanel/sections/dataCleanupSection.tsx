@@ -134,8 +134,8 @@ export function DataCleanupSection() {
         onClose={() => setOpen(false)}
         title="Clear development data"
         header={
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
-            <Eraser className="size-5 text-muted-foreground" />
+          <h2 className="text-foreground flex items-center gap-2 text-lg font-semibold">
+            <Eraser className="text-muted-foreground size-5" />
             Clear development data
           </h2>
         }
@@ -156,11 +156,11 @@ export function DataCleanupSection() {
         }
       >
         <div className="space-y-5">
-          <div className="rounded-lg border border-border bg-muted/30 px-4 py-3">
-            <p className="text-sm font-medium text-foreground">
+          <div className="border-border bg-muted/30 rounded-lg border px-4 py-3">
+            <p className="text-foreground text-sm font-medium">
               Choose what to reset
             </p>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            <p className="text-muted-foreground mt-1 text-xs leading-relaxed">
               Website logins and the Chrome profile stay untouched. Stop running
               tests and automatic sync first.
             </p>
@@ -192,30 +192,30 @@ export function DataCleanupSection() {
                 key={group.title}
                 className={
                   group.ids[0] === "all"
-                    ? "rounded-xl border-2 border-destructive/30 px-4 pb-1"
-                    : "rounded-xl border border-border px-4 pb-1"
+                    ? "border-destructive/30 rounded-xl border-2 px-4 pb-1"
+                    : "border-border rounded-xl border px-4 pb-1"
                 }
               >
                 <legend
                   className={
                     group.ids[0] === "all"
-                      ? "px-2 text-sm font-semibold text-destructive"
-                      : "px-2 text-sm font-semibold text-foreground"
+                      ? "text-destructive px-2 text-sm font-semibold"
+                      : "text-foreground px-2 text-sm font-semibold"
                   }
                 >
                   {group.title}
                 </legend>
-                <p className="mt-1 mb-2 text-xs text-muted-foreground">
+                <p className="text-muted-foreground mt-1 mb-2 text-xs">
                   {group.hint}
                 </p>
-                <div className="divide-y divide-border">
+                <div className="divide-border divide-y">
                   {choices
                     .filter((choice) => group.ids.includes(choice.id))
                     .map((choice) => (
                       <label
                         key={choice.id}
                         htmlFor={`dev-cleanup-${choice.id}`}
-                        className="-mx-2 flex cursor-pointer items-start gap-3 rounded-md px-2 py-3 transition-colors hover:bg-muted/40 has-[:disabled]:cursor-default has-[:disabled]:opacity-50 has-[[data-state=checked]]:bg-accent/50"
+                        className="hover:bg-muted/40 has-[[data-state=checked]]:bg-accent/50 -mx-2 flex cursor-pointer items-start gap-3 rounded-md px-2 py-3 transition-colors has-[:disabled]:cursor-default has-[:disabled]:opacity-50"
                       >
                         <Checkbox
                           id={`dev-cleanup-${choice.id}`}
@@ -246,12 +246,12 @@ export function DataCleanupSection() {
                           }
                         />
                         <span className="min-w-0 space-y-1">
-                          <span className="block text-sm font-medium text-foreground">
+                          <span className="text-foreground block text-sm font-medium">
                             {choice.label}
                           </span>
                           <span
                             id={`dev-cleanup-${choice.id}-description`}
-                            className="block text-xs leading-relaxed text-muted-foreground"
+                            className="text-muted-foreground block text-xs leading-relaxed"
                           >
                             {choice.description}
                           </span>
@@ -262,7 +262,7 @@ export function DataCleanupSection() {
               </fieldset>
             ))}
           </div>
-          <p className="border-t border-border pt-3 text-xs leading-relaxed text-muted-foreground">
+          <p className="text-muted-foreground border-border border-t pt-3 text-xs leading-relaxed">
             Chrome: enable Developer mode at chrome://extensions before cleanup.
             The extension reloads when finished.
           </p>

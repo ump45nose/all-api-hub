@@ -112,8 +112,8 @@ export function isSameNeedleCoordinate(
 ) {
   return Boolean(
     right &&
-    left.targetTokens === right.targetTokens &&
-    left.depth === right.depth,
+      left.targetTokens === right.targetTokens &&
+      left.depth === right.depth,
   )
 }
 

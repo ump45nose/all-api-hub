@@ -155,9 +155,9 @@ export async function runGrsaiProbe({
     isAuth: configData?.isAuth ?? null,
     hasSigningMaterial: Boolean(
       configData?.kis &&
-      configData?.ra1 &&
-      configData?.ra2 &&
-      configData?.random,
+        configData?.ra1 &&
+        configData?.ra2 &&
+        configData?.random,
     ),
   })
   if (!findings.sessionOk) {

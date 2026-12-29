@@ -108,7 +108,7 @@ export function AccountKeyResourceList({
   return (
     <section
       aria-label={ariaLabel}
-      className={embedded ? "divide-y divide-border" : "space-y-density-3"}
+      className={embedded ? "divide-border divide-y" : "space-y-density-3"}
     >
       {rows.map((row) => {
         const account = accounts.find(

@@ -40,6 +40,7 @@ If you need stable and CLI-friendly API interfaces to fill your credential libra
 
 - [APINEBULA](https://apinebula.cc/ref/97b659cbbcbd035f): Use Claude, GPT, Gemini and more through one API. Prices start at 6% of the regular price, with 6.3 Astra at 4.7% for a limited time. Sign up through this link and enter `AIHUB` when you top up for 10% off.
 - [PackyCode](https://www.packyapi.ai/register?aff=all-api-hub): Enter the `all-api-hub` promo code during recharge to get 10% off. [Setup guide](./sponsor-guides/packycode.md)
+- [Modelflare](https://modelflare.dev/sign-up?utm_source=github&utm_campaign=apihub): Low-cost access to 80+ models, including GPT, Claude, Gemini, Grok, and image and video generation models. Sign up through this link for US$0.25 in free credits.
 - [APIONE](https://apione.ai/?source=all-api-hub): APIONE pledges zero model substitution and zero prompt injection. Use Claude, GPT and Gemini with Claude Code or Codex. Special reseller rates and volume discounts are available.
 - [Suixiang AI Relay](https://sui-xiang.com/): API relay services for Claude, Codex, Gemini, and more, with pay-as-you-go billing, daily check-in test credits, redundant routes, and automatic failover. [Setup guide](./service-guides/suixiang.md)
 - [88API Token Aggregation Platform](https://88api.net/sign-up?aff=XcTj): A one-stop multi-model API platform operated by a Hong Kong company, with a unified API for text, image, speech, and video models. Supports adding and switching providers in CC Switch, major international payment methods, and invoicing. Register through the dedicated link for bonus credits.
@@ -193,6 +194,8 @@ Click **`CLI compatibility test`** to open the same **`API Testing`** dialog wit
 This check does not launch Claude Code, Codex, Gemini CLI, or another program. It simulates the protocols and tool-calling patterns commonly used by those CLIs to help you assess compatibility in advance.
 
 Selecting a client sets its default API type; you can then change the protocol manually and choose a test. Under **`Test mode`**, choose **`Streaming`** (the default) or **`Non-streaming`**. Results show the selected mode, and failures do not trigger an automatic mode switch. Opening the shortcut does not start a test.
+
+Switching API types or simulated clients keeps the current model ID. If it’s missing from the list, test the ID directly, try a related model or choose another from the list. Retry if the list is empty or fails to load. When you return to an API type, click the last model shown below the field to restore it. This shortcut lasts until the dialog closes.
 
 ### 3. Open in Model List
 

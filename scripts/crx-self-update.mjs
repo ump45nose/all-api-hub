@@ -168,8 +168,8 @@ export function buildCrxUpdateManifest(options) {
 export function hasCrxPrivateKey(env = process.env) {
   return Boolean(
     env[CRX_ENV_VARS.PrivateKeyPem]?.trim() ||
-    env[CRX_ENV_VARS.PrivateKeyBase64]?.trim() ||
-    env[CRX_ENV_VARS.PrivateKeyPath]?.trim(),
+      env[CRX_ENV_VARS.PrivateKeyBase64]?.trim() ||
+      env[CRX_ENV_VARS.PrivateKeyPath]?.trim(),
   )
 }
 

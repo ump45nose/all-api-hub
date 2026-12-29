@@ -146,8 +146,9 @@ describe("OpenRouter Management Key background action", () => {
   })
 
   it("opens a new OpenRouter context directly on the Management Keys page", async () => {
-    const { handleTempWindowOpenRouterManagementKeyAction } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    const { handleTempWindowOpenRouterManagementKeyAction } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     const response = vi.fn()
 
     const pending = handleTempWindowOpenRouterManagementKeyAction(
@@ -173,8 +174,9 @@ describe("OpenRouter Management Key background action", () => {
     const {
       handleTempWindowOpenRouterManagementKeyAction,
       markTempWindowOpenRouterManagementKeyDispatched,
-    } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     let resolvePage: ((value: unknown) => void) | undefined
     mockPageResponder(() => new Promise((resolve) => (resolvePage = resolve)))
     const sendResponse = vi.fn()
@@ -223,8 +225,9 @@ describe("OpenRouter Management Key background action", () => {
   })
 
   it("rejects caller-controlled action fields as a request failure", async () => {
-    const { handleTempWindowOpenRouterManagementKeyAction } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    const { handleTempWindowOpenRouterManagementKeyAction } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     const sendResponse = vi.fn()
     await handleTempWindowOpenRouterManagementKeyAction(
       {
@@ -247,8 +250,9 @@ describe("OpenRouter Management Key background action", () => {
     const {
       cancelTempWindowOpenRouterManagementKeyAction,
       handleTempWindowOpenRouterManagementKeyAction,
-    } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     const sendResponse = vi.fn()
     expect(
       cancelTempWindowOpenRouterManagementKeyAction("request-cancel-before"),
@@ -294,8 +298,9 @@ describe("OpenRouter Management Key background action", () => {
   })
 
   it("bounds pre-cancelled request IDs and admits the oldest after eviction", async () => {
-    const action =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    const action = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
 
     for (
       let index = 0;
@@ -359,8 +364,9 @@ describe("OpenRouter Management Key background action", () => {
   })
 
   it("normalizes malformed action requests before scheduling", async () => {
-    const { handleTempWindowOpenRouterManagementKeyAction } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    const { handleTempWindowOpenRouterManagementKeyAction } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     const response = vi.fn()
 
     await handleTempWindowOpenRouterManagementKeyAction(
@@ -379,8 +385,9 @@ describe("OpenRouter Management Key background action", () => {
   })
 
   it("omits cancellation acceptance and mutation evidence for malformed IDs", async () => {
-    const { cancelTempWindowOpenRouterManagementKeyAction } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    const { cancelTempWindowOpenRouterManagementKeyAction } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
 
     expect(cancelTempWindowOpenRouterManagementKeyAction("")).toEqual({
       requestId: "",
@@ -393,8 +400,9 @@ describe("OpenRouter Management Key background action", () => {
       cancelTempWindowOpenRouterManagementKeyAction,
       handleTempWindowOpenRouterManagementKeyAction,
       markTempWindowOpenRouterManagementKeyDispatched,
-    } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     let resolvePage: ((value: unknown) => void) | undefined
     mockPageResponder(() => new Promise((resolve) => (resolvePage = resolve)))
     const sendResponse = vi.fn()
@@ -469,8 +477,9 @@ describe("OpenRouter Management Key background action", () => {
     const {
       handleTempWindowOpenRouterManagementKeyAction,
       markTempWindowOpenRouterManagementKeyDispatched,
-    } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     mockPageResponder(() => new Promise(() => {}))
     const sendResponse = vi.fn()
     const pending = handleTempWindowOpenRouterManagementKeyAction(
@@ -508,8 +517,9 @@ describe("OpenRouter Management Key background action", () => {
   })
 
   it("keeps the transport open through the page classification deadline", async () => {
-    const { handleTempWindowOpenRouterManagementKeyAction } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    const { handleTempWindowOpenRouterManagementKeyAction } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     let resolvePage: ((value: unknown) => void) | undefined
     mockPageResponder(() => new Promise((resolve) => (resolvePage = resolve)))
     const sendResponse = vi.fn()
@@ -547,8 +557,9 @@ describe("OpenRouter Management Key background action", () => {
     const {
       cancelTempWindowOpenRouterManagementKeyAction,
       handleTempWindowOpenRouterManagementKeyAction,
-    } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     let resolveTab: ((value: { id: number }) => void) | undefined
     createTabMock.mockImplementation(
       () => new Promise((resolve) => (resolveTab = resolve)),
@@ -592,8 +603,9 @@ describe("OpenRouter Management Key background action", () => {
     const {
       cancelTempWindowOpenRouterManagementKeyAction,
       handleTempWindowOpenRouterManagementKeyAction,
-    } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     let resolveNavigation: (() => void) | undefined
     updateTabMock.mockImplementationOnce(
       () => new Promise<void>((resolve) => (resolveNavigation = resolve)),
@@ -639,8 +651,9 @@ describe("OpenRouter Management Key background action", () => {
         status: "complete",
         url,
       })
-      const { handleTempWindowOpenRouterManagementKeyAction } =
-        await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+      const { handleTempWindowOpenRouterManagementKeyAction } = await import(
+        "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+      )
       const response = vi.fn()
       const pending = handleTempWindowOpenRouterManagementKeyAction(
         {
@@ -662,8 +675,9 @@ describe("OpenRouter Management Key background action", () => {
   )
 
   it("rejects a duplicate in-flight request ID without a second mutation", async () => {
-    const { handleTempWindowOpenRouterManagementKeyAction } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    const { handleTempWindowOpenRouterManagementKeyAction } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     let resolvePage: ((value: unknown) => void) | undefined
     mockPageResponder(() => new Promise((resolve) => (resolvePage = resolve)))
     const firstResponse = vi.fn()
@@ -717,8 +731,9 @@ describe("OpenRouter Management Key background action", () => {
   })
 
   it("normalizes a mismatched page result without forwarding its secret", async () => {
-    const { handleTempWindowOpenRouterManagementKeyAction } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    const { handleTempWindowOpenRouterManagementKeyAction } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     mockPageResponder(() => ({
       requestId: "other-request",
       operation: "create",
@@ -756,8 +771,9 @@ describe("OpenRouter Management Key background action", () => {
   ])(
     "rejects a page result with mismatched operation metadata",
     async (fields) => {
-      const { handleTempWindowOpenRouterManagementKeyAction } =
-        await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+      const { handleTempWindowOpenRouterManagementKeyAction } = await import(
+        "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+      )
       mockPageResponder((message) => ({
         requestId: message.requestId,
         operation: fields.operation,
@@ -798,8 +814,9 @@ describe("OpenRouter Management Key background action", () => {
       const {
         handleTempWindowOpenRouterManagementKeyAction,
         markTempWindowOpenRouterManagementKeyDispatched,
-      } =
-        await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+      } = await import(
+        "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+      )
       const dispatch = recordDispatchOutcomes(
         markTempWindowOpenRouterManagementKeyDispatched,
       )
@@ -837,8 +854,9 @@ describe("OpenRouter Management Key background action", () => {
     const {
       handleTempWindowOpenRouterManagementKeyAction,
       markTempWindowOpenRouterManagementKeyDispatched,
-    } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     const dispatch = recordDispatchOutcomes(
       markTempWindowOpenRouterManagementKeyDispatched,
     )
@@ -890,8 +908,9 @@ describe("OpenRouter Management Key background action", () => {
   ])(
     "derives mutation certainty from the marker for $mutationState page results",
     async (pageFields) => {
-      const { handleTempWindowOpenRouterManagementKeyAction } =
-        await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+      const { handleTempWindowOpenRouterManagementKeyAction } = await import(
+        "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+      )
       mockPageResponder((message) => ({
         requestId: message.requestId,
         operation: "create",
@@ -922,8 +941,9 @@ describe("OpenRouter Management Key background action", () => {
   )
 
   it("releases the context even when sending the result throws", async () => {
-    const { handleTempWindowOpenRouterManagementKeyAction } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    const { handleTempWindowOpenRouterManagementKeyAction } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     const sendResponse = vi.fn(() => {
       throw new Error("response channel closed")
     })
@@ -944,8 +964,9 @@ describe("OpenRouter Management Key background action", () => {
       cancelTempWindowOpenRouterManagementKeyAction,
       handleTempWindowOpenRouterManagementKeyAction,
       markTempWindowOpenRouterManagementKeyDispatched,
-    } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     let resolvePage: ((value: unknown) => void) | undefined
     mockPageResponder(() => new Promise((resolve) => (resolvePage = resolve)))
     const response = vi.fn()
@@ -997,8 +1018,9 @@ describe("OpenRouter Management Key background action", () => {
     const {
       cancelTempWindowOpenRouterManagementKeyAction,
       handleTempWindowOpenRouterManagementKeyAction,
-    } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     let resolveTab: ((value: { id: number }) => void) | undefined
     createTabMock.mockImplementation(
       () => new Promise((resolve) => (resolveTab = resolve)),
@@ -1042,8 +1064,9 @@ describe("OpenRouter Management Key background action", () => {
     const {
       cancelTempWindowOpenRouterManagementKeyAction,
       handleTempWindowOpenRouterManagementKeyAction,
-    } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     let resolveTab: ((value: { id: number }) => void) | undefined
     createTabMock.mockImplementation(
       () => new Promise((resolve) => (resolveTab = resolve)),
@@ -1079,8 +1102,9 @@ describe("OpenRouter Management Key background action", () => {
     const {
       handleTempWindowOpenRouterManagementKeyAction,
       markTempWindowOpenRouterManagementKeyDispatched,
-    } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     let resolvePage: ((value: unknown) => void) | undefined
     mockPageResponder(() => new Promise((resolve) => (resolvePage = resolve)))
     const response = vi.fn()
@@ -1127,8 +1151,9 @@ describe("OpenRouter Management Key background action", () => {
   })
 
   it("retains only exact secret-free completion summaries for cancellation", async () => {
-    const action =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    const action = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     const dispatch = recordDispatchOutcomes(
       action.markTempWindowOpenRouterManagementKeyDispatched,
     )
@@ -1231,8 +1256,9 @@ describe("OpenRouter Management Key background action", () => {
   })
 
   it("evicts only the oldest completed summary at the existing bound", async () => {
-    const action =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    const action = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
 
     for (
       let index = 0;
@@ -1295,8 +1321,9 @@ describe("OpenRouter Management Key background action", () => {
     const {
       handleTempWindowOpenRouterManagementKeyAction,
       markTempWindowOpenRouterManagementKeyDispatched,
-    } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     let resolvePage: ((value: unknown) => void) | undefined
     mockPageResponder(() => new Promise((resolve) => (resolvePage = resolve)))
     const response = vi.fn()
@@ -1333,8 +1360,9 @@ describe("OpenRouter Management Key background action", () => {
   })
 
   it("attempts browser context removal once without resending the result", async () => {
-    const { handleTempWindowOpenRouterManagementKeyAction } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    const { handleTempWindowOpenRouterManagementKeyAction } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     removeTabMock.mockRejectedValueOnce(new Error("temporary cleanup failure"))
     const response = vi.fn()
     const pending = handleTempWindowOpenRouterManagementKeyAction(
@@ -1354,8 +1382,9 @@ describe("OpenRouter Management Key background action", () => {
     const {
       handleTempWindowOpenRouterManagementKeyAction,
       markTempWindowOpenRouterManagementKeyDispatched,
-    } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     removeTabMock.mockRejectedValue(new Error("persistent close failure"))
     const dispatch = recordDispatchOutcomes(
       markTempWindowOpenRouterManagementKeyDispatched,
@@ -1406,8 +1435,9 @@ describe("OpenRouter Management Key background action", () => {
         run: vi.fn().mockRejectedValue(new Error("runtime unavailable")),
       },
     }))
-    const { handleTempWindowOpenRouterManagementKeyAction } =
-      await import("~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter")
+    const { handleTempWindowOpenRouterManagementKeyAction } = await import(
+      "~~/tests/entrypoints/background/openRouterManagementKeyActionTestAdapter"
+    )
     const response = vi.fn()
 
     await handleTempWindowOpenRouterManagementKeyAction(

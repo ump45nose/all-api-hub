@@ -36,7 +36,7 @@ export async function cleanupOwnedFixtureUsers({
         assert(result.success === true, "Owned fixture lookup not confirmed")
         const rows = Array.isArray(result.data)
           ? result.data
-          : (result.data?.items ?? result.data?.data)
+          : result.data?.items ?? result.data?.data
         const matches = Array.isArray(rows)
           ? rows.filter((r) => r.username === user.username && r.role < 10)
           : []

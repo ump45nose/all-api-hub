@@ -64,7 +64,7 @@ export const PopupSponsorRecommendationsSection = ({
   return (
     <div
       className={cn(
-        "mt-density-3 border-t border-border pt-density-3",
+        "border-border mt-density-3 pt-density-3 border-t",
         className,
       )}
     >

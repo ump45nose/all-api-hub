@@ -331,7 +331,7 @@ export function ServiceCredentialCard({
         tabIndex={targetId ? -1 : undefined}
         className={cn(
           isNavigationTarget &&
-            "ring-2 ring-theme-500 ring-offset-2 outline-none dark:ring-theme-400",
+            "ring-theme-500 dark:ring-theme-400 ring-2 ring-offset-2 outline-none",
           embedded && "ring-offset-0 ring-inset",
         )}
       >
@@ -340,16 +340,16 @@ export function ServiceCredentialCard({
           spacing="default"
           className={embedded ? "px-3" : undefined}
         >
-          <div className="flex min-w-0 flex-col gap-density-3">
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-density-2">
-              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-density-2">
+          <div className="gap-density-3 flex min-w-0 flex-col">
+            <div className="gap-y-density-2 flex min-w-0 flex-wrap items-center justify-between gap-x-2">
+              <div className="gap-y-density-2 flex min-w-0 flex-wrap items-center gap-x-2">
                 <BatchSelectionControl
                   checked={isSelected === true}
                   label={selectionLabel ?? credential.label}
                   onSelectionChange={onSelectionChange}
                   disabledReason={selectionDisabledReason}
                 />
-                <KeyRound className="h-4 w-4 shrink-0 text-link" />
+                <KeyRound className="text-link h-4 w-4 shrink-0" />
                 <Heading6 className="truncate text-sm sm:text-base">
                   {credential.label}
                 </Heading6>
@@ -418,7 +418,7 @@ export function ServiceCredentialCard({
                     variant="ghost"
                     onClick={() => void onCopy(account)}
                   >
-                    <Copy className="h-4 w-4 text-muted-foreground" />
+                    <Copy className="text-muted-foreground h-4 w-4" />
                   </IconButton>
                 </KeyResourceActionGroup>
                 <KeyResourceActionGroup
@@ -486,7 +486,7 @@ export function ServiceCredentialCard({
                     variant="ghost"
                     onClick={() => void handleVerifyApi()}
                   >
-                    <Wrench className="h-4 w-4 text-link" />
+                    <Wrench className="text-link h-4 w-4" />
                   </IconButton>
                   <IconButton
                     aria-label={t("actions.verifyCliSupport")}
@@ -497,7 +497,7 @@ export function ServiceCredentialCard({
                     variant="ghost"
                     onClick={() => void handleVerifyCliSupport()}
                   >
-                    <Terminal className="h-4 w-4 text-link" />
+                    <Terminal className="text-link h-4 w-4" />
                   </IconButton>
                 </KeyResourceActionGroup>
                 {onRotate ? (
@@ -521,21 +521,21 @@ export function ServiceCredentialCard({
                 ) : null}
               </KeyResourceActionToolbar>
             </div>
-            <div className="space-y-density-2 text-xs text-muted-foreground sm:text-sm dark:text-secondary-foreground">
+            <div className="dark:text-secondary-foreground text-muted-foreground space-y-density-2 text-xs sm:text-sm">
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 break-words">
-                <span className="shrink-0 text-muted-foreground">
+                <span className="text-muted-foreground shrink-0">
                   {t("keyDetails.key")}
                 </span>
-                <code className="inline-block max-w-full truncate rounded bg-muted px-1.5 py-0.5 align-middle font-mono text-3xs text-secondary-foreground sm:px-2 sm:py-density-1 sm:text-xs dark:bg-secondary">
+                <code className="dark:bg-secondary bg-muted text-secondary-foreground sm:py-density-1 text-3xs inline-block max-w-full truncate rounded px-1.5 py-0.5 align-middle font-mono sm:px-2 sm:text-xs">
                   {formatKey(credential.key, identityKey, visibleKeys)}
                 </code>
               </div>
               {credential.baseUrl ? (
                 <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 break-words">
-                  <span className="shrink-0 text-muted-foreground">
+                  <span className="text-muted-foreground shrink-0">
                     {t("serviceCredential.baseUrl")}
                   </span>
-                  <span className="min-w-0 font-medium break-words text-foreground">
+                  <span className="text-foreground min-w-0 font-medium break-words">
                     {credential.baseUrl}
                   </span>
                 </div>

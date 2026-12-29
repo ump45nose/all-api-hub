@@ -43,7 +43,7 @@ export function VerificationMediaPreview({
   return (
     <div className="mt-density-2 space-y-density-2">
       {failed ? (
-        <p role="alert" className="text-xs text-muted-foreground">
+        <p role="alert" className="text-muted-foreground text-xs">
           {t("verifyDialog.mediaPreviewUnavailable")}
         </p>
       ) : isVideo ? (
@@ -55,14 +55,14 @@ export function VerificationMediaPreview({
           playsInline
           preload="metadata"
           onError={() => setFailedUrl(url)}
-          className="max-h-64 max-w-full rounded border border-border"
+          className="border-border max-h-64 max-w-full rounded border"
         />
       ) : (
         <img
           src={url}
           alt={t("verifyDialog.generatedImagePreview")}
           onError={() => setFailedUrl(url)}
-          className="max-h-48 max-w-full rounded border border-border object-contain"
+          className="border-border max-h-48 max-w-full rounded border object-contain"
         />
       )}
       {external && !media?.credentialed && (isVideo || failed) && (
@@ -70,7 +70,7 @@ export function VerificationMediaPreview({
           href={url}
           target="_blank"
           rel="noopener noreferrer"
-          className="block text-xs text-primary underline"
+          className="text-primary block text-xs underline"
         >
           {t("verifyDialog.openGeneratedMedia")}
         </a>

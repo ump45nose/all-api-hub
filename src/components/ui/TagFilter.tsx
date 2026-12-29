@@ -340,7 +340,7 @@ export function TagFilter(props: TagFilterProps) {
       onClick: handleClick,
     }
     const content = (
-      <span className="flex min-w-0 items-center gap-x-1 gap-y-density-1">
+      <span className="gap-y-density-1 flex min-w-0 items-center gap-x-1">
         {option.icon && <span className="shrink-0">{option.icon}</span>}
         <span className="truncate" title={option.title ?? option.label}>
           {option.label}
@@ -349,7 +349,7 @@ export function TagFilter(props: TagFilterProps) {
           <Badge
             variant={option.variant ?? (isActive ? "default" : "outline")}
             size="sm"
-            className="shrink-0 border-transparent px-1.5 text-2xs"
+            className="text-2xs shrink-0 border-transparent px-1.5"
           >
             {count}
           </Badge>
@@ -378,7 +378,7 @@ export function TagFilter(props: TagFilterProps) {
     <div
       ref={containerRef}
       className={cn(
-        "flex flex-wrap items-center gap-x-2 gap-y-density-2",
+        "gap-y-density-2 flex flex-wrap items-center gap-x-2",
         animateInline && "relative",
         className,
       )}
@@ -392,21 +392,21 @@ export function TagFilter(props: TagFilterProps) {
           isActive={!hasSelection}
           disabled={disabled}
           className={cn(
-            "border px-3 py-density-1 text-xs font-medium shadow-xs sm:text-[length:calc(0.8125rem+var(--text-size-increment))]",
+            "py-density-1 border px-3 text-xs font-medium shadow-xs sm:text-[length:calc(0.8125rem+var(--text-size-increment))]",
             !hasSelection
               ? "border-primary bg-primary text-primary-foreground"
-              : "border-border bg-card text-foreground dark:bg-card/70",
+              : "dark:bg-card/70 border-border bg-card text-foreground",
           )}
           onClick={handleAllClick}
           aria-pressed={!hasSelection}
         >
-          <span className="flex min-w-0 items-center gap-x-1 gap-y-density-1">
+          <span className="gap-y-density-1 flex min-w-0 items-center gap-x-1">
             <span className="truncate">{allLabel ?? t("common:total")}</span>
             {typeof allCount === "number" && (
               <Badge
                 variant={!hasSelection ? "default" : "outline"}
                 size="sm"
-                className="shrink-0 border-transparent px-1.5 text-2xs"
+                className="text-2xs shrink-0 border-transparent px-1.5"
               >
                 {allCount}
               </Badge>
@@ -436,15 +436,15 @@ export function TagFilter(props: TagFilterProps) {
                 size="sm"
                 shape="pill"
                 disabled={disabled}
-                className="border border-border bg-card px-3 py-density-1 text-xs text-foreground shadow-xs sm:text-[length:calc(0.8125rem+var(--text-size-increment))] dark:bg-card/70"
+                className="dark:bg-card/70 border-border bg-card text-foreground py-density-1 border px-3 text-xs shadow-xs sm:text-[length:calc(0.8125rem+var(--text-size-increment))]"
                 aria-label={moreLabel}
               >
-                <span className="flex items-center gap-x-1 gap-y-density-1">
+                <span className="gap-y-density-1 flex items-center gap-x-1">
                   <span>{moreLabel}</span>
                   <Badge
                     variant="outline"
                     size="sm"
-                    className="border-transparent px-1.5 text-2xs"
+                    className="text-2xs border-transparent px-1.5"
                   >
                     +{overflowOptions.length}
                   </Badge>
@@ -452,7 +452,7 @@ export function TagFilter(props: TagFilterProps) {
                     <Badge
                       variant="default"
                       size="sm"
-                      className="border-transparent px-1.5 text-2xs"
+                      className="text-2xs border-transparent px-1.5"
                     >
                       {overflowSelectedCount}
                     </Badge>
@@ -460,7 +460,7 @@ export function TagFilter(props: TagFilterProps) {
                 </span>
               </ToggleButton>
             </PopoverTrigger>
-            <PopoverContent className="flex max-h-64 flex-col gap-x-2 gap-y-density-2 overflow-y-auto px-2 py-density-2">
+            <PopoverContent className="gap-y-density-2 py-density-2 flex max-h-64 flex-col gap-x-2 overflow-y-auto px-2">
               {overflowOptions.map((option) => renderTagButton(option, true))}
             </PopoverContent>
           </Popover>
@@ -471,7 +471,7 @@ export function TagFilter(props: TagFilterProps) {
             size="sm"
             shape="pill"
             disabled={disabled}
-            className="border border-border bg-card px-3 py-density-1 text-xs text-foreground shadow-xs sm:text-[length:calc(0.8125rem+var(--text-size-increment))] dark:bg-card/70"
+            className="dark:bg-card/70 border-border bg-card text-foreground py-density-1 border px-3 text-xs shadow-xs sm:text-[length:calc(0.8125rem+var(--text-size-increment))]"
             aria-label={moreLabel}
             onClick={() => {
               if (!disabled) {
@@ -479,12 +479,12 @@ export function TagFilter(props: TagFilterProps) {
               }
             }}
           >
-            <span className="flex items-center gap-x-1 gap-y-density-1">
+            <span className="gap-y-density-1 flex items-center gap-x-1">
               <span>{moreLabel}</span>
               <Badge
                 variant="outline"
                 size="sm"
-                className="border-transparent px-1.5 text-2xs"
+                className="text-2xs border-transparent px-1.5"
               >
                 +{overflowOptions.length}
               </Badge>
@@ -492,7 +492,7 @@ export function TagFilter(props: TagFilterProps) {
                 <Badge
                   variant="default"
                   size="sm"
-                  className="border-transparent px-1.5 text-2xs"
+                  className="text-2xs border-transparent px-1.5"
                 >
                   {overflowSelectedCount}
                 </Badge>

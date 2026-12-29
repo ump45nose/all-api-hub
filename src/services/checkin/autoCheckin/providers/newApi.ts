@@ -119,6 +119,7 @@ import {
   prepareRunanytimeExecution,
   readRunanytimeExecutionStatus,
 } from "./runanytime"
+import { verificationFailure } from "./verifiedDelivery"
 import { createXmiaomClaim, type XmiaomCalendarProof } from "./xmiaom/claim"
 import { unconfirmedDashboardSession } from "./xmiaom/receipt"
 import {
@@ -648,6 +649,8 @@ async function checkinNewApi(
       : result
   } catch (error: unknown) {
     if (recovery.directResult) return recovery.directResult
+    const stopped = verificationFailure(error)
+    if (stopped) return stopped
     if (error instanceof NewApiSessionIdentityError && dashboard?.ruleAttempted)
       return unavailableDashboardAccount(account, true)
     if (error instanceof NewApiSessionIdentityError)

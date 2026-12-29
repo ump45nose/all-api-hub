@@ -646,6 +646,7 @@ export async function executeTempWindowTurnstileFetch(
       return
     }
 
+    const receivedAt = Date.now()
     if (boundCheckIn) {
       // Do not prepare Cookie overrides or send the mutation to the challenge tab.
       const response = await dispatchBoundCheckIn(
@@ -751,7 +752,7 @@ export async function executeTempWindowTurnstileFetch(
         // Preserve a received result. Final cleanup retires an unsafe tab.
         await revoke()
         return reply
-      })
+      }, receivedAt)
     }
     const delivery = trackDelivery
       ? { withSend }

@@ -438,15 +438,20 @@ export function ModelsProbeResult({
             />
           </div>
         ) : null}
-        {modelContext?.modelId ? (
+        {modelContext?.modelId && (selectedIncluded || !output.incomplete) ? (
           <div className="flex flex-wrap items-center gap-2 text-xs break-all text-muted-foreground">
             {selectedIncluded
               ? t("modelsResult.currentIncluded", {
                   model: modelContext.modelId,
                 })
-              : t("modelsResult.currentMissing", {
-                  model: modelContext.modelId,
-                })}
+              : t(
+                  modelContext.modelsOnly
+                    ? "modelsResult.inventoryMissing"
+                    : "modelsResult.currentMissing",
+                  {
+                    model: modelContext.modelId,
+                  },
+                )}
             {selectedIncluded ? (
               <Button
                 size="sm"
@@ -458,7 +463,7 @@ export function ModelsProbeResult({
               </Button>
             ) : null}
           </div>
-        ) : suggestedModelId ? (
+        ) : !modelContext?.modelId && suggestedModelId ? (
           <p className="flex flex-wrap items-center gap-2 text-xs">
             {t("modelsResult.suggested", { model: suggestedModelId })}
             <Button
@@ -520,10 +525,19 @@ export function ModelsProbeResult({
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
         <Input
           aria-label={t("modelsResult.search")}
+          data-escape-boundary={query ? "" : undefined}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Escape") setQuery("")
+            if (
+              event.key === "Escape" &&
+              query &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault()
+              event.stopPropagation()
+              setQuery("")
+            }
           }}
           placeholder={t("modelsResult.search")}
           leftIcon={<Search className="size-3.5" />}

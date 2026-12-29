@@ -24,7 +24,7 @@ export function getNeedlePresentation(
   const { plan, result } = controller
   const executing = controller.running && !controller.execution?.settled
   const resultCells = result
-    ? (result.scheduled ?? selectNeedleCells(result.plan).cells)
+    ? result.scheduled ?? selectNeedleCells(result.plan).cells
     : undefined
   const displayPlan =
     executing && controller.execution

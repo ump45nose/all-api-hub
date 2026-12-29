@@ -49,8 +49,8 @@ export function NeedleMatrix({
   const failed = (scope: NeedleSelection) =>
     Boolean(
       stopError &&
-      stopError.targetTokens === scope.targetTokens &&
-      stopError.depth === scope.depth,
+        stopError.targetTokens === scope.targetTokens &&
+        stopError.depth === scope.depth,
     )
   const stopCell = (selection: NeedleCoordinate) => {
     const label = t("verifyDialog.tools.needle.stopCell", {
@@ -69,7 +69,7 @@ export function NeedleMatrix({
           variant="ghost"
           size="icon-xs"
           aria-label={label}
-          className="h-8 w-full shrink-0 rounded-none rounded-b-md border-t border-border-subtle text-muted-foreground hover:text-foreground @sm/needle-matrix:h-auto @sm/needle-matrix:min-h-8 @sm/needle-matrix:w-8 @sm/needle-matrix:rounded-tr-md @sm/needle-matrix:rounded-bl-none @sm/needle-matrix:border-t-0 @sm/needle-matrix:border-l"
+          className="text-muted-foreground hover:text-foreground border-border-subtle h-8 w-full shrink-0 rounded-none rounded-b-md border-t @sm/needle-matrix:h-auto @sm/needle-matrix:min-h-8 @sm/needle-matrix:w-8 @sm/needle-matrix:rounded-tr-md @sm/needle-matrix:rounded-bl-none @sm/needle-matrix:border-t-0 @sm/needle-matrix:border-l"
           disabled={!onStop}
           onClick={() => onStop?.(selection)}
         >
@@ -84,7 +84,7 @@ export function NeedleMatrix({
   }
   return (
     <div className="@container/needle-matrix space-y-2">
-      <p className="text-xs text-muted-foreground">
+      <p className="text-muted-foreground text-xs">
         {t("verifyDialog.tools.needle.matrixHint")}
       </p>
       <div className="overflow-x-auto">
@@ -122,7 +122,7 @@ export function NeedleMatrix({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-border-subtle">
+          <tbody className="divide-border-subtle divide-y">
             {plan.lengths.map((length) => (
               <tr key={length}>
                 <th
@@ -180,7 +180,7 @@ export function NeedleMatrix({
                           aria-pressed={isSelected}
                           onClick={() => onSelect(coordinate)}
                           className={cn(
-                            "flex h-auto min-h-8 w-full min-w-0 flex-1 items-center justify-center gap-1 rounded-md px-1 py-1.5 text-xs transition-colors hover:bg-surface-subtle focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none motion-reduce:transition-none @sm/needle-matrix:w-auto @sm/needle-matrix:flex-none @sm/needle-matrix:px-2",
+                            "focus-visible:ring-ring hover:bg-surface-subtle flex h-auto min-h-8 w-full min-w-0 flex-1 items-center justify-center gap-1 rounded-md px-1 py-1.5 text-xs transition-colors focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none @sm/needle-matrix:w-auto @sm/needle-matrix:flex-none @sm/needle-matrix:px-2",
                             canStop &&
                               "rounded-b-none @sm/needle-matrix:rounded-tr-none @sm/needle-matrix:rounded-bl-md",
                             isSelected && "hover:bg-secondary",

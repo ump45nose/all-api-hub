@@ -120,8 +120,9 @@ describe("cleanupTempContextsOnSuspend", () => {
       cleanupTempContextsOnSuspend,
       handleCloseTempWindow,
       handleTempWindowGetRenderedTitle,
-    } =
-      await import("~~/tests/entrypoints/background/tempWindowPoolTestAdapter")
+    } = await import(
+      "~~/tests/entrypoints/background/tempWindowPoolTestAdapter"
+    )
 
     const firstResponse = vi.fn()
     const firstRequest = handleTempWindowGetRenderedTitle(
@@ -181,16 +182,18 @@ describe("cleanupTempContextsOnSuspend", () => {
   })
 
   it("resolves without closing anything when no temp contexts are tracked", async () => {
-    const { cleanupTempContextsOnSuspend } =
-      await import("~~/tests/entrypoints/background/tempWindowPoolTestAdapter")
+    const { cleanupTempContextsOnSuspend } = await import(
+      "~~/tests/entrypoints/background/tempWindowPoolTestAdapter"
+    )
 
     await expect(cleanupTempContextsOnSuspend()).resolves.toBeUndefined()
     expect(removeTabMock).not.toHaveBeenCalled()
   })
 
   it("automatically destroys idle tab context when idle timeout expires", async () => {
-    const { handleTempWindowGetRenderedTitle } =
-      await import("~~/tests/entrypoints/background/tempWindowPoolTestAdapter")
+    const { handleTempWindowGetRenderedTitle } = await import(
+      "~~/tests/entrypoints/background/tempWindowPoolTestAdapter"
+    )
 
     const response = vi.fn()
     const request = handleTempWindowGetRenderedTitle(
@@ -239,8 +242,9 @@ describe("cleanupTempContextsOnSuspend", () => {
   })
 
   it("handles error in handleCloseTempWindow gracefully", async () => {
-    const { handleCloseTempWindow } =
-      await import("~~/tests/entrypoints/background/tempWindowPoolTestAdapter")
+    const { handleCloseTempWindow } = await import(
+      "~~/tests/entrypoints/background/tempWindowPoolTestAdapter"
+    )
 
     const sendResponse = vi.fn()
     // Null request triggers catch block in handleCloseTempWindow

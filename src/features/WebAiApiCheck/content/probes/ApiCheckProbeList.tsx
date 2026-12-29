@@ -1,5 +1,6 @@
 import type { TFunction } from "i18next"
 
+import type { CliRetry } from "~/features/Verification/api/cliRetry"
 import type { VerificationProtocol } from "~/features/Verification/api/ResponsesRecovery"
 import type { VerificationToolsController } from "~/features/Verification/api/useVerificationTools"
 import { VerificationProbeRow } from "~/features/Verification/api/VerificationProbeRow"
@@ -14,8 +15,8 @@ type ApiCheckProbeListProps = {
   tools?: VerificationToolsController
   probes: ProbeItemState[]
   isRunningAll: boolean
-  isFetchingModels: boolean
-  onRunProbe: (probeId: ApiVerificationProbeId) => void
+  waitingForModel: boolean
+  onRunProbe: (probeId: ApiVerificationProbeId, cliRetry?: CliRetry) => void
   onStopProbe: (probeId: ApiVerificationProbeId) => void
 }
 
@@ -28,7 +29,7 @@ export function ApiCheckProbeList({
   protocol,
   tools,
   isRunningAll,
-  isFetchingModels,
+  waitingForModel,
   onRunProbe,
   onStopProbe,
 }: ApiCheckProbeListProps) {
@@ -52,6 +53,8 @@ export function ApiCheckProbeList({
           >
             <VerificationProbeRow
               protocol={protocol}
+              cliRetry={probe.cliRetry}
+              onCliRetry={(retry) => onRunProbe(probe.id, retry)}
               progress={probe.progress}
               startedAt={probe.startedAt}
               isRunning={probe.isRunning}
@@ -66,8 +69,7 @@ export function ApiCheckProbeList({
                     ? onStopProbe(probe.id)
                     : onRunProbe(probe.id),
                 loading: probe.isRunning,
-                disabled:
-                  isRunningAll || (!probe.isRunning && isFetchingModels),
+                disabled: isRunningAll || (!probe.isRunning && waitingForModel),
                 children: probe.isRunning
                   ? isRunningAll
                     ? t("webAiApiCheck:modal.actions.running")

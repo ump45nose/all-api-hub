@@ -19,13 +19,13 @@ export function NeedlePlanSummary({
         <div
           role="group"
           aria-label={t("verifyDialog.tools.needle.plannedLengths")}
-          className="font-medium text-foreground tabular-nums"
+          className="text-foreground font-medium tabular-nums"
         >
           {plan.lengths.map((length, index) => (
             <span key={length}>
               {index > 0 ? (
                 <span
-                  className="mx-1.5 text-muted-foreground"
+                  className="text-muted-foreground mx-1.5"
                   aria-hidden="true"
                 >
                   /
@@ -36,7 +36,7 @@ export function NeedlePlanSummary({
               </span>
             </span>
           ))}
-          <span className="ml-1 font-normal text-muted-foreground">tokens</span>
+          <span className="text-muted-foreground ml-1 font-normal">tokens</span>
         </div>
         <p className="text-muted-foreground">
           {t("verifyDialog.tools.needle.previewPositions", {

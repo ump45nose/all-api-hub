@@ -1,3 +1,5 @@
+import type { CliRetry } from "~/features/Verification/api/cliRetry"
+import type { VerificationModelSwitch } from "~/features/Verification/api/useVerificationModelSwitch"
 import type { VerificationToolsController } from "~/features/Verification/api/useVerificationTools"
 import { type ApiCheckOpenModalDetail } from "~/features/WebAiApiCheck/content/events"
 import type { useVerificationConcurrency } from "~/hooks/verification/useVerificationConcurrency"
@@ -26,6 +28,7 @@ export interface ProbeItemState {
   progress?: VerificationGenerationProgress
   startedAt?: number
   isRunning: boolean
+  cliRetry?: CliRetry
   attempts: number
   result: ApiVerificationProbeResult | null
 }
@@ -33,6 +36,10 @@ export interface ApiCheckModalViewModel {
   concurrency: ReturnType<typeof useVerificationConcurrency>
   pageUrl: string
   isOpen: boolean
+  isMinimized: boolean
+  restoredDraft: boolean
+  hasConflict: boolean
+  sessionId: number
   sourceText: string
   baseUrl: string
   baseUrlHistorySuggestions: WebAiApiCheckBaseUrlSuggestion[]
@@ -46,7 +53,8 @@ export interface ApiCheckModalViewModel {
   requestProfile: ApiVerificationRequestProfile
   modelId: string
   modelModality: ModelTestModality
-  modelIdsOptions: Array<{ value: string; label: string }>
+  modelSwitch: VerificationModelSwitch
+  modelIds: string[]
   tags: Tag[]
   selectedTagIds: string[]
   notes: string
@@ -60,9 +68,12 @@ export interface ApiCheckModalViewModel {
   fetchedModelCount: number | null
   popoverPortalContainer: HTMLElement | null
   probes: ProbeItemState[]
+  batchCompleted: number
+  batchTotal: number
   isRunningAll: boolean
   isStoppingRunAll: boolean
   testStoppedMessage: string | null
+  metadataIncomplete: boolean
   isSavingProfile: boolean
   validationError: string | null
   hasAnyResult: boolean
@@ -79,6 +90,11 @@ export interface ApiCheckModalViewModel {
 
 export interface ApiCheckModalActions {
   close: () => void
+  minimize: () => void
+  restore: () => void
+  reextract: () => void
+  useSelection: () => void
+  stopActiveTests: () => void
   setSourceText: (value: string) => void
   updateBaseUrl: (value: string) => void
   setIsBaseUrlHistoryPickerOpen: (isOpen: boolean) => void
@@ -101,7 +117,7 @@ export interface ApiCheckModalActions {
   createTag: (name: string) => Promise<Tag>
   renameTag: (tagId: string, name: string) => Promise<Tag>
   fetchModels: () => void
-  runProbe: (probeId: ApiVerificationProbeId) => void
+  runProbe: (probeId: ApiVerificationProbeId, cliRetry?: CliRetry) => void
   stopProbe: (probeId: ApiVerificationProbeId) => void
   runAll: () => void
   stopRunAll: () => void

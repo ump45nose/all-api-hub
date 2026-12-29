@@ -4,12 +4,15 @@ import { useTranslation } from "react-i18next"
 import { resolveProfileProbeSuiteReport } from "~/features/ApiCredentialProfiles/verification/profileProbeSuiteReport"
 import { useProfileModelDiscovery } from "~/features/ApiCredentialProfiles/verification/useProfileModelDiscovery"
 import { useProfileVerificationHistory } from "~/features/ApiCredentialProfiles/verification/useProfileVerificationHistory"
+import type { CliRetry } from "~/features/Verification/api/cliRetry"
 import { executeDialogProbe } from "~/features/Verification/api/probeExecution"
 import {
   buildProbeState,
   withUnfinishedProbesStopped,
 } from "~/features/Verification/api/probeState"
 import type { ProbeItemState } from "~/features/Verification/api/types"
+import { useCliEnhancement } from "~/features/Verification/api/useCliEnhancement"
+import { useVerificationModelSwitch } from "~/features/Verification/api/useVerificationModelSwitch"
 import { useVerificationTools } from "~/features/Verification/api/useVerificationTools"
 import { type VerificationToolRequestParams } from "~/features/Verification/api/verificationToolRequestTypes"
 import { useModelMetadataLookup } from "~/hooks/verification/useModelMetadataLookup"
@@ -88,6 +91,7 @@ function extractModelsProbeOutput(result: ApiVerificationProbeResult) {
     return null
   const output = readModelsProbeOutput(result.output)
   return {
+    incomplete: output.incomplete,
     suggestedModelId: output.suggestedModelId?.trim() || undefined,
     modelIds: output.models.map(({ id }) => id.trim()).filter(Boolean),
     firstPreviewId: output.modelIdsPreview.map((id) => id.trim()).find(Boolean),
@@ -129,7 +133,8 @@ export function useProfileVerification({
     useState<ApiVerificationRequestProfile>(
       API_VERIFICATION_REQUEST_PROFILES.Default,
     )
-  const [requestProfileEnhanced, setRequestProfileEnhanced] = useState(false)
+  const { requestProfileEnhanced, setRequestProfileEnhanced } =
+    useCliEnhancement(requestProfile)
   const [showRequestProfileHint, setShowRequestProfileHint] = useState(false)
   const requestedModelId = modelId.trim() || initialModelId?.trim() || ""
   const metadataLookup = useModelMetadataLookup(isOpen && !isRunning, () =>
@@ -245,6 +250,14 @@ export function useProfileVerification({
     isBlocked: !profile || !requestedModelId.trim(),
   })
 
+  const hasAnyResult = probes.some((p) => p.result !== null)
+  const { modelSwitch, recordSwitch, resetModelSwitch } =
+    useVerificationModelSwitch(
+      apiType,
+      modelId,
+      hasAnyResult,
+      requestProfileEnhanced,
+    )
   const canClose =
     !isRunning && !isAnyProbeRunning && !isPersisting && !tools.isRunning
 
@@ -252,17 +265,18 @@ export function useProfileVerification({
     apiTypeRef.current = apiType
   }, [apiType])
 
-  const hasAnyResult = probes.some((p) => p.result !== null)
   const hasApiTypeOverride = Boolean(profile && apiType !== profile.apiType)
   const savedApiTypeLabel = profile
     ? getApiVerificationApiTypeLabel(t, profile.apiType)
     : ""
 
   const {
+    catalogIds,
     modelOptions,
-    setModelOptions,
+    incompleteCatalog,
+    acceptProbeModels,
+    clearSimulatedCatalog,
     isFetchingModels,
-    setFetchModelsDiagnostic,
     fetchModelsError,
     fetchedModelCount,
     fetchModels,
@@ -278,6 +292,7 @@ export function useProfileVerification({
 
   useEffect(() => {
     reset()
+    resetModelSwitch()
     setActiveProbeIds(new Set())
     persistenceLeases.current.clear()
     setIsPersisting(false)
@@ -304,7 +319,7 @@ export function useProfileVerification({
       !!initialRequestProfile &&
         initialRequestProfile !== API_VERIFICATION_REQUEST_PROFILES.Default,
     )
-    setRequestProfileEnhanced(false)
+    setRequestProfileEnhanced(undefined)
     resetModelDiscovery()
     setPersistedSummary(null)
     replaceProbes(
@@ -321,6 +336,8 @@ export function useProfileVerification({
   }, [
     beginHistoryContext,
     resetHistoryContext,
+    resetModelSwitch,
+    setRequestProfileEnhanced,
     fetchModels,
     cancelModelDiscovery,
     resetModelDiscovery,
@@ -377,6 +394,7 @@ export function useProfileVerification({
     modelIdOverride?: string,
     trackAnalytics = true,
     abortSignal?: AbortSignal,
+    cliRetry?: CliRetry,
   ): Promise<ApiVerificationProbeResult | null> => {
     if (!profile) return null
     const tracker = trackAnalytics
@@ -387,7 +405,8 @@ export function useProfileVerification({
       : null
     const { result, error } = await executeDialogProbe({
       probeId,
-      mode: verificationMode,
+      cliRetry,
+      mode: cliRetry?.request.mode ?? verificationMode,
       signal: abortSignal,
       isStopped: () => isStopped(abortSignal),
       isCurrent: () => isCurrent(abortSignal),
@@ -407,16 +426,20 @@ export function useProfileVerification({
           modelId: (modelIdOverride ?? modelId).trim() || undefined,
           probeId,
           probePromptOverrides: tools.promptDraft,
+          ...cliRetry?.request,
           onProgress,
           abortSignal,
         }),
       acceptResult: async (nextProbes, probeResult) => {
+        if (cliRetry) return
         const modelsOutput = extractModelsProbeOutput(probeResult)
         if (modelsOutput) {
           const discoveredModels = modelsOutput.modelIds
-          if (discoveredModels.length) {
-            setModelOptions((current) =>
-              current.length > 0 ? current : discoveredModels,
+          if (probeResult.status === API_VERIFICATION_PROBE_STATUSES.Pass) {
+            acceptProbeModels(
+              discoveredModels,
+              modelsOutput.incomplete,
+              requestProfile !== API_VERIFICATION_REQUEST_PROFILES.Default,
             )
           }
           const suggested = modelsOutput.suggestedModelId ?? discoveredModels[0]
@@ -476,11 +499,14 @@ export function useProfileVerification({
     }
   }
 
-  const runSingleProbe = async (probeId: ApiVerificationProbeId) => {
+  const runSingleProbe = async (
+    probeId: ApiVerificationProbeId,
+    cliRetry?: CliRetry,
+  ) => {
     await runProbeTask(probeId, async (signal) => {
       setActiveProbeIds((current) => new Set(current).add(probeId))
       try {
-        await runProbe(probeId, undefined, true, signal)
+        await runProbe(probeId, undefined, true, signal, cliRetry)
       } finally {
         if (isCurrent(signal))
           setActiveProbeIds((current) => {
@@ -577,7 +603,9 @@ export function useProfileVerification({
     concurrency,
     isRunning,
     apiType,
+    modelSwitch,
     setApiType: (next: ApiVerificationApiType) => {
+      recordSwitch(next)
       setShowRequestProfileHint(false)
       setApiType(next)
     },
@@ -590,6 +618,7 @@ export function useProfileVerification({
         requestProfile === API_VERIFICATION_REQUEST_PROFILES.Default
       )
         return
+      clearSimulatedCatalog()
       setRequestProfileEnhanced(next)
       setPersistedSummary(null)
       replaceProbes(buildProbeState(apiType, null, modelModality))
@@ -598,14 +627,14 @@ export function useProfileVerification({
       if (!canClose) return
       setShowRequestProfileHint(false)
       const nextApiType = getVerificationRequestProfileApiType(next) ?? apiType
+      clearSimulatedCatalog()
+      recordSwitch(nextApiType, next)
       if (nextApiType !== apiType) {
-        setModelId("")
         resetModelDiscovery()
         void fetchModels(nextApiType)
       }
       setApiType(nextApiType)
       setRequestProfile(next)
-      setRequestProfileEnhanced(false)
       setPersistedSummary(null)
       replaceProbes(buildProbeState(nextApiType, null, modelModality))
     },
@@ -613,10 +642,11 @@ export function useProfileVerification({
     setModelId,
     verificationMode,
     setVerificationMode,
+    catalogIds,
     modelOptions,
-    setModelOptions,
+    incompleteCatalog,
+    resetModelDiscovery,
     isFetchingModels,
-    setFetchModelsDiagnostic,
     fetchModelsError,
     fetchedModelCount,
     isPersisting,

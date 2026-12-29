@@ -56,9 +56,9 @@ export function AccountCookieVerification({
   const hasCookie = Boolean(normalizeCookieHeaderValue(cookie))
   const showRecovery = Boolean(
     recovery &&
-    (!hasCookie ||
-      result?.status === ACCOUNT_COOKIE_VALIDATION_STATUS.Invalid ||
-      result?.status === ACCOUNT_COOKIE_VALIDATION_STATUS.IdentityMismatch),
+      (!hasCookie ||
+        result?.status === ACCOUNT_COOKIE_VALIDATION_STATUS.Invalid ||
+        result?.status === ACCOUNT_COOKIE_VALIDATION_STATUS.IdentityMismatch),
   )
   const active = useRef<AbortController | null>(null)
   useLayoutEffect(() => {
@@ -130,7 +130,7 @@ export function AccountCookieVerification({
   }
 
   return (
-    <div className="flex items-start gap-density-2 border-t border-border bg-surface-subtle px-1 py-density-1">
+    <div className="border-border bg-surface-subtle gap-density-2 py-density-1 flex items-start border-t px-1">
       <Tooltip
         anchorAsChild
         positionStrategy="fixed"
@@ -167,27 +167,27 @@ export function AccountCookieVerification({
         <p
           role="status"
           // Match the button's first line, including its density-dependent height.
-          className="flex min-w-0 items-start gap-density-1 py-[calc((var(--density-control-sm)-1.25rem)/2)] text-xs leading-5"
+          className="gap-density-1 flex min-w-0 items-start py-[calc((var(--density-control-sm)-1.25rem)/2)] text-xs leading-5"
         >
           {message &&
             (result?.status === ACCOUNT_COOKIE_VALIDATION_STATUS.Valid ? (
               <CircleCheck
-                className="mt-0.5 h-4 w-4 shrink-0 text-success-text"
+                className="text-success-text mt-0.5 h-4 w-4 shrink-0"
                 aria-hidden="true"
               />
             ) : result?.status ===
               ACCOUNT_COOKIE_VALIDATION_STATUS.Unavailable ? (
               <Info
-                className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+                className="text-muted-foreground mt-0.5 h-4 w-4 shrink-0"
                 aria-hidden="true"
               />
             ) : (
               <CircleAlert
-                className="mt-0.5 h-4 w-4 shrink-0 text-warning-text"
+                className="text-warning-text mt-0.5 h-4 w-4 shrink-0"
                 aria-hidden="true"
               />
             ))}
-          <span className="flex min-w-0 flex-wrap items-center gap-density-1">
+          <span className="gap-density-1 flex min-w-0 flex-wrap items-center">
             <span>{message}</span>
             {recovery && showRecovery && (
               <Button

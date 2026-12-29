@@ -54,7 +54,9 @@ Select a Sub2API account to see the models and group prices visible to that acco
 
 ### 2. Search, Filter, and Sort
 
-Switch sources in the page header. If a source returns no models, select **Refresh Data** in the header to retry. Search and vendor tabs stay visible as you scroll. When comparing accounts, choose accounts in **Filters** or select an account on an offer.
+Use the account bar below the header to switch sources. Select a site account and choose **Keys** to see its keys. To return, choose **Models**. This button appears only for accounts that support model listings. If you select **All accounts**, both views keep that selection. When using an API credential profile, switch to a site account first to manage its keys.
+
+If a source returns no models, select **Refresh Data** in the header to retry. Search and vendor tabs stay visible as you scroll. When comparing accounts, choose accounts in **Filters** or select an account on an offer.
 
 Use the toolbar to search and sort. Open **Filters** for billing, groups and test results. Remove individual filters on the toolbar to keep your search. Select the result count to jump to the list.
 
@@ -134,6 +136,16 @@ The probe shows each library’s date and up to 3 candidates. Agreement points t
 Click **`View details`** to see the number of valid replies, candidate rankings, fingerprint library versions and how often each model ID appeared in the three responses. Opening the details sends no additional requests. An ID mismatch is only a clue. Close rankings, conflicting evidence or incomplete replies make it difficult to distinguish models reliably. Aliases, routing, system prompts and reasoning settings can also affect the result. The check cannot prove which model handled the requests or whether the provider substituted another model. Results are available only during the current test session.
 
 **`CLI compatibility test`** opens the same **`API Testing`** dialog with a client simulation preset. You can still choose the client, API type and **`Streaming`** (the default) or **`Non-streaming`** mode. Results show the selected mode, and failures do not trigger an automatic mode switch.
+
+Changing API types or simulated clients keeps the model ID. Key suggestions are a guide. Use **Check model list** to query the selected protocol with the current key. You can still test an unlisted ID with a compatible key. Return to a previous API type and click its last model name to restore it while the dialog is open.
+
+Ordinary API tests, new webpage tests and batch tests start without simulation. A CLI shortcut or a manual CLI selection turns on **Enhanced CLI simulation** by default. The extra client context can increase input costs. You can turn it off before testing. The current panel and restored webpage draft keep your choice. Select **Ordinary API** to stop simulation.
+
+If a generation error explicitly requires a client or tools, choose a client beside the error to retry with enhanced simulation using the protocol shown. Only a click resends that test, keeping its model, prompt and streaming mode. Compare the original error with the new result. This retry leaves the settings and original history unchanged. Success on a different protocol does not establish support for the original one.
+
+With **Codex CLI** and **OpenAI** (Responses API), **Claude Code** and **Anthropic**, or **Gemini CLI** and **Google/Gemini**, text generation offers an optional local clock tool (`verify_tool`) even when enhanced simulation is off. Structured output also offers the clock when the original JSON schema can be preserved. For models such as `gemini-2.5-flash-lite`, the test keeps native structured output and omits the clock. Tests that already use a dedicated tool keep it. For example, some Claude models use the `json` tool for structured output. The text must still include **OK**, and structured output must match the requested JSON schema. Calling the clock alone cannot pass either test. The separate tool calling test checks for the requested tool call in a single round.
+
+On Safari, CLI simulation needs to override the `User-Agent` header. If the extension reports missing network rule permission, it has not sent that model request. In the extension, open **Settings → Permissions**, allow **Network request rules**, and retry the same test.
 
 > - An individual test runs the selected probe; routine tests for a text model run multiple model probes. Results do not prove long-term availability or permanent failure.
 > - CLI compatibility testing **does not launch a real external CLI**. It performs a protocol-level simulation only.

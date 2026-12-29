@@ -1,12 +1,16 @@
 import { Storage } from "@plasmohq/storage"
 
 import { accountConfigStore } from "~/services/accounts/accountStorage/accountConfigStore"
-import { listApiCredentialProfileIdsOrThrow } from "~/services/apiCredentialProfiles/storage/configReader"
+import {
+  listApiCredentialProfileIdsOrThrow,
+  readApiCredentialProfilesConfig,
+} from "~/services/apiCredentialProfiles/storage/configReader"
 import {
   API_VERIFICATION_HISTORY_STORAGE_KEYS,
   STORAGE_LOCKS,
 } from "~/services/core/storageKeys"
 import { withExtensionStorageWriteLock } from "~/services/core/storageWriteLock"
+import type { ApiVerificationProbeId } from "~/services/verification/aiApiVerification/types"
 import {
   cloneConfig,
   cloneSummaries,
@@ -37,7 +41,10 @@ import {
   type DrawingVerificationSummary,
   type NeedleSummary,
 } from "~/services/verification/verificationResultHistory/types"
-import { serializeVerificationHistoryTarget } from "~/services/verification/verificationResultHistory/utils"
+import {
+  deriveVerificationHistoryStatus,
+  serializeVerificationHistoryTarget,
+} from "~/services/verification/verificationResultHistory/utils"
 import { onStorageChanged } from "~/utils/browser/storage"
 import { createLogger } from "~/utils/core/logger"
 
@@ -142,11 +149,17 @@ class VerificationResultHistoryStorageService {
       next: ApiVerificationHistoryConfig
       changed: boolean
     },
+    validateOwner?: () => Promise<void>,
+    retryRead = false,
   ): Promise<T> {
     return this.withStorageWriteLock(async () => {
       this.storeLockHeld = true
       try {
-        const { config, needsPersist } = await this.readRawConfig()
+        // Retry only a recovery read while retaining our place in the lock.
+        const { config, needsPersist } = await (retryRead
+          ? this.readRawConfig().catch(() => this.readRawConfig())
+          : this.readRawConfig())
+        if (validateOwner) await validateOwner()
         const { result, next, changed } = mutation(cloneConfig(config))
         if (changed || needsPersist) {
           await this.saveConfig(next)
@@ -258,6 +271,26 @@ class VerificationResultHistoryStorageService {
   async upsertLatestSummaries(
     summaries: ApiVerificationHistorySummary[],
   ): Promise<ApiVerificationHistorySummary[]> {
+    return this.storeSummaries(summaries)
+  }
+
+  /**
+   * Reserve the write as soon as a probe finishes. Under the same lock as
+   * deletion, merge that one row into whatever survived for this protocol.
+   */
+  async recoverLatestSummary(
+    summary: ApiVerificationHistorySummary,
+    probeOrder: ApiVerificationProbeId[],
+  ) {
+    const [stored] = await this.storeSummaries([summary], undefined, probeOrder)
+    return stored ?? null
+  }
+
+  private async storeSummaries(
+    summaries: ApiVerificationHistorySummary[],
+    validateOwner?: () => Promise<void>,
+    probeOrder?: ApiVerificationProbeId[],
+  ) {
     const incoming = summaries
       .map((summary) => coerceHistorySummary(summary))
       .filter(
@@ -276,27 +309,53 @@ class VerificationResultHistoryStorageService {
       batchNewestFirst.push(summary)
     }
 
-    const { sweepDue } = await this.mutateConfig((config) => {
-      const merged = [
-        ...batchNewestFirst,
-        ...config.summaries.filter(
-          (summary) => !batchKeys.has(summary.targetKey),
-        ),
-      ]
-      const retention = applyVerificationRetention(merged, { now })
+    const { sweepDue } = await this.mutateConfig(
+      (config) => {
+        if (probeOrder) {
+          const fresh = batchNewestFirst[0]!
+          const saved = selectLatestVerificationSummary(
+            config.summaries,
+            fresh.targetKey,
+          )
+          if (saved?.apiType === fresh.apiType) {
+            const byId = new Map(
+              [...saved.probes, ...fresh.probes].map((probe) => [
+                probe.id,
+                probe,
+              ]),
+            )
+            const probes = probeOrder.flatMap((id) => byId.get(id) ?? [])
+            batchNewestFirst[0] = {
+              ...fresh,
+              probes,
+              status: deriveVerificationHistoryStatus(probes),
+            }
+          }
+        }
+        const merged = [
+          ...batchNewestFirst,
+          ...config.summaries.filter(
+            (summary) => !batchKeys.has(summary.targetKey),
+          ),
+        ]
+        const retention = applyVerificationRetention(merged, { now })
 
-      return {
-        result: {
-          sweepDue: now - config.lastOrphanSweepAt >= ORPHAN_SWEEP_INTERVAL_MS,
-        },
-        next: {
-          ...config,
-          summaries: retention.summaries,
-          lastUpdated: now,
-        },
-        changed: true,
-      }
-    })
+        return {
+          result: {
+            sweepDue:
+              now - config.lastOrphanSweepAt >= ORPHAN_SWEEP_INTERVAL_MS,
+          },
+          next: {
+            ...config,
+            summaries: retention.summaries,
+            lastUpdated: now,
+          },
+          changed: true,
+        }
+      },
+      validateOwner,
+      Boolean(probeOrder),
+    )
 
     if (sweepDue) {
       await this.sweepOrphansInternal(now)
@@ -307,13 +366,35 @@ class VerificationResultHistoryStorageService {
 
   async upsertLatestSummary(
     summary: ApiVerificationHistorySummary,
+    expectedProfile?: { apiKey: string; baseUrl: string },
   ): Promise<ApiVerificationHistorySummary> {
     const nextSummary = coerceHistorySummary(summary)
     if (!nextSummary) {
       throw new Error("Invalid verification history summary")
     }
 
-    await this.upsertLatestSummaries([nextSummary])
+    // A delayed page save can arrive after an edit already invalidated this
+    // profile's history. Check ownership under the same lock as reconciliation.
+    const validateOwner =
+      expectedProfile &&
+      (async () => {
+        const { target, apiType } = nextSummary
+        const { profiles } = await readApiCredentialProfilesConfig()
+        if (
+          !("profileId" in target) ||
+          !profiles.some(
+            (profile) =>
+              profile.id === target.profileId &&
+              profile.apiType === apiType &&
+              profile.apiKey === expectedProfile.apiKey &&
+              profile.baseUrl === expectedProfile.baseUrl &&
+              // Page probes run without the library's credential-level overrides.
+              Object.keys(profile.requestHeaders ?? {}).length === 0,
+          )
+        )
+          throw new Error("Credential changed")
+      })
+    await this.storeSummaries([nextSummary], validateOwner)
     return nextSummary
   }
 

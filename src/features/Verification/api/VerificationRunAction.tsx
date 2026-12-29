@@ -30,14 +30,12 @@ export function VerificationRunAction({
       disabled={!running && !canRun}
       loading={running}
       aria-label={
-        running
-          ? t("verifyDialog.tools.stop")
-          : (runLabel ?? props["aria-label"])
+        running ? t("verifyDialog.tools.stop") : runLabel ?? props["aria-label"]
       }
     >
       {running
         ? t("verifyDialog.tools.stop")
-        : (children ?? t("verifyDialog.actions.runOne"))}
+        : children ?? t("verifyDialog.actions.runOne")}
     </VerificationRunButton>
   )
 }

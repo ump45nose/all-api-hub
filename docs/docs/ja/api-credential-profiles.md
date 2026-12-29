@@ -40,6 +40,7 @@
 
 - [APINEBULA](https://apinebula.cc/ref/97b659cbbcbd035f)：1 つの API で Claude、GPT、Gemini などを利用できます。料金は通常価格の 6% からで、6.3 Astra は期間限定で通常価格の 4.7% です。このリンクから登録し、チャージ時に `AIHUB` を入力すると 10% オフになります。
 - [PackyCode](https://www.packyapi.ai/register?aff=all-api-hub)：チャージ時に `all-api-hub` クーポンコードを入力すると 10% オフになります。[設定ガイド](./sponsor-guides/packycode.md)
+- [Modelflare](https://modelflare.dev/sign-up?utm_source=github&utm_campaign=apihub)：GPT、Claude、Gemini、Grok、画像・動画生成など 80 種類以上のモデルを低コストで利用できます。専用リンクからの登録で US$0.25 分のクレジットがもらえます。
 - [APIONE](https://apione.ai/?source=all-api-hub)：モデルのすり替えゼロ、プロンプト注入ゼロを掲げ、Claude、GPT、Gemini に対応。Claude Code や Codex でも利用できます。代理店向けの特別料金や大口割引があります。
 - [Suixiang AI Relay](https://sui-xiang.com/)：Claude、Codex、Gemini などの API 中継サービスを提供し、従量課金、毎日のチェックインによるテストクレジット、複数回線冗長、自動フェイルオーバーに対応します。[設定ガイド](./service-guides/suixiang.md)
 - [88API Token集約プラットフォーム](https://88api.net/sign-up?aff=XcTj)：香港企業が運営するマルチモデル API プラットフォーム。統一 API でテキスト・画像・音声・動画モデルに接続し、CC Switch での Provider 追加・切り替え、主要な国際決済、請求書発行に対応します。専用リンクから登録すると特典クレジットを受け取れます。
@@ -193,6 +194,8 @@
 この検証では Claude Code、Codex、Gemini CLI などのプログラムを実際に起動しません。各 CLI でよく使われるプロトコルとツール呼び出し方式を模擬し、互換性の事前確認を支援します。
 
 クライアントを選択すると既定の API 種別が設定されます。その後もプロトコルを手動で変更し、テスト項目を選択できます。**`テスト方式`** で、**`ストリーミング`**（既定）または **`非ストリーミング`** を選択します。結果にテスト方式を表示し、失敗時に方式が自動で切り替わることはありません。ショートカットを開いただけではテストは開始されません。
+
+API 種別やクライアントを切り替えてもモデル ID は維持されます。一覧にない ID はそのままテストするか、同系列の候補や一覧から別のモデルを選べます。空の一覧や取得失敗時には再取得できます。以前の API 種別に戻ったら、欄の下に表示される前回のモデルをクリックして復元できます。このショートカットはダイアログを閉じるまで有効です。
 
 ### 3. モデル一覧で開く
 

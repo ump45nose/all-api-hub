@@ -24,9 +24,9 @@ export function getPelicanPresentation({
     isPelicanRunning || pelicanStatus === VERIFICATION_TOOL_STATUSES.Stopped
   const historical = Boolean(
     pelicanSummary &&
-    !pelican &&
-    !transient &&
-    pelicanStatus !== VERIFICATION_TOOL_STATUSES.Error,
+      !pelican &&
+      !transient &&
+      pelicanStatus !== VERIFICATION_TOOL_STATUSES.Error,
   )
   const outcome =
     pelicanStatus === VERIFICATION_TOOL_STATUSES.Error
@@ -41,7 +41,7 @@ export function getPelicanPresentation({
   const latencyMs =
     transient || pelicanStatus === VERIFICATION_TOOL_STATUSES.Error
       ? undefined
-      : (pelican?.latencyMs ?? pelicanSummary?.latencyMs)
+      : pelican?.latencyMs ?? pelicanSummary?.latencyMs
   const idle =
     pelicanStatus === VERIFICATION_TOOL_STATUSES.Idle &&
     !pelican &&

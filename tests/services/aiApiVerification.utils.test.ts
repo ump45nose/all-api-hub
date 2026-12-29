@@ -72,6 +72,25 @@ describe("aiApiVerification utils", () => {
     vi.clearAllMocks()
   })
 
+  it.each([
+    ["Bearer demo1private", ["1", "Bearer demo1private"], "[REDACTED]"],
+    ["Bearer demo1private", ["Bearer demo1private", "1"], "[REDACTED]"],
+    ["Bearer demo1private", ["B"], "[REDACTED]earer [REDACTED]"],
+    ["token=demo1private", ["1"], "token=[REDACTED]"],
+    ["Authorization: Bearer demo1private", ["1"], "Authorization: [REDACTED]"],
+    ["abcdefg", ["abc", "cde", "efg"], "[REDACTED]"],
+    ["ababa", ["aba"], "[REDACTED]"],
+    ["A D", ["A", "D", "A", ""], "[REDACTED] [REDACTED]"],
+    ["12", ["1", "2"], "[REDACTED][REDACTED]"],
+  ] as const)(
+    "covers overlapping original values in %s (%j)",
+    async (text, secrets, expected) => {
+      const { toSanitizedErrorSummary } =
+        await import("~/services/verification/aiApiVerification/utils")
+      expect(toSanitizedErrorSummary(text, [...secrets])).toBe(expected)
+    },
+  )
+
   it("redacts known secrets from user-visible error summaries", async () => {
     const { toSanitizedErrorSummary } =
       await import("~/services/verification/aiApiVerification/utils")
@@ -159,6 +178,19 @@ describe("aiApiVerification utils", () => {
     expect(inferStructuredHttpStatus({ statusCode: 99 })).toBeUndefined()
     expect(inferStructuredHttpStatus({ statusCode: "600" })).toBeUndefined()
     expect(inferStructuredHttpStatus({ statusCode: 401.5 })).toBeUndefined()
+  })
+
+  it("does not attribute an earlier HTTP failure to a final network error", async () => {
+    const { inferStructuredHttpStatus } =
+      await import("~/services/verification/aiApiVerification/utils")
+    const lastError = new Error("Connection closed")
+    expect(
+      inferStructuredHttpStatus({
+        name: "AI_RetryError",
+        errors: [{ statusCode: 503 }, lastError],
+        lastError,
+      }),
+    ).toBeUndefined()
   })
 
   it("normalizes verification base URLs to a versioned protocol mount", async () => {

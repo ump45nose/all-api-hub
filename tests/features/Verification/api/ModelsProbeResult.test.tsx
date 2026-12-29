@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event"
 import { I18nextProvider } from "react-i18next"
 import { beforeEach, expect, it, vi } from "vitest"
 
+import { Modal } from "~/components/ui"
 import { ModelsProbeResult } from "~/features/Verification/api/ModelsProbeResult"
 import { VerificationModelContext } from "~/features/Verification/api/VerificationModelContext"
 import { VerificationSelectionContext } from "~/features/Verification/api/VerificationSelectionContext"
@@ -10,6 +11,7 @@ import en from "~/locales/en/aiApiVerification.json"
 import { modelMetadataService } from "~/services/models/modelMetadata"
 import { REQUEST_TIMEOUT_SUMMARY_KEY } from "~/services/verification/aiApiVerification/types"
 import { createResourceTestI18n } from "~~/tests/test-utils/i18n"
+import { render as renderWithProviders } from "~~/tests/test-utils/render"
 
 it("renders the current model as a closed selected row and available models as outline actions", async () => {
   const user = userEvent.setup()
@@ -69,6 +71,37 @@ beforeEach(() => {
     configurable: true,
     value: { writeText: vi.fn().mockResolvedValue(undefined) },
   })
+})
+
+it("clears a model filter before closing verification on the next Escape", async () => {
+  const user = userEvent.setup()
+  const onClose = vi.fn()
+  const i18n = await createResourceTestI18n({ en: { aiApiVerification: en } })
+  renderWithProviders(
+    <I18nextProvider i18n={i18n}>
+      <Modal isOpen onClose={onClose} title="Verification">
+        <ModelsProbeResult
+          result={{
+            id: "models",
+            status: "pass",
+            latencyMs: 15,
+            summary: "Fetched 2 models",
+            output: { modelCount: 2, models: [{ id: "one" }, { id: "two" }] },
+          }}
+        />
+      </Modal>
+    </I18nextProvider>,
+  )
+  const search = await screen.findByRole("textbox", {
+    name: "Search model ID or vendor",
+  })
+  await user.type(search, "one")
+  await user.keyboard("{Escape}")
+  expect(onClose).not.toHaveBeenCalled()
+  expect(search).toHaveValue("")
+  expect(search).toHaveFocus()
+  await user.keyboard("{Escape}")
+  expect(onClose).toHaveBeenCalledOnce()
 })
 
 it("searches the complete live list and selects a model for subsequent tests", async () => {
@@ -230,45 +263,50 @@ it("copies the full list and reports clipboard failures", async () => {
   )
 })
 
-it("locates the selected model after clearing filters and expanding its group", async () => {
-  const user = userEvent.setup()
-  const i18n = await createResourceTestI18n({ en: { aiApiVerification: en } })
-  const scrollIntoView = vi.fn()
-  Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
-    configurable: true,
-    value: scrollIntoView,
-  })
-  render(
-    <I18nextProvider i18n={i18n}>
-      <VerificationModelContext.Provider
-        value={{ modelId: "target-embed", onModelChange: vi.fn() }}
-      >
-        <ModelsProbeResult
-          result={{
-            id: "models",
-            status: "pass",
-            latencyMs: 15,
-            summary: "Fetched 2 models",
-            output: {
-              modelCount: 2,
-              suggestedModelId: null,
-              modelIdsPreview: ["target-embed", "chat-model"],
-              models: [{ id: "target-embed" }, { id: "chat-model" }],
-            },
-          }}
-        />
-      </VerificationModelContext.Provider>
-    </I18nextProvider>,
-  )
-  await user.type(
-    screen.getByRole("textbox", { name: "Search model ID or vendor" }),
-    "missing",
-  )
-  await user.click(screen.getByRole("button", { name: "Locate" }))
-  expect(screen.getByText("target-embed")).toBeVisible()
-  expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" })
-  delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView
-})
+it.each([false, true])(
+  "locates the selected model after clearing filters and expanding its group (truncated: %s)",
+  async (truncated) => {
+    const user = userEvent.setup()
+    const i18n = await createResourceTestI18n({ en: { aiApiVerification: en } })
+    const scrollIntoView = vi.fn()
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", {
+      configurable: true,
+      value: scrollIntoView,
+    })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <VerificationModelContext.Provider
+          value={{ modelId: "target-embed", onModelChange: vi.fn() }}
+        >
+          <ModelsProbeResult
+            result={{
+              id: "models",
+              status: "pass",
+              latencyMs: 15,
+              summary: "Fetched 2 models",
+              output: {
+                modelCount: 2,
+                suggestedModelId: null,
+                modelIdsPreview: ["target-embed", "chat-model"],
+                pagination: { pagesFetched: 1, truncated },
+                models: [{ id: "target-embed" }, { id: "chat-model" }],
+              },
+            }}
+          />
+        </VerificationModelContext.Provider>
+      </I18nextProvider>,
+    )
+    await user.type(
+      screen.getByRole("textbox", { name: "Search model ID or vendor" }),
+      "missing",
+    )
+    await user.click(screen.getByRole("button", { name: "Locate" }))
+    expect(screen.getByText("target-embed")).toBeVisible()
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: "center" })
+    delete (HTMLElement.prototype as { scrollIntoView?: unknown })
+      .scrollIntoView
+  },
+)
 
 it("shows more models from a large group in pages", async () => {
   const user = userEvent.setup()

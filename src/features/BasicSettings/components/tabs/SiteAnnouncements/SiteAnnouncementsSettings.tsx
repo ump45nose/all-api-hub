@@ -205,7 +205,7 @@ export default function SiteAnnouncementsSettings() {
           <CardItem
             id={SETTINGS_ANCHORS.SITE_ANNOUNCEMENT_NOTIFICATIONS_ENABLED}
             icon={
-              <Megaphone className="h-5 w-5 text-theme-600 dark:text-theme-400" />
+              <Megaphone className="text-theme-600 dark:text-theme-400 h-5 w-5" />
             }
             title={t("siteAnnouncementNotifications.polling.enable")}
             description={t("siteAnnouncementNotifications.polling.enableDesc")}
@@ -219,7 +219,7 @@ export default function SiteAnnouncementsSettings() {
           <CardItem
             id={SETTINGS_ANCHORS.SITE_ANNOUNCEMENT_NOTIFICATIONS_INTERVAL}
             icon={
-              <Clock className="h-5 w-5 text-theme-600 dark:text-theme-400" />
+              <Clock className="text-theme-600 dark:text-theme-400 h-5 w-5" />
             }
             title={t("siteAnnouncementNotifications.polling.interval")}
             description={t(
@@ -244,7 +244,7 @@ export default function SiteAnnouncementsSettings() {
           <CardItem
             id={SETTINGS_ANCHORS.SITE_ANNOUNCEMENT_NOTIFICATIONS_MAX_AGE}
             icon={
-              <CalendarDays className="h-5 w-5 text-theme-600 dark:text-theme-400" />
+              <CalendarDays className="text-theme-600 dark:text-theme-400 h-5 w-5" />
             }
             title={t("siteAnnouncementNotifications.polling.maxAge")}
             description={t("siteAnnouncementNotifications.polling.maxAgeDesc")}
@@ -269,7 +269,7 @@ export default function SiteAnnouncementsSettings() {
           <CardItem
             id={SETTINGS_ANCHORS.SITE_ANNOUNCEMENT_NOTIFICATIONS_UPSTREAM_READ}
             icon={
-              <CheckCheck className="h-5 w-5 text-theme-600 dark:text-theme-400" />
+              <CheckCheck className="text-theme-600 dark:text-theme-400 h-5 w-5" />
             }
             title={t("siteAnnouncementNotifications.polling.upstreamRead")}
             description={t(
@@ -287,7 +287,7 @@ export default function SiteAnnouncementsSettings() {
           <CardItem
             id={SETTINGS_ANCHORS.SITE_ANNOUNCEMENT_NOTIFICATIONS_PAGE}
             icon={
-              <WorkflowTransitionIcon className="h-5 w-5 text-theme-600 dark:text-theme-400" />
+              <WorkflowTransitionIcon className="text-theme-600 dark:text-theme-400 h-5 w-5" />
             }
             title={t("siteAnnouncementNotifications.page.title")}
             description={t("siteAnnouncementNotifications.page.description", {

@@ -55,7 +55,7 @@ export async function runLongContextInBackground<T>(options: {
         {
           name: response.checkpointLimitReached
             ? CONTEXT_CHECKPOINT_LIMIT_ERROR_NAME
-            : (response.errorName ?? "Error"),
+            : response.errorName ?? "Error",
         },
       )
     return response.result

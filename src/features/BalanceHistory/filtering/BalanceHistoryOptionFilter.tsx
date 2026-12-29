@@ -89,7 +89,7 @@ export function BalanceHistoryOptionFilter({
 
   return (
     <section className="space-y-density-2 py-density-4" aria-label={title}>
-      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-density-1">
+      <div className="gap-y-density-1 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3">
         <Label className="text-sm font-medium">{title}</Label>
         <div
           className={cn(
@@ -101,7 +101,7 @@ export function BalanceHistoryOptionFilter({
           <Input
             type="search"
             size="sm"
-            className="bg-surface-subtle pr-0 pl-7 text-xs shadow-none placeholder:text-transparent placeholder:transition-colors placeholder:duration-150 group-focus-within/search:placeholder:text-faint-foreground group-focus-within/search:placeholder:delay-75 group-hover/search:placeholder:text-faint-foreground group-hover/search:placeholder:delay-75 focus:ring-1 focus-visible:ring-1 motion-reduce:placeholder:transition-none dark:bg-surface-subtle [&::-webkit-search-cancel-button]:appearance-none"
+            className="bg-surface-subtle dark:bg-surface-subtle group-focus-within/search:placeholder:text-faint-foreground group-hover/search:placeholder:text-faint-foreground pr-0 pl-7 text-xs shadow-none placeholder:text-transparent placeholder:transition-colors placeholder:duration-150 group-focus-within/search:placeholder:delay-75 group-hover/search:placeholder:delay-75 focus:ring-1 focus-visible:ring-1 motion-reduce:placeholder:transition-none [&::-webkit-search-cancel-button]:appearance-none"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onClear={() => setQuery("")}
@@ -112,10 +112,10 @@ export function BalanceHistoryOptionFilter({
           />
           <Search
             aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 left-2.25 size-3.5 -translate-y-1/2 text-muted-foreground"
+            className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.25 size-3.5 -translate-y-1/2"
           />
         </div>
-        <div className="col-span-2 text-xs text-muted-foreground">{hint}</div>
+        <div className="text-muted-foreground col-span-2 text-xs">{hint}</div>
       </div>
       <div
         ref={listRef}
@@ -137,7 +137,7 @@ export function BalanceHistoryOptionFilter({
             disabled={options.length === 0}
           />
           {normalizedQuery && matchingOptions.length === 0 && (
-            <div role="status" className="text-sm text-muted-foreground">
+            <div role="status" className="text-muted-foreground text-sm">
               {t("filters.noResults")}
             </div>
           )}
