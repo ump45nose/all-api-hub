@@ -317,30 +317,16 @@ async function waitForAuthorization<Evidence>(
         if (approvalSent) return
         if (interaction) {
           interactionUrl = undefined
-          if (!interaction.isInteractionUrl(url, authorizationUrl))
-            return guard.isAuthorizationRedirect?.(url)
-              ? LOGIN_REDIRECT_STAGES.Provider
-              : undefined
-          // Sub2API starts at the site and redirects to the bound provider URL.
-          interactionUrl = url
-          // A managed widget is interactive only after its document finishes
-          // loading and Chrome has visibility. The old merged branch dispatched
-          // on an incomplete document or an arbitrary redirect query before the
-          // real allow control existed. Only wait for / send it when this is our
-          // explicitly created trusted task and the native OAuth interaction matches.
-          if (taskTabId && url.href === authorizationUrl.href) {
-            if (!authorizationStarted) {
+          if (interaction.isInteractionUrl(url, authorizationUrl)) {
+            // Sub2API starts at the site and redirects to the bound provider URL.
+            interactionUrl = url
+            if (taskTabId && !authorizationStarted) {
               authorizationStarted = true
               assistance(url, "authorization")
             }
-            // The generic merged guard runs once when a document first reports
-            // ready. On a managed interactive challenge the native Allow link
-            // may not exist yet, and its first response is control-unavailable.
-            // Keep checking the same already-bound official page until that
-            // real control appears; never repeat the native consent action
-            // after a response accepting or possibly having sent a click.
+            return LOGIN_REDIRECT_STAGES.Provider
           }
-          return LOGIN_REDIRECT_STAGES.Provider
+          if (!guard.isAuthorizationRedirect) return
         }
         if (
           url.href === authorizationUrl.href ||
